@@ -119,7 +119,7 @@ impl World {
             object.to_str().expect("path"),
         ]);
         assert!(build.status.success(), "{backend}: {}", stderr(&build));
-        let manifest = fs::read_to_string(Path::new(&object).with_extension("symbols"))
+        let manifest = fs::read_to_string(Path::new(&object).with_extension("obj.symbols"))
             .expect("symbol manifest");
         (manifest, fs::read(&object).expect("object bytes"))
     }

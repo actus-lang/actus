@@ -16,7 +16,6 @@ llvm = ["dep:llvm-sys", "dep:object"]
 test-fault-injection = []
 
 [dependencies]
-ctrlc = "3.4.6"
 cranelift-codegen = { version = "0.138.0", optional = true }
 cranelift-frontend = { version = "0.138.0", optional = true }
 cranelift-module = { version = "0.138.0", optional = true }
@@ -28,6 +27,18 @@ serde_json = "1.0.145"
 sha2 = "0.11.1"
 target-lexicon = "0.13.5"
 toml = "1.1.8"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.189"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Console",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
 
 [build-dependencies]
 cc = "=1.14.0"

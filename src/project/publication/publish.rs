@@ -14,6 +14,7 @@ use crate::configuration::publishable_manifest;
 use crate::packages::archive::create_package_archive;
 use crate::packages::identity::{PackageName, Version};
 use crate::packages::registry::RegistryContext;
+use crate::scratch::ScratchDirectory;
 
 /// What a publication is asked to do.
 #[derive(Clone, Debug)]
@@ -89,11 +90,10 @@ pub fn publish_package(
         &interface,
         request.context,
     )?;
-    let scratch = request.out.with_extension("archive.tmp");
-    let result =
-        build_and_write(request, &package, &manifest, &existing, &interface, &scratch, &source);
-    let _ = fs::remove_file(&scratch);
-    result
+    let scratch = ScratchDirectory::new("actus-publish")
+        .map_err(|error| PublishError::new("archive", error.to_string()))?;
+    let archive = scratch.join("package.actus");
+    build_and_write(request, &package, &manifest, &existing, &interface, &archive, &source)
 }
 
 fn build_and_write(

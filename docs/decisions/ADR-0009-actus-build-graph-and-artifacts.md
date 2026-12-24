@@ -208,12 +208,19 @@ The initial layout is:
 capsula/
 ├── debug/
 │   └── <target-triple>/
-│       ├── <unit>.actmeta
+│       ├── <unit>.bin
+│       ├── <unit>.bin.symbols
+│       ├── <unit>.bin.actmeta
 │       ├── <unit>.obj
-│       └── <unit>.bin
+│       ├── <unit>.obj.symbols
+│       └── <unit>.obj.actmeta
 ├── release/
 └── cache/
 ```
+
+A sidecar carries the whole file name of its artifact (REQ-CLI-0037 in
+ADR-0155), and the files that a build makes for itself lie in a directory of its
+own that goes with it (REQ-CLI-0035).
 
 `capsula/` is entirely generated and must not be committed to version
 control. Debug and release artifacts are separated, and target-specific

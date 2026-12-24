@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::cli::terminal_output::{errln, outln};
@@ -8,6 +8,7 @@ use crate::packages::registry::{
     Accepted, CredentialStore, CurlHttp, Outcome, STATUS_LIMIT, ServiceHttp, has_expired,
     registry_service, submit_publication, wait_for_outcome,
 };
+use crate::scratch::ScratchDirectory;
 
 use super::command::RemoteOptions;
 use super::remote::{prepare, registry_url};
@@ -85,24 +86,16 @@ pub(in crate::cli) fn signed_in_token(registry: &str) -> Result<String, String> 
 /// package, reads the index line and the provenance record that `--out` would
 /// have written, and removes the directory.
 fn run_gates(manifest: &Path, options: &RemoteOptions) -> Result<Publication, String> {
-    let scratch = scratch_directory();
-    let result = prepare(manifest, options, scratch.clone()).and_then(|report| {
-        let provenance = fs::read_to_string(scratch.join(&report.provenance))
-            .map_err(|error| format!("cannot read the provenance record: {error}"))?;
-        Ok(Publication {
-            package: report.package,
-            version: report.version,
-            index_line: report.index_line,
-            provenance,
-        })
-    });
-    let _ = fs::remove_dir_all(&scratch);
-    result
-}
-
-fn scratch_directory() -> PathBuf {
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.subsec_nanos());
-    std::env::temp_dir().join(format!("actus-publish-send-{}-{nanos}", std::process::id()))
+    let scratch = ScratchDirectory::new("actus-publish").map_err(|error| error.to_string())?;
+    let report = prepare(manifest, options, scratch.to_owned())?;
+    let provenance = fs::read_to_string(scratch.join(&report.provenance))
+        .map_err(|error| format!("cannot read the provenance record: {error}"))?;
+    Ok(Publication {
+        package: report.package,
+        version: report.version,
+        index_line: report.index_line,
+        provenance,
+    })
 }
 
 fn report_outcome(

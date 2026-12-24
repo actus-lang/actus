@@ -239,8 +239,7 @@ fn append_runtime_inputs(
 
 fn run_link_command(plan: &LinkerPlan) -> Result<std::process::Output, NativeLinkError> {
     let mut command = plan.command();
-    command
-        .output()
+    crate::scratch::output(&mut command)
         .map_err(|error| NativeLinkError::plain(format!("cannot execute linker: {error}")))
 }
 

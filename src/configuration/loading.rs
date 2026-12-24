@@ -4,8 +4,7 @@ use std::path::{Path, PathBuf};
 use super::manifest;
 use super::resolution::{build_settings, default_linker, resolve_manifest_target};
 use super::types::{
-    CompilerConfiguration, ConfigurationError, DEFAULT_RUN_ARTIFACT_PREFIX,
-    LINKER_ENVIRONMENT_VARIABLE, PackageIdentity,
+    CompilerConfiguration, ConfigurationError, LINKER_ENVIRONMENT_VARIABLE, PackageIdentity,
 };
 use super::{ActusLock, LoadPolicy, MissingLockfile};
 
@@ -44,7 +43,6 @@ impl CompilerConfiguration {
             runtime_checksum: None,
             runtime_source_root: None,
             runtime_module_roots: std::collections::BTreeMap::new(),
-            run_artifact_prefix: DEFAULT_RUN_ARTIFACT_PREFIX.to_owned(),
             native_backend: super::NativeBackendConfiguration::default(),
             source_limits: manifest::SourceLimitMode::default(),
             entry_symbol: None,

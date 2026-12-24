@@ -113,7 +113,8 @@ fn git_command(project: &Path) -> Command {
 }
 
 fn run(mut command: Command) -> Result<String, String> {
-    let output = command.output().map_err(|error| format!("cannot run `git`: {error}"))?;
+    let output = crate::scratch::output(&mut command)
+        .map_err(|error| format!("cannot run `git`: {error}"))?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
     }

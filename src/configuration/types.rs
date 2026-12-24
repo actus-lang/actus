@@ -11,7 +11,6 @@ use crate::target::{
 };
 
 pub(super) const LINKER_ENVIRONMENT_VARIABLE: &str = "ACTUS_LINKER";
-pub(super) const DEFAULT_RUN_ARTIFACT_PREFIX: &str = "actus-run";
 pub(super) const DEFAULT_NATIVE_MODULE_NAME: &str = "actus";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -244,7 +243,6 @@ pub struct CompilerConfiguration {
     pub(super) runtime_checksum: Option<String>,
     pub(super) runtime_source_root: Option<PathBuf>,
     pub(super) runtime_module_roots: BTreeMap<String, PathBuf>,
-    pub(super) run_artifact_prefix: String,
     pub(super) native_backend: NativeBackendConfiguration,
     pub(super) source_limits: manifest::SourceLimitMode,
     pub(super) entry_symbol: Option<String>,

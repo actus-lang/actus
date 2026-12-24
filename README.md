@@ -123,7 +123,8 @@ Build and execute a temporary native binary without keeping the artifact:
 cargo run -- run examples/loop_ssa.act
 ```
 
-The command returns the Actus program's exit code and removes its temporary executable.
+The command returns the Actus program's exit code and removes its temporary executable
+and everything that the build made for it.
 
 The example returns `42`. Object files and native executables are local build artifacts and are excluded from version control.
 

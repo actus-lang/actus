@@ -1,6 +1,5 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::archive_reader::{ExtractLimits, extract_archive};
 use super::cache_location::entry_directory;
@@ -9,6 +8,7 @@ use super::error::{FetchPackageError, FetchPackageErrorKind as Kind};
 use crate::packages::identity::{PackageName, Version};
 use crate::packages::integrity::sha256_checksum;
 use crate::packages::registry::RegistryReader;
+use crate::scratch::ScratchDirectory;
 
 /// The archive of one package version, as the lockfile names it.
 ///
@@ -242,8 +242,10 @@ impl PackageFetcher {
         fs::create_dir_all(parent).map_err(|error| {
             cache_error(format!("cannot create `{}`: {error}", parent.display()))
         })?;
-        let temporary = TemporaryDirectory::next_to(parent);
-        let package = temporary.path.join(PACKAGE_DIRECTORY);
+        let scratch = ScratchDirectory::next_to(parent, ".fetch")
+            .map_err(|error| cache_error(error.to_string()))?;
+        let made = scratch.join("entry");
+        let package = made.join(PACKAGE_DIRECTORY);
         fs::create_dir_all(&package).map_err(|error| cache_error(error.to_string()))?;
         extract_archive(archive, &package, &self.limits).map_err(|problem| {
             FetchPackageError::new(
@@ -253,9 +255,9 @@ impl PackageFetcher {
         })?;
         let content = content_checksum(&package).map_err(cache_error)?;
         EntryMarker { archive: request.checksum.to_owned(), content }
-            .write(&temporary.path)
+            .write(&made)
             .map_err(cache_error)?;
-        match fs::rename(&temporary.path, entry) {
+        match fs::rename(&made, entry) {
             Ok(()) => Ok(entry.join(PACKAGE_DIRECTORY)),
             Err(_) if entry.exists() => verify_entry(request, entry),
             Err(error) => {
@@ -297,25 +299,4 @@ fn verify_entry(request: &ArchiveRequest<'_>, entry: &Path) -> Result<PathBuf, F
         )));
     }
     Ok(package)
-}
-
-/// A directory next to the cache entry that is removed when dropped, whether or
-/// not the entry was published (after a rename nothing is left to remove).
-struct TemporaryDirectory {
-    path: PathBuf,
-}
-
-impl TemporaryDirectory {
-    fn next_to(parent: &Path) -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let name =
-            format!(".fetch-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
-        Self { path: parent.join(name) }
-    }
-}
-
-impl Drop for TemporaryDirectory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
-    }
 }

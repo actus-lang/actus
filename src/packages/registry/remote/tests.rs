@@ -2,11 +2,11 @@
 //! outcome, without any network.
 
 use std::ffi::OsString;
-use std::path::Path;
 
-use super::https::{HttpsTransport, curl_arguments, interpret_outcome};
+use super::https::{HttpsTransport, fetch_arguments, interpret_outcome};
 use super::reader::RegistryReader;
 use super::transport::{FetchError, RegistryTransport};
+use crate::packages::registry::curl::{CurlInput, curl_arguments};
 
 fn strings(arguments: &[OsString]) -> Vec<String> {
     arguments.iter().map(|argument| argument.to_string_lossy().into_owned()).collect()
@@ -14,12 +14,9 @@ fn strings(arguments: &[OsString]) -> Vec<String> {
 
 /// REQ-PKG-0018
 #[test]
-fn curl_is_run_with_https_only_and_the_url_last() {
-    let arguments = strings(&curl_arguments(
-        "https://packages.example.com/index/work/wire",
-        Path::new("/tmp/answer"),
-    ));
-    let joined = arguments.join(" ");
+fn curl_is_run_with_https_only_and_the_url_on_its_input() {
+    let url = "https://packages.example.com/index/work/wire";
+    let joined = strings(&curl_arguments(&fetch_arguments("16777216"))).join(" ");
     for expected in [
         "--proto =https",
         "--proto-redir =https",
@@ -31,23 +28,19 @@ fn curl_is_run_with_https_only_and_the_url_last() {
         "--max-filesize 16777216",
         "--connect-timeout 10",
         "--max-time 60",
-        "--write-out %{http_code}",
-        "--output /tmp/answer",
+        "--write-out \\n%{http_code}",
+        "--config -",
     ] {
         assert!(joined.contains(expected), "missing `{expected}` in `{joined}`");
     }
-    assert_eq!(
-        arguments.last().map(String::as_str),
-        Some("https://packages.example.com/index/work/wire")
-    );
+    assert_eq!(CurlInput::new(url).expect("a request").text(), format!("url = \"{url}\"\n"));
 }
 
 /// REQ-PKG-0018
 #[test]
-fn a_url_with_spaces_or_quotes_stays_one_argument() {
-    let url = "https://x.example.com/a b;c'd\"e$f";
-    let arguments = strings(&curl_arguments(url, Path::new("/tmp/answer")));
-    assert_eq!(arguments.iter().filter(|argument| argument.as_str() == url).count(), 1);
+fn a_url_with_spaces_or_quotes_stays_one_option() {
+    let input = CurlInput::new("https://x.example.com/a b;c'd\"e$f\\g").expect("a request");
+    assert_eq!(input.text(), "url = \"https://x.example.com/a b;c'd\\\"e$f\\\\g\"\n");
 }
 
 /// REQ-PKG-0018

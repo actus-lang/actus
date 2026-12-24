@@ -792,3 +792,26 @@ fn the_compiler_keeps_nothing_in_the_order_of_a_hash() {
         }
     }
 }
+
+/// ADR-0155: one module makes the directories that a command uses for itself, so every one of
+/// them has an owner that removes it. The tests of a module and the runtime, which is a part of
+/// the programs, are not commands.
+///
+/// REQ-CLI-0035
+#[test]
+fn only_the_scratch_module_makes_temporary_paths() {
+    for path in rust_sources(&repository_path("src")) {
+        let relative = source_relative(&path);
+        let is_exempt = relative.contains("src/scratch/")
+            || relative.contains("src/runtime/")
+            || relative.ends_with("tests.rs");
+        if is_exempt {
+            continue;
+        }
+        let source = fs::read_to_string(&path).expect("Rust source should be readable");
+        let product = source.split("#[cfg(test)]").next().unwrap_or_default();
+        for token in ["temp_dir()", "process::id()"] {
+            assert!(!product.contains(token), "{relative} makes a path with `{token}`");
+        }
+    }
+}

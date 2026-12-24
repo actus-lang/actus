@@ -41,7 +41,7 @@ object. An external declaration of the same symbol in two units must have
 one signature; an external that the program itself defines is dropped.
 
 `--emit obj` writes that single object. `--emit exe` links it with the
-runtime. The object manifest (`.symbols`) lists one object.
+runtime. The object manifest (`<artifact>.symbols`) lists one object.
 
 ### The host contract
 

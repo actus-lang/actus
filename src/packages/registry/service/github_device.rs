@@ -103,7 +103,7 @@ fn github_request(url: &str, body: String) -> HttpRequest {
     HttpRequest::new(HttpMethod::Post, url)
         .header("Accept", "application/json")
         .header("Content-Type", "application/x-www-form-urlencoded")
-        .body(body.into_bytes())
+        .body(body)
 }
 
 fn percent_encode(text: &str) -> String {

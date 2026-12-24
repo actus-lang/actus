@@ -86,8 +86,11 @@ registry that has no service, and to look at a publication before sending it.
 
 [REQ-PKG-0080] [P3] The publication is sent with `POST <service>/v1/publications` as JSON,
 over the `curl` transport of REQ-PKG-0018 extended to a request with a body.
-The token is passed to `curl` through a header file or standard input, never
-on the command line, so it does not appear in the process list. The service
+The whole request, the token included, is passed to `curl` through standard
+input and the answer is read from its standard output: neither is on the command
+line, where the process list would show it, or in a file, which a stopped command
+would leave behind (ADR-0155). A header with a control character is refused
+before `curl` starts, because a line feed in it would write a second header. The service
 of a registry is named by an optional field `service` of its `config.json`
 (compilers that do not know it ignore it, REQ-PKG-0015); a registry without it
 cannot be published to directly, and `actus publish` says so and points to

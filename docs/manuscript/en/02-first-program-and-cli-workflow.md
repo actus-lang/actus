@@ -248,7 +248,10 @@ $ echo $?
 The input to `build` is `src/main.act`. `--emit exe` requests a linked
 executable rather than the default object emission. Without `-o`, Actus writes
 the artifact beneath `capsula/<profile>/<target-triple>/`; the exact triple is
-platform-dependent. The compiler prints the successful build message to
+platform-dependent. Beside it lie two files with its whole name, `main.bin.symbols`
+with the symbols it defines and `main.bin.actmeta` with the target and the
+configuration it was built for. The files are put in place when all of them are
+complete, so a build that fails or is stopped leaves the earlier program. The compiler prints the successful build message to
 standard output. The program itself prints nothing, so the terminal is empty
 between the launch and `echo $?`. The shell expands `$?` to the previous
 process's exit status.

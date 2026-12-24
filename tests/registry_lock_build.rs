@@ -338,7 +338,8 @@ fn native_symbols_name_the_owner_and_the_package_and_never_the_local_name() {
     let object = world.root.join("native.obj");
     let build = world.actus(&["build", "--emit", "obj", "-o", object.to_str().expect("path")]);
     assert!(build.status.success(), "{}", stderr(&build));
-    let symbols = fs::read_to_string(object.with_extension("symbols")).expect("symbol manifest");
+    let symbols =
+        fs::read_to_string(object.with_extension("obj.symbols")).expect("symbol manifest");
     assert!(symbols.contains("actus_mod_18_home_2dlabs_2fwire__verb_home_5fframe"), "{symbols}");
     assert!(symbols.contains("actus_mod_11_work_2fwire__verb_work_5fframe"), "{symbols}");
     assert!(!symbols.contains("alias_a") && !symbols.contains("alias_b"), "{symbols}");

@@ -279,8 +279,8 @@ verb main() -> Int {
     }
     assert_eq!(fs::read(&first).expect("first object"), fs::read(&second).expect("second object"));
     assert_eq!(
-        fs::read_to_string(root.join("string-data.first.symbols")).expect("first symbols"),
-        fs::read_to_string(root.join("string-data.second.symbols")).expect("second symbols")
+        fs::read_to_string(root.join("string-data.first.obj.symbols")).expect("first symbols"),
+        fs::read_to_string(root.join("string-data.second.obj.symbols")).expect("second symbols")
     );
     let bytes = fs::read(&first).expect("read string object");
     let object_file = object::File::parse(bytes.as_slice()).expect("parse string object");

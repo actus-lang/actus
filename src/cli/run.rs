@@ -1,11 +1,11 @@
 use crate::cli::terminal_output::errln;
-use std::fs;
-use std::path::PathBuf;
-use std::process::Command;
+use std::path::Path;
+use std::process::{Command, ExitStatus};
 
 use super::build::{EmitKind, build_file_quiet};
 use super::reporting::ExplainHint;
 use crate::configuration::{BackendKind, BuildProfile, CompilerConfiguration};
+use crate::scratch::ScratchDirectory;
 
 struct RunOptions {
     input: Option<String>,
@@ -32,25 +32,41 @@ pub(super) fn run_command(mut arguments: impl Iterator<Item = String>) -> i32 {
     };
     let input = super::input::entry_path(&configuration, options.input.as_deref());
     let input = super::input::source_path(&input);
-    let output = temporary_output(&configuration);
-    // The hint follows a failed build only: the program's own failure has no code.
-    if build_file_quiet(&input, Some(&output), EmitKind::Executable, &configuration, &hint) != 0 {
-        hint.print_if_failed(1);
-        return 1;
-    }
-    let result = Command::new(&output).args(options.program_arguments).status();
-    let _ = fs::remove_file(&output);
-    match result {
-        Ok(status) => {
+    let ended = in_scratch(|program| {
+        if build_file_quiet(&input, Some(program), EmitKind::Executable, &configuration, &hint) != 0
+        {
+            return Ok(None);
+        }
+        let status = Command::new(program).args(&options.program_arguments).status();
+        status.map(Some).map_err(|error| format!("cannot run `{}`: {error}", program.display()))
+    });
+    match ended {
+        Ok(Some(status)) => {
             let code = status.code().unwrap_or(1);
             errln!("process exited with status {code}");
             code
         }
+        // The hint follows a failed build only: the program's own failure has no code.
+        Ok(None) => {
+            hint.print_if_failed(1);
+            1
+        }
         Err(error) => {
-            errln!("error: cannot run `{}`: {error}", output.display());
+            errln!("error: {error}");
             1
         }
     }
+}
+
+/// Gives `action` the path of a program in a directory that is gone when it returns, with the
+/// program and everything that the build wrote beside it.
+///
+/// REQ-CLI-0035
+fn in_scratch(
+    action: impl FnOnce(&Path) -> Result<Option<ExitStatus>, String>,
+) -> Result<Option<ExitStatus>, String> {
+    let scratch = ScratchDirectory::new("actus-run").map_err(|error| error.to_string())?;
+    action(&scratch.join("program"))
 }
 
 /// The configuration of the project with the profile and backend of the
@@ -121,12 +137,4 @@ fn parse_run_options(arguments: &mut impl Iterator<Item = String>) -> Result<Run
         }
     }
     Ok(RunOptions { input, profile, backend, offline, program_arguments })
-}
-
-fn temporary_output(configuration: &CompilerConfiguration) -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "{}-{}",
-        configuration.run_artifact_prefix(),
-        std::process::id()
-    ))
 }

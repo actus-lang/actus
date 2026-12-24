@@ -1,8 +1,8 @@
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::packages::registry::actus_home_from_environment;
+use crate::scratch::{FileAccess, replace_file};
 
 /// The name of the file in the Actus home directory.
 const CREDENTIALS_FILE: &str = "credentials.toml";
@@ -110,8 +110,7 @@ impl CredentialStore {
         }
     }
 
-    /// Writes the table to a new file next to `credentials.toml`, readable by
-    /// the user only, and renames it over the old one.
+    /// Puts a new `credentials.toml`, readable by the user only, in place of the old one.
     fn write(&self, table: &toml::Table) -> Result<(), String> {
         let refuse =
             |error: std::io::Error| format!("cannot write `{}`: {error}", self.path.display());
@@ -119,22 +118,7 @@ impl CredentialStore {
         if let Some(parent) = self.path.parent() {
             fs::create_dir_all(parent).map_err(refuse)?;
         }
-        let temporary = self.path.with_extension(format!("toml.{}.tmp", std::process::id()));
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let result = options
-            .open(&temporary)
-            .and_then(|mut file| file.write_all(text.as_bytes()))
-            .and_then(|()| fs::rename(&temporary, &self.path));
-        if result.is_err() {
-            let _ = fs::remove_file(&temporary);
-        }
-        result.map_err(refuse)
+        replace_file(&self.path, text.as_bytes(), FileAccess::UserOnly).map_err(refuse)
     }
 }
 

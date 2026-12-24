@@ -14,6 +14,7 @@ pub mod packages;
 pub mod parser;
 pub mod project;
 pub mod runtime;
+mod scratch;
 pub mod semantic;
 mod session;
 pub mod target;

@@ -12,7 +12,7 @@ use crate::cli::terminal_output::{OutputStopped, try_outln};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Condvar, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::ast::{MetaAttribute, ReturnAccess, TopLevelDecl, VerbDecl, returns_value};
@@ -22,7 +22,7 @@ use crate::diagnostics::{Diagnostic, DiagnosticCode};
 use super::super::reporting::ExplainHint;
 use super::TestOptions;
 use super::collection::{DiscoveredTest, TestCollection, TestGroup};
-use super::executable::{TestExecutable, build_executable, remove_artifacts};
+use super::executable::{TestExecutable, build_executable};
 use super::failure::TestFailure;
 use super::output::TestOutputStyle;
 use super::process::{TestProcessResult, run_test_process};
@@ -87,7 +87,7 @@ fn execute_tests(
         let _ = sender.send((*flat, Err(defect.clone()), Duration::ZERO));
     }
     let context = Context::new(collection, configuration, schedule);
-    let reported = std::thread::scope(|scope| {
+    std::thread::scope(|scope| {
         let handles = (0..test_threads.min(total))
             .map(|_| {
                 let sender = sender.clone();
@@ -104,14 +104,7 @@ fn execute_tests(
             handle.join().expect("test execution worker panicked");
         }
         reported
-    });
-    if reported.is_err() {
-        // Tests that never ran leave their executables behind otherwise.
-        for executable in context.executables.iter().filter_map(OnceLock::get) {
-            let _ = remove_artifacts(&executable.directory);
-        }
-    }
-    reported
+    })
 }
 
 /// Reports results as they arrive, in canonical test order: a result waits
@@ -260,7 +253,8 @@ struct Context<'a> {
     changed: Condvar,
     /// Set when the report cannot be written; workers take no further job.
     cancelled: AtomicBool,
-    executables: Vec<OnceLock<TestExecutable>>,
+    /// The executable of each unit, from its build until its last test has ended.
+    executables: Vec<Mutex<Option<Arc<TestExecutable>>>>,
     /// Tests of each unit that have not finished yet.
     remaining: Vec<AtomicUsize>,
 }
@@ -282,7 +276,7 @@ impl<'a> Context<'a> {
             }),
             changed: Condvar::new(),
             cancelled: AtomicBool::new(false),
-            executables: (0..units).map(|_| OnceLock::new()).collect(),
+            executables: (0..units).map(|_| Mutex::new(None)).collect(),
             remaining: (0..units).map(|_| AtomicUsize::new(0)).collect(),
             schedule,
         }
@@ -349,7 +343,7 @@ impl<'a> Context<'a> {
         // A panic while building must not leave the other workers waiting for
         // a build that never finishes.
         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            build_executable(group, &tests, build_unit.dispatch, unit, self.configuration)
+            build_executable(group, &tests, build_unit.dispatch, self.configuration)
         }))
         .unwrap_or_else(|_| {
             Err("internal error: building the test executable panicked".to_owned().into())
@@ -359,7 +353,8 @@ impl<'a> Context<'a> {
         match built {
             Ok(executable) => {
                 self.remaining[unit].store(tests.len(), Ordering::SeqCst);
-                let _ = self.executables[unit].set(executable);
+                *self.executables[unit].lock().expect("executable poisoned") =
+                    Some(Arc::new(executable));
                 let mut ordered = build_unit.positions.clone();
                 ordered.sort_by_key(|position| self.schedule.flat[build_unit.group][*position]);
                 queue.runs.extend(ordered.into_iter().map(|position| (unit, position)));
@@ -390,18 +385,26 @@ impl<'a> Context<'a> {
     /// Runs one test of a built executable in its own process, working
     /// directory and timeout. The last test of a unit removes the executable.
     fn run(&self, unit: usize, position: usize) -> TestResult {
-        let executable =
-            self.executables[unit].get().expect("executable built before its tests run");
-        let selection = self.schedule.units[unit].dispatch.then_some(position);
-        let process = executable.working_directory(position).map_err(TestFailure::from).and_then(
-            |directory| {
-                let result = run_test_process(&executable.executable, &directory, selection)
-                    .map_err(TestFailure::from);
-                combine(result, remove_artifacts(&directory))
-            },
-        );
+        let executable = self.executables[unit].lock().expect("executable poisoned").clone();
+        let process = executable
+            .ok_or_else(|| "the test executable was removed before its test".to_owned().into())
+            .and_then(|executable| self.run_in(&executable, unit, position));
         let finished = self.remaining[unit].fetch_sub(1, Ordering::SeqCst) == 1;
-        combine(process, if finished { remove_artifacts(&executable.directory) } else { Ok(()) })
+        combine(process, if finished { self.remove_executable(unit) } else { Ok(()) })
+    }
+
+    fn run_in(&self, executable: &TestExecutable, unit: usize, position: usize) -> TestResult {
+        let selection = self.schedule.units[unit].dispatch.then_some(position);
+        let directory = executable.working_directory(position).map_err(TestFailure::from)?;
+        let result = run_test_process(&executable.executable, &directory, selection)
+            .map_err(TestFailure::from);
+        combine(result, executable.remove_working_directory(&directory))
+    }
+
+    /// Removes the executable of a unit whose tests have all ended, so nobody else holds it.
+    fn remove_executable(&self, unit: usize) -> Result<(), String> {
+        let executable = self.executables[unit].lock().expect("executable poisoned").take();
+        executable.and_then(Arc::into_inner).map_or(Ok(()), TestExecutable::remove)
     }
 }
 

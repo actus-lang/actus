@@ -1,7 +1,6 @@
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::process::Command;
 
 use serde_json::{Value, json};
 
@@ -11,6 +10,7 @@ use super::protocol::{LspDiagnostic, ResponseMetadata};
 use super::uri::file_uri_to_path;
 use crate::configuration::CompilerConfiguration;
 use crate::configuration::LoadPolicy;
+use crate::scratch::{ScratchDirectory, output_unless};
 use crate::target::TargetSpec;
 
 pub(in crate::lsp) fn run(
@@ -104,6 +104,10 @@ fn target_status(path: &Path, target: &TargetSpec, policy: &LoadPolicy) -> Resul
     Ok(())
 }
 
+/// Builds the program at `path` into a directory of the server and starts it from there, so a
+/// canceled run ends the program itself.
+///
+/// REQ-CLI-0035
 fn execute(
     path: std::path::PathBuf,
     uri: &str,
@@ -111,44 +115,60 @@ fn execute(
     cancellation: Option<&CancellationToken>,
     metadata: &mut ResponseMetadata,
 ) -> Value {
-    let executable = match std::env::current_exe() {
-        Ok(executable) => executable,
-        Err(error) => return failed(metadata, format!("cannot locate actus executable: {error}")),
-    };
-    let mut child = match Command::new(executable)
-        .arg("run")
-        .arg(&path)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-    {
-        Ok(child) => child,
-        Err(error) => return failed(metadata, format!("cannot start workflow: {error}")),
-    };
-    loop {
-        if cancellation.is_some_and(CancellationToken::is_canceled) {
-            let _ = child.kill();
-            let _ = child.wait();
+    let is_canceled = || cancellation.is_some_and(CancellationToken::is_canceled);
+    match build_and_start(&path, is_canceled) {
+        Ok(Some(ended)) => {
+            let state = if ended.exit_code == Some(0) { "completed" } else { "failed" };
+            json!({"status":state,"uri":uri,"version":version,"stdout":ended.stdout,"stderr":ended.stderr,"exitCode":ended.exit_code,"diagnostics":[]})
+        }
+        Ok(None) => {
             metadata.result_state = "partial";
-            return result("canceled", "", "workflow canceled", None, Vec::new());
+            result("canceled", "", "workflow canceled", None, Vec::new())
         }
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let output = match child.wait_with_output() {
-                    Ok(output) => output,
-                    Err(error) => {
-                        return failed(metadata, format!("workflow output failed: {error}"));
-                    }
-                };
-                let code = status.code();
-                let state = if status.success() { "completed" } else { "failed" };
-                return json!({"status":state,"uri":uri,"version":version,"stdout":String::from_utf8_lossy(&output.stdout),"stderr":String::from_utf8_lossy(&output.stderr),"exitCode":code,"diagnostics":[]});
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-            Err(error) => return failed(metadata, format!("workflow status failed: {error}")),
-        }
+        Err(message) => failed(metadata, message),
     }
+}
+
+/// How a run ended: the program, or the build when that failed.
+struct EndedRun {
+    exit_code: Option<i32>,
+    stdout: String,
+    stderr: String,
+}
+
+/// `None` when the run was canceled.
+fn build_and_start(
+    path: &Path,
+    is_canceled: impl Fn() -> bool,
+) -> Result<Option<EndedRun>, String> {
+    let scratch = ScratchDirectory::new("actus-run").map_err(|error| error.to_string())?;
+    let program = scratch.join("program");
+    let compiler = std::env::current_exe()
+        .map_err(|error| format!("cannot locate actus executable: {error}"))?;
+    let mut build = Command::new(compiler);
+    build.args(["build", "--emit", "exe", "-o"]).arg(&program).arg(path);
+    let built = output_unless(&mut build, &is_canceled)
+        .map_err(|error| format!("cannot start workflow: {error}"))?;
+    let Some(built) = built else { return Ok(None) };
+    if !built.status.success() {
+        return Ok(Some(EndedRun {
+            exit_code: built.status.code(),
+            stdout: String::new(),
+            stderr: text(&built.stderr),
+        }));
+    }
+    let ended = output_unless(&mut Command::new(&program), &is_canceled)
+        .map_err(|error| format!("cannot start workflow: {error}"))?;
+    Ok(ended.map(|ended| {
+        let exit_code = ended.status.code().unwrap_or(1);
+        // The last line is the one that `actus run` writes.
+        let stderr = format!("{}process exited with status {exit_code}\n", text(&ended.stderr));
+        EndedRun { exit_code: Some(exit_code), stdout: text(&ended.stdout), stderr }
+    }))
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
 }
 
 fn failed(metadata: &mut ResponseMetadata, message: String) -> Value {

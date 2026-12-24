@@ -10,6 +10,7 @@ use crate::configuration::manifest::set_vendor_directory;
 use crate::packages::identity::{PackageName, Version};
 use crate::packages::integrity::sha256_checksum;
 use crate::packages::registry::{ArchiveRequest, PackageFetcher, RegistryContext, RegistryReader};
+use crate::scratch::{FileAccess, directory_of, replace_file};
 
 /// What `actus vendor` did.
 ///
@@ -83,14 +84,10 @@ pub fn vendor_archives(
     Ok(VendorReport { directory: vendor, copied, kept })
 }
 
-/// Writes `bytes` to `target` through a temporary file next to it.
 fn write_archive(target: &Path, bytes: &[u8]) -> Result<(), String> {
-    let parent = target.parent().ok_or_else(|| "no directory for the archive".to_owned())?;
+    let parent = directory_of(target);
     fs::create_dir_all(parent)
         .map_err(|error| format!("cannot create `{}`: {error}", parent.display()))?;
-    let temporary = parent.join(format!(".vendor-{}.tmp", std::process::id()));
-    fs::write(&temporary, bytes).and_then(|()| fs::rename(&temporary, target)).map_err(|error| {
-        let _ = fs::remove_file(&temporary);
-        format!("cannot write `{}`: {error}", target.display())
-    })
+    replace_file(target, bytes, FileAccess::New)
+        .map_err(|error| format!("cannot write `{}`: {error}", target.display()))
 }

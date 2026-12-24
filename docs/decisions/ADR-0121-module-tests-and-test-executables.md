@@ -143,7 +143,8 @@ selected test of the directory fails with a line that points to it; other
 directories are not affected. The executable is shared read-only. Each test runs
 in its own temporary working directory, which is empty when the test starts
 and is removed after the test. The executable is removed when the last test of its directory has
-finished. `ACTUS_TEST_KEEP_ARTIFACTS=1` keeps all of it and
+finished, and with all of it when the run is stopped (REQ-CLI-0035 in
+ADR-0155), which also ends a test that is running. `ACTUS_TEST_KEEP_ARTIFACTS=1` keeps all of it and
 `ACTUS_TEST_TIMEOUT_SECONDS` still sets the timeout of each process.
 
 ### Names and filters

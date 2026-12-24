@@ -4,14 +4,13 @@ use std::time::Duration;
 
 use super::credentials::{CredentialStore, StoredSession, has_expired};
 use super::github_device::{DeviceCode, wait_for_github_token};
-use super::http::{
-    HttpMethod, HttpRequest, HttpResponse, RequestFiles, ServiceHttp, curl_arguments,
-};
+use super::http::{HttpMethod, HttpRequest, HttpResponse, ServiceHttp, curl_input};
 use super::publication::{
     Accepted, Outcome, STATUS_INTERVAL, STATUS_LIMIT, submit_publication, wait_for_outcome,
 };
 use super::session::{create_session, revoke_session};
 use super::yank::{YANK_REASON_LIMIT, submit_yank};
+use crate::packages::registry::curl::curl_arguments;
 
 type Seen = (HttpMethod, String, Vec<(String, String)>, Option<String>);
 
@@ -33,7 +32,7 @@ impl ServiceHttp for Fake {
             request.method,
             request.url.clone(),
             request.headers.clone(),
-            request.body.as_ref().map(|body| String::from_utf8_lossy(body).into_owned()),
+            request.body.clone(),
         ));
         self.answers.borrow_mut().pop_front().unwrap_or_else(|| Err("no answer left".to_owned()))
     }
@@ -62,39 +61,32 @@ fn scratch(name: &str) -> std::path::PathBuf {
 
 /// REQ-PKG-0080
 #[test]
-fn a_secret_goes_to_curl_in_private_files_and_never_on_the_command_line() {
+fn a_secret_goes_to_curl_on_its_input_and_never_on_the_command_line() {
     let request = HttpRequest::new(HttpMethod::Post, "https://service.test/v1/sessions")
         .header("Authorization", "Bearer actus_SECRET")
-        .body(b"{\"github_token\":\"gho_SECRET\"}".to_vec());
-    let files = RequestFiles::create(&request).expect("files");
-    let arguments: Vec<String> = curl_arguments(&request, &files)
-        .iter()
-        .map(|argument| argument.to_string_lossy().into_owned())
-        .collect();
+        .body("{\"github_token\":\"gho_SECRET\"}".to_owned());
+    let arguments = curl_arguments(&[]);
+    let shown = |argument: &std::ffi::OsString| argument.to_string_lossy().into_owned();
+    let arguments: Vec<String> = arguments.iter().map(shown).collect();
     assert!(arguments.iter().all(|argument| !argument.contains("SECRET")), "{arguments:?}");
-    let header_file =
-        arguments.iter().find_map(|argument| argument.strip_prefix('@')).expect("@headers");
-    assert_eq!(
-        std::fs::read_to_string(header_file).expect("headers"),
-        "Authorization: Bearer actus_SECRET\n"
-    );
-    let body_position =
-        arguments.iter().position(|argument| argument == "--data-binary").expect("body");
-    let body_file = arguments[body_position + 1].strip_prefix('@').expect("@body");
-    assert!(std::fs::read_to_string(body_file).expect("body").contains("gho_SECRET"));
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        for path in [header_file, body_file] {
-            let mode = std::fs::metadata(path).expect("metadata").permissions().mode() & 0o777;
-            assert_eq!(mode, 0o600, "{path}");
-        }
-    }
     assert!(arguments.windows(2).any(|pair| pair == ["--proto", "=https"]));
-    drop(files);
-    assert!(
-        !std::path::Path::new(header_file).exists() && !std::path::Path::new(body_file).exists()
+    assert!(arguments.iter().all(|argument| argument != "--location"), "no redirect is followed");
+    assert_eq!(
+        curl_input(&request).expect("input").text(),
+        "url = \"https://service.test/v1/sessions\"\n\
+         request = \"POST\"\n\
+         header = \"Authorization: Bearer actus_SECRET\"\n\
+         data-raw = \"{\\\"github_token\\\":\\\"gho_SECRET\\\"}\"\n"
     );
+}
+
+/// REQ-PKG-0080
+#[test]
+fn a_header_with_a_line_feed_is_refused_before_curl_runs() {
+    let request = HttpRequest::new(HttpMethod::Get, "https://service.test/v1/sessions")
+        .header("Authorization", "Bearer a\nX-Other: b");
+    let refused = curl_input(&request).err().expect("a second header");
+    assert_eq!(refused, "the value of the header `Authorization` holds a control character");
 }
 
 /// REQ-PKG-0081

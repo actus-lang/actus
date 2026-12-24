@@ -85,11 +85,10 @@ fn write_locked(
     stream.flush()
 }
 
-/// Ends the process for a stopped write; for commands that own nothing to
-/// clean up.
+/// Ends the process for a stopped write, with what the command made for itself.
 pub(super) fn exit_if_stopped(result: Result<(), OutputStopped>) {
     if let Err(OutputStopped(status)) = result {
-        std::process::exit(status);
+        crate::scratch::leave(status);
     }
 }
 

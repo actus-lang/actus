@@ -1,6 +1,7 @@
 mod cache;
 mod catalog;
 mod context;
+mod curl;
 mod default_registry;
 mod fetch;
 mod index;

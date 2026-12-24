@@ -26,10 +26,9 @@ impl ProcessGates {
 
 impl GateRunner for ProcessGates {
     fn run(&self, project: &Path, arguments: &[String]) -> Result<(), String> {
-        let output = Command::new(&self.compiler)
-            .args(arguments)
-            .current_dir(project)
-            .output()
+        let mut command = Command::new(&self.compiler);
+        command.args(arguments).current_dir(project);
+        let output = crate::scratch::output(&mut command)
             .map_err(|error| format!("cannot run `{}`: {error}", self.compiler.display()))?;
         if output.status.success() {
             return Ok(());

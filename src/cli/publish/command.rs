@@ -1,10 +1,10 @@
 use crate::cli::terminal_output::{errln, outln};
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::configuration::{CompilerConfiguration, package_identity};
 use crate::packages::archive::create_package_archive;
 use crate::packages::registry::{LocalRegistry, PackageCache, PackageRecord, TrustPolicy};
+use crate::scratch::ScratchDirectory;
 
 struct PublishOptions {
     input: PathBuf,
@@ -77,11 +77,9 @@ fn publish_project(
     options: &PublishOptions,
 ) -> Result<PublishReport, String> {
     let identity = package_identity(manifest).map_err(|error| error.to_string())?;
-    let output = temporary_archive(&identity.name);
-    let result =
-        publish_archive(&output, &identity.name, &identity.version, configuration, options);
-    remove_temporary_archive(&output);
-    result
+    let scratch = ScratchDirectory::new("actus-publish").map_err(|error| error.to_string())?;
+    let output = scratch.join("package.actus");
+    publish_archive(&output, &identity.name, &identity.version, configuration, options)
 }
 
 fn publish_archive(
@@ -204,12 +202,4 @@ fn manifest_path(input: &Path) -> PathBuf {
         crate::configuration::manifest_path_in_directory(parent)
             .unwrap_or_else(|| parent.join("Actus.toml"))
     }
-}
-
-fn temporary_archive(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("actus-publish-{name}-{}.actus", std::process::id()))
-}
-
-fn remove_temporary_archive(path: &Path) {
-    let _ = fs::remove_file(path);
 }

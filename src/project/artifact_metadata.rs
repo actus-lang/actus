@@ -110,8 +110,25 @@ fn source_limit_name(mode: crate::configuration::SourceLimitMode) -> &'static st
     }
 }
 
+/// The file that a build writes beside `artifact`: the whole file name of the artifact and
+/// `extension`, so two artifacts never share one.
+///
+/// REQ-CLI-0037
+fn sidecar_path(artifact: &Path, extension: &str) -> PathBuf {
+    let mut name = artifact.file_name().unwrap_or_default().to_owned();
+    name.push(".");
+    name.push(extension);
+    artifact.with_file_name(name)
+}
+
+/// The metadata of `artifact`: the target and the configuration that it was built for.
 pub fn metadata_path(artifact: &Path) -> PathBuf {
-    artifact.with_extension("actmeta")
+    sidecar_path(artifact, "actmeta")
+}
+
+/// The list of the symbols that `artifact` defines.
+pub fn symbols_path(artifact: &Path) -> PathBuf {
+    sidecar_path(artifact, "symbols")
 }
 
 pub fn write_metadata(
@@ -152,20 +169,10 @@ fn invalidate_stale_artifact_at(
     if compatible {
         return Ok(());
     }
-    for path in generated_paths(artifact) {
-        remove_if_present(&path)?;
+    for path in [artifact, &symbols_path(artifact), &metadata_path(artifact)] {
+        remove_if_present(path)?;
     }
     Ok(())
-}
-
-fn generated_paths(artifact: &Path) -> [PathBuf; 5] {
-    [
-        artifact.to_owned(),
-        artifact.with_extension("obj"),
-        artifact.with_extension("bin"),
-        artifact.with_extension("symbols"),
-        metadata_path(artifact),
-    ]
 }
 
 fn remove_if_present(path: &Path) -> Result<(), BuildGraphError> {

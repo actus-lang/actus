@@ -32,7 +32,3 @@ pub(super) fn write(path: &Path, object: &EmittedObject) -> Result<(), String> {
         .map_err(|error| format!("cannot encode `{}`: {error}", path.display()))?;
     fs::write(path, source).map_err(|error| format!("cannot write `{}`: {error}", path.display()))
 }
-
-pub(super) fn path_for(artifact: &Path) -> std::path::PathBuf {
-    artifact.with_extension("symbols")
-}

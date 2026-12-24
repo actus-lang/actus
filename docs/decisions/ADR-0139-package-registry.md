@@ -95,9 +95,11 @@ and trivial to mirror or copy for a build without network.
   comes from the `sha256` of the index line and of the lockfile, not from the
   transport. This transport is the only code of the compiler that reads a
   registry over the network. It runs without a shell, with the arguments
-  `--proto =https --proto-redir =https --tlsv1.2 --fail --silent --show-error
-  --location --max-filesize <cap> --connect-timeout <s> --max-time <s>
-  --write-out %{http_code} --output <temporary file> <url>`, and it never runs
+  `--proto =https --tlsv1.2 --silent --show-error --connect-timeout <s>
+  --max-time <s> --proto-redir =https --fail --location --max-filesize <cap>
+  --write-out "\n%{http_code}" --config -`, reads the URL from standard input and
+  writes the answer to standard output, with the HTTP status on a line of its own
+  after it. It never runs
   for a URL that does not start with `https://`. Exit status 22 with HTTP
   status 404 or 410 is a missing file; every other failure is reported with
   what `curl` wrote on standard error. When `curl` cannot be started, the error

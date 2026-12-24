@@ -765,9 +765,9 @@ Without a stored sign-in for the registry the command prints `not signed in to
 <registry>` and exits with status 1, so a script can test it. It reads
 `credentials.toml` alone and never prints the token.
 
-`curl` sends these requests, as it does for reading a registry. Tokens are
-handed to `curl` in files that only you can read and that are removed
-afterwards, so they never appear on a command line or in the process list.
+`curl` sends these requests, as it does for reading a registry. A request and
+its token are handed to `curl` on its standard input, so a token is never on a
+command line, in the process list or in a file.
 
 ### Publishing with one command
 

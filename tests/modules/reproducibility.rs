@@ -61,10 +61,10 @@ fn repeated_builds_have_identical_objects_and_symbol_manifests() {
 
     assert_eq!(fs::read(&first).unwrap(), fs::read(&second).unwrap());
     assert_eq!(
-        fs::read_to_string(root.join("first.symbols")).unwrap(),
-        fs::read_to_string(root.join("second.symbols")).unwrap()
+        fs::read_to_string(root.join("first.obj.symbols")).unwrap(),
+        fs::read_to_string(root.join("second.obj.symbols")).unwrap()
     );
-    let manifest = fs::read_to_string(root.join("first.symbols")).unwrap();
+    let manifest = fs::read_to_string(root.join("first.obj.symbols")).unwrap();
     assert!(manifest.contains("actus_mod_15_reproducibility_5_alpha__verb_aye"));
     assert!(manifest.contains("actus_mod_15_reproducibility_4_zeta__verb_zed"));
     assert_eq!(manifest.matches("[[objects]]").count(), 1, "manifest: {manifest}");

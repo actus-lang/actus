@@ -212,10 +212,9 @@ fn initialize_vcs(path: &Path, requested: bool) -> Result<(), String> {
     if !requested || has_git_ancestor(path) {
         return Ok(());
     }
-    let status = Command::new("git")
-        .args(["-c", "init.defaultBranch=main", "init"])
-        .arg(path)
-        .status()
+    let mut command = Command::new("git");
+    command.args(["-c", "init.defaultBranch=main", "init"]).arg(path);
+    let status = crate::scratch::status(&mut command)
         .map_err(|error| format!("cannot initialize git: {error}"))?;
     if status.success() { Ok(()) } else { Err("git init failed".to_owned()) }
 }

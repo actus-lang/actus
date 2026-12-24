@@ -3,7 +3,7 @@
 //! writes a script named `curl` into a directory that it puts first on `PATH`
 //! of the child process, as `registry_publish_service.rs` does. The script
 //! answers by method and URL from files of the test and logs every call, with
-//! the contents of the header and body files that `curl` was given, so a test
+//! the request that `curl` was given on its standard input, so a test
 //! can see that no token is on the command line.
 #![cfg(unix)]
 
@@ -23,40 +23,36 @@ const REGISTRY: &str = "https://registry.test";
 const SERVICE: &str = "https://service.test";
 const TARGET: &str = "work/wire@1.0.0";
 
-/// The script that stands for `curl`. It reads the arguments the compiler gives
-/// `curl`, logs them with the files they name, and answers from
-/// `$FAKE_DIR/<METHOD>_<url with every non-alphanumeric byte as _>`: the first
-/// line is the HTTP status and the rest the body. `<key>.<n>` answers the n-th
-/// call of that key. A key without a file is a 404. With `--fail` an error
-/// status ends with exit status 22 as `curl` does.
+/// The script that stands for `curl`. It logs the arguments and the request that the compiler
+/// writes to its standard input (`name = "value"` on a line), and answers from
+/// `$FAKE_DIR/<METHOD>_<url with every non-alphanumeric byte as _>`: the first line is the HTTP
+/// status and the rest the body, and the status goes to a line of its own after the answer.
+/// `<key>.<n>` answers the n-th call of that key. A key without a file is a 404. With `--fail`
+/// an error status ends with exit status 22 as `curl` does.
 const FAKE_CURL: &str = r#"#!/bin/sh
-method=GET; headers=""; data=""; output=""; fail=0; url=""
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --request) method="$2"; shift ;;
-    --header) headers="${2#@}"; shift ;;
-    --data-binary) data="${2#@}"; shift ;;
-    --output) output="$2"; shift ;;
-    --fail) fail=1 ;;
-    --proto|--proto-redir|--connect-timeout|--max-time|--max-filesize|--write-out) shift ;;
-  esac
-  url="$1"; shift
-done
-case "$method" in GET|POST|DELETE) ;; *) method=GET ;; esac
+fail=0
+echo "$*" >> "$FAKE_ARGUMENTS"
+for argument in "$@"; do [ "$argument" = --fail ] && fail=1; done
+input=$(cat)
+option() {
+  printf '%s\n' "$input" | sed -n "s/^$1 = \"\(.*\)\"\$/\1/p" | sed 's/\\\(.\)/\1/g'
+}
+method=$(option request); method=${method:-GET}
+url=$(option url)
 key="${method}_$(printf %s "$url" | tr -c 'A-Za-z0-9' '_')"
 {
   echo "CALL $method $url"
-  [ -n "$headers" ] && sed 's/^/HEADER /' "$headers"
-  [ -n "$data" ] && { printf 'BODY '; cat "$data"; echo; }
+  option header | sed 's/^/HEADER /'
+  data=$(option data-raw); [ -n "$data" ] && printf 'BODY %s\n' "$data"
 } >> "$FAKE_LOG"
 echo "$method $url" >> "$FAKE_ARGUMENTS"
 count=$(cat "$FAKE_DIR/count_$key" 2>/dev/null || echo 0)
 count=$((count + 1)); echo "$count" > "$FAKE_DIR/count_$key"
 answer="$FAKE_DIR/$key.$count"; [ -f "$answer" ] || answer="$FAKE_DIR/$key"
-if [ ! -f "$answer" ]; then printf 404; exit 22; fi
+if [ ! -f "$answer" ]; then printf '\n404'; exit 22; fi
 status=$(head -n 1 "$answer")
-tail -n +2 "$answer" > "$output"
-printf '%s' "$status"
+tail -n +2 "$answer"
+printf '\n%s' "$status"
 if [ "$fail" = 1 ] && [ "$status" -ge 400 ]; then exit 22; fi
 exit 0
 "#;

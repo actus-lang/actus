@@ -80,7 +80,7 @@ pub(super) fn post_for_acceptance(
     let request = HttpRequest::new(HttpMethod::Post, url)
         .header("Authorization", &format!("Bearer {token}"))
         .header("Content-Type", "application/json")
-        .body(body.into_bytes());
+        .body(body);
     let response =
         http.send(&request).map_err(|error| format!("cannot reach the service: {error}"))?;
     if response.status != 202 && response.status != 200 && response.status != 201 {

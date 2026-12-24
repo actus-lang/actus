@@ -53,7 +53,7 @@ pub fn create_session(
     let body = serde_json::json!({ "github_token": github_token }).to_string();
     let request = HttpRequest::new(HttpMethod::Post, &format!("{service}/v1/sessions"))
         .header("Content-Type", "application/json")
-        .body(body.into_bytes());
+        .body(body);
     let answer: SessionAnswer = parse_answer(&send(http, request)?)?;
     Ok(StoredSession {
         token: answer.token,
