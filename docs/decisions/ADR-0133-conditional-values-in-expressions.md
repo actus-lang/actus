@@ -279,7 +279,12 @@ conditional first, the same expression moved `p` and was rejected with
 belongs to the arms of the conditional: `(case k { 1 => p, _ => q(), }).count` is
 `case k { 1 => p.count, _ => q().count, }`, for an `if`, for a nested
 conditional and for an arm that is a block, whose last expression is read
-before the owners of the block end. Each arm then follows the rules of a read
+before the owners of the block end. The value of a block arm of a `case` is read
+alike whether it is written with a `;` or without (REQ-TYPE-0060 in ADR-0148),
+and so is the value of an `if` that ends the block (REQ-OWN-0111 in ADR-0153), so
+`(case k { 1 => { p; }, _ => { q(); }, }).count` is the same read. Until
+2026-12-24 the form with a `;` was no read of the arm: the read had the type of
+the whole value, or took the owner out of the arm. Each arm then follows the rules of a read
 of what the arm names or makes: the read of a scalar only observes an owner, a
 field that is taken moves out of its owner, and a value that the arm makes is a
 temporary of the arm (REQ-CLEAN-0040, REQ-CLEAN-0090).

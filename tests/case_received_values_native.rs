@@ -150,6 +150,37 @@ fn an_integer_literal_is_lowered_with_the_type_of_the_place_that_receives_it() {
     );
 }
 
+/// A literal beside the number of a const generic parameter, which is a `Usize` in the instance,
+/// and literals of an `i64` place that no `Int` holds, one of them under two signs.
+const BESIDE: &str = r#"
+verb counted[N: Usize](erg k: Int) -> Usize {
+    erg one: Usize = case k { 0 => N, _ => 2, };
+    erg block: Usize = case k { 0 => { N; }, _ => { 3; }, };
+    erg chosen: Usize = if k == 0 { N } else { 4 };
+    erg last: Usize = case k { 0 => { if k == 0 { N; } else { 5; } }, _ => 6, };
+    return one * 1000 + block * 100 + chosen * 10 + last;
+}
+verb signed(erg k: Int) {
+    erg far: i64 = case k { 0 => 3000000000, _ => 1, };
+    erg twice: i64 = case k { 0 => -(-4294967301), _ => -1, };
+    println(int: far);
+    println(int: twice);
+}
+verb main() -> Int {
+    println(int: counted[7](k: 0));
+    println(int: counted[7](k: 1));
+    signed(k: 0);
+    signed(k: 1);
+    return 0;
+}
+"#;
+
+/// REQ-CG-0061, REQ-CG-0059
+#[test]
+fn a_literal_beside_a_const_generic_number_has_the_type_of_the_place() {
+    assert_prints("literals-beside", BESIDE, "7777 2346 3000000000 4294967301 1 -1");
+}
+
 /// The operator `~` over a literal: over an `Int` in an `Int` place, and over a `u8` where the
 /// literal says so.
 const INVERTED: &str = r#"

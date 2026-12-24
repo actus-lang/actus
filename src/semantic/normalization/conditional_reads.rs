@@ -190,15 +190,16 @@ fn branch_value(branch: Option<&mut IfBranch>, rewrite: &mut dyn FnMut(&mut Expr
     }
 }
 
-/// Applies `rewrite` to the value of `block`: its last expression, written
-/// without `;`, or the value of an `if` in its place.
+/// Applies `rewrite` to the value of `block`: its last expression, written with a `;` or without,
+/// or the value of the `if` statement that ends it. A `;` stays where it is, so an arm that it
+/// leaves without a value, as it does in an `if`, has none after the rewrite either.
+/// REQ-CG-0036
 fn block_value(block: &mut Block, rewrite: &mut dyn FnMut(&mut Expr)) {
     match block.statements.last_mut() {
-        Some(Stmt::Expression { expression, span, .. })
-            if span.end == expression_span(expression).end =>
-        {
+        Some(Stmt::Expression { expression, span, .. }) => {
+            let terminator = span.end - expression_span(expression).end;
             rewrite(expression);
-            *span = SourceSpan::new(span.start, expression_span(expression).end);
+            *span = SourceSpan::new(span.start, expression_span(expression).end + terminator);
         }
         Some(Stmt::If { then_branch, else_branch, .. }) => {
             block_value(then_branch, rewrite);
