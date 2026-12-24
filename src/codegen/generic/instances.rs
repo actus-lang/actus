@@ -65,12 +65,12 @@ fn instance_of(
 pub(super) type CallBindings = BTreeMap<(String, usize, usize), String>;
 
 /// The calls of the body of one verb: of the instance named `caller`, or of a verb that has no
-/// type parameters.
-/// REQ-CG-0035
+/// type parameters. The types of a call are recorded at the call too and are no call.
+/// REQ-CG-0035, REQ-MOD-0031
 pub(super) fn call_bindings(instances: &[GenericInstance], caller: Option<&str>) -> CallBindings {
     instances
         .iter()
-        .filter(|instance| instance.caller.as_deref() == caller)
+        .filter(|instance| instance.caller.as_deref() == caller && !instance.is_of_a_type())
         .map(|instance| {
             let span = instance.call_span;
             let call = (instance.name.clone(), span.start, span.end);

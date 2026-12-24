@@ -85,12 +85,12 @@ impl Analyzer {
     /// Records what every call of a generic verb gives for its type parameters.
     pub(in crate::semantic) fn record_zeroed_arguments(&mut self) {
         let arguments =
-            self.generic_instances.instances().flat_map(|call| self.type_arguments_of(call));
+            self.generic_instances.instances().filter(|instance| !instance.is_of_a_type());
+        let arguments = arguments.flat_map(|call| self.type_arguments_of(call));
         self.model.zeroed_parameters.arguments = arguments.collect();
     }
 
     fn type_arguments_of(&self, call: &GenericInstance) -> Vec<TypeArgument> {
-        // An instance of a generic type calls no verb.
         let Some(signature) = self.signatures.get(&call.name) else { return Vec::new() };
         let outer = call.caller.as_deref().map_or(&[][..], |caller| {
             let caller = self.signatures.get(caller);

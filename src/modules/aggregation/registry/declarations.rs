@@ -5,10 +5,35 @@ use crate::ast::{DeclarationId, DeclarationIdentity, DeclarationPath, Program, T
 
 use super::super::plan::ModuleCompilationPlan;
 use super::super::unit::ModuleUnit;
-use super::super::validation::{declarations_are_identical_without_spans, export_identity};
+use super::super::validation::export_identity;
 
-type ResolutionCache = Arc<RwLock<BTreeMap<(String, String), Option<DeclarationId>>>>;
-type IdentityComparisonCache = Arc<RwLock<BTreeMap<(String, String), bool>>>;
+type ResolutionCache = Arc<RwLock<BTreeMap<(Named, String, String), Option<DeclarationId>>>>;
+type IdentityComparisonCache = Arc<RwLock<BTreeMap<(Named, String, String), bool>>>;
+
+/// What a declaration is named as. The place of a name says which of the three it is looked up
+/// among, so a verb or a constant may have the name of a type.
+/// REQ-MOD-0031
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(in crate::modules::aggregation::registry) enum Named {
+    /// A struct, an enum, a pack or a role.
+    Type,
+    /// A verb, or what the compiler makes verbs of.
+    Verb,
+    Constant,
+}
+
+impl Named {
+    fn of(declaration: &TopLevelDecl) -> Self {
+        match declaration {
+            TopLevelDecl::Struct(_)
+            | TopLevelDecl::Enum(_)
+            | TopLevelDecl::Pack(_)
+            | TopLevelDecl::Role(_) => Self::Type,
+            TopLevelDecl::Constant(_) => Self::Constant,
+            _ => Self::Verb,
+        }
+    }
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct RegisteredDeclaration {
@@ -30,8 +55,9 @@ impl RegisteredDeclaration {
 
 #[derive(Clone, Debug, Default)]
 pub struct DeclarationRegistry {
+    /// The declarations by what they are named as and their identity key.
     pub(in crate::modules::aggregation::registry) declarations:
-        BTreeMap<String, RegisteredDeclaration>,
+        BTreeMap<(Named, String), RegisteredDeclaration>,
     pub(in crate::modules::aggregation::registry) imports:
         BTreeMap<String, Vec<crate::ast::ImportDecl>>,
     pub(in crate::modules::aggregation::registry) index:
@@ -124,196 +150,6 @@ impl DeclarationRegistry {
                 }
             }
         }
-    }
-
-    pub(crate) fn resolve(&self, module_path: &str, spelling: &str) -> Option<DeclarationIdentity> {
-        self.resolve_id(module_path, spelling).map(|id| id.identity().clone())
-    }
-
-    /// Cached `(module, spelling)` resolution to an interned identity.
-    pub(crate) fn resolve_id(&self, module_path: &str, spelling: &str) -> Option<DeclarationId> {
-        let cache_key = (module_path.to_owned(), spelling.to_owned());
-        if let Some(cached) =
-            self.resolution_cache.read().expect("resolution cache poisoned").get(&cache_key)
-        {
-            return *cached;
-        }
-        let resolved = self.resolve_uncached(module_path, spelling).map(DeclarationId::intern);
-        self.resolution_cache
-            .write()
-            .expect("resolution cache poisoned")
-            .insert(cache_key, resolved);
-        resolved
-    }
-
-    /// What `spelling` names in `module_path`: the declaration that the module declares, imports
-    /// or holds a copy of. REQ-CG-0049: a name that no declaration takes is builtin when the one
-    /// list of the builtin names has it, so a type that the compiler makes by that name is the
-    /// type a program names by writing it; every other name is unknown.
-    fn resolve_uncached(&self, module_path: &str, spelling: &str) -> Option<DeclarationIdentity> {
-        let (prefix, short_name) =
-            spelling.rsplit_once("::").map_or((None, spelling), |(p, n)| (Some(p), n));
-        let imported_module = self.imported_module(module_path, prefix);
-        let mut qualified = Vec::new();
-        if let Some(owner) = imported_module.or(prefix) {
-            self.append_indexed_candidates(owner, short_name, &mut qualified);
-        } else {
-            self.append_indexed_candidates(module_path, short_name, &mut qualified);
-            if let Some(imports) = self.imports.get(module_path) {
-                for import in imports.iter().filter(|import| {
-                    (import.is_open || import.selected.iter().any(|name| name == short_name))
-                        && self.offers(&import.path, short_name)
-                }) {
-                    self.append_indexed_candidates(&import.path, short_name, &mut qualified);
-                }
-            }
-        }
-        if qualified.is_empty()
-            && prefix.is_none()
-            && !crate::ast::language_declares_type(short_name)
-            && let Some(provider) =
-                self.copies.get(&(module_path.to_owned(), short_name.to_owned()))
-        {
-            return Some(provider.clone());
-        }
-        match qualified.as_slice() {
-            [single] => Some(single.clone()),
-            [first, rest @ ..]
-                if rest.iter().all(|candidate| {
-                    let left = self.declarations.get(&first.key()).expect("registered identity");
-                    let right =
-                        self.declarations.get(&candidate.key()).expect("registered identity");
-                    left.kind == right.kind && self.identical_declarations(first, candidate)
-                }) =>
-            {
-                Some(first.clone())
-            }
-            [] if crate::ast::names_builtin_type(spelling) => {
-                Some(DeclarationIdentity::Builtin { name: spelling.to_owned() })
-            }
-            [] => Some(DeclarationIdentity::Unknown { spelling: spelling.to_owned() }),
-            _ => Some(DeclarationIdentity::Unknown { spelling: spelling.to_owned() }),
-        }
-    }
-
-    fn append_indexed_candidates(
-        &self,
-        module_path: &str,
-        name: &str,
-        candidates: &mut Vec<DeclarationIdentity>,
-    ) {
-        let key = (module_path.to_owned(), name.to_owned());
-        if let Some(indexed) = self.index.get(&key) {
-            for identity in indexed {
-                if !candidates.contains(identity) {
-                    candidates.push(identity.clone());
-                }
-            }
-        }
-    }
-
-    fn identical_declarations(
-        &self,
-        first: &DeclarationIdentity,
-        second: &DeclarationIdentity,
-    ) -> bool {
-        let first_key = first.key();
-        let second_key = second.key();
-        let pair = if first_key <= second_key {
-            (first_key.clone(), second_key.clone())
-        } else {
-            (second_key.clone(), first_key.clone())
-        };
-        if let Some(result) = self
-            .identity_comparison_cache
-            .read()
-            .expect("identity comparison cache poisoned")
-            .get(&pair)
-            .copied()
-        {
-            return result;
-        }
-        let left = self.declarations.get(&first_key).expect("registered identity");
-        let right = self.declarations.get(&second_key).expect("registered identity");
-        let result =
-            declarations_are_identical_without_spans(left.declaration(), right.declaration());
-        self.identity_comparison_cache
-            .write()
-            .expect("identity comparison cache poisoned")
-            .insert(pair, result);
-        result
-    }
-
-    pub(crate) fn resolves_type(&self, module_path: &str, spelling: &str) -> bool {
-        let Some(identity) = self.resolve(module_path, spelling) else { return false };
-        if matches!(identity, DeclarationIdentity::Builtin { .. }) {
-            return true;
-        }
-        self.declarations.get(&identity.key()).is_some_and(RegisteredDeclaration::is_type)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn resolve_type_name(
-        &self,
-        module_path: &str,
-        type_name: &mut crate::ast::TypeName,
-    ) {
-        self.resolve_scoped_type_name(super::annotation::Scope::module(module_path), type_name);
-    }
-
-    /// Resolves one type spelling in `scope`: const literal, generic parameter
-    /// of the declaration being annotated, then the module's declarations.
-    pub(in crate::modules::aggregation::registry) fn resolve_scoped_type_name(
-        &self,
-        scope: super::annotation::Scope<'_>,
-        type_name: &mut crate::ast::TypeName,
-    ) {
-        for argument in &mut type_name.arguments {
-            self.resolve_scoped_type_name(scope, argument);
-        }
-        if type_name.resolved.is_some() {
-            return;
-        }
-        type_name.resolved = if is_const_literal(&type_name.name) {
-            Some(DeclarationId::intern(DeclarationIdentity::constant(&type_name.name)))
-        } else if scope.generic_parameters.iter().any(|parameter| parameter.name == type_name.name)
-        {
-            Some(DeclarationId::intern(DeclarationIdentity::GenericParameter {
-                owner: scope.generic_owner.to_owned(),
-                name: type_name.name.clone(),
-            }))
-        } else {
-            self.resolve_id(scope.module_path, &type_name.name)
-        };
-        if let Some(spelling) = type_name.resolved.and_then(|id| self.type_spelling(id)) {
-            type_name.name = spelling;
-        }
-        self.fold_array_capacity(type_name);
-    }
-
-    /// Canonical key of the generic declaration `name` that owns `parameters`.
-    pub(in crate::modules::aggregation::registry) fn generic_owner(
-        &self,
-        scope: super::annotation::Scope<'_>,
-        name: &str,
-        parameters: &[crate::ast::GenericParam],
-    ) -> String {
-        if parameters.is_empty() {
-            return String::new();
-        }
-        let registered = self
-            .index
-            .get(&(scope.module_path.to_owned(), name.to_owned()))
-            .and_then(|identities| identities.first())
-            .map(DeclarationIdentity::key);
-        registered
-            .or_else(|| self.resolve_id(scope.module_path, name).map(DeclarationId::key))
-            .unwrap_or_else(|| {
-                panic!(
-                    "internal compiler error: generic declaration `{name}` is not registered in module `{}`",
-                    scope.module_path
-                )
-            })
     }
 
     fn register_unit(&mut self, unit: &ModuleUnit) {
@@ -436,22 +272,25 @@ impl DeclarationRegistry {
         declaration_index: usize,
     ) {
         let key = identity.key();
-        if self.declarations.contains_key(&key) {
+        let named = Named::of(&source.declarations[declaration_index]);
+        let registered = (named, key.clone());
+        if self.declarations.contains_key(&registered) {
             return;
         }
         let DeclarationIdentity::Declaration(path) = &identity else { return };
         if kind == "enum" {
             self.enum_names.insert(path.name().to_owned());
         }
-        if matches!(kind, "struct" | "enum" | "pack" | "role") {
-            self.type_homes.entry(path.name().to_owned()).or_default().insert(key.clone());
+        if named == Named::Type {
+            self.type_homes.entry(path.name().to_owned()).or_default().insert(key);
         }
-        self.index
-            .entry((path.module_path().to_owned(), path.name().to_owned()))
-            .or_default()
-            .push(identity.clone());
+        let indexed =
+            self.index.entry((path.module_path().to_owned(), path.name().to_owned())).or_default();
+        if !indexed.contains(&identity) {
+            indexed.push(identity.clone());
+        }
         self.declarations.insert(
-            key,
+            registered,
             RegisteredDeclaration { identity, kind: kind.to_owned(), source, declaration_index },
         );
     }
@@ -471,10 +310,6 @@ fn unit_declaration_key(plan: &ModuleCompilationPlan, unit: &ModuleUnit) -> Stri
         unit.identity().source_key(),
         closure
     )
-}
-
-fn is_const_literal(value: &str) -> bool {
-    value.chars().next().is_some_and(|character| character.is_ascii_digit())
 }
 
 fn name_of(identity: &DeclarationIdentity) -> String {

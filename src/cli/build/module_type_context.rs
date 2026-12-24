@@ -122,6 +122,7 @@ pub(super) fn requires_caller_context(
         !verb.generic_parameters.is_empty()
             && generic_instances.iter().any(|instance| {
                 instance.name == verb.name
+                    && !instance.is_of_a_type()
                     && instance.arguments.iter().any(|argument| {
                         private_types.contains(argument.name.as_str())
                             || crate::ast::primitive_type(&argument.name).is_some()

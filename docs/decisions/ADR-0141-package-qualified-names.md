@@ -418,6 +418,22 @@ for good by D5 and D7 together.
   (2026-12-11: a private type stopped the build, or was taken for a type of the
   same name in the program, whose fields and drop contract then ran.)
 
+- [REQ-MOD-0031] The place of a name says whether it names a type, a verb or a
+  constant, and the name is looked up among the declarations of that kind alone.
+  A type says what a participant is, a verb is the action it takes part in, and
+  a constant is a value; a sentence never puts one where another stands. So a
+  name written as a type is a struct, enum, pack or role, or the type of the
+  language; a call names a verb, with written type arguments or without them;
+  a capacity and a value name a constant. `Array[..]()` and `Arena[..]()`
+  construct a participant and name no verb. Declarations of two kinds may
+  therefore share a name in one module, and a verb or a constant leaves a type
+  of the language as it is, whichever module declares it. A name that two
+  modules offer stays `E1155`, also when the two are of different kinds
+  (REQ-MOD-0012). (2026-12-24: the three were looked up together. A
+  verb or a constant named like a type, of the language or of the program, took
+  the place of the type in an annotation, and a written generic call of a verb
+  with an uppercase name was built as the instance of a type.)
+
 [D6] **Native contracts keep their written name.** `extern "C"` declarations
 name a C symbol, which has one meaning in the program. Two declarations of one C
 symbol are one declaration only when their roles, types and return type are

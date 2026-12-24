@@ -8,7 +8,9 @@
 use crate::ast::DeclarationId;
 use crate::semantic::GenericInstance;
 
-/// Whether `instance` specializes the verb declared as `name` with `identity`.
+/// Whether `instance` specializes the verb declared as `name` with `identity`. The instance of a
+/// type of that name does not.
+/// REQ-MOD-0031
 pub(super) fn names(
     instance: &GenericInstance,
     identity: Option<DeclarationId>,
@@ -16,7 +18,7 @@ pub(super) fn names(
 ) -> bool {
     match (instance.verb, identity) {
         (Some(instance_verb), Some(identity)) => instance_verb == identity,
-        _ => instance.name == name,
+        _ => instance.name == name && !instance.is_of_a_type(),
     }
 }
 

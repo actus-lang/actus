@@ -1,6 +1,7 @@
 use crate::ast::{Expr, GenericParam, TopLevelDecl};
 
 use crate::modules::aggregation::registry::DeclarationRegistry;
+use crate::modules::aggregation::registry::declarations::Named;
 
 /// Where a type spelling is resolved: the module, and the generic parameters
 /// of the declaration being annotated together with their owner's key.
@@ -272,7 +273,7 @@ impl DeclarationRegistry {
             self.resolve_scoped_type_name(scope, type_argument);
         }
         if resolved_type.is_none()
-            && callee_base(callee).is_some_and(|base| self.resolves_type(scope.module_path, base))
+            && callee_base(callee).is_some_and(|base| self.constructs_type(scope.module_path, base))
             && let Some(mut type_name) = crate::semantic::parse_type_name_key(callee, *span)
         {
             self.resolve_scoped_type_name(scope, &mut type_name);
@@ -469,8 +470,12 @@ pub(super) fn annotate_callable(
 impl crate::modules::aggregation::registry::declarations::DeclarationRegistry {
     /// The canonical identity of the verb `spelling` names: only a declared
     /// verb has one, an unresolved or ambiguous spelling has none.
-    fn verb_id(&self, module_path: &str, spelling: &str) -> Option<crate::ast::DeclarationId> {
-        self.resolve_id(module_path, spelling)
+    pub(in crate::modules::aggregation::registry) fn verb_id(
+        &self,
+        module_path: &str,
+        spelling: &str,
+    ) -> Option<crate::ast::DeclarationId> {
+        self.resolve_named(Named::Verb, module_path, spelling)
             .filter(|id| matches!(id.identity(), crate::ast::DeclarationIdentity::Declaration(_)))
     }
 }

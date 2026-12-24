@@ -304,7 +304,8 @@ fn specialize_call(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
     let callee = match substitution.apply_call(callee, *span) {
         Some(bound) => bound.to_owned(),
         None if callee.contains('[') => {
-            specialize_callee_name(callee, &generic_arguments, substitution)
+            let constructs = resolved_type.is_some();
+            specialize_callee_name((callee, constructs), &generic_arguments, substitution)
         }
         None => callee.clone(),
     };
@@ -331,8 +332,11 @@ fn specialize_size_of_callee(
     format!("{name}[{}]", arguments.join(","))
 }
 
+/// The name of a call that writes type arguments, in an instance: of the instance of the verb that
+/// it names, or of the type that it constructs, which the annotation of the call resolved.
+/// REQ-MOD-0031
 fn specialize_callee_name(
-    callee: &str,
+    (callee, constructs): (&str, bool),
     generic_arguments: &[crate::ast::TypeName],
     substitution: &TypeSubstitution,
 ) -> String {
@@ -342,7 +346,7 @@ fn specialize_callee_name(
     }
     let arguments =
         generic_arguments.iter().map(|argument| substitution.apply(argument)).collect::<Vec<_>>();
-    if name.chars().next().is_some_and(|character| character.is_ascii_lowercase()) {
+    if !constructs {
         return specialized_name(name, &arguments);
     }
     let arguments = arguments.iter().map(canonical_type_name).collect::<Vec<_>>();

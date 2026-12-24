@@ -186,6 +186,13 @@ impl GenericInstance {
     pub fn identity(&self) -> TypeIdentity {
         self.identity.clone()
     }
+
+    /// Whether it is the instance of a generic type, such as `Cell[u8]`, and not of a verb: a type
+    /// is identified by its declaration. A verb may have the name of the type.
+    /// REQ-MOD-0031
+    pub(crate) fn is_of_a_type(&self) -> bool {
+        self.identity.names_declaration()
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

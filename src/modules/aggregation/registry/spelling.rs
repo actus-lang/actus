@@ -2,7 +2,7 @@
 
 use crate::ast::{DeclarationId, DeclarationIdentity};
 
-use super::declarations::DeclarationRegistry;
+use super::declarations::{DeclarationRegistry, Named};
 
 impl DeclarationRegistry {
     /// REQ-TYPE-0025: the identity of the struct, enum, pack or role `name` that
@@ -19,11 +19,7 @@ impl DeclarationRegistry {
             let identities = self.index.get(&(module_path.to_owned(), name.to_owned()))?;
             identities
                 .iter()
-                .find(|identity| {
-                    self.declarations.get(&identity.key()).is_some_and(|registered| {
-                        matches!(registered.kind.as_str(), "struct" | "enum" | "pack" | "role")
-                    })
-                })
+                .find(|identity| self.declarations.contains_key(&(Named::Type, identity.key())))
                 .map(|identity| DeclarationId::intern(identity.clone()))
         })
     }
@@ -38,10 +34,7 @@ impl DeclarationRegistry {
     /// alias or a facade, are one spelling.
     pub(super) fn type_spelling(&self, identity: DeclarationId) -> Option<String> {
         let DeclarationIdentity::Declaration(path) = identity.identity() else { return None };
-        let registered = self.declarations.get(identity.canonical_key())?;
-        if !registered.is_type() && registered.kind != "role" {
-            return None;
-        }
+        self.declarations.get(&(Named::Type, identity.canonical_key().to_owned()))?;
         let shared = self.type_homes.get(path.name()).is_some_and(|homes| homes.len() > 1);
         let own = path.module_path() == super::ROOT_MODULE_PATH;
         Some(if (shared && !own) || crate::ast::language_declares_type(path.name()) {
