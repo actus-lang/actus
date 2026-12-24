@@ -246,5 +246,27 @@ receiving places were missed in the same way and give their type now: the
 owner that a pattern binds, which has the type of its payload slot in its arm
 (`Option.Some(r) => { r = Err(3); ... }`), and the parameter of a role method,
 of the type that performs the role or, for a receiver of a type parameter, of
-the role itself. The analysis accepted these programs (REQ-TYPE-0015) and
-accepts them now; no program changes its check result.
+the role itself. Two roles may each declare a method of one name, so the
+receiver says which one acts: a type parameter performs the roles that bound it,
+a `dynamic` object the role that its type names, and a box that performs no role
+of its own lends its contents. The analysis accepted these programs
+(REQ-TYPE-0015) and accepts them now; no program changes its check result.
+
+## 2026-12-24: a pass visits every part of an expression
+
+The length of a `Buffer` is an expression like any other, and the analysis
+judges it as one. Two passes between the analysis and the lowering treated
+`Buffer[..]` as a leaf: the one that settles contextual `Ok` and `Err` and the one
+that names the callee of a receiver call. An `Ok` in an arm that leaves and a call
+of a role method inside the length passed `check` and stopped the build.
+
+[REQ-CG-0072] The passes that settle contextual constructors and the callees of
+receiver calls visit every part of an expression, the length of a `Buffer`
+included.
+
+The argument from the model: an action takes part in the program wherever it is
+written, and its participants have the roles that its signature declares there.
+What the analysis settled about it is true in every position, so no position
+may be passed over on the way to the program. No verdict of `check` changes. The
+name of a constant in the length is a question of its own (GitHub issue #247):
+there the check has to accept a program that it rejects today.

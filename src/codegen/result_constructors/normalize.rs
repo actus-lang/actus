@@ -267,6 +267,7 @@ fn normalize_owner_declaration(
     }
 }
 
+/// REQ-CG-0072: the pass visits every part of the expression.
 pub(super) fn normalize_expression(
     expression: &mut Expr,
     expected: Option<&TypeName>,
@@ -307,8 +308,8 @@ pub(super) fn normalize_expression(
             );
         }
         Expr::StructLit { .. } => normalize_struct_fields(expression, context, locals),
-        Expr::FieldAccess { object, .. } => {
-            normalize_expression(object, None, context, locals);
+        Expr::FieldAccess { object: part, .. } | Expr::BufferLiteral { length: part, .. } => {
+            normalize_expression(part, None, context, locals);
         }
         Expr::Index { target, index, .. } => {
             normalize_expression(target, None, context, locals);
@@ -318,8 +319,7 @@ pub(super) fn normalize_expression(
         | Expr::Integer { .. }
         | Expr::BoolLiteral { .. }
         | Expr::FloatLiteral { .. }
-        | Expr::StringLiteral { .. }
-        | Expr::BufferLiteral { .. } => {}
+        | Expr::StringLiteral { .. } => {}
     }
 }
 

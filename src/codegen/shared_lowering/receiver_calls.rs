@@ -168,6 +168,7 @@ impl Namer<'_> {
         }
     }
 
+    /// REQ-CG-0072: the pass visits every part of the expression.
     fn expression(&self, expression: &mut Expr) {
         match expression {
             Expr::Grouping { expression, .. }
@@ -214,9 +215,9 @@ impl Namer<'_> {
                 self.expression(condition);
                 self.conditional(then_branch, else_branch.as_mut());
             }
+            Expr::BufferLiteral { length, .. } => self.expression(length),
             Expr::Integer { .. }
             | Expr::BoolLiteral { .. }
-            | Expr::BufferLiteral { .. }
             | Expr::FloatLiteral { .. }
             | Expr::StringLiteral { .. }
             | Expr::Identifier { .. } => {}

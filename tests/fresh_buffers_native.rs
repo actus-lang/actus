@@ -34,3 +34,35 @@ verb main() -> Int {
 ";
     assert_prints("zeros", source, "4080 4080 4080 4080 765000 765000");
 }
+
+/// The length of a `Buffer` holds an arm that leaves with `Ok` and a call of a role method.
+///
+/// GitHub issue #320.
+/// REQ-CG-0072
+#[test]
+fn the_length_of_a_buffer_is_an_expression_like_any_other() {
+    let source = "
+role Sized { verb size(abs self: Self) -> Int; }
+struct Shelf { erg places: Int, }
+perform Sized for Shelf { verb size(abs self: Shelf) -> Int { return self.places; } }
+verb held(abs bytes: Buffer) -> Int { return buffer_length(buffer: abs bytes) as Int; }
+verb chosen(erg k: Int) -> Result[Int, Int] {
+    erg bytes = Buffer[2 + case k { 1 => 1, 2 => { return Err(5); }, _ => { return Ok(99); }, }];
+    return Ok(held(bytes: abs bytes));
+}
+verb shown(erg k: Int) {
+    erg answer = chosen(k: k);
+    println(int: case dat answer { Result.Ok(n) => n, Result.Err(e) => 100 + e, });
+}
+verb main() -> Int {
+    shown(k: 1);
+    shown(k: 2);
+    shown(k: 3);
+    erg shelf = Shelf { places: 5, };
+    erg by_role = Buffer[size(self: abs shelf)];
+    println(int: held(bytes: abs by_role));
+    return 0;
+}
+";
+    assert_prints("lengths", source, "3 105 99 5");
+}
