@@ -278,3 +278,21 @@ fn a_buffer_that_a_try_arm_yields_is_released_once() {
          return 0; }\n";
     assert_clean_run("try-arm", source, "22\n33\n-1\n");
 }
+
+/// A part of an owner that every arm declares is a fresh owner that the binding holds, so it is
+/// released once where the scope of the binding ends, and the arm releases the rest of the owner;
+/// the part was never released before.
+/// REQ-CLEAN-0097, REQ-CLEAN-0082
+#[test]
+fn a_part_of_an_owner_that_an_arm_declares_is_released_once() {
+    let source = "struct Sheet { erg page: Buffer, erg note: Buffer, } \
+         verb sheet(erg n: Int) -> Sheet { return Sheet { page: Buffer[n], note: Buffer[1], }; } \
+         verb run(erg flag: Bool) -> Int { \
+         abs view = ref if flag { erg made = sheet(n: 3); made.page } else { \
+         erg other = sheet(n: 4); other.page }; \
+         abs read = ref (if flag { erg made = sheet(n: 5); made } else { sheet(n: 6) }).page; \
+         return buffer_length(buffer: abs view) * 10 + buffer_length(buffer: abs read); } \
+         verb main() -> Int { println(int: run(flag: true)); println(int: run(flag: false)); \
+         return 0; }\n";
+    assert_clean_run("part-of-an-arm-owner", source, "35\n46\n");
+}

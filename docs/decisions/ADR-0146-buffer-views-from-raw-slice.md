@@ -157,6 +157,15 @@ An `abs` field or payload differs from a binding: it has no scope that could
 own a fresh value, so a fresh owner there is rejected (ADR-0046, 2026-12-08,
 REQ-VIEW-0098, `E1160`).
 
+[REQ-CLEAN-0097] A part of an owner that a branch declares, or that the
+pattern of its arm binds (`{ erg x = make(); x.page }`), is a fresh owner like
+the whole of it: `x` ends with the branch, and the part leaves the branch only
+as its value, so no participant but the binding reaches it. An `abs` binding,
+field and payload judge the branch by this one definition (REQ-CLEAN-0082,
+REQ-VIEW-0094, REQ-VIEW-0098). Before (2026-12-24, 0.8.0 as well), only the
+whole owner counted: `abs view = ref if c { erg x = make(); x.page } else {
+other.page };` was accepted, and the part that left `x` was never released.
+
 States, for `abs view = ref if c { Buffer[2] } else { Buffer[1] }`:
 
 ```text

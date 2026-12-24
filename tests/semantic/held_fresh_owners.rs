@@ -110,3 +110,47 @@ fn an_abs_binding_of_a_try_or_of_branches_that_all_yield_views_is_accepted() {
         assert_outcome(body, &in_run(&format!("{body} println(int: view[0]);")), "accepted");
     }
 }
+
+/// A program whose verb `run` observes a value of the type `Sheet` or a part of one, as `body`
+/// says, beside the owner `other` of the verb.
+fn with_sheets(body: &str) -> String {
+    format!(
+        "struct Sheet {{ size: Int, erg page: Buffer, }} struct Desk {{ abs page: Buffer, }} \
+         enum Tray {{ Full(Sheet), Empty, }} \
+         verb sheet() -> Sheet {{ return Sheet {{ size: 1, page: Buffer[3], }}; }} \
+         verb run(erg flag: Bool, dat tray: Tray) -> Int {{ erg other = sheet(); {body} \
+         return 0; }} \
+         verb main() -> Int {{ erg tray = Tray.Empty; return run(flag: true, tray: dat tray); }}"
+    )
+}
+
+/// A part of an owner that a branch declares, or that its pattern binds, leaves the branch as a
+/// fresh owner, so beside a branch that observes it is rejected as the whole owner is.
+///
+/// REQ-CLEAN-0097, REQ-VIEW-0094
+#[test]
+fn a_part_of_an_owner_made_in_a_branch_is_a_fresh_owner() {
+    let beside = [
+        ("if", "abs view = ref if flag { erg made = sheet(); made.page } else { other.page };"),
+        ("if", "abs view = ref (if flag { erg made = sheet(); made } else { other }).page;"),
+        (
+            "case",
+            "abs view = ref case flag { true => { erg made = sheet(); made.page; }, \
+             false => { other.page; }, };",
+        ),
+        (
+            "case",
+            "abs view = ref case dat tray { Tray.Full(kept) => kept.page, \
+             Tray.Empty => other.page, };",
+        ),
+    ];
+    for (keyword, body) in beside {
+        let (code, _, message) = rejection(&with_sheets(body));
+        assert_eq!((code.as_str(), message), ("E1061", mixed_message(keyword)), "{body}");
+    }
+    let field = "erg desk = Desk { page: if flag { erg made = sheet(); made.page } else { \
+                 other.page }, };";
+    assert_eq!(rejection(&with_sheets(field)).0, "E1160");
+    let sizes = "abs view = ref if flag { erg made = sheet(); made.size } else { other.size };";
+    assert_outcome("a scalar part", &with_sheets(sizes), "accepted");
+}

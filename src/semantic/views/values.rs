@@ -298,19 +298,19 @@ impl Analyzer {
         }
     }
 
-    /// REQ-VIEW-0098, REQ-CLEAN-0082, BUG-0216: whether the value of the arm that is analysed
+    /// REQ-VIEW-0098, REQ-CLEAN-0082, REQ-CLEAN-0097, BUG-0216: whether the value of the arm that is analysed
     /// makes a fresh owner: it is one, or it names an owner that the arm declares or that its
-    /// pattern binds, which leaves the arm only as its value. An `abs` binding and an `abs` field
-    /// judge their value by this one definition.
+    /// pattern binds, or a part of such an owner, which leaves the arm only as its value. An `abs`
+    /// binding and an `abs` field judge their value by this one definition.
     fn arm_makes_fresh_owner(&self, value: &Expr) -> bool {
-        let owner_of_arm = |name: &str, span| {
-            self.named_binding(name, span).is_some_and(|index| {
+        let owner_of_arm = |name: &str| {
+            self.named_binding(name, crate::parser::expression_span(value)).is_some_and(|index| {
                 matches!(self.model.bindings[index].role, Role::Erg | Role::Dat)
                     && self.binding_scope_depth[&index] >= self.scopes.len()
             })
         };
         self.yields_fresh_owner(value)
-            || matches!(value, Expr::Identifier { name, span, .. } if owner_of_arm(name, *span))
+            || !self.is_view_value(value) && value.place_root().is_some_and(owner_of_arm)
     }
 
     /// Whether `value` makes a fresh owner (`makes_fresh_owner`), or reads one out of a value
