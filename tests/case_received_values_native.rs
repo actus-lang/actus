@@ -308,3 +308,41 @@ verb main() -> Int {
 fn an_arm_hands_over_its_value_alone() {
     assert_prints("beside-the-value", BESIDE_THE_VALUE, "300 56 123 789 19 3 5");
 }
+
+/// An owner whose type a pattern, a call or a `?` gave takes a new `Ok` or `Err`.
+const REASSIGNED: &str = r#"
+verb made(erg n: Int) -> Result[Int, Int] { if n == 0 { return Err(1); } return Ok(n); }
+verb code(dat r: Result[Int, Int]) -> Int {
+    return case dat r { Result.Ok(v) => v, Result.Err(e) => 100 + e, };
+}
+verb from_pattern() -> Int {
+    erg o: Option[Result[Int, Int]] = Option[Result[Int, Int]].Some(made(n: 0));
+    return case dat o {
+        Option.Some(w) => { erg x = w; x = Ok(7); code(r: dat x); },
+        Option.None => 50,
+    };
+}
+verb same[T](dat t: T) -> T { return t; }
+verb from_call() -> Int {
+    erg r: Result[Int, Int] = Err(3);
+    erg x = same(t: dat r);
+    x = Ok(8);
+    return code(r: dat x);
+}
+verb inner() -> Result[Result[Int, Int], Int] { return Ok(Ok(3)); }
+verb from_try() -> Result[Int, Int] { erg x = inner()?; x = Err(9); return x; }
+verb main() -> Int {
+    erg tried = from_try();
+    println(int: from_pattern());
+    println(int: from_call());
+    println(int: code(r: dat tried));
+    return 0;
+}
+"#;
+
+/// GitHub issue #330.
+/// REQ-CG-0015, REQ-CG-0056
+#[test]
+fn an_owner_of_a_type_that_a_pattern_gave_takes_a_new_ok() {
+    assert_prints("case-reassigned", REASSIGNED, "7 8 109");
+}

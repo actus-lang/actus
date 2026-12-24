@@ -111,6 +111,41 @@ verb main() -> Int {
     assert_reads("role-methods", program, "8 521");
 }
 
+/// Two roles declare a method of one name. The receiver says which role acts: the bound of its type
+/// parameter, the role of a dynamic object, or the role that the contents of a box perform.
+///
+/// REQ-TYPE-0015, REQ-CG-0015
+#[test]
+fn the_role_of_the_receiver_gives_a_contextual_constructor_its_type() {
+    let program = "import { open std::boxed, };
+role Take { verb take(abs self: Self, dat r: Result[Int, Int]) -> Int; }
+role Give { verb take(abs self: Self, dat r: Result[Bool, Int]) -> Int; }
+struct S { v: Int, }
+struct Z { v: Int, }
+struct W[T] { erg t: T, }
+perform Take for S { verb take(abs self: S, dat r: Result[Int, Int]) -> Int { return case dat r { Result.Ok(n) => n, Result.Err(n) => n, }; } }
+perform Give for Z { verb take(abs self: Z, dat r: Result[Bool, Int]) -> Int { return case dat r { Result.Ok(b) => if b { 2 } else { 9 }, Result.Err(n) => n, }; } }
+verb bound[T: Take, U: Give](erg t: T, abs w: W[U]) -> Int {
+    abs seen = ref t;
+    return take(self: abs w.t, r: dat Ok(true)) * 10 + take(self: abs seen, r: dat Ok(1));
+}
+verb first(abs t: dynamic Take) -> Int { return take(self: abs t, r: dat Ok(3)); }
+verb second(abs t: dynamic Give) -> Int { return take(self: abs t, r: dat Ok(true)); }
+verb lent(abs t: Boxed[Z]) -> Int { return take(self: abs t, r: dat Ok(true)); }
+meta effect(\"allocation\")
+verb main() -> Int {
+    erg s = S { v: 1, };
+    erg w = W[Z] { t: Z { v: 1, }, };
+    println(int: bound(t: erg S { v: 1, }, w: abs w));
+    println(int: first(t: abs s) * 10 + second(t: abs w.t));
+    erg boxed = box(value: dat Z { v: 1, });
+    case dat boxed { Result.Ok(b) => { println(int: lent(t: abs b)); }, Result.Err(_) => { println(int: 98); }, };
+    return 0;
+}
+";
+    assert_project_prints("receiver-role", &[("src/main.act", program)], "21 32 2");
+}
+
 /// The `Err` of a `?` leaves the verb as its tag alone when the `Result` of the verb stores no
 /// payload, whatever the `Result` that was tried stores, in an instance as in the verb.
 ///

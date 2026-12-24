@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use crate::ast::{
     Argument, EnumDef, Expr, GenericParam, LanguageEnum, Param, Pattern, Program, ReturnType,
-    StructDef, TopLevelDecl, TypeName, builtin_enum_definitions,
+    StructDef, TopLevelDecl, TypeName, VerbDecl, builtin_enum_definitions,
 };
 use crate::semantic::{argument_names, declared_slots, slots_stood_for, sub_patterns};
 
@@ -35,11 +35,13 @@ impl Signature {
 
 /// The declarations of a program that give a place or a value its type: the verbs, the
 /// methods that a `perform` gives a type and those that a role declares, by name, the structs
-/// and the enums.
+/// and the enums. `bounds` holds the roles of every type parameter of the verb whose body is
+/// looked at (`enter_verb`).
 pub(super) struct KnownTypes {
     verbs: BTreeMap<String, Signature>,
     methods: BTreeMap<String, Vec<(TypeName, Signature)>>,
-    role_methods: BTreeMap<String, Vec<Signature>>,
+    role_methods: BTreeMap<String, Vec<(String, Signature)>>,
+    bounds: BTreeMap<String, Vec<String>>,
     structs: BTreeMap<String, StructDef>,
     enums: BTreeMap<String, EnumDef>,
 }
@@ -51,6 +53,7 @@ impl KnownTypes {
             verbs: BTreeMap::new(),
             methods: BTreeMap::new(),
             role_methods: BTreeMap::new(),
+            bounds: BTreeMap::new(),
             structs: BTreeMap::new(),
             enums: enums.into_iter().map(|made| (made.name.clone(), made)).collect(),
         };
@@ -77,7 +80,8 @@ impl KnownTypes {
                     for method in &role.methods {
                         let signature =
                             Signature::new(&[], &method.params, method.return_type.as_ref());
-                        known.role_methods.entry(method.name.clone()).or_default().push(signature);
+                        let declared = known.role_methods.entry(method.name.clone()).or_default();
+                        declared.push((role.name.clone(), signature));
                     }
                 }
                 TopLevelDecl::Enum(enumeration) => {
@@ -90,6 +94,17 @@ impl KnownTypes {
             }
         }
         known
+    }
+
+    /// Makes the type parameters of `verb` known, whose body is looked at next: a receiver of the
+    /// type of one performs the roles that bound it.
+    /// REQ-CG-0015
+    pub(super) fn enter_verb(&mut self, verb: &VerbDecl) {
+        let bounds = |parameter: &GenericParam| {
+            let roles = parameter.bounds.iter().map(|role| role.name.clone()).collect();
+            (parameter.name.clone(), roles)
+        };
+        self.bounds = verb.generic_parameters.iter().map(bounds).collect();
     }
 
     fn collect_methods(&mut self, perform: &crate::ast::PerformDecl) {
@@ -139,7 +154,9 @@ impl KnownTypes {
     ) -> Option<TypeName> {
         match expression {
             Expr::Identifier { name, .. } => locals.get(name).cloned(),
-            Expr::Grouping { expression, .. } => self.expression_type(expression, locals),
+            Expr::Grouping { expression, .. } | Expr::Borrow { expression, .. } => {
+                self.expression_type(expression, locals)
+            }
             Expr::Try { expression, .. } => {
                 let result = self.expression_type(expression, locals)?;
                 (result.language_enum() == Some(LanguageEnum::Result))
@@ -206,7 +223,9 @@ impl KnownTypes {
     }
 
     /// The verb of the name `callee`, or the role method of that name that the type of the `self`
-    /// argument performs. A type parameter performs the role that declares the method.
+    /// argument performs. A type parameter performs the roles that bound it, and a `dynamic` object
+    /// the role that its type names, so two roles may declare methods of one name. A box that
+    /// performs no role of its own lends its contents.
     /// REQ-CG-0015
     fn called_signature(
         &self,
@@ -219,15 +238,20 @@ impl KnownTypes {
             return Some(signature);
         }
         let receiver = self.receiver_type(arguments, locals)?;
-        let performed = self.methods.get(callee).into_iter().flatten();
-        performed
-            .filter(|(target, _)| target.name == receiver.name)
-            .map(|(_, signature)| signature)
-            .next()
-            .or_else(|| match self.role_methods.get(callee).map(Vec::as_slice) {
-                Some([declared]) => Some(declared),
-                _ => None,
+        self.performed(callee, &receiver)
+            .or_else(|| self.performed(callee, receiver.boxed_contents()?))
+            .or_else(|| {
+                let dynamic = std::slice::from_ref(&receiver.name);
+                let roles = self.bounds.get(&receiver.name).map_or(dynamic, Vec::as_slice);
+                let mut declared = self.role_methods.get(callee)?.iter();
+                declared.find(|(role, _)| roles.contains(role)).map(|(_, signature)| signature)
             })
+    }
+
+    /// The method `callee` that a `perform` gives the type `target`.
+    fn performed(&self, callee: &str, target: &TypeName) -> Option<&Signature> {
+        let mut methods = self.methods.get(callee)?.iter();
+        methods.find(|(owner, _)| owner.name == target.name).map(|(_, method)| method)
     }
 
     /// The type of the `self` argument among `arguments`.

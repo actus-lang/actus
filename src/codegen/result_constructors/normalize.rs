@@ -19,13 +19,13 @@ pub(crate) fn normalize_program(program: &Program) -> Program {
     super::super::serialization::append_generated_serialization_decoders(&mut normalized);
     super::super::serialization::append_generated_serialization_migrations(&mut normalized);
     normalized.assert_node_identities("after the serialization verbs are generated");
-    let known = KnownTypes::collect(&normalized);
+    let mut known = KnownTypes::collect(&normalized);
     for declaration in &mut normalized.declarations {
         match declaration {
-            TopLevelDecl::Verb(verb) => normalize_verb(verb, &known),
+            TopLevelDecl::Verb(verb) => normalize_verb(verb, &mut known),
             TopLevelDecl::Perform(perform) => {
                 for method in &mut perform.methods {
-                    normalize_verb(method, &known);
+                    normalize_verb(method, &mut known);
                 }
             }
             _ => {}
@@ -165,7 +165,8 @@ pub(super) struct Context<'a> {
     pub(super) return_type: Option<&'a TypeName>,
 }
 
-fn normalize_verb(verb: &mut crate::ast::VerbDecl, known: &KnownTypes) {
+fn normalize_verb(verb: &mut VerbDecl, known: &mut KnownTypes) {
+    known.enter_verb(verb);
     let return_type = verb.return_type.as_ref().map(|return_type| return_type.ty.clone());
     let context = Context { known, return_type: return_type.as_ref() };
     let mut locals = verb
