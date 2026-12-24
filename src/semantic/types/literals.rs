@@ -75,6 +75,12 @@ impl Analyzer {
         self.visit_consumed_expression(operand)
     }
 
+    /// A `Buffer` length is an `Int`. A suffixed integer literal (`4u8`) is not an `Int`, so it
+    /// is not a valid length whatever its value, as an owner of the same type is not.
+    pub(crate) fn is_suffixed_integer_literal(&self, expression: &Expr) -> bool {
+        integer_literal_suffix(expression).is_some()
+    }
+
     /// An unsuffixed integer literal with no expected type is an `Int`; reject values outside it.
     pub(crate) fn validate_default_integer_literal(
         &self,
