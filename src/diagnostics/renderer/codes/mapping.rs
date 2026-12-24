@@ -188,7 +188,7 @@ fn expression_pattern_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::UnknownEnumVariant { .. } => DiagnosticCode::UNKNOWN_ENUM_VARIANT,
         SemanticErrorKind::VoidPlace(_) => DiagnosticCode::VOID_VALUE,
         SemanticErrorKind::EnumVariantArgumentCount { .. }
-        | SemanticErrorKind::EnumVariantWithoutParentheses { .. } => {
+        | SemanticErrorKind::EnumVariantWithoutParentheses(..) => {
             DiagnosticCode::ENUM_VARIANT_ARGUMENT_COUNT
         }
         SemanticErrorKind::EnumVariantArgumentName { .. }

@@ -22,6 +22,18 @@ fn formats_wrapping_and_saturating_operators_idempotently() {
     assert_eq!(format_source(&formatted), formatted);
 }
 
+/// REQ-TYPE-0072
+#[test]
+fn keeps_the_suffix_of_a_literal_pattern() {
+    let formatted = format_source(
+        "verb sign(erg x: i8) -> Int { return case x { -3i8=>7, -4=>8, 5=>9, 6i8=>2, _=>1, }; }",
+    );
+    for arm in ["-3i8 => 7,", "-4 => 8,", "5 => 9,", "6i8 => 2,"] {
+        assert!(formatted.contains(arm), "{arm}: {formatted}");
+    }
+    assert_eq!(format_source(&formatted), formatted);
+}
+
 #[test]
 fn keeps_a_block_value_without_a_semicolon() {
     let source = "verb pick(erg t: Int) -> Int { erg warm: Bool = if t > 15 { true } else { false }; if warm { report(t); } return 0; }";

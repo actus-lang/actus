@@ -134,7 +134,7 @@ pub(in crate::semantic::analyzer) fn cast_operand_literal(
     }
 }
 
-pub(in crate::semantic::analyzer) fn parse_integer_magnitude(literal: &str) -> Option<u128> {
+pub(crate) fn parse_integer_magnitude(literal: &str) -> Option<u128> {
     literal
         .strip_prefix("0x")
         .or_else(|| literal.strip_prefix("0X"))

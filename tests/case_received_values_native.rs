@@ -204,6 +204,32 @@ fn an_inverted_literal_has_the_type_of_its_operand() {
     assert_prints("inverted-literals", INVERTED, "250 255 254 -6 6");
 }
 
+/// A pattern with a sign, with and without the type of the subject.
+const SIGNED_PATTERNS: &str = r#"
+verb narrow(erg x: i8) -> Int {
+    return case x { -3i8 => 7, -128i8 => 8, -4 => 9, 5 => 10, _ => 1, };
+}
+verb wide(erg x: i64) -> Int {
+    case x { -3000000000i64 => { return 20; }, _ => { return 2; }, };
+}
+verb main() -> Int {
+    println(int: narrow(x: -3i8));
+    println(int: narrow(x: -128i8));
+    println(int: narrow(x: -4i8));
+    println(int: narrow(x: 5i8));
+    println(int: narrow(x: 3i8));
+    println(int: wide(x: -3000000000i64));
+    println(int: wide(x: 3i64));
+    return 0;
+}
+"#;
+
+/// REQ-TYPE-0072
+#[test]
+fn a_pattern_with_a_sign_matches_the_negative_value() {
+    assert_prints("signed-patterns", SIGNED_PATTERNS, "7 8 9 10 1 20 2");
+}
+
 /// The type of a `case` of block arms, and a returned `Ok` or `Err` in the `if` that ends an arm.
 const AGREED: &str = r#"
 verb word(erg c: Int) {

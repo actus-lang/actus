@@ -142,6 +142,16 @@ place reports for any `Int` value: `E1025` for an argument and for an arm of an
 `E1043` for a payload, `E1087` for an element and `E1140` for an operand. A
 suffix gives the operand its type, so `~5u8` is the `u8` `250`.
 
+[REQ-TYPE-0072] An integer literal in a pattern of a `case` may name its type with
+a suffix, `3u8` as well as `-3i8`, and the sign is part of the literal: `-3i8` is the
+literal `-3` of the type `i8`. The suffix names the type of the subject; another one
+is the mismatch `E1048`, whose message names the written type. A literal that its own
+type does not hold, such as `-3u8`, is named as it is written.
+
+[REQ-TYPE-0073] A branch of a `case` names the value that it takes, and not a
+spelling: `-3i8` and `-3`, `3u8` and `3`, or `0x10` and `16`, are one pattern, and a second branch
+without a guard for the same value is the repeated pattern `E1047`.
+
 Newly rejected: an unsuffixed literal under `~` or `-%` as an argument, a field
 value, a payload, a returned value and the value of an arm, where the place
 holds an integer type other than `Int`. Nothing changes where it holds an

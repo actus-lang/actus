@@ -79,6 +79,7 @@ impl Parser {
         Ok(crate::ast::Block { statements, span: SourceSpan::new(start, end), id: self.node_id() })
     }
 
+    /// REQ-TYPE-0072: the literal of a pattern has a suffix or none, and a sign is part of it.
     fn parse_pattern(&mut self) -> Result<Pattern, ParseError> {
         let token = self.advance_required("case pattern")?;
         match token.kind {
@@ -90,18 +91,16 @@ impl Parser {
                 ) =>
             {
                 let integer = self.advance_required("negative integer pattern")?;
-                let TokenKind::Integer { mut value, suffix: None } = integer.kind else {
-                    unreachable!()
-                };
+                let TokenKind::Integer { mut value, suffix } = integer.kind else { unreachable!() };
                 value.insert(0, '-');
                 Ok(Pattern::Literal {
-                    value: LiteralPattern::Integer(value),
+                    value: LiteralPattern::Integer { value, suffix },
                     span: SourceSpan::new(token.span.start, integer.span.end),
                     id: self.node_id(),
                 })
             }
-            TokenKind::Integer { value, suffix } if suffix.is_none() => Ok(Pattern::Literal {
-                value: LiteralPattern::Integer(value),
+            TokenKind::Integer { value, suffix } => Ok(Pattern::Literal {
+                value: LiteralPattern::Integer { value, suffix },
                 span: token.span,
                 id: self.node_id(),
             }),

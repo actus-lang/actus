@@ -1,6 +1,7 @@
 use crate::ast::{EnumPayload, LiteralPattern, Pattern, VariantPayload};
 use crate::lexer::SourceSpan;
 
+use crate::semantic::analyzer::parse_integer_magnitude;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 
 pub(in crate::semantic) fn pattern_span(pattern: &Pattern) -> SourceSpan {
@@ -15,11 +16,28 @@ pub(in crate::semantic) fn pattern_name(pattern: &Pattern) -> String {
     match pattern {
         Pattern::Variant { enum_name, variant, .. } => format!("{enum_name}.{variant}"),
         Pattern::Literal { value, .. } => match value {
-            LiteralPattern::Integer(value) => value.clone(),
+            LiteralPattern::Integer { value, suffix } => {
+                format!("{value}{}", suffix.as_deref().unwrap_or_default())
+            }
             LiteralPattern::Bool(value) => value.to_string(),
         },
         Pattern::Wildcard { .. } => "_".to_owned(),
     }
+}
+
+/// What `pattern` matches in a subject of the type `subject_type`: two patterns with one key match
+/// the same. An integer is its value, however it is written (`-3i8` and `-3`, `0x10` and `16`),
+/// and a suffix that names another type than the subject has stays a part of it.
+/// REQ-TYPE-0073
+pub(in crate::semantic) fn pattern_key(pattern: &Pattern, subject_type: &str) -> String {
+    let Pattern::Literal { value: LiteralPattern::Integer { value, suffix }, .. } = pattern else {
+        return pattern_name(pattern);
+    };
+    let digits = value.strip_prefix('-').unwrap_or(value);
+    let Some(magnitude) = parse_integer_magnitude(digits) else { return pattern_name(pattern) };
+    let sign = if magnitude != 0 && digits.len() < value.len() { "-" } else { "" };
+    let other = suffix.as_deref().filter(|suffix| *suffix != subject_type).unwrap_or_default();
+    format!("{sign}{magnitude}{other}")
 }
 
 /// REQ-TYPE-0026: the variant a pattern names of the enum spelled `enum_name`.

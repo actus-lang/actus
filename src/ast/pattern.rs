@@ -49,7 +49,13 @@ pub struct NamedPattern {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum LiteralPattern {
-    Integer(String),
+    /// An integer literal: its digits with the sign that is written before them, and the type
+    /// that its suffix names.
+    /// REQ-TYPE-0072
+    Integer {
+        value: String,
+        suffix: Option<String>,
+    },
     Bool(bool),
 }
 

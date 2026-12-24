@@ -39,6 +39,25 @@ Patterns must be exhaustive unless the language form explicitly permits a
 validated wildcard. Duplicate and unreachable patterns are rejected, including
 a `_` that follows branches naming every variant.
 
+A `case` on a number or a `Bool` matches literals. An integer literal may name its
+type with a suffix, with and without a sign (`3u8`, `-3i8`). The suffix has to name
+the type of the subject, and two spellings of one value (`3u8` and `3`, `0x10` and
+`16`) are the same pattern:
+
+```actus compiles
+verb level(erg reading: i8) -> Int {
+    return case reading {
+        -3i8 => 1,
+        3i8 => 2,
+        16 => 3,
+        _ => 0,
+    };
+}
+
+verb main() {
+}
+```
+
 Unit-only enums support `==` and `!=` when both operands have the same enum
 type. The comparison uses the enum discriminant and is lowered consistently by
 the Cranelift and LLVM backends. Enums with payloads do not support whole-value

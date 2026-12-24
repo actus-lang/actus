@@ -286,23 +286,33 @@ impl Analyzer {
         }
     }
 
+    /// REQ-TYPE-0072: a literal pattern whose suffix names another type than the subject has is
+    /// `E1048`, as one that the type of the subject does not hold.
     fn validate_literal_pattern(
         &self,
         pattern: &LiteralPattern,
         subject_type: &str,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let (pattern_type, fits) = match pattern {
-            LiteralPattern::Integer(literal) => {
+        let (found, fits) = match pattern {
+            LiteralPattern::Integer { suffix: Some(suffix), .. } if suffix != subject_type => {
+                (suffix.clone(), false)
+            }
+            LiteralPattern::Integer { value: literal, suffix } => {
                 // The parser keeps the sign of a negative literal pattern in the text.
                 let (digits, negative) = literal
                     .strip_prefix('-')
                     .map_or((literal.as_str(), false), |rest| (rest, true));
-                ("Int", cast_literal_fits(digits, negative, subject_type))
+                // A literal of the type of the subject is outside its range, so it is named whole.
+                let found = suffix.as_ref().map(|suffix| format!("{literal}{suffix}"));
+                (
+                    found.unwrap_or_else(|| "Int".to_owned()),
+                    cast_literal_fits(digits, negative, subject_type),
+                )
             }
-            LiteralPattern::Bool(_) => ("Bool", subject_type == "Bool"),
+            LiteralPattern::Bool(_) => ("Bool".to_owned(), subject_type == "Bool"),
         };
-        if fits { Ok(()) } else { Err(pattern_type_mismatch(subject_type, pattern_type, span)) }
+        if fits { Ok(()) } else { Err(pattern_type_mismatch(subject_type, &found, span)) }
     }
 
     /// REQ-TYPE-0058: a pattern writes one sub-pattern for each payload slot that holds

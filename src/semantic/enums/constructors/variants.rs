@@ -69,10 +69,10 @@ pub(super) fn without_parentheses(
     span: SourceSpan,
 ) -> SemanticError {
     SemanticError {
-        kind: SemanticErrorKind::EnumVariantWithoutParentheses {
-            enum_type: enum_type.spelling(),
-            variant: variant.to_owned(),
-        },
+        kind: SemanticErrorKind::EnumVariantWithoutParentheses(
+            enum_type.spelling(),
+            variant.to_owned(),
+        ),
         span,
     }
 }

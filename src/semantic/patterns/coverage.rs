@@ -8,7 +8,7 @@ use super::analyzer::Analyzer;
 use super::analyzer::arm_joins::ArmEnd;
 use super::arm_values::ArmValue;
 use super::diagnostics::{
-    duplicate_pattern, is_wildcard, pattern_name, pattern_span, unreachable_pattern,
+    duplicate_pattern, is_wildcard, pattern_key, pattern_name, pattern_span, unreachable_pattern,
 };
 use super::errors::{BranchConstruct, Conditional, SemanticError, SemanticErrorKind};
 use super::state::{AccessState, OwnershipState};
@@ -96,7 +96,7 @@ impl Analyzer {
             );
             self.restore_binding_states(branch_state, &arm_start);
             self.ended_apart.clone_from(&initial_apart);
-            self.validate_branch_order(&mut seen, &mut wildcard_seen, branch)?;
+            self.validate_branch_order(&mut seen, &mut wildcard_seen, branch, subject_type)?;
             self.validate_pattern(&branch.pattern, subject_type, subject)?;
             self.enter_case_arm(branch, mode, subject)?;
             let leaves = self.visit_case_arm(branch, returning, value_tail)?;
@@ -167,11 +167,14 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-TYPE-0073: a branch without a guard that matches what an earlier one matches is
+    /// rejected (E1047), and so is one after `_` (E1046).
     fn validate_branch_order(
         &self,
         seen: &mut BTreeSet<String>,
         wildcard_seen: &mut bool,
         branch: &CaseBranch,
+        subject_type: &str,
     ) -> Result<(), SemanticError> {
         let name = pattern_name(&branch.pattern);
         let guarded = branch.guard.is_some();
@@ -180,7 +183,7 @@ impl Analyzer {
         }
         if is_wildcard(&branch.pattern) && !guarded {
             *wildcard_seen = true;
-        } else if !guarded && !seen.insert(name.clone()) {
+        } else if !guarded && !seen.insert(pattern_key(&branch.pattern, subject_type)) {
             return Err(duplicate_pattern(name, pattern_span(&branch.pattern)));
         }
         Ok(())

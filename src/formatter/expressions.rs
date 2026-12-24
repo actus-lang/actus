@@ -249,7 +249,10 @@ impl Formatter<'_> {
         match pattern {
             crate::ast::Pattern::Wildcard { .. } => self.output.push('_'),
             crate::ast::Pattern::Literal { value, .. } => match value {
-                crate::ast::LiteralPattern::Integer(value) => self.output.push_str(value),
+                crate::ast::LiteralPattern::Integer { value, suffix } => {
+                    self.output.push_str(value);
+                    self.output.push_str(suffix.as_deref().unwrap_or_default());
+                }
                 crate::ast::LiteralPattern::Bool(value) => {
                     self.output.push_str(if *value { "true" } else { "false" });
                 }

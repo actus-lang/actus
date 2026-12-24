@@ -401,7 +401,7 @@ fn literal_case_expression(
 ) -> Result<Expr, BackendContractError> {
     match pattern {
         LiteralPattern::Bool(value) => Ok(Expr::BoolLiteral { value: *value, span, id }),
-        LiteralPattern::Integer(value) => {
+        LiteralPattern::Integer { value, .. } => {
             let Some(BackendValueType::Integer { signed, width }) = subject_type else {
                 return Err(unsupported(span, "integer case pattern requires an integer subject"));
             };

@@ -21,7 +21,7 @@ pub(crate) use analysis::{
 };
 pub(crate) use expressions::{
     analysis::case_branch_type,
-    rules::{cast_literal_fits, is_integer_type_name},
+    rules::{cast_literal_fits, is_integer_type_name, parse_integer_magnitude},
 };
 pub(in crate::semantic) use loops::WaitingCheck;
 pub(crate) use state::{Analyzer, BranchTail, ScopeFrame};

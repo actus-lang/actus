@@ -1,7 +1,7 @@
 use crate::semantic::OwnershipCause;
 use std::collections::BTreeSet;
 
-use crate::ast::{Argument, EnumPayload, Expr, NodeId, Role, TypeName};
+use crate::ast::{Argument, EnumDef, EnumPayload, Expr, NodeId, Role, TypeName};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::TypeSubstitution;
@@ -39,24 +39,7 @@ impl Analyzer {
         let arguments = written.unwrap_or_default();
         let enum_name = enum_type.name.clone();
         let definition = self.enum_types[&enum_name].clone();
-        let generic = !definition.generic_parameters.is_empty();
-        if generic && !enum_type.arguments.is_empty() {
-            self.validate_derived_type(enum_type)?;
-            // The type of a contextual `Ok` or `Err` is the one of its place and is written there.
-            if span.start <= enum_type.span.start && enum_type.span.end <= span.end {
-                self.reject_void_elements(enum_type)?;
-            }
-        }
-        let substitution = generic
-            .then(|| {
-                TypeSubstitution::for_type(
-                    &definition.name,
-                    &definition.generic_parameters,
-                    &enum_type.arguments,
-                    enum_type.span,
-                )
-            })
-            .transpose()?;
+        let substitution = self.constructed_type_arguments(enum_type, &definition, span)?;
         let Some(candidate) = variants::find_variant(&definition, variant).cloned() else {
             return Err(variants::unknown_variant(&enum_name, variant, span));
         };
@@ -82,6 +65,33 @@ impl Analyzer {
                 Ok(())
             }
         })
+    }
+
+    /// Judges the type that the constructor at `span` builds and gives what its type arguments
+    /// stand for in the generic enum `definition`; `None` for an enum without type parameters.
+    fn constructed_type_arguments(
+        &mut self,
+        enum_type: &TypeName,
+        definition: &EnumDef,
+        span: SourceSpan,
+    ) -> Result<Option<TypeSubstitution>, SemanticError> {
+        if definition.generic_parameters.is_empty() {
+            return Ok(None);
+        }
+        if !enum_type.arguments.is_empty() {
+            self.validate_derived_type(enum_type)?;
+            // The type of a contextual `Ok` or `Err` is the one of its place and is written there.
+            if span.start <= enum_type.span.start && enum_type.span.end <= span.end {
+                self.reject_void_elements(enum_type)?;
+            }
+        }
+        TypeSubstitution::for_type(
+            &definition.name,
+            &definition.generic_parameters,
+            &enum_type.arguments,
+            enum_type.span,
+        )
+        .map(Some)
     }
 
     /// REQ-TYPE-0057: the arguments of a variant stand for the payload slots that hold

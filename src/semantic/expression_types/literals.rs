@@ -70,7 +70,7 @@ impl Analyzer {
         let Some(handed) = self.recorded(conditional.id()) else { return };
         let received = matches!(handed, NodeYield::Value(_))
             || self.void_participants.contains(&conditional.id());
-        self.hand_to_arms(conditional, Some(handed).filter(|_| received));
+        self.hand_to_arms(conditional, received.then_some(handed));
     }
 
     /// Records the expressions that end the arms of `conditional` as their
