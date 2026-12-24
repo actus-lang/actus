@@ -194,6 +194,8 @@ mod repr;
 mod resolved_call_budget;
 #[path = "semantic/returned_integer_types.rs"]
 mod returned_integer_types;
+#[path = "semantic/returned_payload_types.rs"]
+mod returned_payload_types;
 #[path = "semantic/role_receivers.rs"]
 mod role_receivers;
 #[path = "semantic/roles.rs"]

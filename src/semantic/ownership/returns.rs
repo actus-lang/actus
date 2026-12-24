@@ -1,7 +1,4 @@
-use crate::ast::{
-    Block, CaseBody, CaseBranch, Expr, IfBranch, PrimitiveType, Role, Stmt, TypeName,
-    lookup_builtin_type, primitive_type,
-};
+use crate::ast::{Block, CaseBody, CaseBranch, Expr, IfBranch, Role, Stmt, TypeName};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
@@ -222,7 +219,7 @@ impl Analyzer {
 
     /// Checks a returned value against a declared `Result`. The `?` of `return f()?;` takes the
     /// payload out of the `Result` that `f` hands over, and the `return` hands it to the caller as
-    /// the payload of the declared one, so two numeric payloads have one type (REQ-OWN-0120).
+    /// the payload of the declared one, so the two payloads have one type (REQ-OWN-0121).
     fn validate_result_return_type(
         &self,
         expected: &crate::ast::TypeName,
@@ -254,18 +251,14 @@ impl Analyzer {
         })
     }
 
-    /// REQ-OWN-0120: the payload that `?` hands to a `return` has the numeric type of the payload
-    /// that the signature declares.
+    /// The payload that `?` hands to a `return` is a value of the type that the signature declares
+    /// for the payload, whatever that type is. REQ-OWN-0121
     fn validate_returned_payload(
         &self,
         declared: &TypeName,
         returned: &Expr,
     ) -> Result<(), SemanticError> {
-        let numeric = declared.name == "Int"
-            || primitive_type(&declared.name).is_some_and(|kind| kind != PrimitiveType::Void);
-        if self.value_has_type(declared, returned)
-            || !numeric && lookup_builtin_type(&declared.name) == self.expression_type(returned)
-        {
+        if self.value_has_type(declared, returned) {
             return Ok(());
         }
         Err(SemanticError {

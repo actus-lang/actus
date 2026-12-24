@@ -105,6 +105,13 @@ is handed over, so nothing here depends on the type of the result.
   that `f` hands over, and the `return` hands it to the caller as the payload
   that the signature names, so a payload of another numeric type is `E1026`,
   and the message names the two payload types.
+- [REQ-OWN-0121] (2026-12-24) The payload that `?` takes out of a `Result` and
+  a `return` hands to the caller (`return f()?;`) is a value of the type that
+  the signature declares for the payload, whatever that type is: a struct, an
+  enum, a `String`, a `Buffer`, an instance of a generic type or a type
+  parameter. Two types are one when they name one declaration with the same
+  arguments. A payload of another type is `E1026` at the expression. The type
+  of the error is judged by the `?` itself (`E1025`).
 
 ### Why the caller receives the type that the signature names
 
@@ -126,6 +133,15 @@ type", which every sized type shares, and then read as the type of the
 signature: `return f()?;` with a `Result[u16, E]` in a verb
 `-> Result[u8, E]` made the payload `300` the payload `44`. The caller was
 handed a participant that nobody had made.
+
+The same comparison took any two types without a builtin kind for one type.
+With `struct Point { x: i64, y: i64, z: i64, }` and
+`struct Store { erg bytes: Buffer, }` a verb `-> Result[Store, E]` could
+`return` the `?` of a `Result[Point, E]`. The caller became the owner of a
+`Store` that no action had made: its `bytes` was the number that `x` held, and
+the cleanup at the end of the caller released that number as the address of a
+heap block. Ownership says who releases a participant, so what is handed over
+has to be the participant that the signature names, for every type.
 
 ### Where the rule is checked
 
@@ -181,6 +197,7 @@ Each program below was accepted by release 0.8.0 and is rejected now.
 | `verb size() -> Int { return 7u8; }` | `E1026` at `7u8` | `verb size() -> Int { return 7; }` |
 | `verb size() -> u8 { return 7u16; }` | `E1026` at `7u16` | `verb size() -> u8 { return 7; }` |
 | `return f()?;` with `f() -> Result[u16, E]` in a verb `-> Result[u8, E]` | `E1026` at `f()?` | `erg wide = f()?; return Ok(wide as u8);` |
+| `return f()?;` with `f() -> Result[Point, E]` in a verb `-> Result[Store, E]` | `E1026` at `f()?` | make the `Store`, or declare `-> Result[Point, E]` |
 
 Rejected before and after, with another diagnostic:
 
@@ -196,8 +213,9 @@ Rejected before and after, with another diagnostic:
 ## What does not change
 
 - `return <expression>;` in a verb that returns a value, the check of its
-  type (`E1026`) for a result that is not numeric, the rules for what leaves
-  with a returned value, and the exit lists of ADR-0125.
+  type (`E1026`) for a result that is neither numeric nor the payload of a `?`,
+  the rules for what leaves with a returned value, and the exit lists of
+  ADR-0125.
 - REQ-OWN-0097: a path of a verb that returns a value that ends without a
   `return` is `E1028` at the body.
 - `break` and `continue`.
