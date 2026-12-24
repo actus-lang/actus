@@ -351,8 +351,11 @@ element, the indexes of an assigned place and the value that it takes, the
 bounds of a `for` and the subject of a `case`. A compound assignment reads its
 target before it evaluates its value: an index outside the target stops the
 program before the value is evaluated. What is written before a part that runs
-in a step of its own is settled before that step: a value is held, and a place
-that the step does not change is read where it stands.
+in a step of its own is settled before that step: a value (a scalar, also one
+given to a parameter, an element, an `enum` without payloads) is read and held,
+whatever the step does, and what a field or a payload takes over is taken. Only
+a participant, named with its role or observed, waits for the action
+(REQ-CG-0039).
 
 [REQ-CG-0039] An action takes the participants that its arguments name when it
 acts, after every part of the statement was evaluated, and an assignment takes
@@ -361,6 +364,11 @@ and `two(p: dat p, n: poke(p: ins p))` hands that value over. A part that
 borrows or replaces a participant that an earlier part names is therefore a
 step of its own. The place may be the contents of a box, whose block the
 earlier part must not keep.
+
+[REQ-CG-0071] Reading a place to compare it hands nothing over: the place keeps
+its value, also when a later part of the comparison may leave the verb. An
+operand of `==` or `!=` is no participant that takes part in an action, so what
+was read of it is a value, and nothing of it is released.
 
 [REQ-CG-0040] The right operand of `&&` and `||` is an alternative, like the
 arm of an `if`: it is evaluated only when the left operand does not decide, in
@@ -377,7 +385,8 @@ the analysis says about it today:
 | an argument `dat p` | any use of `p` | accepted before the action, `E1005` after it |
 | a field or a payload that takes `p` over | any use of `p` | `E1005`, with or without a `?` in a later field |
 | a field that observes `p` | `ins p` | `E1016` or `E1035` |
-| an `enum` without payloads, as `abs m` | `ins m` | read before the change, because it is passed as one word |
+| a scalar | its participant is handed over in any role and any form, or its arena ends | read before |
+| an `enum` without payloads, as `abs m` or as an operand of `==` | `ins m`, or any other change | read before the change, because it is passed as one word |
 
 No program changes its check result. The order of evaluation of the programs
 above changes to the one written.

@@ -202,25 +202,39 @@ impl DeclaredParts {
             .collect()
     }
 
-    /// An argument that an action observes or borrows names its participant;
-    /// one that it takes over may make it.
+    /// How the parameter that each of `arguments` of a call is given to takes it. An argument that
+    /// an action observes or borrows names its participant, and one that it takes over may make
+    /// it. A scalar is a value and no participant, whatever role its parameter has, unless it is
+    /// lent.
+    /// REQ-CG-0038, REQ-CG-0039
     pub(super) fn argument_uses(&self, callee: &str, arguments: &[Argument]) -> Vec<PartUse> {
-        let parameters = self.verb(callee).map_or(&[][..], |verb| &verb.parameters);
-        arguments
-            .iter()
-            .enumerate()
-            .map(|(index, argument)| match argument.role {
-                Some(Role::Abs) => PartUse::Observed,
-                Some(Role::Ins) => PartUse::Participant,
-                Some(Role::Erg | Role::Dat) | None => {
-                    let label = argument.name.as_ref();
-                    let parameter = label
-                        .and_then(|label| parameters.iter().find(|(name, _)| name == label))
-                        .or_else(|| parameters.get(index));
-                    PartUse::Argument(parameter.and_then(|(_, ty)| ty.clone()))
-                }
-            })
-            .collect()
+        let Some(verb) = self.verb(callee) else {
+            return arguments.iter().map(|argument| argument_use(argument, None)).collect();
+        };
+        let parameter = |(index, argument): (usize, &Argument)| {
+            let label = argument.name.as_ref();
+            let named =
+                label.and_then(|label| verb.parameters.iter().find(|(name, _)| name == label));
+            named.or_else(|| verb.parameters.get(index)).and_then(|(_, ty)| ty.as_ref())
+        };
+        let takes = |(index, argument)| match parameter((index, argument)) {
+            Some(ty) if is_scalar(ty) && argument.role != Some(Role::Ins) => {
+                PartUse::Scalar(Some(ty.clone()))
+            }
+            // Only a scalar is given to a verb without a role word (ADR-0126).
+            None if argument.role.is_none() => PartUse::Scalar(None),
+            ty => argument_use(argument, ty),
+        };
+        arguments.iter().enumerate().map(takes).collect()
+    }
+}
+
+/// How a parameter of the type `ty`, which takes a participant, takes `argument`.
+fn argument_use(argument: &Argument, ty: Option<&TypeName>) -> PartUse {
+    match argument.role {
+        Some(Role::Abs) => PartUse::Observed,
+        Some(Role::Ins) => PartUse::Participant,
+        Some(Role::Erg | Role::Dat) | None => PartUse::Argument(ty.cloned()),
     }
 }
 

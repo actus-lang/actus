@@ -443,3 +443,154 @@ verb main() -> Int {{
     assert_eq!(at(&name), start);
     assert_prints("step-name", &source(&name), "4 7");
 }
+
+/// `last` and `eat` change the participant that they take, `Node` prints when it ends, and `ends`
+/// takes an arena.
+const HANDED_OVER: &str = r#"
+struct Node { erg id: Int, erg bytes: Buffer, }
+struct Value { erg n: Int, }
+struct Two { a: Int, b: Int, }
+struct Hold { erg v: Value, n: Int, }
+struct Look { abs of: Node, n: Int, }
+struct Own { n: Int, erg v: Value, m: Int, }
+struct Told { erg n: Int, }
+enum Pair { Both(Int, Int), Nil, }
+enum Mode { First, Second, }
+struct Paint { mode: Mode, erg v: Value, }
+perform Drop for Told { verb drop(ins self: Told) { self.n = 40; println(int: self.n); } }
+verb node() -> Node { return Node { id: 7, bytes: Buffer[2], }; }
+verb last(erg n: Node) -> Int { n.id = 50; return n.id; }
+verb eat(dat h: Hold) -> Result[Int, Int] { return Ok(h.v.n); }
+verb two(erg a: Int, erg b: Int) -> Int { return a * 1000 + b; }
+verb three(erg c: Int, dat n: Node, erg k: Int) -> Int { return c * 1000 + n.id * 10 + k; }
+verb renewed(ins n: Node) -> Node { n.id = 50; return node(); }
+verb ends(dat a: Arena[256]) -> Result[Int, Int] { return Ok(50); }
+verb strip(dat p: Paint) -> Result[Mode, Int] { return Ok(Mode.First); }
+verb change(ins m: Mode) -> Result[Mode, Int] { m = Mode.Second; return Ok(Mode.First); }
+verb load(erg k: Int) -> Result[Int, Int] { if k == 0 { return Err(9); } return Ok(k); }
+"#;
+
+/// Runs `body` with `k` 1 as the body of a verb that returns `Result[Int, Int]`, and prints what
+/// it returns.
+fn assert_handed_over(label: &str, body: &str, expected: &str) {
+    let source = format!(
+        "{HANDED_OVER}verb run(erg k: Int) -> Result[Int, Int] {{ {body} }}\n\
+         verb main() -> Int {{ erg r = run(k: 1); \
+         println(int: case dat r {{ Result.Ok(v) => v, Result.Err(v) => 0 - v, }}); return 0; }}\n"
+    );
+    assert_prints(label, &source, expected);
+}
+
+/// GitHub issues #304, #306 and #311: a hand-over without `dat`, a release and the end of an
+/// arena in a later part changed what an earlier part had read.
+/// REQ-CG-0038
+#[test]
+fn a_value_is_held_before_a_later_part_ends_its_participant() {
+    for (label, body, expected) in [
+        (
+            "operand",
+            "erg v = Value { n: 7, }; return Ok(v.n + case k { 1 => { erg y = v; y.n = 50; 1; }, _ => { erg y = v; y.n; }, });",
+            "8",
+        ),
+        (
+            "argument",
+            "erg v = Value { n: 7, }; return Ok(two(a: v.n, b: if k == 1 { erg y = v; y.n = 50; 1 } else { erg y = v; 2 }));",
+            "7001",
+        ),
+        (
+            "field",
+            "erg v = Value { n: 7, }; erg r = Two { a: v.n, b: if k == 1 { erg y = v; y.n = 50; 1 } else { erg y = v; 2 }, }; return Ok(r.a * 10 + r.b);",
+            "71",
+        ),
+        (
+            "payload",
+            "erg v = Value { n: 7, }; erg r = Pair.Both(v.n, if k == 1 { erg y = v; y.n = 50; 1 } else { erg y = v; 2 }); return Ok(case r { Pair.Both(a, b) => a * 10 + b, Pair.Nil => 0, });",
+            "71",
+        ),
+        (
+            "erg-argument",
+            "erg n = node(); return Ok(two(a: n.id, b: case k { 1 => last(n: erg n), _ => last(n: erg n), }));",
+            "7050",
+        ),
+        (
+            "drop",
+            "erg t = Told { n: 7, }; return Ok(t.n + if k == 1 { erg y = t; drop(y); 1 } else { erg y = t; 3 });",
+            "40 8",
+        ),
+        (
+            "arena",
+            "erg one = Arena[256](); erg v = place(arena: ins one, value: Value { n: 7, }); \
+             return Ok(v.n + case k { 1 => { one = Arena[256](); erg w = place(arena: ins one, value: Value { n: 50, }); w.n; }, _ => 3, });",
+            "57",
+        ),
+        // The view observes the owner itself, and not what was read of it.
+        (
+            "view",
+            "erg n = node(); erg l = Look { of: n, n: case k { 1 => 1, _ => 2, }, }; return Ok(l.of.id * 10 + l.n);",
+            "71",
+        ),
+    ] {
+        assert_handed_over(&format!("ended-{label}"), body, expected);
+    }
+}
+
+/// GitHub issues #305, #311 and #319: the read of a scalar or of a compared place stayed behind a
+/// part that may leave the verb, so it was judged and evaluated after that part.
+/// REQ-CG-0038, REQ-CG-0071
+#[test]
+fn a_value_is_held_before_a_later_part_that_may_leave() {
+    for (label, body, expected) in [
+        (
+            "operand",
+            "erg v = Value { n: 7, }; return Ok(v.n + case k { 1 => { erg y = v; load(k: k)?; }, _ => 3, });",
+            "8",
+        ),
+        (
+            "dat-try",
+            "erg v = Value { n: 7, }; return Ok(v.n + eat(h: dat Hold { v: v, n: 1, })?);",
+            "14",
+        ),
+        (
+            "scalar-parameter",
+            "erg n = node(); return Ok(three(c: n.id, n: dat renewed(n: ins n), k: case k { 1 => 5, _ => { return Ok(9); }, }));",
+            "7075",
+        ),
+        (
+            "literal",
+            "erg v = Value { n: 7, }; erg s = Own { n: v.n, v: v, m: load(k: 3)?, }; return Ok(s.n * 100 + s.v.n * 10 + s.m);",
+            "773",
+        ),
+        (
+            "arena",
+            "erg one = Arena[256](); erg v = place(arena: ins one, value: Value { n: 7, }); return Ok(v.n + ends(a: dat one)?);",
+            "57",
+        ),
+        (
+            "compared",
+            "erg m = Mode.First; if m == change(m: ins m)? { return Ok(case m { Mode.First => 1, Mode.Second => 2, }); } return Ok(3);",
+            "2",
+        ),
+        (
+            "compared-part",
+            "erg p = Paint { mode: Mode.First, v: Value { n: 7, }, }; if p.mode == strip(p: dat p)? { return Ok(1); } return Ok(2);",
+            "1",
+        ),
+    ] {
+        assert_handed_over(&format!("leaving-{label}"), body, expected);
+    }
+}
+
+/// Each `Mode` that the comparison names is released once, where its owner ends: what the
+/// comparison read of it is a value.
+/// REQ-CG-0071
+#[test]
+fn what_a_comparison_read_is_not_released() {
+    let source = "enum Mode { First, Second, } \
+        perform Drop for Mode { verb drop(ins self: Mode) { println(int: 7); } } \
+        verb load() -> Result[Mode, Int] { return Ok(Mode.First); } \
+        verb run() -> Result[Int, Int] { erg m = Mode.First; \
+            if m == load()? { println(int: 1); } println(int: 2); return Ok(3); } \
+        verb main() -> Int { erg r = run(); \
+            println(int: case dat r { Result.Ok(v) => v, Result.Err(v) => v, }); return 0; }\n";
+    assert_prints("compared-release", source, "1 2 7 7 3");
+}

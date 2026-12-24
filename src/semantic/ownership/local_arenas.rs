@@ -253,7 +253,7 @@ impl Analyzer {
         let depth = self.binding_scope_depth[&index];
         let arena = match self.model.bindings[index].origin {
             BindingOrigin::Written => place_label(place),
-            BindingOrigin::Analysis | BindingOrigin::Lowering => {
+            BindingOrigin::Analysis | BindingOrigin::Read | BindingOrigin::Lowering => {
                 let held = self.resolved_type_name(place).as_ref().map(canonical_type_name);
                 held.unwrap_or_else(|| place_label(place))
             }

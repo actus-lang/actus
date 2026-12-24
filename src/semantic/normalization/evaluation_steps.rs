@@ -9,9 +9,7 @@
 //! the part that leaves releases the ones that are live there (REQ-CLEAN-0043,
 //! REQ-CLEAN-0091).
 
-use std::collections::BTreeSet;
-
-use crate::ast::{Expr, Role, Stmt, TypeName};
+use crate::ast::{BindingOrigin, Expr, Role, Stmt, TypeName};
 
 use super::conditional_reads::{is_conditional_value, observe_chosen, reads_chosen_element};
 use super::generated_locals::NormalizationContext;
@@ -75,13 +73,31 @@ impl Steps<'_, '_> {
         self.bind_in_role(value, part_use.expected(), views);
     }
 
+    /// Binds what `place`, an operand of a comparison, holds to a new generated local, and leaves
+    /// the read of it. A comparison reads its operands, so the place keeps its value.
+    /// REQ-CG-0071
+    fn hold_read(&mut self, place: &mut Expr) {
+        self.declare(place, BindingOrigin::Read, None, false);
+    }
+
     /// [`Steps::bind_as`] with a local that observes the value when `views`
     /// holds, and owns it otherwise.
+    fn bind_in_role(&mut self, value: &mut Expr, expected: Option<&TypeName>, views: bool) {
+        self.declare(value, BindingOrigin::Analysis, expected, views);
+    }
+
+    /// Declares the local that holds `value` and leaves the read of it.
     ///
     /// REQ-CG-0048: the value keeps its identity as the initializer of the
     /// local; the read of the local, its declaration and the `ref` before a
     /// value that is observed are new nodes.
-    fn bind_in_role(&mut self, value: &mut Expr, expected: Option<&TypeName>, views: bool) {
+    fn declare(
+        &mut self,
+        value: &mut Expr,
+        origin: BindingOrigin,
+        expected: Option<&TypeName>,
+        views: bool,
+    ) {
         let span = expression_span(value);
         let name = self.context.generated_name();
         let read = Expr::Identifier { name: name.clone(), span, id: self.context.node_id() };
@@ -95,7 +111,7 @@ impl Steps<'_, '_> {
         let conditional = matches!(held, Expr::If { .. } | Expr::Case { .. });
         let expected = expected.filter(|_| conditional);
         self.statements.push(Stmt::OwnerDecl {
-            origin: crate::ast::BindingOrigin::Analysis,
+            origin,
             role,
             name,
             ty: expected.map(TypeName::spelling),
@@ -106,50 +122,40 @@ impl Steps<'_, '_> {
         });
     }
 
-    /// Settles `part`, which is written before a step that changes the
-    /// bindings `changed`: what makes a value or reads an element is bound,
-    /// and so is the read of a scalar that the step changes, and what a field
-    /// or a payload takes over, which it takes where it is written. Any other
-    /// place stays where it is, and is read or handed over when the statement
-    /// acts.
-    /// REQ-CG-0038, REQ-CG-0039, REQ-OWN-0094
-    pub(in crate::semantic) fn settle(
-        &mut self,
-        part: &mut Expr,
-        part_use: &PartUse,
-        changed: &BTreeSet<String>,
-    ) {
+    /// Settles `part`, which is written before a step: what makes a value is bound, and so is the
+    /// read of a value, whatever the step does, and what a field or a payload takes over, which
+    /// it takes where it is written. The place of a participant stays where it is, and takes part
+    /// when the statement acts.
+    /// REQ-CG-0038, REQ-CG-0039, REQ-CG-0071, REQ-OWN-0094
+    pub(in crate::semantic) fn settle(&mut self, part: &mut Expr, part_use: &PartUse) {
         if part.is_compile_time_constant() || self.context.names_constant(part) {
             return;
         }
         match part {
-            Expr::Grouping { expression, .. } => self.settle(expression, part_use, changed),
-            Expr::Borrow { expression, .. } => {
-                self.settle(expression, &PartUse::Participant, changed)
-            }
-            _ if part.place_root().is_some() => self.settle_place(part, part_use, changed),
+            Expr::Grouping { expression, .. } => self.settle(expression, part_use),
+            Expr::Borrow { expression, .. } => self.settle(expression, &PartUse::Participant),
+            _ if part.place_root().is_some() => self.settle_place(part, part_use),
             _ => self.hold(part, part_use),
         }
     }
 
-    fn settle_place(&mut self, place: &mut Expr, part_use: &PartUse, changed: &BTreeSet<String>) {
-        let reads_changed = place.place_root().is_some_and(|root| changed.contains(root));
+    fn settle_place(&mut self, place: &mut Expr, part_use: &PartUse) {
         match part_use {
-            PartUse::Scalar(_) if reads_changed || place.is_element_place() => self.bind(place),
-            PartUse::Compared if reads_changed => self.bind(place),
-            PartUse::Owned(_) if !self.context.names_generated_local(place) => self.bind(place),
-            _ => self.settle_place_indexes(place, changed),
+            _ if self.context.names_generated_local(place) => {}
+            PartUse::Scalar(_) | PartUse::Owned(_) => self.bind(place),
+            PartUse::Compared => self.hold_read(place),
+            _ => self.settle_place_indexes(place),
         }
     }
 
-    fn settle_place_indexes(&mut self, place: &mut Expr, changed: &BTreeSet<String>) {
+    fn settle_place_indexes(&mut self, place: &mut Expr) {
         match place {
             Expr::Index { target, index, .. } => {
-                self.settle_place_indexes(target, changed);
-                self.settle(index, &PartUse::Scalar(None), changed);
+                self.settle_place_indexes(target);
+                self.settle(index, &PartUse::Scalar(None));
             }
             Expr::Grouping { expression: object, .. } | Expr::FieldAccess { object, .. } => {
-                self.settle_place_indexes(object, changed)
+                self.settle_place_indexes(object)
             }
             _ => {}
         }
@@ -167,14 +173,12 @@ impl Steps<'_, '_> {
         let steps = self.steps_of(expression, &held);
         let Some(last) = steps.iter().rposition(|step| *step) else { return };
         let parts = expression.evaluated_parts_mut();
-        let changes = parts.iter().map(|part| part.changed_bindings()).collect::<Vec<_>>();
         for (index, part) in parts.into_iter().enumerate().take(last + 1) {
             self.hold_owners(part);
             if held[index] {
                 self.hold(part, &uses[index]);
             } else if index < last {
-                let later = changes[index + 1..=last].iter().flatten().cloned().collect();
-                self.settle(part, &uses[index], &later);
+                self.settle(part, &uses[index]);
             }
         }
     }
@@ -184,12 +188,10 @@ impl Steps<'_, '_> {
     /// REQ-CLEAN-0091, REQ-CG-0038
     pub(super) fn hold_all(&mut self, values: Vec<&mut Expr>) {
         let Some(last) = values.iter().rposition(|value| self.holds_owners(value)) else { return };
-        let changes = values.iter().map(|value| value.changed_bindings()).collect::<Vec<_>>();
         for (index, value) in values.into_iter().enumerate().take(last + 1) {
             self.hold_owners(value);
             if index < last {
-                let later = changes[index + 1..=last].iter().flatten().cloned().collect();
-                self.settle(value, &PartUse::Scalar(None), &later);
+                self.settle(value, &PartUse::Scalar(None));
             }
         }
     }

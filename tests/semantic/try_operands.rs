@@ -83,3 +83,49 @@ fn the_operand_of_a_try_is_an_owner() {
         }
     }
 }
+
+/// GitHub issue #319: an operand of a comparison was taken over when the other operand may leave,
+/// so that a later part could not take part with it.
+/// REQ-CG-0071
+#[test]
+fn a_compared_place_keeps_its_value() {
+    let modes = "enum Mode { First, Second, } struct Lamp { mode: Mode, erg bytes: Buffer, } \
+        verb seen(erg k: Int) -> Result[Mode, Int] { return Ok(Mode.First); } \
+        verb turn(ins m: Mode) -> Result[Mode, Int] { m = Mode.Second; return Ok(Mode.First); } \
+        verb some(erg k: Int) -> Result[Option[Int], Int] { return Ok(Option[Int].Some(k)); } ";
+    for body in [
+        "erg m = Mode.First; if m == turn(m: ins m)? { return Ok(1); } return Ok(2);",
+        "erg m = Mode.First; if m == seen(k: 1)? { return Ok(1); } erg n = m; return Ok(case n { Mode.First => 1, Mode.Second => 2, });",
+        "erg l = Lamp { mode: Mode.First, bytes: Buffer[1], }; erg same = l.mode != seen(k: 1)?; erg n = l; return Ok(if same { 1 } else { 2 });",
+    ] {
+        let program = format!("{modes}{}", source("", body));
+        analyze_source(&program).unwrap_or_else(|error| panic!("{body}: {error:?}"));
+    }
+    let body = "erg o = Option[Int].Some(3); if o == some(k: 3)? { return Ok(1); } return Ok(2);";
+    let program = format!("{modes}{}", source("", body));
+    let error = analyze_source(&program).expect_err("a payload cannot be compared");
+    assert!(matches!(error.kind, SemanticErrorKind::TypeMismatch { .. }), "{error:?}");
+}
+
+/// GitHub issue #305: a scalar is read where it is written, before the part that takes its
+/// participant and may leave. A read that is written after that part is still rejected.
+/// REQ-CG-0038
+#[test]
+fn a_scalar_is_read_before_the_try_that_takes_its_participant() {
+    let eat = "verb eat(dat n: Node) -> Result[Int, Int] { return Ok(n.n); } ";
+    let row = "struct Row { n: Int, erg node: Node, m: Int, } ";
+    for body in [
+        "erg n = Node { bytes: Buffer[1], n: 7, }; return Ok(n.n + eat(n: dat n)?);",
+        "erg n = Node { bytes: Buffer[1], n: 7, }; erg r = Row { n: n.n, node: n, m: count()?, }; return Ok(r.n);",
+    ] {
+        let program = format!("{row}{eat}{}", source("", body));
+        analyze_source(&program).unwrap_or_else(|error| panic!("{body}: {error:?}"));
+    }
+    for body in [
+        "erg n = Node { bytes: Buffer[1], n: 7, }; return Ok(eat(n: dat n)? + n.n);",
+        "erg n = Node { bytes: Buffer[1], n: 7, }; erg s = n.n + eat(n: dat n)?; return Ok(s + n.n);",
+    ] {
+        let error = analyze_source(&format!("{eat}{}", source("", body))).expect_err(body);
+        assert!(matches!(error.kind, SemanticErrorKind::UseAfterMove { .. }), "{body}: {error:?}");
+    }
+}

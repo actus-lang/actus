@@ -28,8 +28,6 @@
 //! a place its role binds, so a value produced there, with or without a `?`,
 //! keeps its rejection (`try_positions`).
 
-use std::collections::BTreeSet;
-
 use crate::ast::{Expr, NodeIds, Place, Stmt};
 use crate::lexer::SourceSpan;
 
@@ -65,12 +63,12 @@ pub(in crate::semantic::normalization) fn hoist_statement(
             hoist(value, true, steps)
         }
         Stmt::Assignment { target, value, .. } => {
-            hoist_indexes(target, value, contains_any_try(value), steps);
+            hoist_indexes(target, contains_any_try(value), steps);
             let keep = matches!(value, Expr::Case { .. });
             hoist(value, keep, steps)
         }
         Stmt::CompoundAssignment { target, value, .. } => {
-            hoist_indexes(target, value, contains_any_try(value), steps);
+            hoist_indexes(target, contains_any_try(value), steps);
             hoist_all(vec![value], steps)
         }
         Stmt::If { condition, else_branch, .. } => {
@@ -100,7 +98,7 @@ fn separate_compound_assignment(statement: &mut Stmt, steps: &mut Steps<'_, '_>)
     {
         return;
     }
-    hoist_indexes(target, value, true, steps);
+    hoist_indexes(target, true, steps);
     let mut read = target.to_expr();
     read.renumber(&mut steps.context.node_ids);
     let value = Expr::Binary {
@@ -114,25 +112,20 @@ fn separate_compound_assignment(statement: &mut Stmt, steps: &mut Steps<'_, '_>)
 }
 
 /// Rewrites every `?` in the indexes of the place `target`, which an
-/// assignment evaluates before `value`, and settles the indexes before one
-/// with a `?`, and all of them when `value` becomes a step (`value_steps`).
+/// assignment evaluates before its value, and settles the indexes before one
+/// with a `?`, and all of them when the value becomes a step (`value_steps`).
 /// REQ-CG-0038
-fn hoist_indexes(target: &mut Place, value: &Expr, value_steps: bool, steps: &mut Steps<'_, '_>) {
+fn hoist_indexes(target: &mut Place, value_steps: bool, steps: &mut Steps<'_, '_>) {
     let mut indexes = target.indexes_mut();
     for index in &mut indexes {
         rewrite_logical_tries(index, &mut steps.context.node_ids);
     }
     let last = indexes.iter().rposition(|index| contains_try(index));
     let settled = if value_steps { indexes.len() } else { last.unwrap_or(0) };
-    let mut changes = indexes.iter().map(|index| index.changed_bindings()).collect::<Vec<_>>();
-    if value_steps {
-        changes.push(value.changed_bindings());
-    }
     for (position, index) in indexes.into_iter().enumerate() {
         hoist_inside(index, &PartUse::Scalar(None), steps);
         if position < settled {
-            let later = changes[position + 1..].iter().flatten().cloned().collect();
-            steps.settle(index, &PartUse::Scalar(None), &later);
+            steps.settle(index, &PartUse::Scalar(None));
         }
     }
 }
@@ -217,7 +210,6 @@ fn hoist_in_order(
     steps: &mut Steps<'_, '_>,
 ) {
     let Some(last) = parts.iter().rposition(|part| contains_try(part)) else { return };
-    let changes = parts.iter().map(|part| part.changed_bindings()).collect::<Vec<_>>();
     for (index, part) in parts.into_iter().enumerate().take(last + 1) {
         if index == last && fields && is_conditional_with_try(part) {
             hoist_parts(part, steps);
@@ -225,9 +217,7 @@ fn hoist_in_order(
         }
         hoist_inside(part, &uses[index], steps);
         if index < last {
-            let later: BTreeSet<String> =
-                changes[index + 1..=last].iter().flatten().cloned().collect();
-            steps.settle(part, &uses[index], &later);
+            steps.settle(part, &uses[index]);
         }
     }
 }

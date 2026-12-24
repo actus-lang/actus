@@ -1,4 +1,4 @@
-use crate::ast::{PrimitiveType, Role, TypeName, primitive_type};
+use crate::ast::{BindingOrigin, PrimitiveType, Role, TypeName, primitive_type};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::{Analyzer, ScopeFrame};
@@ -282,9 +282,11 @@ impl Analyzer {
 
     /// REQ-CLEAN-0011, REQ-CLEAN-0012, REQ-CLEAN-0053: an owner that still holds a resource at this
     /// exit: an active or partly moved `erg` or `dat` binding that is not a scalar.
+    /// REQ-CG-0071: what was read of a compared place is a value, and the place still owns its own.
     fn is_live_owner(&self, index: usize) -> bool {
         let binding = &self.model.bindings[index];
         !self.binding_is_scalar(index)
+            && binding.origin != BindingOrigin::Read
             && matches!(binding.role, Role::Erg | Role::Dat)
             && matches!(
                 binding.ownership,

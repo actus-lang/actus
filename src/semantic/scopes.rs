@@ -45,7 +45,7 @@ impl Analyzer {
 
     /// Whether the analysis declared the binding `index`, for a part of a statement.
     pub(super) fn binding_is_generated(&self, index: usize) -> bool {
-        self.model.bindings[index].origin == BindingOrigin::Analysis
+        self.model.bindings[index].origin.is_generated()
     }
 
     /// The binding `index` as a message names it: its name, or for a binding that the analysis

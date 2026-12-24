@@ -128,9 +128,19 @@ pub enum BindingOrigin {
     /// The analysis, for a part of a statement that becomes a step of its own. It tracks the
     /// binding like a written one.
     Analysis,
+    /// The analysis, for the read of a place that is compared before a later part of the statement
+    /// runs. The binding holds the value that was read, and the place keeps its own.
+    Read,
     /// The lowering, for a part of a statement that it evaluates first. The analysis does not
     /// know the binding.
     Lowering,
+}
+
+impl BindingOrigin {
+    /// Whether the analysis declares the binding.
+    pub fn is_generated(self) -> bool {
+        matches!(self, Self::Analysis | Self::Read)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

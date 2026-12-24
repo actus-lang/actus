@@ -64,7 +64,9 @@ impl NormalizationContext<'_> {
     /// Records the local that `statement` declares when an earlier
     /// normalization generated it.
     fn record_generated_local(&mut self, statement: &Stmt) {
-        if let Stmt::OwnerDecl { origin: BindingOrigin::Analysis, name, .. } = statement {
+        if let Stmt::OwnerDecl { origin, name, .. } = statement
+            && origin.is_generated()
+        {
             self.generated.insert(name.clone());
         }
     }

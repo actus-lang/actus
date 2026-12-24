@@ -37,7 +37,7 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         Self::reject_instrument_binding(role, name, span)?;
-        let generated = origin == BindingOrigin::Analysis;
+        let generated = origin.is_generated();
         let declared_type_name = declared_type
             .map(|type_name| self.declared_binding_type(generated, name, type_name))
             .transpose()?;
@@ -47,7 +47,7 @@ impl Analyzer {
         let binding_type =
             self.resolve_binding_type(declared_type_name.as_ref(), initializer, span)?;
         self.validate_owner_binding(role, name, declared_type_name.as_ref(), initializer, span)?;
-        self.initialize_owner_binding(role, initializer, span)?;
+        self.initialize_owner_binding((origin, role), initializer, span)?;
         let binding_index = self.bind_owner_binding(role, name, binding_type, span)?;
         self.model.bindings[binding_index].origin = origin;
         if generated {
@@ -118,13 +118,14 @@ impl Analyzer {
     }
 
     /// REQ-OWN-0024: binding an owned aggregate to an `erg` binding moves its source.
+    /// REQ-CG-0071: the binding that holds what was read of a compared place takes nothing over.
     fn initialize_owner_binding(
         &mut self,
-        role: &Role,
+        (origin, role): (BindingOrigin, &Role),
         initializer: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        if *role == Role::Erg {
+        if *role == Role::Erg && origin != BindingOrigin::Read {
             // A struct or enum read from a field moves by its field path.
             self.consume_owned_source(initializer, span, OwnershipCause::Binding)?;
         }

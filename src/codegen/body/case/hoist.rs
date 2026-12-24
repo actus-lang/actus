@@ -20,8 +20,6 @@
 //! that a conditional value inside a branch is bound in that branch and runs
 //! only when the branch is taken.
 
-use std::collections::BTreeSet;
-
 use super::super::BackendExpressionProvider;
 use super::hoist_shapes::{expression_span, lends_named_part, needs_step};
 use super::nested::{normalize_case_branches, normalize_value_block, normalize_value_if_branch};
@@ -106,8 +104,9 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
     }
 
     /// How each part of `expression` takes part in it. An argument is a value
-    /// unless its parameter takes a participant; the place an index names is
-    /// read once the index is known.
+    /// unless its parameter takes a participant, a field or a payload is one
+    /// unless it observes; the place an index names is read once the index is
+    /// known.
     fn part_uses(&self, expression: &Expr) -> Vec<PartUse> {
         match expression {
             Expr::Call { callee, arguments, .. } => arguments
@@ -116,6 +115,12 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
                 .map(|(index, argument)| self.argument_use(callee, index, argument))
                 .collect(),
             Expr::Index { .. } => vec![PartUse::Participant, PartUse::Value],
+            Expr::StructLit { .. } | Expr::Constructor { .. } => {
+                let observed = self.provider.observed_parts(expression).into_iter();
+                observed
+                    .map(|observed| if observed { PartUse::Participant } else { PartUse::Value })
+                    .collect()
+            }
             _ => vec![PartUse::Value; expression.evaluated_parts().len()],
         }
     }
@@ -153,58 +158,58 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
         for (index, part) in parts.into_iter().enumerate().take(last + 1) {
             self.rewrite(part, false);
             if index < last {
-                let later = changes[index + 1..=last].iter().flatten().cloned().collect();
-                self.settle(part, uses[index], &later);
+                self.settle(part, uses[index]);
             } else if lending[index] {
                 self.bind(part);
             }
         }
     }
 
-    /// Settles `part`, which is written before a step that changes the
-    /// bindings `changed`: what reads something or acts is bound, and the read
-    /// of a binding or a field that the step leaves alone stays where it is.
-    /// The place of a participant stays, with its indexes settled. A struct
-    /// literal and a constructor do nothing themselves, so they are built
-    /// where they stand, from settled parts.
+    /// Settles `part`, which is written before a step: its value is held, whatever the step does,
+    /// because a value is read where it is written, and so is an owner that a field or a payload
+    /// takes over there. The place of a participant stays, with its indexes settled: it takes
+    /// part when the action acts. A struct literal and a constructor do nothing themselves, so
+    /// they are built where they stand, from settled parts.
     /// REQ-CG-0038, REQ-CG-0039
-    fn settle(&mut self, part: &mut Expr, part_use: PartUse, changed: &BTreeSet<String>) {
+    fn settle(&mut self, part: &mut Expr, part_use: PartUse) {
         if part.is_compile_time_constant() {
             return;
         }
         match part {
-            Expr::Grouping { expression, .. } => self.settle(expression, part_use, changed),
-            Expr::Borrow { expression, .. } => {
-                self.settle(expression, PartUse::Participant, changed)
-            }
+            Expr::Grouping { expression, .. } => self.settle(expression, part_use),
+            Expr::Borrow { expression, .. } => self.settle(expression, PartUse::Participant),
             Expr::StructLit { .. } | Expr::Constructor { .. } => {
-                for part in part.evaluated_parts_mut() {
-                    self.settle(part, PartUse::Value, changed);
+                let uses = self.part_uses(part);
+                for (part, part_use) in part.evaluated_parts_mut().into_iter().zip(uses) {
+                    self.settle(part, part_use);
                 }
             }
-            _ if part.place_root().is_some() => self.settle_place(part, part_use, changed),
+            _ if part_use == PartUse::Participant && part.place_root().is_some() => {
+                self.settle_indexes(part)
+            }
+            _ if self.reads_step(part) => {}
             _ => self.bind(part),
         }
     }
 
-    fn settle_place(&mut self, place: &mut Expr, part_use: PartUse, changed: &BTreeSet<String>) {
-        if part_use == PartUse::Value {
-            let reads_changed = place.place_root().is_some_and(|root| changed.contains(root));
-            if reads_changed || place.is_element_place() {
-                self.bind(place);
-            }
-            return;
-        }
+    /// Settles the indexes of `place`, which names a participant.
+    fn settle_indexes(&mut self, place: &mut Expr) {
         match place {
             Expr::Index { target, index, .. } => {
-                self.settle_place(target, part_use, changed);
-                self.settle(index, PartUse::Value, changed);
+                self.settle_indexes(target);
+                self.settle(index, PartUse::Value);
             }
             Expr::Grouping { expression: object, .. } | Expr::FieldAccess { object, .. } => {
-                self.settle_place(object, part_use, changed)
+                self.settle_indexes(object)
             }
             _ => {}
         }
+    }
+
+    /// Whether `part` is the read of a step of this statement, which nothing changes.
+    fn reads_step(&self, part: &Expr) -> bool {
+        let Expr::Identifier { name: read, .. } = part else { return false };
+        self.owners.iter().any(|step| matches!(step, Stmt::OwnerDecl { name, .. } if name == read))
     }
 
     /// Expressions evaluated one after the other, such as the bounds of a

@@ -422,6 +422,13 @@ pub trait BackendExpressionProvider {
         false
     }
 
+    /// Whether each part of `value`, a struct literal or a constructor, fills a slot that only
+    /// observes it: a part that names a participant, and not a value or an owner that the slot
+    /// takes over.
+    fn observed_parts(&self, value: &Expr) -> Vec<bool> {
+        vec![false; value.evaluated_parts().len()]
+    }
+
     fn call_produces_value(&self, _callee: &str) -> bool {
         false
     }

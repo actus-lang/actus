@@ -35,18 +35,12 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         value: BackendValueId,
         span: SourceSpan,
     ) -> Result<u32, BackendContractError> {
-        let Some(type_name) = self.nominal_type(value) else {
-            return Err(unsupported(span, "array loop collection has no nominal type"));
-        };
         // A box of an array has the index space of its contents.
-        let type_name = type_name.boxed_contents().unwrap_or(type_name);
-        if type_name.name != "Array" || type_name.arguments.len() != 2 {
-            return Err(unsupported(span, "array loop requires a fixed array collection"));
-        }
-        type_name.arguments[1]
-            .name
-            .parse::<u32>()
-            .map_err(|_| unsupported(span, "array capacity is not a concrete integer"))
+        let held = self.nominal_type(value).map(|held| held.boxed_contents().unwrap_or(held));
+        let array = held.filter(|held| held.name == "Array" && held.arguments.len() == 2);
+        array
+            .and_then(|array| array.arguments[1].name.parse::<u32>().ok())
+            .ok_or_else(|| unsupported(span, "array loop requires a fixed array collection"))
     }
 
     fn enter_loop(&mut self) {
@@ -419,6 +413,10 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
 
     fn parameter_is_scalar(&self, callee: &str, written: usize, argument: &Argument) -> bool {
         calls::parameter_is_scalar(self, callee, written, argument)
+    }
+
+    fn observed_parts(&self, value: &Expr) -> Vec<bool> {
+        aggregate::observed_parts(self, value)
     }
 
     fn call_produces_value(&self, callee: &str) -> bool {
