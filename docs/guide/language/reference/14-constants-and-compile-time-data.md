@@ -18,6 +18,10 @@ validates constant types, ranges, dependencies, cycles, and compile-time
 availability. Do not use a runtime variable when a protocol invariant is
 truly fixed.
 
+A read of a constant is a value of the type that its declaration names, in
+every place that receives it: a constant of another type is a type error, also
+when its number would fit (REQ-CG-0062 in ADR-0148).
+
 Compile-time constants do not make arbitrary runtime computation compile-time.
 Do not rely on a constant evaluator to read files, call foreign functions,
 inspect hardware, or access mutable state.

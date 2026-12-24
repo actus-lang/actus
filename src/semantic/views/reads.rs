@@ -126,13 +126,17 @@ fn passes_through_element(expression: &Expr) -> bool {
 /// The source spelling of a field or element path, such as `p.header`,
 /// `o.items[0].inner` or `page().header`; `None` for an expression that reads
 /// no field and no element. A non-literal index is written `[..]`.
+/// REQ-CG-0062: the literal of an inlined constant can name `Int` or `Usize`, which are no
+/// suffixes of a source and are not written.
 fn view_read_path(expression: &Expr) -> Option<String> {
     match expression {
         Expr::FieldAccess { object, field, .. } => Some(format!("{}.{field}", path_prefix(object))),
         Expr::Index { target, index, .. } => {
             let element = match index.as_ref() {
                 Expr::Integer { value, suffix, .. } => {
-                    format!("{value}{}", suffix.as_deref().unwrap_or(""))
+                    let written =
+                        suffix.as_deref().filter(|name| !matches!(*name, "Int" | "Usize"));
+                    format!("{value}{}", written.unwrap_or(""))
                 }
                 _ => "..".to_owned(),
             };

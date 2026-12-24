@@ -193,7 +193,7 @@ impl Analyzer {
             });
         }
         self.visit_expression(value)?;
-        self.validate_expected_literal(value, &field_definition.ty)?;
+        self.validate_literal_range(value, &field_definition.ty)?;
         self.plan_try_unwind(value);
         Ok(())
     }

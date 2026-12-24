@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 use std::ops::Deref;
 
 use crate::ast::{
-    Block, CaseBody, EnumPayload, Expr, GenericParam, IfBranch, NodeIds, PackStorage, Place,
-    Program, Stmt, TopLevelDecl, TypeName,
+    BinaryOp, Block, CaseBody, ConstantDecl, EnumPayload, Expr, GenericParam, IfBranch, NodeIds,
+    PackStorage, Place, PrimitiveType, Program, Stmt, TopLevelDecl, TypeName, UnaryOp,
+    primitive_type,
 };
 use crate::lexer::SourceSpan;
 
@@ -50,7 +51,7 @@ pub(super) fn inline_constants(program: &mut Program) {
         .iter()
         .filter_map(|declaration| match declaration {
             TopLevelDecl::Constant(constant) => {
-                Some((constant.name.clone(), constant.initializer.clone()))
+                Some((constant.name.clone(), typed_value(constant)))
             }
             _ => None,
         })
@@ -81,6 +82,31 @@ pub(super) fn inline_constants(program: &mut Program) {
             }
             _ => {}
         }
+    }
+}
+
+/// The value of `constant` as its reader sees it: a literal without a suffix is written with the
+/// type that the declaration names, so the place that reads the constant judges the type of the
+/// constant and gives the literal none. Any other value has the declared type by its parts.
+/// REQ-CG-0062
+fn typed_value(constant: &ConstantDecl) -> Expr {
+    let mut value = constant.initializer.clone();
+    if value.is_plain_numeric_literal()
+        && let Some(suffix) = numeric_literal_suffix(&mut value)
+    {
+        *suffix = Some(constant.ty.name.clone());
+    }
+    value
+}
+
+/// The suffix of the numeric literal under any number of `-` and parentheses.
+fn numeric_literal_suffix(literal: &mut Expr) -> Option<&mut Option<String>> {
+    match literal {
+        Expr::Integer { suffix, .. } | Expr::FloatLiteral { suffix, .. } => Some(suffix),
+        Expr::Grouping { expression, .. } | Expr::Unary { expression, .. } => {
+            numeric_literal_suffix(expression)
+        }
+        _ => None,
     }
 }
 
@@ -261,6 +287,29 @@ fn inline_expression(expression: &mut Expr, constants: &Inlining, ids: &mut Node
     inline_expression_node(expression, constants, ids);
 }
 
+/// Inlines the operand of the unary operation `expression`. `-K` of a constant `K` with an unsigned
+/// type becomes `0 - K`: the sign before a number is a part of the literal, and before the name of
+/// a constant it is an action on the value that the constant has. 0 stays 0, and any other number
+/// has no result in the type (E1138).
+/// REQ-CG-0062
+fn inline_unary(expression: &mut Expr, constants: &Inlining, ids: &mut NodeIds) {
+    let Expr::Unary { operator, expression: operand, span, id } = expression else { return };
+    let named = matches!(operand.ungrouped(), Expr::Identifier { name, .. } if constants.contains_key(name));
+    inline_expression(operand, constants, ids);
+    let suffix = operand.integer_literal_suffix();
+    let unsigned = matches!(
+        suffix.and_then(primitive_type),
+        Some(PrimitiveType::Integer { signed: false, .. })
+    );
+    if !named || !unsigned || *operator != UnaryOp::Negate {
+        return;
+    }
+    let suffix = suffix.map(str::to_owned);
+    let zero = Expr::Integer { value: "0".to_owned(), suffix, span: *span, id: ids.fresh() };
+    let (left, right) = (Box::new(zero), operand.clone());
+    *expression = Expr::Binary { left, operator: BinaryOp::Subtract, right, span: *span, id: *id };
+}
+
 /// Gives an inlined constant value the span of the name it replaces, so a
 /// diagnostic on the value points at the use and not at the declaration. A
 /// constant value is built from literals, names, groupings, negations, casts
@@ -288,9 +337,8 @@ fn relocate_to_use_site(expression: &mut Expr, use_site: SourceSpan) {
 
 fn inline_expression_node(expression: &mut Expr, constants: &Inlining, ids: &mut NodeIds) {
     match expression {
-        Expr::Grouping { expression, .. } | Expr::Unary { expression, .. } => {
-            inline_expression(expression, constants, ids)
-        }
+        Expr::Grouping { expression, .. } => inline_expression(expression, constants, ids),
+        Expr::Unary { .. } => inline_unary(expression, constants, ids),
         Expr::Cast { expression, target, .. } => {
             inline_type_name(target, constants);
             inline_expression(expression, constants, ids);

@@ -45,7 +45,7 @@ impl Analyzer {
         };
         let storage = self.validate_pack_literal_fields(name, fields, span)?;
         self.visit_expression(&storage.value)?;
-        self.validate_expected_literal(&storage.value, pack.storage.type_name())
+        self.validate_literal_range(&storage.value, pack.storage.type_name())
     }
 
     fn validate_pack_literal_fields<'a>(

@@ -1,6 +1,6 @@
 use crate::ast::{Expr, PrimitiveType, TypeName, primitive_type};
 
-use super::super::analyzer::Analyzer;
+use super::super::analyzer::{Analyzer, is_integer_type_name};
 use super::super::errors::{SemanticError, SemanticErrorKind};
 
 impl Analyzer {
@@ -31,7 +31,7 @@ impl Analyzer {
         let Expr::Integer { value, suffix: Some(suffix), span, .. } = literal else {
             return Ok(());
         };
-        if primitive_type(suffix).is_none() {
+        if !is_integer_type_name(suffix) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::NumericLiteralOutOfRange {
                     ty: suffix.clone(),
@@ -65,9 +65,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         if let (crate::ast::UnaryOp::Negate, Expr::Integer { value, suffix, span, .. }) =
             (operator, operand)
-            && suffix.as_deref().is_some_and(|name| {
-                matches!(primitive_type(name), Some(PrimitiveType::Integer { .. }))
-            })
+            && suffix.as_deref().is_some_and(is_integer_type_name)
         {
             self.record_literal_fact("integer", value, suffix, *span);
             // The literal is judged here, as a part of `-N`, and gets its record.
@@ -94,9 +92,23 @@ impl Analyzer {
     /// Checks that the integer literal `expression` fits the integer type `expected`, which the
     /// place that receives it gives it. A floating literal fits every floating type
     /// (REQ-CG-0058).
+    /// REQ-CG-0062: a literal whose suffix names another type takes nothing from the place: the
+    /// place compares its own type with the type of the suffix, and that comparison reports it.
+    pub(crate) fn validate_expected_literal(
+        &self,
+        expression: &Expr,
+        expected: &TypeName,
+    ) -> Result<(), SemanticError> {
+        if expression.integer_literal_suffix().is_some_and(|suffix| suffix != expected.name) {
+            return Ok(());
+        }
+        self.validate_literal_range(expression, expected)
+    }
+
+    /// Checks that the integer literal `expression` fits `expected`, whatever suffix it has.
     /// REQ-CG-0055: the action that receives an unsuffixed literal checks it here against the
     /// type it takes, and this makes the record of the literal.
-    pub(crate) fn validate_expected_literal(
+    pub(crate) fn validate_literal_range(
         &self,
         expression: &Expr,
         expected: &TypeName,

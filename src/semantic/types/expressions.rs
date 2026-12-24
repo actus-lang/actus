@@ -1,10 +1,9 @@
 use crate::ast::{
     Block, BuiltinType, CaseBody, Expr, IfBranch, IntrinsicKind, Stmt, lookup_builtin_type,
-    lookup_call_intrinsic, primitive_type,
+    lookup_call_intrinsic,
 };
 
-use super::super::analyzer::Analyzer;
-use super::super::analyzer::expression_span;
+use super::super::analyzer::{Analyzer, expression_span, is_integer_type_name};
 
 impl Analyzer {
     /// The builtin type of `expression`, as a type at `span`, when [`Analyzer::expression_type`]
@@ -285,12 +284,7 @@ impl Analyzer {
         match expression {
             Expr::BoolLiteral { .. } => Some("Bool".to_owned()),
             Expr::BufferLiteral { .. } => Some("Buffer".to_owned()),
-            Expr::Integer { suffix: Some(suffix), .. }
-                if matches!(
-                    primitive_type(suffix),
-                    Some(crate::ast::PrimitiveType::Integer { .. })
-                ) =>
-            {
+            Expr::Integer { suffix: Some(suffix), .. } if is_integer_type_name(suffix) => {
                 Some(suffix.clone())
             }
             Expr::Integer { suffix: None, .. } => Some("Int".to_owned()),
@@ -330,7 +324,7 @@ impl Analyzer {
         if operator.requires_same_operand_type()
             && left.is_plain_integer_literal()
             && let Some(right_type) = self.expression_type_name(right)
-            && super::super::analyzer::is_integer_type_name(&right_type)
+            && is_integer_type_name(&right_type)
         {
             return Some(right_type);
         }

@@ -418,6 +418,24 @@ no control at all, when every path leaves. A record says which.
   constant as an `Int`: `erg x: u8 = case c { 0 => w, _ => 2, };` with `w: u8`
   passed the check and did not build, and `erg n: u32 = case c { 0 =>
   4294967295, _ => 1, };` passed the check and aborted at run time.
+- [REQ-CG-0062] The read of a constant is a value of the type that the
+  constant declares, in every place that receives it. A constant is a value
+  and no participant (REQ-OWN-0119 in ADR-0058), and its declaration is the
+  place that gave its literal a type, so a place that reads it gives that
+  literal none: where the value stands in the place of the name, a literal
+  without a suffix is written with the declared type, as the number of a const
+  generic parameter is (REQ-CG-0059). The place judges the type of the
+  constant with the code it has for an owner of that type. A literal whose
+  suffix names another type than the place expects is reported by that
+  comparison and not by the range of the type of the place. So `actus check`,
+  which reads the value, and `actus test`, which first judges the name, give
+  one verdict. A capacity (`Array[u8, LIMIT]`) reads the number and takes a
+  constant of every integer type, as before. The sign before a number is a part
+  of the literal, and before the name of a constant it is an action on the value
+  of the constant: `-K` of an unsigned type is `0 - K`, which is 0 for 0 and `E1138`
+  for any other number. Before, `const K: u8 = 200;` was
+  accepted by a `return` in a verb `-> Int` or `-> u16` and rejected in a test
+  file, and `const K: f32 = 1.5;` in a field of the type `f32` was `E1033`.
 - [REQ-CG-0053] The analysis returns the records together with the program
   whose nodes they name, the one it analysed after its rewrites, so a later
   phase reads the two together. Records kept for an owner that this program

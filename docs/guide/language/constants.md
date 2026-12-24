@@ -60,6 +60,23 @@ const NEXT: u16 = LIMIT as u16 + 1u16;
 The cast in this example is explicit. Actus does not silently widen or narrow
 an integer merely because the destination constant has another width.
 
+A read of a constant is a value of the type that the constant declares, as the
+read of an owner is. The place that reads it does not settle its literal again,
+so a constant of another type is a type error there, also when the number would
+fit:
+
+```actus fails=E1026
+const LIMIT: u8 = 200;
+
+verb limit() -> Int {
+    return LIMIT;
+}
+```
+
+Declare the constant with the type its readers need, or cast it where it is
+read (`return LIMIT as Int;`). `actus check` and `actus test` judge the read
+alike.
+
 ## Visibility and module facades
 
 A constant is private unless it is declared `open` and exported through the
