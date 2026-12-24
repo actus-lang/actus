@@ -192,8 +192,8 @@ impl Analyzer {
                 span,
             });
         }
-        self.visit_expression(value)?;
-        self.validate_literal_range(value, &field_definition.ty)?;
+        self.visit_expression_with_expected(value, Some(&field_definition.ty))?;
+        self.validate_pack_value((pack, field), &field_definition.ty, value, span)?;
         self.plan_try_unwind(value);
         Ok(())
     }

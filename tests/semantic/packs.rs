@@ -1,3 +1,4 @@
+use crate::explicit_receiver_parity::assert_outcome;
 use actus::lexer::scan;
 use actus::parser::parse;
 use actus::semantic::{PackLayoutError, SemanticErrorKind, analyze};
@@ -295,4 +296,150 @@ fn rejects_writes_to_abs_pack_fields() {
     assert!(
         matches!(error, SemanticErrorKind::InvalidFieldAssignmentTarget { field } if field == "mode")
     );
+}
+
+const TWO_PACKS: &str = "enum Color { Red, Blue, }
+pack Bits { erg storage: u32; layout little; fields { erg a: u3 at 0; erg s: i5 at 3; erg b: u8 at 8; erg d: Array[u8, 2] at 16; } }
+pack Bytes { erg storage: Array[u8, 2]; layout little; fields { erg n: u16 at 0; } }
+";
+
+/// A write to a pack, or the `storage` it starts with, that hands over something other than a
+/// number, or an array of another type.
+///
+/// GitHub issue #269.
+/// REQ-TYPE-0076
+#[test]
+fn a_pack_takes_numbers_and_arrays_of_its_own_type() {
+    for (write, field, expected, found) in [
+        ("p.a = true;", "a", "u3", "Bool"),
+        ("p.a = 1.5;", "a", "u3", "f64"),
+        ("p.b = \"x\";", "b", "u8", "String"),
+        ("p.b = Buffer[2];", "b", "u8", "Buffer"),
+        ("p.b = Color.Blue;", "b", "u8", "Color"),
+        ("p.b = if on { true } else { false };", "b", "u8", "Bool"),
+        ("p.a = n;", "a", "u3", "Int"),
+        ("p.b = 5u16;", "b", "u8", "u16"),
+        ("erg q = Bits { storage: n, };", "storage", "u32", "Int"),
+        ("p.d = 7;", "d", "Array[u8,2]", "Int"),
+        ("p.d = Array[u8, 3]();", "d", "Array[u8,2]", "Array[u8,3]"),
+        ("p.d = Array[u16, 2]();", "d", "Array[u8,2]", "Array[u16,2]"),
+        ("erg q = Bits { storage: true, };", "storage", "u32", "Bool"),
+        ("erg q = Bits { storage: Buffer[2], };", "storage", "u32", "Buffer"),
+        ("erg q = Bytes { storage: 5, };", "storage", "Array[u8,2]", "Int"),
+        ("erg q = Bytes { storage: Array[u8, 3](), };", "storage", "Array[u8,2]", "Array[u8,3]"),
+    ] {
+        let source = format!(
+            "{TWO_PACKS}verb main() {{ erg on = true; erg n = 2; erg p = Bits {{ storage: 0, }}; {write} }}"
+        );
+        match analyze_source(&source) {
+            Err(SemanticErrorKind::StructFieldTypeMismatch {
+                field: at,
+                expected: takes,
+                found: given,
+                ..
+            }) => {
+                assert_eq!((&*at, &*takes, &*given), (field, expected, found), "{write}");
+            }
+            other => panic!("{write}: {other:?}"),
+        }
+    }
+}
+
+/// GitHub issue #269.
+/// REQ-TYPE-0076
+#[test]
+fn a_pack_takes_a_number_and_an_array_of_its_own_type() {
+    for write in [
+        "p.a = 5;",
+        "p.s = -16;",
+        "p.a = n as u3;",
+        "p.b = if on { 1 } else { 2 };",
+        "p.b = if on { n as u8 } else { return 0; };",
+        "p.d = Array[u8, 2]();",
+        "p.d[1] = 3;",
+        "erg q = Bits { storage: 7u32, };",
+        "erg q = Bytes { storage: Array[u8, 2](), };",
+    ] {
+        let source = format!(
+            "{TWO_PACKS}verb main() -> Int {{ erg on = true; erg n = 2; erg p = Bits {{ storage: 0, }}; {write} return 0; }}"
+        );
+        if let Err(error) = analyze_source(&source) {
+            panic!("{write}: {error:?}");
+        }
+    }
+}
+
+/// A field of a pack, its `storage` and a field of a struct judge a value alike: by the type that
+/// the value has, or by the one that a literal takes from the place.
+///
+/// GitHub issue #269.
+/// REQ-TYPE-0076, REQ-TYPE-0002
+#[test]
+fn a_pack_judges_a_value_as_a_struct_does() {
+    let places = ["b.low = VALUE;", "erg w = Bits { storage: VALUE, };", "s.low = VALUE;"];
+    for (value, expected) in [
+        ("5", "accepted"),
+        ("u", "accepted"),
+        ("SMALL", "accepted"),
+        ("n as u8", "accepted"),
+        ("if on { 1 } else { 2 }", "accepted"),
+        ("if on { 1 } else if n == 2 { 2 } else { 3 }", "accepted"),
+        ("if on { u } else { 2 }", "accepted"),
+        ("if on { 3 } else { return 0; }", "accepted"),
+        ("case n { 1 => 1, _ => 2, }", "accepted"),
+        ("case n { 1 => u, _ => { 2; }, }", "accepted"),
+        ("n", "E1033"),
+        ("WIDE", "E1033"),
+        ("2 + 3", "E1033"),
+        ("5u16", "E1033"),
+        ("true", "E1033"),
+        ("1.5", "E1033"),
+        ("if on { n } else { return 0; }", "E1033"),
+        ("if on { n } else { 2 }", "E1025"),
+        ("300", "E1068"),
+        ("-5", "E1068"),
+        ("if on { 1 } else { 300 }", "E1068"),
+    ] {
+        for place in places {
+            let write = place.replace("VALUE", value);
+            let source = format!(
+                "pack Bits {{ erg storage: u8; layout little; fields {{ erg low: u8 at 0; }} }} \
+                 struct Plain {{ low: u8, }} const SMALL: u8 = 6; const WIDE: Int = 5; \
+                 verb main() -> Int {{ erg on = true; erg n = 2; erg u = 7u8; \
+                 erg b = Bits {{ storage: 0, }}; erg s = Plain {{ low: 0, }}; {write} return 0; }}"
+            );
+            assert_outcome(&write, &source, expected);
+        }
+    }
+}
+
+/// A generic verb does not know that a value of its type parameter is a number of the field.
+///
+/// GitHub issue #269.
+/// REQ-TYPE-0076
+#[test]
+fn a_default_and_a_value_of_a_type_parameter_are_no_numbers_of_a_field() {
+    for (source, expected, found) in [
+        (
+            "pack P { erg storage: u8; layout little; fields { erg a: u8 at 0 = true; } }",
+            "u8",
+            "Bool",
+        ),
+        (
+            "pack P { erg storage: u8; layout little; fields { erg a: u8 at 0; } } verb put[T](erg v: T) { erg p = P { storage: 0, }; p.a = v; }",
+            "u8",
+            "T",
+        ),
+    ] {
+        match analyze_source(source) {
+            Err(SemanticErrorKind::StructFieldTypeMismatch {
+                expected: takes,
+                found: given,
+                ..
+            }) => {
+                assert_eq!((&*takes, &*given), (expected, found), "{source}");
+            }
+            other => panic!("{source}: {other:?}"),
+        }
+    }
 }

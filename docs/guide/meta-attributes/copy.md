@@ -138,9 +138,9 @@ pack Control {
 
 verb main() -> Int {
     erg original = Control { storage: 0u32, };
-    original.channel = 3u8;
+    original.channel = 3;
     erg duplicate = copy(value: abs original);
-    duplicate.channel = 9u8;
+    duplicate.channel = 9;
     return (original.channel as Int) + (duplicate.channel as Int);
 }
 ```

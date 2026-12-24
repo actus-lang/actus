@@ -1,12 +1,14 @@
 use std::collections::BTreeMap;
 
-use super::analyzer::Analyzer;
+use super::analyzer::{Analyzer, canonical_type_name, is_integer_type_name};
+use super::calls::shapes::integer_literal_takes_type;
 use super::errors::{ConstantError, PackLayoutError, SemanticError, SemanticErrorKind};
 use super::model::{PackFieldContract, PackLayoutContract};
 use crate::ast::{
-    Expr, PackDecl, PackField, PackStorage, PrimitiveType, Program, Role, TopLevelDecl,
+    Expr, PackDecl, PackField, PackStorage, PrimitiveType, Program, Role, TopLevelDecl, TypeName,
     primitive_type,
 };
+use crate::lexer::SourceSpan;
 
 type PackCoverage = (Vec<bool>, Vec<(u16, u16)>);
 
@@ -20,6 +22,7 @@ impl Analyzer {
             let mut resolved_pack = pack.clone();
             resolve_pack_offsets(&mut resolved_pack, &self.constant_initializers)?;
             let contract = validate_pack(&resolved_pack)?;
+            self.validate_pack_defaults(&resolved_pack)?;
             if self.pack_types.insert(resolved_pack.name.clone(), resolved_pack).is_some() {
                 return Err(SemanticError {
                     kind: SemanticErrorKind::DuplicatePackName { name: pack.name.clone() },
@@ -44,8 +47,49 @@ impl Analyzer {
             });
         };
         let storage = self.validate_pack_literal_fields(name, fields, span)?;
-        self.visit_expression(&storage.value)?;
-        self.validate_literal_range(&storage.value, pack.storage.type_name())
+        self.visit_expression_with_expected(&storage.value, Some(pack.storage.type_name()))?;
+        self.validate_pack_value(
+            (name, "storage"),
+            pack.storage.type_name(),
+            &storage.value,
+            storage.span,
+        )
+    }
+
+    /// Whether the pack field `field` of `pack`, or its `storage`, of the type `expected` takes
+    /// `value`: a value of that type, or a literal that takes it, as a field of a struct does.
+    /// REQ-TYPE-0076
+    pub(super) fn validate_pack_value(
+        &self,
+        (pack, field): (&str, &str),
+        expected: &TypeName,
+        value: &Expr,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        if value.always_leaves() {
+            return Ok(());
+        }
+        let expected_name = canonical_type_name(expected);
+        let found = self.expression_type_name(value).unwrap_or_else(|| "unknown".to_owned());
+        if found == expected_name || integer_literal_takes_type(&expected_name, value) {
+            return self.validate_literal_range(value, expected);
+        }
+        Err(pack_value_mismatch((pack, field), expected_name, found, span))
+    }
+
+    /// The value that a declaration writes at a field is a number, too.
+    /// REQ-TYPE-0076
+    fn validate_pack_defaults(&self, pack: &PackDecl) -> Result<(), SemanticError> {
+        for field in &pack.fields {
+            let Some(value) = &field.default_value else { continue };
+            let Some(found) = self.expression_type_name(value) else { continue };
+            if !is_integer_type_name(&found) {
+                let expected = canonical_type_name(&field.ty);
+                let place = (pack.name.as_str(), field.name.as_str());
+                return Err(pack_value_mismatch(place, expected, found, field.span));
+            }
+        }
+        Ok(())
     }
 
     fn validate_pack_literal_fields<'a>(
@@ -91,6 +135,25 @@ impl Analyzer {
             .or_else(|| pack.strip_prefix("dat "))
             .unwrap_or(pack);
         self.pack_types.get(pack)?.fields.iter().find(|candidate| candidate.name == field)
+    }
+}
+
+/// The fault of a value that a pack field or a `storage` does not take, at the place.
+/// REQ-TYPE-0076
+fn pack_value_mismatch(
+    (pack, field): (&str, &str),
+    expected: String,
+    found: String,
+    span: SourceSpan,
+) -> SemanticError {
+    SemanticError {
+        kind: SemanticErrorKind::StructFieldTypeMismatch {
+            struct_name: pack.to_owned(),
+            field: field.to_owned(),
+            expected,
+            found,
+        },
+        span,
     }
 }
 

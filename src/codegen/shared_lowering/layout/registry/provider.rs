@@ -73,6 +73,8 @@ impl BackendLayoutProvider for ProgramLayouts<'_> {
             })
     }
 
+    /// The bits of a field, as a number of the type and the width that the pack declares for it.
+    /// REQ-CG-0070
     fn packed_field_for(
         &self,
         type_name: &TypeName,
@@ -85,20 +87,9 @@ impl BackendLayoutProvider for ProgramLayouts<'_> {
         } else {
             &field.ty
         };
-        let width = match primitive_type(&primitive.name)? {
-            crate::ast::PrimitiveType::Integer { width, .. } => width,
-            _ => return None,
-        };
-        let scalar_ty = match primitive_type(&primitive.name)? {
-            crate::ast::PrimitiveType::Integer { signed, width } => {
-                let width = match width {
-                    1..=8 => 8,
-                    9..=16 => 16,
-                    17..=32 => 32,
-                    33..=64 => 64,
-                    _ => return None,
-                };
-                super::super::super::super::BackendValueType::Integer { signed, width }
+        let (scalar_ty, width) = match primitive_type(&primitive.name)? {
+            crate::ast::PrimitiveType::Integer { signed, width: width @ 1..=64 } => {
+                (super::super::super::super::BackendValueType::Integer { signed, width }, width)
             }
             _ => return None,
         };

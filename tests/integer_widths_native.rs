@@ -139,3 +139,75 @@ verb main() -> Int {
 ";
     assert_prints("index-256", whole, "10");
 }
+
+const FIELDS: &str = "
+pack Bits { erg storage: u16; layout little; fields { erg small: u3 at 0; erg signed: i5 at 3; erg rest: u8 at 8; } }
+";
+
+/// A field of a pack is a number of its declared width when it is read, written and computed with,
+/// and a number that does not fit leaves the bits beside it as they are.
+///
+/// GitHub issue #269.
+/// REQ-CG-0070
+#[test]
+fn a_pack_field_is_a_number_of_its_own_width() {
+    let program = |act: &str| {
+        format!(
+            "{FIELDS}verb main() -> Int {{
+    erg bits = Bits {{ storage: 0, }};
+    erg nine = 9;
+    bits.rest = 255;
+    bits.small = 5;
+    bits.signed = -16;
+    println(int: bits.small as Int + bits.signed as Int);
+    {act}
+    println(int: bits.small); println(int: bits.signed); println(int: bits.rest);
+    return 0;
+}}
+"
+        )
+    };
+    for (label, act, output) in [
+        ("wrapping", "bits.small +%= 4;", "-11 1 -16 255"),
+        ("saturating", "bits.small +|= 4;", "-11 7 -16 255"),
+        ("signed", "bits.signed += 15;", "-11 5 -1 255"),
+        ("largest", "bits.small += 2;", "-11 7 -16 255"),
+    ] {
+        assert_prints(&format!("pack-width-{label}"), &program(act), output);
+    }
+    let overflow = "integer overflow";
+    for (label, act, message) in [
+        ("write", "bits.small = nine as u3;", OUT_OF_RANGE),
+        ("write-signed", "bits.signed = (0 - nine - 8) as i5;", OUT_OF_RANGE),
+        ("sum", "bits.small += 4;", overflow),
+        ("operands", "bits.rest = (bits.small + bits.small) as u8;", overflow),
+        ("difference", "bits.signed -= 1;", overflow),
+    ] {
+        assert_stops(&format!("pack-width-{label}"), &program(act), ("-11", message));
+    }
+}
+
+/// A conditional whose arms are literals, or a literal beside a value of the type of the field,
+/// gives a pack the number of the arm that is taken.
+///
+/// GitHub issue #269.
+/// REQ-TYPE-0076, REQ-TYPE-0056
+#[test]
+fn a_pack_takes_the_number_of_the_arm_that_is_taken() {
+    let source = format!(
+        "{FIELDS}pack Byte {{ erg storage: u8; layout little; fields {{ erg low: u8 at 0; }} }}
+verb show(erg k: Int) -> Int {{
+    erg u = 200u8;
+    erg bits = Bits {{ storage: 0, }};
+    bits.rest = if k == 0 {{ u }} else {{ 2 }};
+    bits.small = case k {{ 0 => 7, 1 => {{ 5; }}, _ => 1, }};
+    bits.signed = if k == 0 {{ -16 }} else if k == 1 {{ 15 }} else {{ return 9; }};
+    erg byte = Byte {{ storage: if k == 0 {{ 3 }} else {{ u }}, }};
+    println(int: bits.rest); println(int: bits.small); println(int: bits.signed); println(int: byte.low);
+    return 0;
+}}
+verb main() -> Int {{ println(int: show(k: 0) + show(k: 1) + show(k: 2)); return 0; }}
+"
+    );
+    assert_prints("pack-conditionals", &source, "200 7 -16 3 2 5 15 200 9");
+}

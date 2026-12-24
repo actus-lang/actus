@@ -373,7 +373,7 @@ fn respects_big_endian_array_backed_pack_fields() {
 fn lowers_unaligned_multi_byte_pack_fields_natively() {
     let status = run_array_fixture(
         "array-backed-pack-unaligned-field",
-        "pack Slice { erg storage: Array[u8, 2]; layout little; fields { abs _prefix: u2 at 0 = 0; erg payload: u12 at 2; abs _suffix: u2 at 14 = 0; } } verb main() -> Int { erg slice = Slice { storage: Array[u8, 2](), }; slice.payload = 2748u16; return if slice.payload as u16 == 2748u16 { 42 } else { 0 }; }",
+        "pack Slice { erg storage: Array[u8, 2]; layout little; fields { abs _prefix: u2 at 0 = 0; erg payload: u12 at 2; abs _suffix: u2 at 14 = 0; } } verb main() -> Int { erg slice = Slice { storage: Array[u8, 2](), }; slice.payload = 2748; return if slice.payload as u16 == 2748u16 { 42 } else { 0 }; }",
     );
     assert_eq!(status.code(), Some(42));
 }
@@ -1020,7 +1020,7 @@ fn passes_an_array_as_an_exclusive_in_place_parameter() {
 fn checks_dynamic_values_before_writing_u8_pack_fields() {
     let status = run_array_fixture(
         "pack-u8-range",
-        "pack Byte { erg storage: u8; layout little; fields { erg payload: u8 at 0; } } verb main() -> Int { erg byte = Byte { storage: 0, }; erg input = 41; byte.payload = input; return byte.payload as Int; }",
+        "pack Byte { erg storage: u8; layout little; fields { erg payload: u8 at 0; } } verb main() -> Int { erg byte = Byte { storage: 0, }; erg input = 41; byte.payload = input as u8; return byte.payload as Int; }",
     );
     assert_eq!(status.code(), Some(41));
 }
@@ -1030,9 +1030,9 @@ fn checks_dynamic_values_before_writing_u8_pack_fields() {
 fn reports_a_dynamic_value_that_exceeds_u8_range() {
     assert_check_failure(
         "pack-u8-overflow",
-        "pack Byte { erg storage: u8; layout little; fields { erg payload: u8 at 0; } } verb main() -> Int { erg byte = Byte { storage: 0, }; erg input = 256; byte.payload = input; return byte.payload as Int; }",
+        "pack Byte { erg storage: u8; layout little; fields { erg payload: u8 at 0; } } verb main() -> Int { erg byte = Byte { storage: 0, }; erg input = 256; byte.payload = input as u8; return byte.payload as Int; }",
         "integer value out of range",
-        151,
+        166,
     );
 }
 

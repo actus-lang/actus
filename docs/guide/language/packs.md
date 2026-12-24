@@ -105,16 +105,25 @@ Initialize the backing storage explicitly, then access named fields:
 ```actus
 verb read_control() -> Int {
     erg control = ControlRegister { storage: 0u32, };
-    control.enabled = 1u8;
-    control.mode = 2u8;
+    control.enabled = 1;
+    control.mode = 2;
     return (control.enabled as Int) + (control.mode as Int) + (control.ready as Int);
 }
 ```
 
 Field reads and writes are lowered through the declared layout. The compiler
-performs the required mask and shift operations and checks the field value
-against its declared width. A value that cannot fit the field is rejected by
-the type/runtime contract instead of silently corrupting a neighboring field.
+performs the required mask and shift operations, and a write changes the bits of
+its field and no neighboring one.
+
+A field takes a number of its own type. A literal without a suffix takes the type
+of the field and is checked against its range: `control.mode = 9;` into the `u2`
+is `E1068`. A number of another integer type is converted where the field receives
+it: `control.mode = n as u2;` stops the program when `n` does not fit, and
+`control.mode = n;` with an `Int` is `E1033`. So is a `Bool`, a `String` or a
+`Buffer`. The same holds for an integer `storage`. A default in the declaration is
+a number too. An array field and an array `storage` take an array
+of their own type. Arithmetic on a field is done at its declared width, so a
+`u3` that holds 5 stops the program at `field += 4`.
 
 An `erg` pack owner can mutate writable `erg` fields. An `abs` pack view can
 inspect fields but cannot mutate them:
@@ -151,7 +160,7 @@ pack Flags {
 verb main() -> Int {
     erg original = Flags { storage: 0u8, };
     erg duplicate = copy(value: abs original);
-    duplicate.enabled = 1u8;
+    duplicate.enabled = 1;
     return (original.enabled as Int) + (duplicate.enabled as Int);
 }
 ```

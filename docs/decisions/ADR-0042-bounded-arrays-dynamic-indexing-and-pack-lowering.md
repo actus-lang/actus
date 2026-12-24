@@ -145,7 +145,8 @@ For a field with bit offset `o`, width `w`, and backing integer width `b`:
   backing bits;
 - signed fields apply sign extension only after extraction and only when the
   declared field type is signed;
-- writes validate the source range before truncation and reject overflow;
+- a write takes a number of the type of the field (REQ-TYPE-0076), so nothing is
+  truncated; a conversion with `as` checks the range before it;
 - overlapping fields and fields outside the backing capacity remain rejected
   during layout validation;
 - no user-facing Actus code is required to reproduce these bit operations by
@@ -324,3 +325,39 @@ storage that it got, which an owner that ended may have left.
 No code makes the elements `None`: the tag of `None` is 0 (REQ-CG-0033), so the
 zeroed bytes are `None`. The size of the code therefore does not depend on
 `N`, and no place that zeroes a value can forget an `Option` inside it.
+
+### 2026-12-24: what a pack field takes, and its width (GitHub issue #269)
+
+A pack is one participant, and a field of it is a number that the pack keeps in
+a run of its bits. A write hands the pack a value for those bits. A `Bool`, a
+`String` or a `Buffer` is not a number, so no bits stand for it, and an owner
+that is written there would have nobody to release it. Such a program passed the
+check and then stopped the compiler or crashed when it ran.
+
+[REQ-TYPE-0076] A value that is written into an integer field of a pack, into its
+`storage` or into a field of a struct is judged in one way, by what the value is
+and not by the kind of the place. A place declares a type and takes a value of that
+type (REQ-TYPE-0002). An unsuffixed literal has no type of its own, so it takes the
+type of the place and is checked against its range (ADR-0119, `E1068`), also as the
+value of an arm of an `if` or a `case` (REQ-TYPE-0056): `if on { u } else { 2 }`
+beside a `u: u8` is a `u8`. A binding, a constant, a computed value and a literal
+with a suffix have a type, and one of another type is `E1033` at the place that
+receives it, a number of another integer type included; arms of two types are
+`E1025`. The program converts such a number with `as`, which stops it when the type
+does not hold the number. An array field and an array `storage` take an array of
+their own type. A value of a type parameter is not known to be a number of the
+field, so a generic verb does not write one there. A default that the declaration
+writes for a field is a number.
+
+Before, a pack took a number of every integer type and checked its range when it
+was written, which narrowed a value without a word in the source:
+`register.payload = input;` with an `Int` is `register.payload = input as u8;` now.
+Newly accepted is a conditional with a literal beside a value of the type of the
+field, which was `E1025`.
+
+[REQ-CG-0070] A field is read as a number of its declared type and written as
+one, whatever its width. A number that the type does not hold stops the program
+before a bit of the pack changes (`9` into a `u3`), and arithmetic on the field
+overflows, wraps and saturates at that width (ADR-0115): with `5` in a `u3`,
+`field += 4` stops the program and `field +|= 4` leaves 7. Before, the width
+was the next one of 8, 16, 32 and 64 bits.

@@ -383,10 +383,7 @@ pub(in crate::codegen::llvm) fn integer_width(
     ty: BackendValueType,
 ) -> Result<u32, BackendEmitError> {
     match ty {
-        BackendValueType::Integer { width: 8, .. } => Ok(8),
-        BackendValueType::Integer { width: 16, .. } => Ok(16),
-        BackendValueType::Integer { width: 32, .. } => Ok(32),
-        BackendValueType::Integer { width: 64, .. } => Ok(64),
+        BackendValueType::Integer { width: width @ 1..=64, .. } => Ok(u32::from(width)),
         _ => Err(BackendEmitError("LLVM packed fields require integer values".to_owned())),
     }
 }
