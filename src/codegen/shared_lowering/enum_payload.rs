@@ -65,10 +65,21 @@ pub(super) fn construct_tag_alone(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> BackendValueId {
+    let result = construct_tag(provider, discriminant, span, instructions);
+    provider.remember_nominal_type(result, type_name.clone());
+    result
+}
+
+/// The tag `discriminant` that is the whole value of an enum type that stores no payload.
+pub(super) fn construct_tag(
+    provider: &mut SharedExpressionProvider<'_>,
+    discriminant: u32,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> BackendValueId {
     let result = provider.allocate();
     let value_type = BackendValueType::Integer { signed: false, width: 32 };
     provider.remember_value(result, value_type);
-    provider.remember_nominal_type(result, type_name.clone());
     instructions.push(BackendInstruction::Constant {
         result,
         ty: value_type,

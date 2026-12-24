@@ -1,0 +1,170 @@
+//! The places that give a contextual `Ok` or `Err` its type (ADR-0136), and the values of a
+//! variant with a slot of the type `Void` in the places that hold them (ADR-0154). Each program
+//! runs on every back end that is built in, under valgrind when it is installed.
+#![cfg(unix)]
+
+#[path = "codegen/checked_runs.rs"]
+mod checked_runs;
+#[path = "codegen/cli_objects.rs"]
+mod cli_objects;
+
+use checked_runs::{assert_prints, assert_project_prints};
+
+/// What `read` gives of a `Result`: the payload of `Ok`, and ten times that of `Err`.
+const READ: &str = "
+verb read(dat r: Result[Int, Int]) -> Int {
+    return case dat r { Result.Ok(v) => v, Result.Err(e) => e * 10, };
+}
+";
+
+fn assert_reads(label: &str, program: &str, expected: &str) {
+    assert_prints(label, &format!("{READ}{program}"), expected);
+}
+
+/// The argument of a constructor is received by the payload slot that it stands for: of an
+/// `Option` and a `Result`, of an enum of the program, by its name or by its place, in an enum
+/// with type parameters, and where a conditional is the argument.
+///
+/// REQ-TYPE-0015, REQ-CG-0015
+#[test]
+fn a_payload_slot_gives_a_contextual_constructor_its_type() {
+    let program = "
+enum Slot[T, U] { Full(T, U), Named { a: U, none: Void, b: T }, Empty, }
+verb of_a_conditional(erg k: Int) -> Int {
+    erg o = Option[Result[Int, Int]].Some(if k == 0 { Ok(3) } else if k == 1 { Err(4) } else { return 9; });
+    return case dat o { Option.Some(r) => read(r: dat r), Option.None => 0, };
+}
+verb both(dat slot: Slot[Result[Int, Int], Result[Void, Buffer]]) -> Int {
+    return case dat slot {
+        Slot.Full(r, q) => read(r: dat r) + length(q: dat q),
+        Slot.Named { a: q, b: r } => read(r: dat r) + length(q: dat q),
+        Slot.Empty => 0,
+    };
+}
+verb length(dat q: Result[Void, Buffer]) -> Int {
+    return case dat q { Result.Ok() => 100, Result.Err(b) => buffer_length(buffer: abs b) as Int * 100, };
+}
+verb main() -> Int {
+    erg nested = Result[Result[Int, Int], Int].Ok(Err(5));
+    println(int: case dat nested { Result.Ok(r) => read(r: dat r), Result.Err(e) => e, });
+    println(int: of_a_conditional(k: 0)); println(int: of_a_conditional(k: 1)); println(int: of_a_conditional(k: 2));
+    println(int: both(slot: dat Slot[Result[Int, Int], Result[Void, Buffer]].Full(Ok(7), Err(Buffer[3]))));
+    println(int: both(slot: dat Slot[Result[Int, Int], Result[Void, Buffer]].Named(b: Err(2), a: Ok())));
+    return 0;
+}
+";
+    assert_reads("payload-slots", program, "50 3 40 9 307 120");
+}
+
+/// The name that a pattern binds is an owner of the type of its payload slot, in its arm alone,
+/// so a value assigned to it is built at that type; two arms may bind one name at two types.
+///
+/// REQ-TYPE-0015, REQ-CG-0015
+#[test]
+fn a_binding_of_a_pattern_gives_an_assigned_constructor_its_type() {
+    let program = "
+enum W { One(Result[Int, Int]), Two(Result[Bool, Int]), Both(Void, Result[Void, Int], Int), }
+verb renewed(dat w: W, dat last: Result[Bool, Int]) -> Int {
+    erg n = case dat w {
+        W.One(r) => { r = Err(7); read(r: dat r); },
+        W.Two(r) => { r = Ok(true); case dat r { Result.Ok(v) => if v { 1 } else { 2 }, Result.Err(e) => e, }; },
+        W.Both(q, m) => { q = Err(3); case dat q { Result.Ok() => 1, Result.Err(e) => e * 10 + m, }; },
+    };
+    last = Ok(false);
+    return n * 10 + case dat last { Result.Ok(v) => if v { 1 } else { 2 }, Result.Err(e) => e, };
+}
+verb taken() -> Int {
+    erg o = Option[Result[Int, Int]].Some(Ok(6));
+    erg r = case dat o { Option.Some(v) => v, Option.None => { return 4; }, };
+    r = Err(2);
+    return read(r: dat r);
+}
+verb main() -> Int {
+    println(int: renewed(w: dat W.One(Ok(1)), last: dat Err(3)));
+    println(int: renewed(w: dat W.Two(Err(1)), last: dat Err(3)));
+    println(int: renewed(w: dat W.Both(Ok(), 4), last: dat Err(3)));
+    println(int: taken());
+    return 0;
+}
+";
+    assert_reads("pattern-bindings", program, "702 12 342 20");
+}
+
+/// A role method receives its arguments at the types of its parameters, for a receiver of a
+/// type that performs the role and for one of a type parameter that is bounded by it.
+///
+/// REQ-TYPE-0015, REQ-CG-0015
+#[test]
+fn a_parameter_of_a_role_method_gives_a_contextual_constructor_its_type() {
+    let program = "
+role Put { verb put(abs self: Self, dat r: Result[Int, Int]) -> Int; }
+struct S { n: Int, }
+perform Put for S { verb put(abs self: S, dat r: Result[Int, Int]) -> Int { return read(r: dat r) + self.n; } }
+verb via[T: Put](abs t: T) -> Int { return put(self: abs t, r: dat Ok(4)) * 100 + put(self: abs t, r: dat Err(2)); }
+verb main() -> Int {
+    erg s = S { n: 1, };
+    println(int: put(self: abs s, r: dat Ok(7)));
+    println(int: via(t: abs s));
+    return 0;
+}
+";
+    assert_reads("role-methods", program, "8 521");
+}
+
+/// The `Err` of a `?` leaves the verb as its tag alone when the `Result` of the verb stores no
+/// payload, whatever the `Result` that was tried stores, in an instance as in the verb.
+///
+/// REQ-CG-0056
+#[test]
+fn the_err_of_a_try_is_a_tag_in_a_verb_whose_result_stores_nothing() {
+    let program = "
+verb number(erg k: Int) -> Result[Int, Void] { if k == 0 { return Ok(3); } return Err(); }
+verb held(erg k: Int) -> Result[Buffer, Void] { if k == 0 { return Ok(Buffer[4]); } return Err(); }
+verb statement(erg k: Int) -> Result[Void, Void] { number(k: k)?; return Ok(); }
+verb bound(erg k: Int) -> Result[Void, Void] { erg b = held(k: k)?; drop(b); return Ok(); }
+verb instance[E](dat r: Result[Int, E]) -> Result[Void, E] { r?; return Ok(); }
+verb shown(dat r: Result[Void, Void]) -> Int { return case dat r { Result.Ok() => 1, Result.Err() => 2, }; }
+verb main() -> Int {
+    println(int: shown(r: dat statement(k: 0)) * 10 + shown(r: dat statement(k: 1)));
+    println(int: shown(r: dat bound(k: 0)) * 10 + shown(r: dat bound(k: 1)));
+    println(int: shown(r: dat instance[Void](r: dat number(k: 0))) * 10 + shown(r: dat instance[Void](r: dat number(k: 1))));
+    return 0;
+}
+";
+    assert_prints("try-void", program, "12 12 12");
+}
+
+/// A variant with a slot without bytes is written into a box like every other: the owners
+/// beside that slot are parts of the box, which are read there and released with it.
+///
+/// REQ-CG-0056
+#[test]
+fn a_box_holds_a_variant_with_a_slot_without_bytes() {
+    let program = "import { open std::boxed, };
+struct Nothing { }
+enum P[T] { Both(Void, Buffer, T, Nothing), Named { none: Void, s: Buffer }, Nil, }
+struct H[T] { erg p: P[T], k: Int, }
+verb nothing_new() -> Nothing { return Nothing { }; }
+meta effect(\"allocation\")
+verb held[T](dat o: Option[T]) -> Result[Int, BoxedError] {
+    return case dat o {
+        Option.Some(x) => {
+            erg d = box(value: dat H[T] { p: P[T].Both(Buffer[6], x, nothing_new()), k: 3, })?;
+            erg n = case abs d.p { P.Both(b, _, _) => buffer_length(buffer: abs b) as Int, P.Named { s: _ } => 1, P.Nil => 0, };
+            d.p = P[T].Named(s: Buffer[2]);
+            Ok(n * 10 + d.k);
+        },
+        Option.None => Ok(0),
+    };
+}
+meta effect(\"allocation\")
+verb main() -> Int {
+    erg a = held[Int](o: dat Option[Int].Some(4));
+    erg b = held[Void](o: dat Option[Void].Some());
+    println(int: case dat a { Result.Ok(n) => n, Result.Err(_) => 98, });
+    println(int: case dat b { Result.Ok(n) => n, Result.Err(_) => 98, });
+    return 0;
+}
+";
+    assert_project_prints("boxed-void", &[("src/main.act", program)], "63 63");
+}

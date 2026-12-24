@@ -59,9 +59,9 @@ receive and writes none; `Result[Void, String].Err("text")` receives one.
 
 A pattern is the same variant read from the other side. A `case` takes a
 value apart: each sub-pattern stands for what one slot holds, and the role of
-the subject says what the branch does with it. `case abs` observes it,
-`case ins` borrows it for the branch, and `case dat` takes it over, so that
-the name the sub-pattern binds becomes its owner.
+the subject says what the branch does with it. `case abs` observes it, and
+`case dat` takes it over, so that the name the sub-pattern binds becomes its
+owner.
 
 - A slot of the type `Void` holds nothing, so the branch has no participant
   there: nothing to observe, nothing to bind a name to and nothing to take.

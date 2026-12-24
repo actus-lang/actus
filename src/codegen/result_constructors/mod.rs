@@ -1,3 +1,4 @@
+mod arm_types;
 mod if_arms;
 mod known_types;
 mod normalize;

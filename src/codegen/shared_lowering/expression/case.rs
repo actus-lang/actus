@@ -7,6 +7,7 @@ use super::super::super::{
     BackendValueId, BackendValueType,
 };
 use super::super::constructors;
+use super::super::enum_payload::construct_tag;
 use super::super::errors::unsupported;
 use super::SharedExpressionProvider;
 
@@ -123,6 +124,7 @@ fn bind_enum_field(
 /// type, and so another size and another offset of the `Err` payload: its payload is then moved
 /// out of `source` once and into a new `Err` of the verb's layout, which leaves `source` holding
 /// nothing to release. A `source` of the verb's own layout is returned as it is.
+/// REQ-CG-0056: a verb whose `Result` stores no payload returns the tag of its `Err` alone.
 pub(super) fn lower_try_error_value(
     provider: &mut SharedExpressionProvider<'_>,
     source: BackendValueId,
@@ -130,10 +132,12 @@ pub(super) fn lower_try_error_value(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let Some(BackendValueType::Enum { layout }) = return_type else { return Ok(source) };
     if provider.value_type(source) == return_type {
         return Ok(source);
     }
+    let Some(BackendValueType::Enum { layout }) = return_type else {
+        return Ok(construct_tag(provider, RESULT_ERR, span, instructions));
+    };
     let payload = try_error_payload(provider, source, span, instructions)?;
     let result = provider.allocate();
     provider.remember_value(result, BackendValueType::Enum { layout });

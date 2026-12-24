@@ -1,16 +1,17 @@
 //! The types that the normalization of a contextual `Ok` or `Err` knows before analysis: the
 //! declared type of a binding, the return type of the verb or role method that a binding's
-//! initializer calls, and the declared type of a struct field (REQ-TYPE-0015, REQ-CG-0015,
-//! BUG-0227). A type that depends on a generic parameter which neither the call's generic
+//! initializer calls, the declared type of a struct field, and the type of a payload slot
+//! (REQ-TYPE-0015, REQ-CG-0015, BUG-0227). A type that depends on a generic parameter which neither the call's generic
 //! arguments nor the types of its arguments settle is not known, and the place keeps no
 //! expected type, as before.
 
 use std::collections::BTreeMap;
 
 use crate::ast::{
-    Argument, Expr, GenericParam, LanguageEnum, Param, Program, ReturnType, StructDef,
-    TopLevelDecl, TypeName,
+    Argument, EnumDef, Expr, GenericParam, LanguageEnum, Param, Pattern, Program, ReturnType,
+    StructDef, TopLevelDecl, TypeName, builtin_enum_definitions,
 };
+use crate::semantic::{argument_names, declared_slots, slots_stood_for, sub_patterns};
 
 /// What a verb or a role method takes and gives, as its declaration writes it.
 struct Signature {
@@ -33,17 +34,26 @@ impl Signature {
 }
 
 /// The declarations of a program that give a place or a value its type: the verbs, the
-/// methods that a `perform` gives a type, by name, and the structs.
+/// methods that a `perform` gives a type and those that a role declares, by name, the structs
+/// and the enums.
 pub(super) struct KnownTypes {
     verbs: BTreeMap<String, Signature>,
     methods: BTreeMap<String, Vec<(TypeName, Signature)>>,
+    role_methods: BTreeMap<String, Vec<Signature>>,
     structs: BTreeMap<String, StructDef>,
+    enums: BTreeMap<String, EnumDef>,
 }
 
 impl KnownTypes {
     pub(super) fn collect(program: &Program) -> Self {
-        let mut known =
-            Self { verbs: BTreeMap::new(), methods: BTreeMap::new(), structs: BTreeMap::new() };
+        let enums = builtin_enum_definitions();
+        let mut known = Self {
+            verbs: BTreeMap::new(),
+            methods: BTreeMap::new(),
+            role_methods: BTreeMap::new(),
+            structs: BTreeMap::new(),
+            enums: enums.into_iter().map(|made| (made.name.clone(), made)).collect(),
+        };
         for declaration in &program.declarations {
             match declaration {
                 TopLevelDecl::Verb(verb) => {
@@ -63,6 +73,16 @@ impl KnownTypes {
                     known.verbs.insert(verb.name.clone(), signature);
                 }
                 TopLevelDecl::Perform(perform) => known.collect_methods(perform),
+                TopLevelDecl::Role(role) => {
+                    for method in &role.methods {
+                        let signature =
+                            Signature::new(&[], &method.params, method.return_type.as_ref());
+                        known.role_methods.entry(method.name.clone()).or_default().push(signature);
+                    }
+                }
+                TopLevelDecl::Enum(enumeration) => {
+                    known.enums.insert(enumeration.name.clone(), enumeration.clone());
+                }
                 TopLevelDecl::Struct(structure) => {
                     known.structs.insert(structure.name.clone(), structure.clone());
                 }
@@ -84,7 +104,7 @@ impl KnownTypes {
         }
     }
 
-    /// The parameters of the verb that a call of `callee` calls, by name, with the type each
+    /// The parameters of the verb or role method that a call of `callee` calls, by name, with the type each
     /// takes in this call: a generic parameter is bound by the call's explicit generic arguments
     /// or, without them, by the types of its arguments. A parameter whose type still names an
     /// unbound generic parameter has no known type.
@@ -96,7 +116,7 @@ impl KnownTypes {
         arguments: &[Argument],
         locals: &BTreeMap<String, TypeName>,
     ) -> Option<Vec<(String, Option<TypeName>)>> {
-        let signature = self.verbs.get(verb_name(callee, generic_arguments))?;
+        let signature = self.called_signature(callee, generic_arguments, arguments, locals)?;
         let bindings = self.generic_bindings(signature, generic_arguments, arguments, locals);
         Some(
             signature
@@ -158,42 +178,13 @@ impl KnownTypes {
         }
     }
 
-    /// The type of an `if` value or a `case` value: the type of the first arm value that
-    /// settles it. An unsuffixed integer literal takes the type of the other arms, so it settles
-    /// nothing, and neither does a name or a field read in a `case` arm, whose pattern may bind
-    /// the name.
-    fn conditional_type(
-        &self,
-        expression: &Expr,
-        locals: &BTreeMap<String, TypeName>,
-    ) -> Option<TypeName> {
-        let mut values = Vec::new();
-        arm_values(expression, &mut values);
-        values.into_iter().find_map(|value| match value {
-            Expr::Integer { suffix: None, .. } => None,
-            Expr::Identifier { .. } | Expr::FieldAccess { .. } | Expr::Grouping { .. }
-                if matches!(expression, Expr::Case { .. }) =>
-            {
-                None
-            }
-            value => self.expression_type(value, locals),
-        })
-    }
-
     /// The declared type of `field` of the struct `owner`, or of the one a box holds, with the
     /// struct's generic parameters replaced by the arguments of `owner`.
     pub(super) fn field_type(&self, owner: &TypeName, field: &str) -> Option<TypeName> {
         let owner = owner.boxed_contents().unwrap_or(owner);
         let structure = self.structs.get(&owner.name)?;
         let declared = &structure.fields.iter().find(|candidate| candidate.name == field)?.ty;
-        let bindings = structure
-            .generic_parameters
-            .iter()
-            .map(|parameter| parameter.name.clone())
-            .zip(owner.arguments.iter().cloned())
-            .collect::<BTreeMap<_, _>>();
-        let generic = structure.generic_parameters.iter().map(|parameter| parameter.name.clone());
-        settled(declared, &bindings, &generic.collect::<Vec<_>>())
+        applied(declared, &structure.generic_parameters, &owner.arguments)
     }
 
     /// The return type of a call of `callee`: of the verb of that name, or of the role method of
@@ -207,20 +198,115 @@ impl KnownTypes {
         arguments: &[Argument],
         locals: &BTreeMap<String, TypeName>,
     ) -> Option<TypeName> {
-        if let Some(signature) = self.verbs.get(verb_name(callee, generic_arguments)) {
-            return self.signature_return(signature, generic_arguments, arguments, locals);
-        }
-        let methods = self.methods.get(callee)?;
-        let receiver = arguments
-            .iter()
-            .find(|argument| argument.name.as_deref() == Some("self"))
-            .or_else(|| arguments.first())
-            .and_then(|argument| self.expression_type(&argument.expression, locals))?;
-        let (target, signature) =
-            methods.iter().find(|(target, _)| target.name == receiver.name)?;
+        let signature = self.called_signature(callee, generic_arguments, arguments, locals)?;
         let returned = self.signature_return(signature, generic_arguments, arguments, locals)?;
-        let receiver_type = BTreeMap::from([("Self".to_owned(), target.clone())]);
-        Some(substitute(&returned, &receiver_type))
+        let receiver = self.receiver_type(arguments, locals);
+        let receiver = receiver.map(|receiver| ("Self".to_owned(), receiver));
+        Some(substitute(&returned, &receiver.into_iter().collect()))
+    }
+
+    /// The verb of the name `callee`, or the role method of that name that the type of the `self`
+    /// argument performs. A type parameter performs the role that declares the method.
+    /// REQ-CG-0015
+    fn called_signature(
+        &self,
+        callee: &str,
+        generic_arguments: &[TypeName],
+        arguments: &[Argument],
+        locals: &BTreeMap<String, TypeName>,
+    ) -> Option<&Signature> {
+        if let Some(signature) = self.verbs.get(verb_name(callee, generic_arguments)) {
+            return Some(signature);
+        }
+        let receiver = self.receiver_type(arguments, locals)?;
+        let performed = self.methods.get(callee).into_iter().flatten();
+        performed
+            .filter(|(target, _)| target.name == receiver.name)
+            .map(|(_, signature)| signature)
+            .next()
+            .or_else(|| match self.role_methods.get(callee).map(Vec::as_slice) {
+                Some([declared]) => Some(declared),
+                _ => None,
+            })
+    }
+
+    /// The type of the `self` argument among `arguments`.
+    fn receiver_type(
+        &self,
+        arguments: &[Argument],
+        locals: &BTreeMap<String, TypeName>,
+    ) -> Option<TypeName> {
+        let named = arguments.iter().find(|argument| argument.name.as_deref() == Some("self"));
+        self.expression_type(&named.or_else(|| arguments.first())?.expression, locals)
+    }
+
+    /// The type of the payload slot that each argument of the constructor of `variant` of
+    /// `enum_type` stands for, in the order of `arguments`.
+    /// REQ-TYPE-0015, REQ-CG-0015
+    pub(super) fn constructed_payloads(
+        &self,
+        enum_type: &TypeName,
+        variant: &str,
+        arguments: &[Argument],
+    ) -> Vec<Option<TypeName>> {
+        self.payload_types(enum_type, variant, &argument_names(arguments))
+    }
+
+    /// Adds to `locals` the names that `pattern` binds in a value of the type `matched`, each
+    /// with the type of the payload slot that it takes. A name whose slot is not known is no
+    /// binding around the pattern either.
+    /// REQ-TYPE-0015, REQ-CG-0015
+    pub(super) fn bind_pattern(
+        &self,
+        pattern: &Pattern,
+        matched: Option<&TypeName>,
+        locals: &mut BTreeMap<String, TypeName>,
+    ) {
+        let Pattern::Variant { variant, payload, .. } = pattern else { return };
+        let written = sub_patterns(payload);
+        let names = written.iter().map(|item| item.name).collect::<Vec<_>>();
+        let slots = match matched {
+            Some(matched) => self.payload_types(matched, variant, &names),
+            None => vec![None; written.len()],
+        };
+        for (item, slot) in written.iter().zip(slots) {
+            match slot {
+                Some(slot) => locals.insert(item.binding.name.clone(), slot),
+                None => locals.remove(&item.binding.name),
+            };
+        }
+    }
+
+    /// The type of the payload slot of `variant` of `enum_type` that each of `written` stands
+    /// for, with the generic parameters of the enum replaced by the arguments of `enum_type`.
+    fn payload_types(
+        &self,
+        enum_type: &TypeName,
+        variant: &str,
+        written: &[Option<&str>],
+    ) -> Vec<Option<TypeName>> {
+        let enum_type = enum_type.boxed_contents().unwrap_or(enum_type);
+        let declared = self.enums.get(&enum_type.name).and_then(|enumeration| {
+            let variants = &enumeration.variants;
+            Some((enumeration, variants.iter().find(|candidate| candidate.name == variant)?))
+        });
+        let Some((enumeration, variant)) = declared else { return vec![None; written.len()] };
+        let slots = declared_slots(&variant.payload)
+            .into_iter()
+            .map(|(name, slot)| {
+                (name, applied(slot, &enumeration.generic_parameters, &enum_type.arguments))
+            })
+            .collect::<Vec<_>>();
+        let holding = slots
+            .iter()
+            .map(|(name, slot)| {
+                (name.as_str(), !slot.as_ref().is_some_and(TypeName::holds_nothing))
+            })
+            .collect::<Vec<_>>();
+        slots_stood_for(written.iter().copied(), &holding)
+            .into_iter()
+            .map(|place| slots.get(place?)?.1.clone())
+            .collect()
     }
 
     /// The return type of `signature`, with its generic parameters bound by the explicit
@@ -308,6 +394,18 @@ fn unify(
     }
 }
 
+/// `declared`, a type in the declaration of a struct or an enum with `parameters`, for the
+/// arguments that a type of that declaration is written with.
+fn applied(
+    declared: &TypeName,
+    parameters: &[GenericParam],
+    arguments: &[TypeName],
+) -> Option<TypeName> {
+    let names = parameters.iter().map(|parameter| parameter.name.clone()).collect::<Vec<_>>();
+    let bindings = names.iter().cloned().zip(arguments.iter().cloned()).collect();
+    settled(declared, &bindings, &names)
+}
+
 /// `declared` with `bindings` in place of the generic parameters they bind, or `None` while a
 /// generic parameter in it stays unbound. A bound parameter may be bound to a type that names a
 /// generic parameter of the caller of the same name, `T` in `take[Result[T, Int]]`.
@@ -343,31 +441,4 @@ fn substitute(type_name: &TypeName, bindings: &BTreeMap<String, TypeName>) -> Ty
 fn mentions(type_name: &TypeName, generic_parameters: &[String]) -> bool {
     generic_parameters.contains(&type_name.name)
         || type_name.arguments.iter().any(|argument| mentions(argument, generic_parameters))
-}
-
-/// The values that the arms of the `if` value or `case` value `expression` yield, in order.
-fn arm_values<'a>(expression: &'a Expr, values: &mut Vec<&'a Expr>) {
-    let tail = |block: &'a crate::ast::Block| match block.statements.last() {
-        Some(crate::ast::Stmt::Expression { expression, .. }) => Some(expression),
-        _ => None,
-    };
-    match expression {
-        Expr::If { then_branch, else_branch, .. } => {
-            values.extend(tail(then_branch));
-            match else_branch {
-                Some(crate::ast::IfBranch::Block(block)) => values.extend(tail(block)),
-                Some(crate::ast::IfBranch::ElseIf(nested)) => arm_values(nested, values),
-                None => {}
-            }
-        }
-        Expr::Case { branches, .. } => {
-            for branch in branches {
-                match &branch.body {
-                    crate::ast::CaseBody::Expression(value) => values.push(value),
-                    crate::ast::CaseBody::Block(block) => values.extend(tail(block)),
-                }
-            }
-        }
-        _ => {}
-    }
 }

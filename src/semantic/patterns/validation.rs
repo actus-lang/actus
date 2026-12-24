@@ -355,10 +355,6 @@ impl Analyzer {
             let slot = slots[stood_for[at]?].0;
             Some(void_slot_pattern((enum_name, variant), slot, written[at].span))
         };
-        let named = payload_slots::slots_stood_for(names.iter().copied(), &slots);
-        if let Some(fault) = for_nothing(&named) {
-            return Err(fault);
-        }
         let stood_for = self.judged_slots(&names, &slots).map_err(|expected| {
             sub_pattern_count((enum_name, variant), expected, written.len(), span)
         })?;

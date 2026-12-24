@@ -84,13 +84,15 @@ pub(crate) fn slots_stood_for<'a>(
 /// slot that holds something (`E1041` otherwise).
 /// REQ-DIAG-0031, REQ-DIAG-0032: a program that writes one for every slot of the variant has
 /// written one for each slot of the type `Void` too. They stand for the slots one by one, so
-/// that the one written for a `Void` slot is rejected where it stands (`E1141`).
+/// that the one written for a `Void` slot is rejected where it stands (`E1141`). So is one that
+/// names a `Void` slot, whatever the number of the others is.
 pub(crate) fn slots_written_by_a_program(
     written: &[Option<&str>],
     slots: &[(&str, bool)],
 ) -> Result<Vec<Option<usize>>, usize> {
     let held = slots.iter().filter(|(_, holds)| *holds).count();
-    if written.len() == held {
+    let names_void = slots.iter().any(|(slot, holds)| !holds && written.contains(&Some(*slot)));
+    if written.len() == held || names_void {
         return Ok(slots_stood_for(written.iter().copied(), slots));
     }
     if written.len() != slots.len() {

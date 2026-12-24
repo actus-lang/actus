@@ -278,9 +278,11 @@ pub(super) fn normalize_expression(
         Expr::DottedCall { target, arguments, .. } => {
             normalize_dotted_call(target, arguments, context, locals)
         }
-        Expr::Constructor { arguments, .. } => {
-            for argument in arguments {
-                normalize_expression(&mut argument.expression, None, context, locals);
+        // An argument is expected at the type of the payload slot that it stands for.
+        Expr::Constructor { enum_type, variant, arguments, .. } => {
+            let payloads = context.known.constructed_payloads(enum_type, variant, arguments);
+            for (argument, payload) in arguments.iter_mut().zip(payloads) {
+                normalize_expression(&mut argument.expression, payload.as_ref(), context, locals);
             }
         }
         Expr::Grouping { expression, .. }
@@ -424,6 +426,8 @@ fn rewrite_result_call(
 /// REQ-TYPE-0015, REQ-CG-0015, BUG-0225: the arms of a `case` value yield the
 /// value the `case` is expected to be, and a `return` among the statements of
 /// a block arm returns from the verb, so it expects the verb's own return type.
+/// The names that the pattern of an arm binds have the types of the payload slots
+/// that they take, in that arm alone.
 fn normalize_case(
     expression: &mut Expr,
     expected: Option<&TypeName>,
@@ -432,7 +436,11 @@ fn normalize_case(
 ) {
     let Expr::Case { subject, branches, .. } = expression else { return };
     normalize_expression(subject, None, context, locals);
+    let matched = context.known.expression_type(subject, locals);
     for branch in branches {
+        let mut of_the_arm = locals.clone();
+        context.known.bind_pattern(&branch.pattern, matched.as_ref(), &mut of_the_arm);
+        let locals = &mut of_the_arm;
         match &mut branch.body {
             CaseBody::Expression(expression) => {
                 normalize_expression(expression, expected, context, locals)

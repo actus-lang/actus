@@ -232,3 +232,19 @@ private type of an imported module written in that type is `E1109`
 Before, that program was rejected with `E1025`, because a range binding of a
 type that is not an integer is a type mismatch; it is now rejected first with
 `E1109`. No program changes from accepted to rejected or back.
+
+## 2026-12-24: every place that receives an `Ok` or `Err` gives it its type
+
+`Option[Result[Int, Int]].Some(Ok(7))` passed `check` and stopped the build:
+the normalization that builds a contextual `Ok` and `Err` as
+`Expr::Constructor` (REQ-CG-0015) gave no expected type to the argument of a
+constructor. In the role model the payload slot receives the value, so it says
+what is built, as a field, a parameter and an owner do. The argument is now
+expected at the type of the slot that it stands for (REQ-CG-0056 in ADR-0154),
+with the arguments of the enum type in place of its type parameters. Two other
+receiving places were missed in the same way and give their type now: the
+owner that a pattern binds, which has the type of its payload slot in its arm
+(`Option.Some(r) => { r = Err(3); ... }`), and the parameter of a role method,
+of the type that performs the role or, for a receiver of a type parameter, of
+the role itself. The analysis accepted these programs (REQ-TYPE-0015) and
+accepts them now; no program changes its check result.

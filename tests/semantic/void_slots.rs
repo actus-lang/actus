@@ -179,6 +179,23 @@ fn an_argument_written_for_a_void_slot_is_rejected() {
     rejects_slot_argument(&main_with("erg n = Named.Rec(a: 1, b: 3);"), "Named.Rec", "a", "1");
 }
 
+/// The argument that names a `Void` slot is the fault, also when the number of the arguments
+/// fits neither the slots that hold something nor all of them.
+///
+/// REQ-DIAG-0031
+#[test]
+fn an_argument_that_names_a_void_slot_is_rejected_whatever_their_number_is() {
+    let wide = "enum Wide { Rec { a: Int, b: Void, c: Void }, }";
+    let body = |arguments: &str| {
+        format!("{wide} verb main() -> Int {{ erg w = Wide.Rec({arguments}); return 0; }}")
+    };
+    for arguments in ["c: 5, a: 1", "a: 1, c: 5", "c: 5"] {
+        rejects_slot_argument(&body(arguments), "Wide.Rec", "c", "5");
+    }
+    rejects_call(&body("c: quiet(), a: 1"), "quiet", "quiet()");
+    rejects_count(&body("a: 1, a: 2"), "Wide.Rec", 1, 2);
+}
+
 /// A `Void` payload has nothing that a pattern could bind, so no binding of it reaches a
 /// constructor: the sub-pattern is rejected where it is written.
 ///
