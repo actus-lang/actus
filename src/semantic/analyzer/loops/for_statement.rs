@@ -1,9 +1,12 @@
 use crate::ast::{Block, DeclarationIdentity, Expr, ForBinding, Role, TypeName};
 use crate::lexer::SourceSpan;
 
-use crate::semantic::analyzer::{Analyzer, expression_span, is_integer_type_name};
+use crate::semantic::analyzer::{
+    Analyzer, cast_literal_fits, expression_span, is_integer_type_name,
+};
 use crate::semantic::calls::shapes::literal_takes_type;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
+use crate::semantic::program_facts::LARGEST_VALUE;
 
 impl Analyzer {
     /// REQ-OWN-0065: the range binding must be `erg`. REQ-CLEAN-0071: `break`, `continue` and `return`
@@ -122,7 +125,8 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         self.visit_expression(collection)?;
         let looped = self.place_type(collection);
-        if !looped.is_some_and(|type_name| type_name.is_language_type("Array")) {
+        let looped = looped.filter(|type_name| type_name.is_language_type("Array"));
+        let Some(array) = looped else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::TypeMismatch {
                     callee: "for".to_owned(),
@@ -132,7 +136,8 @@ impl Analyzer {
                 },
                 span,
             });
-        }
+        };
+        self.reject_narrow_index(binding, &array)?;
         let zero = Expr::Integer {
             value: "0".to_owned(),
             suffix: binding.ty.clone(),
@@ -140,6 +145,34 @@ impl Analyzer {
             id: self.operand_node_ids.fresh(),
         };
         self.visit_for_range(binding, &zero, &zero, body, span)
+    }
+
+    /// Rejects the binding of a loop over `array` whose type cannot hold the last index. A const
+    /// parameter as the capacity stands for that of the largest array (REQ-TYPE-0038).
+    /// REQ-TYPE-0074
+    fn reject_narrow_index(
+        &self,
+        binding: &ForBinding,
+        array: &TypeName,
+    ) -> Result<(), SemanticError> {
+        let written = binding.written_type.as_ref();
+        let Some(counted) = written.filter(|written| is_language_integer(written)) else {
+            return Ok(());
+        };
+        let capacity = array.arguments.get(1).and_then(|capacity| capacity.name.parse().ok());
+        let last = capacity.unwrap_or(LARGEST_VALUE).saturating_sub(1).to_string();
+        if self.accepted || cast_literal_fits(&last, false, &counted.name) {
+            return Ok(());
+        }
+        Err(SemanticError {
+            kind: SemanticErrorKind::TypeMismatch {
+                callee: "for".to_owned(),
+                parameter: "range binding".to_owned(),
+                expected: format!("an integer type that holds the index {last}"),
+                found: counted.name.clone(),
+            },
+            span: binding.span,
+        })
     }
 }
 

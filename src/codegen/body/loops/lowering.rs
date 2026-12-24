@@ -1,8 +1,11 @@
 // Structured loop lowering carries the explicit block, binding, and edge state
 // required to preserve Actus control-flow contracts.
+use std::collections::BTreeMap;
+
 use super::super::super::{
     BackendBlock, BackendBlockId, BackendBlockParameter, BackendContractError, BackendEdgeArgument,
-    BackendInstruction, BackendIntegerBinaryOp, BackendIntegerCompareOp, BackendValueType,
+    BackendInstruction, BackendIntegerBinaryOp, BackendIntegerCompareOp, BackendValueId,
+    BackendValueType,
 };
 use super::super::contract::unsupported;
 use super::super::statement_blocks::OpenBlock;
@@ -13,7 +16,7 @@ use super::carried::{
 use crate::ast::{Block, Expr, ForBinding, Stmt};
 use crate::lexer::SourceSpan;
 
-use super::range_setup::{RangeBodyInput, RangeSetup};
+use super::range_setup::{CountTypes, RangeBodyInput, RangeSetup};
 use super::state::{CarriedBinding, LoopValues};
 use super::storage::HeaderStorage;
 
@@ -35,14 +38,9 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
         }
         let collection_value = self.provider.lower_expression(collection, open.instructions())?;
         let capacity = self.provider.array_capacity(collection_value, span)?;
-        let mut bound = |value: String| Expr::Integer {
-            value,
-            suffix: Some("u32".to_owned()),
-            span,
-            id: self.node_ids.fresh(),
-        };
-        let (start, end) = (bound("0".to_owned()), bound(capacity.to_string()));
-        self.lower_range(open, (binding, body, span), (&start, &end))
+        let entry = self.provider.snapshot_bindings();
+        let setup = self.prepare_array_loop(binding, capacity, body, span, open.instructions())?;
+        self.lower_range(open, (binding, body, span), entry, setup)
     }
 
     pub(in crate::codegen::body) fn lower_for_range_statement(
@@ -53,33 +51,35 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
         let Stmt::ForRange { binding, start, end, body, span, .. } = statement else {
             return Err(unsupported(SourceSpan::new(0, 0), "for loop"));
         };
-        self.lower_range(open, (binding, body, *span), (start, end))
+        let entry = self.provider.snapshot_bindings();
+        let setup =
+            self.prepare_range_loop(binding, (start, end), body, *span, open.instructions())?;
+        self.lower_range(open, (binding, body, *span), entry, setup)
     }
 
     fn lower_range(
         &mut self,
         open: &mut OpenBlock,
         (binding, body, span): (&ForBinding, &Block, SourceSpan),
-        (start, end): (&Expr, &Expr),
+        entry: BTreeMap<String, BackendValueId>,
+        setup: RangeSetup,
     ) -> Result<(), BackendContractError> {
-        let entry = self.provider.snapshot_bindings();
-        let RangeSetup { index_type, end_value, carried, ids, blocks } =
-            self.prepare_range_loop(binding, start, end, body, span, open.instructions())?;
+        let RangeSetup { types, end_value, carried, ids, blocks } = setup;
         let storage = self.copy_carried_storage(&carried, &ids.header_carried, span);
-        let header = header_block(blocks, &ids, end_value, index_type, &carried, storage, span);
+        let header = header_block(blocks, &ids, end_value, types.counter, &carried, storage, span);
         let nested_block_start = self.blocks.len();
         let body = self.lower_range_body(RangeBodyInput {
             body_id: blocks.body,
             increment_id: blocks.increment,
             continuation_id: blocks.continuation,
             binding,
-            index_type,
+            types,
             body,
             ids: &ids,
             carried: &carried,
             span,
         })?;
-        let increment = increment_block(blocks, &ids, index_type, &carried, span);
+        let increment = increment_block(blocks, &ids, types, &carried, span);
         self.bind_loop_exit(&entry, &carried, &ids.exit_carried);
         let parameters = ids
             .exit_carried
@@ -99,15 +99,17 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
 
     pub(in crate::codegen::body) fn allocate_loop_values(
         &mut self,
-        ty: BackendValueType,
+        CountTypes { index, counter }: CountTypes,
         carried: &[CarriedBinding],
     ) -> LoopValues {
         LoopValues {
-            header: self.provider.allocate_value(ty),
-            body: self.provider.allocate_value(ty),
-            increment: self.provider.allocate_value(ty),
-            one: self.provider.allocate_value(ty),
-            next: self.provider.allocate_value(ty),
+            header: self.provider.allocate_value(counter),
+            body: self.provider.allocate_value(counter),
+            index: (index != counter).then(|| self.provider.allocate_value(index)),
+            increment: self.provider.allocate_value(index),
+            counted: (index != counter).then(|| self.provider.allocate_value(counter)),
+            one: self.provider.allocate_value(counter),
+            next: self.provider.allocate_value(counter),
             condition: self.provider.allocate_value(BackendValueType::Bool),
             header_carried: carried
                 .iter()
@@ -194,14 +196,7 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
         self.provider.enter_loop();
         self.bind_carried_values(carried, &ids.body_carried);
         self.provider.enter_scope(body.span);
-        let mut prefix = Vec::new();
-        self.provider.bind_owner(
-            &binding.name,
-            ids.body,
-            binding.ty.as_deref(),
-            binding.span,
-            &mut prefix,
-        )?;
+        let mut prefix = self.bind_range_index(binding, ids, input.types)?;
         let nested_block_start = self.blocks.len();
         self.open_scopes.push((body.span, Some(increment_id)));
         let result = self.lower_block_in_scope(body_id, body, Some(increment_id));
@@ -229,16 +224,34 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
         for block in self.blocks.iter_mut().skip(nested_block_start) {
             replace_jump_arguments_in_block(block, increment_id, &continue_arguments);
         }
-        lowered.parameters = body_parameters(ids.body, input.index_type, ids, carried, span);
+        lowered.parameters = body_parameters(ids.body, input.types.counter, ids, carried, span);
         Ok(lowered)
     }
 
-    /// Binds each carried binding to its loop value inside the body.
-    fn bind_carried_values(
+    /// Binds the index of a loop to the number that the body counts, in the type of the binding.
+    /// REQ-TYPE-0074
+    fn bind_range_index(
         &mut self,
-        carried: &[CarriedBinding],
-        values: &[super::super::super::BackendValueId],
-    ) {
+        binding: &ForBinding,
+        ids: &LoopValues,
+        CountTypes { index: index_type, counter }: CountTypes,
+    ) -> Result<Vec<BackendInstruction>, BackendContractError> {
+        let mut prefix = Vec::new();
+        if let Some(index) = ids.index {
+            prefix.push(converted(index, (ids.body, counter), index_type, binding.span));
+        }
+        self.provider.bind_owner(
+            &binding.name,
+            ids.index.unwrap_or(ids.body),
+            binding.ty.as_deref(),
+            binding.span,
+            &mut prefix,
+        )?;
+        Ok(prefix)
+    }
+
+    /// Binds each carried binding to its loop value inside the body.
+    fn bind_carried_values(&mut self, carried: &[CarriedBinding], values: &[BackendValueId]) {
         for (binding, value) in carried.iter().zip(values) {
             self.bind_carried_value(binding, *value);
         }
@@ -271,7 +284,7 @@ pub(in crate::codegen::body) struct LoopBlocks {
 }
 
 pub(in crate::codegen::body) fn initial_loop_arguments(
-    start: super::super::super::BackendValueId,
+    start: BackendValueId,
     index_type: BackendValueType,
     carried: &[CarriedBinding],
     span: SourceSpan,
@@ -286,7 +299,7 @@ pub(in crate::codegen::body) fn initial_loop_arguments(
 }
 
 fn body_parameters(
-    index: super::super::super::BackendValueId,
+    index: BackendValueId,
     index_type: BackendValueType,
     ids: &LoopValues,
     carried: &[CarriedBinding],
@@ -308,7 +321,7 @@ fn body_parameters(
 fn header_block(
     blocks: LoopBlocks,
     ids: &LoopValues,
-    end_value: super::super::super::BackendValueId,
+    end_value: BackendValueId,
     index_type: BackendValueType,
     carried: &[CarriedBinding],
     storage: HeaderStorage,
@@ -349,38 +362,48 @@ fn header_block(
 fn increment_block(
     blocks: LoopBlocks,
     values: &LoopValues,
-    index_type: BackendValueType,
+    CountTypes { index, counter }: CountTypes,
     carried: &[CarriedBinding],
     span: SourceSpan,
 ) -> BackendBlock {
     let parameters =
-        std::iter::once(BackendBlockParameter { value: values.increment, ty: index_type, span })
+        std::iter::once(BackendBlockParameter { value: values.increment, ty: index, span })
             .chain(values.increment_carried.iter().zip(carried).map(|(value, binding)| {
                 BackendBlockParameter { value: *value, ty: binding.ty, span }
             }))
             .collect();
     let arguments =
-        std::iter::once(BackendEdgeArgument { value: values.next, ty: index_type, span })
+        std::iter::once(BackendEdgeArgument { value: values.next, ty: counter, span })
             .chain(values.increment_carried.iter().zip(carried).map(|(value, binding)| {
                 BackendEdgeArgument { value: *value, ty: binding.ty, span }
             }))
             .collect();
-    BackendBlock {
-        id: blocks.increment,
-        parameters,
-        instructions: vec![
-            BackendInstruction::Constant { result: values.one, ty: index_type, value: 1, span },
-            BackendInstruction::IntegerBinary {
-                result: values.next,
-                operation: BackendIntegerBinaryOp::Add,
-                left: values.increment,
-                right: values.one,
-                ty: index_type,
-                span,
-            },
-            BackendInstruction::Jump { target: blocks.header, arguments, span },
-        ],
-    }
+    let conversion =
+        values.counted.map(|counted| converted(counted, (values.increment, index), counter, span));
+    let count = [
+        BackendInstruction::Constant { result: values.one, ty: counter, value: 1, span },
+        BackendInstruction::IntegerBinary {
+            result: values.next,
+            operation: BackendIntegerBinaryOp::Add,
+            left: values.counted.unwrap_or(values.increment),
+            right: values.one,
+            ty: counter,
+            span,
+        },
+        BackendInstruction::Jump { target: blocks.header, arguments, span },
+    ];
+    let instructions = conversion.into_iter().chain(count).collect();
+    BackendBlock { id: blocks.increment, parameters, instructions }
+}
+
+/// The value `source` as `result`, a value of the type `target_type`.
+fn converted(
+    result: BackendValueId,
+    (source, source_type): (BackendValueId, BackendValueType),
+    target_type: BackendValueType,
+    span: SourceSpan,
+) -> BackendInstruction {
+    BackendInstruction::IntegerCast { result, source, source_type, target_type, span }
 }
 
 pub(in crate::codegen::body) fn replace_jump_arguments(

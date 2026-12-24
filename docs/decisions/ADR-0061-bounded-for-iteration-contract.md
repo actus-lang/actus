@@ -185,3 +185,21 @@ is nothing that a program may see.
 A program that counts to a number of another type says so: it declares the
 type of the index (`for erg i: Usize in 0..count`) or writes the conversion,
 which is checked (`for erg i in 0..(count as Int)`).
+
+### 2026-12-24: the index of a loop over an array (GitHub issues #241 and #244)
+
+The check took the index of a loop over an array without a written type for an
+`Int`, and the program counted with a `u32`: `i > -1` was `false` for every index.
+With a written type of another width than 32 bits the program did not build, and
+`Int` itself was rejected as a literal out of range.
+
+From the model: the array is observed, and the index is a number that names one of
+its elements. The number has one type, the one that the reader of the loop sees at
+the binding.
+
+- [REQ-TYPE-0074] A loop over an array counts the indexes of the array, from 0 to
+  its last element, in the type that its binding declares, or in `Int` without a
+  declared type. The type has to hold every index: `for erg i: u1 in cells` over
+  three elements is `E1025` at the binding, and the message names the last index. A
+  capacity that is a const parameter stands for the largest one that an array can
+  have. The end of the count is no index, so `u8` counts 256 elements.

@@ -208,3 +208,40 @@ verb main() -> Int {{ {locals} for erg {range} {{ }} return 0; }}"
         assert_eq!(fault_and_place(&source), None, "{source}");
     }
 }
+
+/// GitHub issue #241.
+/// REQ-TYPE-0074
+#[test]
+fn the_type_of_the_index_of_a_loop_over_an_array_holds_every_index() {
+    let program = |integer: &str, capacity: &str| {
+        format!(
+            "verb main() -> Int {{ erg cells = Array[u8, {capacity}](); erg t = 0; for erg i: {integer} in cells {{ t += 1; }} return t; }}"
+        )
+    };
+    for (integer, capacity) in
+        [("u1", "2"), ("u8", "256"), ("i8", "128"), ("u16", "65536"), ("Int", "3"), ("Usize", "3")]
+    {
+        let source = program(integer, capacity);
+        assert_eq!(fault_and_place(&source), None, "{source}");
+    }
+    let fault = |integer: &str, last: &str| {
+        let fault = format!(
+            "E1025 type mismatch for `range binding` in `for`: expected `an integer type that holds the index {last}`, found `{integer}`"
+        );
+        Some((fault, "erg i".to_owned()))
+    };
+    for (integer, capacity, last) in
+        [("u1", "3", "2"), ("u8", "257", "256"), ("i8", "129", "128"), ("i4", "9", "8")]
+    {
+        let source = program(integer, capacity);
+        assert_eq!(fault_and_place(&source), fault(integer, last), "{source}");
+    }
+    let generic = |integer: &str| {
+        format!(
+            "verb count[N: Usize](abs cells: Array[Int, N]) -> Int {{ erg t = 0; for erg i: {integer} in cells {{ t += 1; }} return t; }} \
+             verb main() -> Int {{ erg cells = Array[Int, 3](); return count[3](cells: abs cells); }}"
+        )
+    };
+    assert_eq!(fault_and_place(&generic("Usize")), None);
+    assert_eq!(fault_and_place(&generic("u8")), fault("u8", "2147483646"));
+}

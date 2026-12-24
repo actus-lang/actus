@@ -15,13 +15,14 @@ pub(in crate::codegen::body) fn is_loop_carried_type(ty: BackendValueType) -> bo
     !matches!(ty, BackendValueType::Unit)
 }
 
-/// The backend type of a range binding declared as `name`; `u32` without
-/// an annotation.
+/// The backend type of a loop binding declared as `name`, or of an `Int`, which a loop counts with
+/// when its binding declares no type and its start is a plain literal.
+/// REQ-TYPE-0053
 pub(in crate::codegen::body) fn range_binding_type(
     name: Option<&str>,
     span: SourceSpan,
 ) -> Result<BackendValueType, BackendContractError> {
-    let name = name.unwrap_or("u32");
+    let name = name.unwrap_or("Int");
     let (signed, width) = match crate::ast::primitive_type(name) {
         Some(crate::ast::PrimitiveType::Integer { signed, width }) if width <= 64 => {
             (signed, width)

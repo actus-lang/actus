@@ -68,7 +68,8 @@ The range is half-open: `start` is included and `end` is excluded. Both range
 bounds must have the integer type of the `erg` index binding. A plain integer
 literal bound takes that type. Without a declared type, the binding takes the
 type of `start`, and `Int` when `start` is a plain literal, so
-`for erg index in 0..8` counts with `Int`. Empty and reversed ranges execute zero times. Values that overflow
+`for erg index in 0..8` counts with `Int`, and so does `for erg index in values`. A written
+index type has to hold every index of the array: `u8` counts up to 256 elements. Empty and reversed ranges execute zero times. Values that overflow
 the declared bound type are rejected during semantic analysis.
 
 The type that the loop counts with is an integer type of the language: `Int`,

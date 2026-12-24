@@ -14,6 +14,7 @@ mod unit_facts;
 
 pub(super) use fixed_sizes::is_unsized_language_type;
 pub(crate) use program::check_program;
+pub(crate) use type_sizes::LARGEST_VALUE;
 pub use unit_facts::UnitFacts;
 pub(crate) use unit_facts::{
     Body, BodyId, Call, Callee, DropContract, ForeignViewCheck, PathContract, Release, Storage,
