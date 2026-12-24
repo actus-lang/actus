@@ -13,7 +13,7 @@ use crate::lexer::TokenKind;
 use crate::modules::{ModuleError, ModuleResolutionError, reject_test_verbs};
 use crate::session::CompilationSession;
 
-use super::super::conformance::validate_package_sources;
+use super::super::conformance::{validate_package_releases, validate_package_sources};
 use super::super::reporting::ExplainHint;
 use super::TestOptions;
 use super::collection::localized_test_diagnostic;
@@ -37,14 +37,17 @@ pub(super) struct TestDirectory {
 /// Finds every test directory of the project and rejects every file that is
 /// in the wrong place. Strict mode first validates the package's production
 /// source set (limits and documentation), the same set `check` and `build`
-/// validate; then a `meta test` verb in a production file is an error.
+/// validate, and then the conditionals of that set in their short form (REQ-OWN-0117); after that
+/// a `meta test` verb in a production file is an error.
 pub(super) fn discover_test_directories(
     hint: &ExplainHint,
     configuration: &CompilerConfiguration,
     options: &TestOptions,
     session: &CompilationSession,
 ) -> Result<Vec<TestDirectory>, TestFailure> {
-    if !validate_package_sources(hint, session, None, configuration, options.mode) {
+    if !validate_package_sources(hint, session, None, configuration, options.mode)
+        || !validate_package_releases(hint, session, configuration, options.mode)
+    {
         return Err("strict source validation failed".to_owned().into());
     }
     let source_root = configuration.source_root();

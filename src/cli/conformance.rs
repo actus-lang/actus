@@ -8,7 +8,8 @@ use crate::diagnostics::{Diagnostic, DiagnosticSeverity};
 use super::diagnostics::{report_diagnostics, report_unlocated_diagnostic};
 use super::reporting::{ExplainHint, TerminalSink};
 use crate::project::check::{
-    Finding, implied_release_findings, package_source_findings, source_limit_findings,
+    Finding, implied_release_findings, package_release_findings, package_source_findings,
+    source_limit_findings,
 };
 
 pub(super) use crate::project::check::ConformanceMode;
@@ -59,6 +60,18 @@ pub(super) fn validate_build_sources(
             implied_release_findings(session, analyzed, Some(entry), configuration, mode);
         report_on_terminal(hint, findings)
     }
+}
+
+/// Reports the conditionals in their short form of the package on the terminal, for a command
+/// that builds no program of the package: the findings of [`package_release_findings`]
+/// (REQ-OWN-0117). True when there are none.
+pub(super) fn validate_package_releases(
+    hint: &ExplainHint,
+    session: &crate::session::CompilationSession,
+    configuration: &crate::configuration::CompilerConfiguration,
+    mode: ConformanceMode,
+) -> bool {
+    report_on_terminal(hint, package_release_findings(session, configuration, mode))
 }
 
 pub(super) fn conformance_command(arguments: impl Iterator<Item = String>) -> i32 {

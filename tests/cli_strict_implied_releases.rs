@@ -242,3 +242,28 @@ fn strict_check_reports_the_short_form_in_a_module_file() {
     );
     let _ = fs::remove_dir_all(root);
 }
+
+/// A test run measures the files that a check measures: the short form of a verb is reported
+/// before a test runs, and the explicit form passes.
+/// REQ-OWN-0117
+#[test]
+fn strict_test_run_reports_the_short_form_of_the_package() {
+    let strict_test = |name: &str, body: &str| {
+        let root = routed(name, body);
+        fs::create_dir_all(root.join("tests")).expect("create the project tests");
+        let test = "\"\"\"The project has one test, which holds.\"\"\"\n\
+            meta test verb holds() -> Int { return 0; }\n";
+        fs::write(root.join("tests/holds.act"), test).expect("write the test");
+        let standard = actus(&root, &["test"]);
+        assert!(standard.status.success(), "{name}: {}", stderr_of(&standard));
+        let strict = actus(&root, &["test", "--strict"]);
+        let _ = fs::remove_dir_all(root);
+        (strict.status.code(), stderr_of(&strict))
+    };
+    let (status, stderr) = strict_test("test-short", SHORT_IF);
+    assert_eq!(status, Some(1), "stderr: {stderr}");
+    let error = "src/main.act: error[E1820] at 5:5: strict mode: `packet` is handed over";
+    assert!(stderr.contains(error), "stderr: {stderr}");
+    let (status, stderr) = strict_test("test-explicit", EXPLICIT_IF);
+    assert_eq!(status, Some(0), "stderr: {stderr}");
+}

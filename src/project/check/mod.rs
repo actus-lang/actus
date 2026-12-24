@@ -45,7 +45,7 @@ pub(crate) use facts::{
     FactsRequest, FileFacts, ProjectFacts, collect_files, document_file_facts, run_project_facts,
 };
 pub(crate) use finding::{Finding, FindingOrigin};
-pub(crate) use implied_release_findings::implied_release_findings;
+pub(crate) use implied_release_findings::{implied_release_findings, package_release_findings};
 pub(crate) use module_failure::{file_failure_finding, module_failure_finding};
 pub(crate) use open_sources::OpenSources;
 pub(crate) use package_sources::{package_source_findings, source_limit_findings};

@@ -9,6 +9,7 @@ use crate::modules::AnalyzedPlan;
 use crate::semantic::{ImpliedRelease, ReleasePlace};
 use crate::session::{CompilationSession, overlay_key};
 
+use super::analysis_unit::analyze_input;
 use super::conformance_mode::ConformanceMode;
 use super::finding::Finding;
 use super::package_sources::production_source_files;
@@ -60,6 +61,25 @@ pub(crate) fn implied_release_findings(
         }
     }
     findings
+}
+
+/// REQ-OWN-0117: the findings of [`implied_release_findings`] in the package of `configuration`,
+/// analysed from its root file as `actus check` does, for a command that analyses no program of
+/// the whole package itself. A package whose root file is missing or not valid has none: its
+/// faults are what `actus check` reports.
+pub(crate) fn package_release_findings(
+    session: &CompilationSession,
+    configuration: &CompilerConfiguration,
+    mode: ConformanceMode,
+) -> Vec<Finding> {
+    let entry = configuration.default_entry_path();
+    if !mode.is_strict() || !session.source_exists(&entry) {
+        return Vec::new();
+    }
+    analyze_input(configuration, &entry, false, session, &mut Vec::new())
+        .map_or_else(Vec::new, |analyzed| {
+            implied_release_findings(session, &analyzed, Some(&entry), configuration, mode)
+        })
 }
 
 /// REQ-OWN-0117: the message names the owner and the conditional, and says what to write at

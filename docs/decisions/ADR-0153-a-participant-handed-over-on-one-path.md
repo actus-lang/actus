@@ -191,16 +191,18 @@ a statement that says so.
 - [REQ-OWN-0117] In strict mode (`--strict`, ADR-0041) the short form is an
   error, `E1820`: the message names the owner and the conditional and tells
   the author to write `drop(name);` on the path that still holds the owner.
-  The explicit form passes. `actus check --strict` and `actus build --strict`
-  read the releases that the analysis wrote (REQ-OWN-0112) and report each of
-  them in the production source files of the package and in the entry file,
+  The explicit form passes. `actus check --strict`, `actus build --strict` and
+  `actus test --strict` read the releases that the analysis wrote
+  (REQ-OWN-0112) and report each of them in the production source files of the package and in the entry file,
   at the place of the path that still holds the owner: the block that the
   statement ends, the `if` that lacks an `else`, or the expression that the
   arm of a `case` is. Each message says what to write at its place, so a
   program in which every message was followed is in the explicit form: an
   `else if` chain gets one finding for each of its blocks that stay and one
   for the `else` that it lacks. The check runs after the program is valid,
-  like the other strict package checks.
+  like the other strict package checks. `actus test --strict` analyses the
+  package from its root file as `actus check --strict` does, before it runs a
+  test; a root file that is not valid is what `actus check` reports.
 
 ### Where the rule is implemented
 
