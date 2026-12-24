@@ -18,7 +18,7 @@ impl Analyzer {
         expression: &Expr,
         statement_span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        if !self.returns_value() {
+        if !self.returns_value() && !self.void_participants.contains(&expression.id()) {
             let keyword = statement_span.start + "return".len();
             return Err(SemanticError {
                 kind: SemanticErrorKind::Return(ReturnFault::InVerbWithoutResult),

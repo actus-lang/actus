@@ -336,7 +336,7 @@ fn case_branch_has_value(analyzer: &Analyzer, body: &CaseBody) -> bool {
             if_yields_value(analyzer, then_branch, else_branch.as_ref())
         }
         Some(Stmt::Expression { expression, .. }) => {
-            analyzer.expression_type_name(expression).is_some_and(|name| name != "Void")
+            analyzer.handed_type_name(expression).is_some()
         }
         _ => false,
     }
@@ -355,7 +355,7 @@ fn if_yields_value(
             if_yields_value(analyzer, then_branch, else_branch.as_ref())
         }
         Some(Stmt::Expression { expression, .. }) => {
-            analyzer.expression_type_name(expression).is_some_and(|name| name != "Void")
+            analyzer.handed_type_name(expression).is_some()
         }
         _ => false,
     };

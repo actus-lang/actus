@@ -14,6 +14,13 @@ fn returns_nothing(signature: &VerbSignature) -> bool {
 }
 
 impl Analyzer {
+    /// Whether a call of `signature` is no value for the place that it stands in. REQ-CG-0057: a
+    /// verb that is an instance was held to the rule as it is written; where it gives `Void` to a
+    /// type parameter, a call whose result has that type hands over a participant without bytes.
+    fn hands_nothing_over(&self, signature: &VerbSignature) -> bool {
+        returns_nothing(signature) && !self.instance_gives_void
+    }
+
     /// Rejects a call to a verb that returns nothing unless its value is dropped
     /// by a statement (E1141).
     pub(in crate::semantic) fn reject_void_call_value(
@@ -22,7 +29,7 @@ impl Analyzer {
         signature: &VerbSignature,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        if returns_nothing(signature) && !self.call_value_dropped {
+        if self.hands_nothing_over(signature) && !self.call_value_dropped {
             return Err(SemanticError {
                 kind: SemanticErrorKind::VoidValue { callee: callee.to_owned() },
                 span,
@@ -83,7 +90,7 @@ impl Analyzer {
             .call_signature_name(name)
             .and_then(|lookup| self.signatures.get(&lookup))
             .or_else(|| self.signatures.get(name.as_str()))?;
-        returns_nothing(signature).then(|| (expression_span(expression), name.clone()))
+        self.hands_nothing_over(signature).then(|| (expression_span(expression), name.clone()))
     }
 
     /// Rejects a value that is a direct call to a verb returning nothing

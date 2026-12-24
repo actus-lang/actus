@@ -89,6 +89,9 @@ pub struct BackendLayout {
 }
 
 impl BackendLayout {
+    /// REQ-CG-0057: the layout of a participant of the type `Void`, which holds nothing.
+    pub(in crate::codegen) const EMPTY: Self = Self { size: 0, alignment: 1 };
+
     pub fn validate(self) -> Result<(), BackendContractError> {
         if self.alignment == 0 || !self.alignment.is_power_of_two() {
             return Err(BackendContractError::InvalidLayout("alignment must be a power of two"));

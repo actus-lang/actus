@@ -133,6 +133,8 @@ fn is_print_intrinsic_call(
         && provider.return_types.contains_key(callee))
 }
 
+/// Calls the verb `callee` and yields its result. REQ-CG-0057: the call of an instance whose
+/// result is a type parameter that it gives `Void` yields a value without bytes.
 fn lower_user_call(
     provider: &mut SharedExpressionProvider<'_>,
     callee: &str,
@@ -149,7 +151,10 @@ fn lower_user_call(
     }
     push_call(provider, callee, (arguments, result), span, instructions)?;
     loan::append_scalar_loan_writebacks(provider, writebacks, span, instructions);
-    result.ok_or_else(|| unsupported(span, format!("unit call `{callee}` cannot produce a value")))
+    Ok(result.unwrap_or_else(|| {
+        let nothing = crate::ast::TypeName::builtin("Void", Vec::new(), None, span);
+        provider.value_without_bytes(&nothing, span, instructions)
+    }))
 }
 
 fn expression_arguments(expression: &Expr) -> &[crate::ast::Argument] {

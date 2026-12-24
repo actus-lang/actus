@@ -64,29 +64,34 @@ impl Analyzer {
     /// its own (REQ-OWN-0111) hands over what the conditional does, and so do
     /// its arms. A conditional without a record waits for the one that
     /// receives it.
+    /// REQ-CG-0057: in an instance that gives `Void` to a type parameter, a conditional that hands
+    /// over a value of that parameter hands over nothing, and so does each of its arms.
     pub(super) fn settle_arm_values(&self, conditional: &Expr) {
-        match self.recorded(conditional.id()) {
-            Some(NodeYield::Value(held)) => self.hand_to_arms(conditional, Some(held)),
-            Some(_) => self.hand_to_arms(conditional, None),
-            None => {}
-        }
+        let Some(handed) = self.recorded(conditional.id()) else { return };
+        let received = matches!(handed, NodeYield::Value(_))
+            || self.void_participants.contains(&conditional.id());
+        self.hand_to_arms(conditional, Some(handed).filter(|_| received));
     }
 
     /// Records the expressions that end the arms of `conditional` as their
     /// values and have no record yet: `received` is the value that the
     /// conditional hands over, when it hands one over. The value that an arm
     /// that leaves is written with is recorded the way the others are.
-    fn hand_to_arms(&self, conditional: &Expr, received: Option<HeldType>) {
-        let taken = received
-            .map(|held| NodeYield::Value(HeldType { ty: held.ty, holding: Holding::Owned }));
+    fn hand_to_arms(&self, conditional: &Expr, received: Option<NodeYield>) {
+        let taken = match received {
+            Some(NodeYield::Value(held)) => {
+                Some(NodeYield::Value(HeldType { ty: held.ty, holding: Holding::Owned }))
+            }
+            _ => None,
+        };
         for value in arm_ends(conditional, Arms::Written) {
             if self.recorded(value.id()).is_some() {
                 continue;
             }
             if value.is_plain_numeric_literal() {
                 self.record_literal_chain(value, taken.unwrap_or_else(|| owned_default(value)));
-            } else if let (Expr::If { .. }, Some(held)) = (value, received) {
-                self.record(value.id(), NodeYield::Value(held));
+            } else if let (Expr::If { .. }, Some(handed)) = (value, received) {
+                self.record(value.id(), handed);
                 self.hand_to_arms(value, received);
             }
         }

@@ -221,13 +221,23 @@ nothing.
   parameter, the instance keeps those whose parameter it gives `Void`, and
   only such a node may hand over nothing where an action takes its value.
   The generic verb is checked as it is written, with its type parameter in
-  the place of `Void`.
+  the place of `Void`. The instance keeps every participant that the verb has
+  of that parameter: a binding, a parameter in each role, the result of a call
+  and the value of an arm. Each is a value without bytes. It is bound, handed
+  on, lent, returned and released where the verb does so, and a verb that
+  returns a value of the parameter returns nothing in the instance: the call
+  makes the value where the caller receives it.
 
   In roles: the verb as written has a participant of the type `T` at each of
   these nodes, with the role the verb writes. The instance for `Void` has the
-  same action with no participant there, because nothing can be observed,
-  lent or handed over. Nothing changes state: no binding is active, moved,
-  frozen or suspended because of a `Void` slot.
+  same action and the same participants, and each of them changes its state as
+  the verb says: the one that is handed over is moved, the one that is lent
+  comes back. The participant holds nothing, so there is nothing to store, to
+  read from the subject or to clean up for it.
+- [REQ-CG-0064] A value without bytes, which is a participant of
+  REQ-CG-0057 or a value of a struct without fields, is copied, assigned and
+  carried by a loop like every other value. The copy has an address of its own
+  and no byte is moved.
 
 The exemption of REQ-CG-0054 for the payload of a constructor is removed: an
 argument of a constructor is a node whose value an action takes, and it does

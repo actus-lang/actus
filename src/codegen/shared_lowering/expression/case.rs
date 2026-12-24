@@ -75,16 +75,7 @@ fn bind_nothing(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(), BackendContractError> {
-    let layout = field.layout;
-    let result = provider.allocate();
-    provider.remember_value(result, BackendValueType::Aggregate { layout });
-    instructions.push(BackendInstruction::AggregateConstruct {
-        result,
-        layout,
-        fields: Vec::new(),
-        span,
-    });
-    provider.remember_nominal_type(result, field.ty.clone());
+    let result = provider.value_without_bytes(&field.ty, span, instructions);
     provider.bind_owner(binding, result, None, span, instructions)
 }
 

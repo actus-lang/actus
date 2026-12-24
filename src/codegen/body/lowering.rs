@@ -146,6 +146,8 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         }
     }
 
+    /// Lowers one statement. REQ-CG-0057: the `return` of an instance that gives `Void` to the
+    /// type parameter of its result evaluates the value and hands nothing over.
     pub(super) fn lower_statement(
         &mut self,
         statement: &Stmt,
@@ -172,8 +174,8 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                     let value = self.provider.coerce_return_value(value, *span, instructions)?;
                     self.provider.emit_return_cleanup(*span, instructions)?;
                     self.provider.append_parameter_writebacks(instructions);
-                    instructions
-                        .push(BackendInstruction::Return { value: Some(value), span: *span });
+                    let value = (!self.returns_unit()).then_some(value);
+                    instructions.push(BackendInstruction::Return { value, span: *span });
                 }
             }
             Stmt::Expression { expression, span, .. } => {

@@ -214,6 +214,8 @@ fn lower_verb_signature_as(
     Ok(BackendSignature { symbol, parameters, return_value })
 }
 
+/// The parameter of the lowered verb for `parameter`. REQ-CG-0057: an instance keeps the parameter
+/// of a type parameter that it gives `Void`, as a value without bytes.
 pub(crate) fn lower_parameter(
     parameter: &Param,
     layouts: &impl BackendLayoutProvider,
@@ -226,7 +228,12 @@ pub(crate) fn lower_parameter(
             passing: BackendPassingMode::Direct,
         });
     }
-    let (ty, layout) = lower_type(&parameter.ty, layouts)?;
+    let (ty, layout) = if parameter.ty.holds_nothing() {
+        let layout = BackendLayout::EMPTY;
+        (BackendValueType::Aggregate { layout }, Some(layout))
+    } else {
+        lower_type(&parameter.ty, layouts)?
+    };
     let passing = if is_word_receiver(parameter, layouts) {
         BackendPassingMode::ExclusiveScalarLoan { ty }
     } else {

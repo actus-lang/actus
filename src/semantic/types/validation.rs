@@ -22,12 +22,23 @@ impl Analyzer {
         Err(SemanticError { kind, span: type_name.span })
     }
 
+    /// The type of the value that `expression` hands over; `None` when it hands over nothing,
+    /// because it has no type or the type `Void`.
+    /// REQ-CG-0057: in an instance that gives `Void` to a type parameter, a node at which the
+    /// verb hands over a value of that parameter hands over a participant without bytes.
+    pub(in crate::semantic) fn handed_type_name(&self, expression: &Expr) -> Option<String> {
+        self.expression_type_name(expression)
+            .filter(|name| name != "Void" || self.void_participants.contains(&expression.id()))
+    }
+
     pub(crate) fn validate_void_expression(
         &self,
         expression: &Expr,
         expected: &TypeName,
     ) -> Result<(), SemanticError> {
-        if primitive_type(&expected.name) != Some(PrimitiveType::Void) {
+        if primitive_type(&expected.name) != Some(PrimitiveType::Void)
+            || self.void_participants.contains(&expression.id())
+        {
             return Ok(());
         }
         Err(SemanticError {

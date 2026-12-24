@@ -308,13 +308,14 @@ impl<P: crate::codegen::body::BackendExpressionProvider> BodyLowering<'_, P> {
         branch: &Block,
         span: SourceSpan,
     ) -> Result<BackendBlock, BackendContractError> {
+        let leaves = self.returns_unit() && branch.always_leaves();
         let mut branch = branch.clone();
         let Some(last) = branch.statements.last_mut() else {
             return Err(unsupported(span, "value-producing if branch is empty"));
         };
         let exit_span = if self.provider.has_return_exit(branch.span) { branch.span } else { span };
         let returned = match &*last {
-            _ if self.returns_unit() => None,
+            _ if leaves => None,
             Stmt::Expression { expression, id, .. } => Some((expression.clone(), *id)),
             // An `if` statement that hands the value of the branch over.
             other => other.if_value().map(|value| (value, self.node_ids.fresh())),

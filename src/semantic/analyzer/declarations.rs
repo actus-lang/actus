@@ -130,6 +130,8 @@ impl Analyzer {
             self.current_generic_owner = (!parameters.is_empty()).then(|| verb.name.clone());
             self.current_generic_owner_verb = verb.identity.filter(|_| !parameters.is_empty());
             self.instance_gives_void = verb.gives_void();
+            self.void_participants =
+                verb.instance.as_ref().map(|made| made.void_values.clone()).unwrap_or_default();
             self.open_written_verb(verb);
             let result = self.judge_owner(&owner, |analyzer| {
                 analyzer
@@ -138,6 +140,7 @@ impl Analyzer {
             self.current_generic_owner = None;
             self.current_generic_owner_verb = None;
             self.instance_gives_void = false;
+            self.void_participants.clear();
             self.close_written_verb();
             result?;
         }

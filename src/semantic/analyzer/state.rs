@@ -165,6 +165,9 @@ pub(crate) struct Analyzer {
     /// `Void` to a type parameter. It keeps what its verb writes for a participant of that
     /// type parameter, which holds nothing in the instance.
     pub(crate) instance_gives_void: bool,
+    /// REQ-CG-0054, REQ-CG-0057: the nodes at which the verb of that instance, as it is written,
+    /// hands over a value of a type parameter that the instance gives `Void`.
+    pub(crate) void_participants: BTreeSet<crate::ast::NodeId>,
     /// REQ-CG-0054, REQ-CG-0057: what the generic verb that is judged writes, for its
     /// instances; `None` while the analysis judges an owner without type parameters.
     pub(crate) written_verb: Option<crate::semantic::WrittenVerb>,

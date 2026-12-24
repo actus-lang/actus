@@ -55,6 +55,8 @@ impl Analyzer {
     /// REQ-OWN-0035, REQ-OWN-0037: an aggregate, a resource and a type parameter move out of their
     /// source when stored or passed.
     /// REQ-COPY-0008: whatever the spelling of its name.
+    /// REQ-CG-0057: only the instance of a generic verb has a participant of the type `Void`, and
+    /// it moves as the value of the type parameter does in the verb as it is written.
     pub(in crate::semantic) fn type_moves_on_store(&self, type_name: &TypeName) -> bool {
         if self.type_holds_resource(type_name) {
             return true;
@@ -65,6 +67,7 @@ impl Analyzer {
         let name = type_name.name.as_str();
         let head = name.split('[').next().unwrap_or(name);
         head == "Array"
+            || type_name.holds_nothing()
             || self.is_participant_parameter(head)
             || self.struct_types.contains_key(head)
             || self.enum_types.contains_key(head)

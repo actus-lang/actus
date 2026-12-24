@@ -64,7 +64,7 @@ impl Analyzer {
     ) {
         let Some((tail, _)) = case_body_tail(body) else { return };
         if value.written.is_none() {
-            value.written = self.expression_type_name(tail).filter(|name| name != "Void");
+            value.written = self.handed_type_name(tail);
             value.first = value.written.as_ref().and_then(|_| self.arm_value_type(tail, case_span));
         }
     }
@@ -89,7 +89,7 @@ impl Analyzer {
         };
         written.or_else(|| {
             let (tail, _) = terminated()?;
-            self.expression_type_name(tail).filter(|name| name != "Void")
+            self.handed_type_name(tail)
         })
     }
 

@@ -9,6 +9,28 @@ impl SharedExpressionProvider<'_> {
         self.return_types.get(callee).copied()
     }
 
+    /// A participant of the type `type_name`, which is `Void`: a value without bytes. An instance
+    /// that gives `Void` to a type parameter has one wherever its verb has a participant of that
+    /// parameter, and binds it, hands it on and releases it like every other value.
+    /// REQ-CG-0057
+    pub(in crate::codegen::shared_lowering::expression) fn value_without_bytes(
+        &mut self,
+        type_name: &crate::ast::TypeName,
+        span: SourceSpan,
+        instructions: &mut Vec<BackendInstruction>,
+    ) -> BackendValueId {
+        let layout = crate::codegen::BackendLayout::EMPTY;
+        let result = self.allocate_value(BackendValueType::Aggregate { layout });
+        instructions.push(BackendInstruction::AggregateConstruct {
+            result,
+            layout,
+            fields: Vec::new(),
+            span,
+        });
+        self.remember_nominal_type(result, type_name.clone());
+        result
+    }
+
     /// Lowers a unary operation. REQ-CG-0048: the negation of an integer literal is lowered as
     /// one constant, which is the negation itself and has its identity.
     pub(in crate::codegen::shared_lowering::expression) fn lower_unary(

@@ -241,6 +241,7 @@ fn validate_edge(
     super::validate_edge_arguments(&block.parameters, arguments)
 }
 
+/// REQ-CG-0064: a value without bytes is copied like every other value.
 fn validate_aggregate_instruction(
     instruction: &BackendInstruction,
 ) -> Result<(), BackendContractError> {
@@ -249,13 +250,7 @@ fn validate_aggregate_instruction(
         | BackendInstruction::AggregateInitializeWhen { layout, fields, .. } => {
             validate_aggregate_construct(*layout, fields)
         }
-        BackendInstruction::AggregateCopy { layout, .. } => {
-            if layout.size == 0 || layout.alignment == 0 || !layout.alignment.is_power_of_two() {
-                Err(BackendContractError::InvalidAggregateInstruction)
-            } else {
-                Ok(())
-            }
-        }
+        BackendInstruction::AggregateCopy { layout, .. } => layout.validate(),
         BackendInstruction::AggregateFieldLoad {
             aggregate_layout,
             offset,
