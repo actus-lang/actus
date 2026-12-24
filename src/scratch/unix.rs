@@ -1,9 +1,12 @@
 //! Signals and processes of Linux and macOS.
 
 use std::io;
-use std::process::Child;
+use std::os::unix::process::ExitStatusExt;
+use std::process::{Child, ExitStatus};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
+
+use super::interruption::Answer;
 
 pub(super) type ProcessId = libc::pid_t;
 
@@ -14,20 +17,27 @@ const BETWEEN_LOOKS: Duration = Duration::from_millis(5);
 /// The end of the pipe that the signal handler writes the number of a signal to.
 static ARRIVALS: AtomicI32 = AtomicI32::new(-1);
 
+/// A process that the command waits for ends with the list, which needs its number.
 pub(super) fn attend(child: &Child) -> ProcessId {
+    number_of(child)
+}
+
+pub(super) fn number_of(child: &Child) -> ProcessId {
     ProcessId::try_from(child.id()).expect("a process number of the system")
 }
 
 /// Calls `release` and ends the process by the same signal when SIGINT, SIGTERM or SIGHUP
-/// arrives, except for an interrupt that the command answers itself.
-pub(super) fn listen(is_answered: fn() -> bool, release: fn()) -> Result<(), String> {
+/// arrives, unless `is_answered`: the command goes on after an interrupt that it answers itself
+/// and after a signal that a program of the user got.
+pub(super) fn listen(is_answered: Answer, release: fn()) -> Result<(), String> {
     let reader = open_arrivals().map_err(|error| cannot_listen(&error))?;
     std::thread::Builder::new()
         .name("signals".to_owned())
         .spawn(move || {
             loop {
                 let signal = next_arrival(reader);
-                if signal == libc::SIGINT && is_answered() {
+                let pass_on = |program| send(program, signal);
+                if is_answered(signal == libc::SIGINT, &pass_on) {
                     continue;
                 }
                 release();
@@ -128,6 +138,32 @@ unsafe fn error_number() -> *mut libc::c_int {
     // SAFETY: the function has no condition.
     unsafe {
         libc::__error()
+    }
+}
+
+/// The signal that ended the process whose status is `ended`.
+pub(super) fn ending_signal(ended: ExitStatus) -> Option<i32> {
+    ended.signal()
+}
+
+/// Ends this process by `signal`, or with `status` when that is 0.
+pub(super) fn leave(status: i32, signal: libc::c_int) -> ! {
+    if signal == 0 {
+        std::process::exit(status)
+    }
+    write_no_image();
+    end_by(signal)
+}
+
+/// The image of the program that a fault ended is the one to look at, and not one of the command.
+fn write_no_image() {
+    let none = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: `none` is a value of the type that the call reads. On Linux the attribute has no
+    // condition, and an image that goes to a program has no limit.
+    unsafe {
+        libc::setrlimit(libc::RLIMIT_CORE, &raw const none);
+        #[cfg(target_os = "linux")]
+        libc::prctl(libc::PR_SET_DUMPABLE, 0);
     }
 }
 

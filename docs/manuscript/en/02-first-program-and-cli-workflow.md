@@ -269,7 +269,9 @@ $ echo $?
 `run` does not expose the temporary executable path. Program output is kept on
 stdout, while the process status and compiler diagnostics are sent to stderr.
 The status returned by `actus run` is the Actus program's status, so shell
-scripts can use it directly.
+scripts can use it directly. The command stands in for the program: a request to
+end (SIGTERM, SIGHUP) that reaches `actus` goes to the program, `Ctrl-C` ends the
+program, and `actus` ends after it, by the same signal when a signal ended it.
 
 Build profiles are selected at the command line:
 

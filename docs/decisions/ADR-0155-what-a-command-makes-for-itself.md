@@ -24,8 +24,8 @@ faults followed from the missing owner:
 - Every `actus run` left two files in the temporary directory (GitHub issue
   #322).
 - A signal ended the command alone: its directories stayed, a file with the
-  token of the registry among them, and a running test or a program that the
-  editor had started went on.
+  token of the registry among them, and a running test, a program that the
+  editor had started or the program of `actus run` (GitHub issue #349) went on.
 
 ## Decision
 
@@ -48,6 +48,11 @@ whichever way it ends. What it hands over, the artifact, is handed over whole.
   extension: `app.zero` has `app.zero.symbols` and `app.zero.actmeta`. Without
   `-o`, the output of `prog.v1.act` is `prog.v1.bin`, or `prog.v1.obj` for an
   object: only the extension of the source is replaced.
+- [REQ-CLI-0038] `actus run` stands in for the program that it runs. SIGTERM and
+  SIGHUP that reach the command go to the program; an interrupt has reached the
+  program too, because the terminal gives it to both. The program decides what it
+  does, and the command waits for its end, then removes its directory and ends as
+  the program ended: with its status, or by the signal that ended it.
 
 One module, `src/scratch`, makes such a directory and removes it, replaces a
 file, starts a process that the command waits for and hears the signals. No other
@@ -77,9 +82,20 @@ library keeps its own signals.
 SIGKILL and a power cut cannot be answered. The directories of that one process
 stay, and no later run uses them.
 
-A program that `actus run` has started is not in the list: it is the program of
-the user, not a tool of the command. A signal that is sent to `actus` alone ends
-`actus` and removes its files, and the program goes on, as before.
+A program that `actus run` has started is not in this list, because it is the
+program of the user and not a tool of the command. Whoever runs a command asks
+for that program and sees one process, so the command does not act in the place
+of the program: it hands on what it is asked and says at the end what the program
+said. A program that answers SIGTERM itself has the time that it needs, and one
+that ignores it runs on, with the command. An interrupt that is sent to the
+command alone changes nothing: the command waits. A signal that arrives while the
+program is still built ends the command as it ends a build. The line that says
+how the program ended is `process exited with status N` or
+`process ended by signal N`.
+
+On Windows the system gives an interrupt and the end of a console to both
+processes. The command goes on after an interrupt as long as the program runs,
+and when the console ends, it waits for the end of the program first.
 
 ### A result as a whole
 

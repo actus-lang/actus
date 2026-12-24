@@ -5,7 +5,7 @@ use std::process::{Command, ExitStatus};
 use super::build::{EmitKind, build_file_quiet};
 use super::reporting::ExplainHint;
 use crate::configuration::{BackendKind, BuildProfile, CompilerConfiguration};
-use crate::scratch::ScratchDirectory;
+use crate::scratch::{ScratchDirectory, end_line, ended_as, stand_in_for};
 
 struct RunOptions {
     input: Option<String>,
@@ -16,7 +16,7 @@ struct RunOptions {
 }
 
 /// `actus run` (REQ-PKG-0061): a library package has no entry verb, so it is
-/// refused before anything is built.
+/// refused before anything is built. The command ends as the program did (REQ-CLI-0038).
 pub(super) fn run_command(mut arguments: impl Iterator<Item = String>) -> i32 {
     let options = match parse_run_options(&mut arguments) {
         Ok(options) => options,
@@ -37,14 +37,13 @@ pub(super) fn run_command(mut arguments: impl Iterator<Item = String>) -> i32 {
         {
             return Ok(None);
         }
-        let status = Command::new(program).args(&options.program_arguments).status();
+        let status = stand_in_for(Command::new(program).args(&options.program_arguments));
         status.map(Some).map_err(|error| format!("cannot run `{}`: {error}", program.display()))
     });
     match ended {
         Ok(Some(status)) => {
-            let code = status.code().unwrap_or(1);
-            errln!("process exited with status {code}");
-            code
+            errln!("{}", end_line(status));
+            ended_as(status)
         }
         // The hint follows a failed build only: the program's own failure has no code.
         Ok(None) => {

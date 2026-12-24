@@ -72,6 +72,25 @@ pub(crate) fn status(command: &mut Command) -> io::Result<ExitStatus> {
     AttendedProcess::start(command)?.wait()
 }
 
+/// Runs `command`, the program of the user, to its end with the streams of this process, which
+/// stands in for it meanwhile: a request to end goes to the program, and the program decides.
+///
+/// REQ-CLI-0038
+pub(crate) fn stand_in_for(command: &mut Command) -> io::Result<ExitStatus> {
+    let mut program = {
+        // As above: a signal finds the program in the list or finds no program.
+        let mut live = owned();
+        let program = command.spawn()?;
+        live.program = Some(platform::number_of(&program));
+        program
+    };
+    let ended = platform::wait_for_end(&mut program);
+    let mut live = owned();
+    live.program = None;
+    ended?;
+    program.wait()
+}
+
 /// Runs `command` to its end without input and returns what it wrote.
 pub(crate) fn output(command: &mut Command) -> io::Result<Output> {
     output_up_to(command, &[], u64::MAX)

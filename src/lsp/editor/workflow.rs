@@ -10,7 +10,7 @@ use super::protocol::{LspDiagnostic, ResponseMetadata};
 use super::uri::file_uri_to_path;
 use crate::configuration::CompilerConfiguration;
 use crate::configuration::LoadPolicy;
-use crate::scratch::{ScratchDirectory, output_unless};
+use crate::scratch::{ScratchDirectory, end_line, output_unless, status_of};
 use crate::target::TargetSpec;
 
 pub(in crate::lsp) fn run(
@@ -160,9 +160,9 @@ fn build_and_start(
     let ended = output_unless(&mut Command::new(&program), &is_canceled)
         .map_err(|error| format!("cannot start workflow: {error}"))?;
     Ok(ended.map(|ended| {
-        let exit_code = ended.status.code().unwrap_or(1);
+        let exit_code = status_of(ended.status);
         // The last line is the one that `actus run` writes.
-        let stderr = format!("{}process exited with status {exit_code}\n", text(&ended.stderr));
+        let stderr = format!("{}{}\n", text(&ended.stderr), end_line(ended.status));
         EndedRun { exit_code: Some(exit_code), stdout: text(&ended.stdout), stderr }
     }))
 }
