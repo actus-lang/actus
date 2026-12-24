@@ -31,6 +31,14 @@ impl Inlining {
         inside.values.retain(|name, _| parameters.iter().all(|parameter| parameter.name != *name));
         Cow::Owned(inside)
     }
+
+    /// Whether `length` is the name of an integer constant that is no `Int`. The length of a
+    /// `Buffer` is an `Int`, so the name stays and is judged as an owner of its type is (E1021).
+    /// REQ-TYPE-0078
+    fn is_no_length(&self, length: &Expr) -> bool {
+        let Expr::Identifier { name, .. } = length.ungrouped() else { return false };
+        self.contains_key(name) && self.integers.get(name).is_some_and(|declared| declared != "Int")
+    }
 }
 
 impl Deref for Inlining {
@@ -297,10 +305,9 @@ fn inline_expression(expression: &mut Expr, constants: &Inlining, ids: &mut Node
 }
 
 /// Inlines the operand of the unary operation `expression`. `-K` of a constant `K` with an integer
-/// type becomes `0 - K`: the sign before a number is a part of the literal, and before the name of
-/// a constant it is an action on the value that the constant has. So the two are judged in one way:
-/// a result that the type does not hold is E1138, and `-K` of an unsigned 0 is 0.
-/// REQ-CG-0062
+/// type becomes `0 - K`: the sign before a number is a part of the literal, and before a constant
+/// it is an action on its value. So the two are judged in one way: a result that the type does not
+/// hold is E1138, and `-K` of an unsigned 0 is 0 (REQ-CG-0062).
 fn inline_unary(expression: &mut Expr, constants: &Inlining, ids: &mut NodeIds) {
     let Expr::Unary { operator, expression: operand, span, id } = expression else { return };
     let integer = match operand.ungrouped() {
@@ -344,6 +351,7 @@ fn relocate_to_use_site(expression: &mut Expr, use_site: SourceSpan) {
     }
 }
 
+/// REQ-CG-0072: the pass visits every part of the expression.
 fn inline_expression_node(expression: &mut Expr, constants: &Inlining, ids: &mut NodeIds) {
     match expression {
         Expr::Grouping { expression, .. } => inline_expression(expression, constants, ids),
@@ -384,9 +392,12 @@ fn inline_expression_node(expression: &mut Expr, constants: &Inlining, ids: &mut
         Expr::If { condition, then_branch, else_branch, .. } => {
             inline_conditional(condition, then_branch, else_branch.as_mut(), constants, ids);
         }
-        Expr::Integer { .. }
+        Expr::BufferLiteral { length, .. } if !constants.is_no_length(length) => {
+            inline_expression(length, constants, ids);
+        }
+        Expr::BufferLiteral { .. }
+        | Expr::Integer { .. }
         | Expr::BoolLiteral { .. }
-        | Expr::BufferLiteral { .. }
         | Expr::FloatLiteral { .. }
         | Expr::StringLiteral { .. }
         | Expr::Identifier { .. } => {}

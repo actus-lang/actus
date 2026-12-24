@@ -188,6 +188,37 @@ fn a_sign_before_a_constant_is_a_subtraction_from_zero() {
     }
 }
 
+/// An action of the language that asks for the type of the value it is given takes a constant as it
+/// takes an owner of that type: the length of a `Buffer`, what `println` writes and the bounds of a
+/// view.
+///
+/// GitHub issue #247.
+/// REQ-TYPE-0078
+#[test]
+fn an_action_of_the_language_takes_a_constant_as_a_value_of_its_type() {
+    let accepted = [
+        ("Int", "4", "erg b = Buffer[LIMIT]; drop(b);"),
+        ("Int", "4", "erg b = Buffer[LIMIT + 1]; drop(b);"),
+        ("Int", "4", "println(int: LIMIT);"),
+        ("Bool", "true", "println(bool: LIMIT);"),
+        ("u8", "4", "println(int: LIMIT);"),
+    ];
+    for (type_name, value, statement) in accepted {
+        let found = verdicts((type_name, value), &format!("{statement} return held;"));
+        assert_eq!(found, [None, None], "{statement} with a {type_name}");
+    }
+    let rejected = [
+        ("Bool", "true", "erg b = Buffer[LIMIT]; drop(b);", "E1021"),
+        ("u8", "4", "erg b = Buffer[LIMIT]; drop(b);", "E1021"),
+        ("Int", "4", "println(bool: LIMIT);", "E1021"),
+    ];
+    for (type_name, value, statement, expected) in rejected {
+        let found = verdicts((type_name, value), &format!("{statement} return held;"));
+        let expected = Some(expected.to_owned());
+        assert_eq!(found, [expected.clone(), expected], "{statement} with a {type_name}");
+    }
+}
+
 /// REQ-CG-0062, REQ-CG-0061
 #[test]
 fn a_constant_runs_with_the_type_that_it_declares() {

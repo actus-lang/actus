@@ -21,6 +21,8 @@ impl Analyzer {
         Some(crate::ast::TypeName::builtin(builtin.spec().name, Vec::new(), None, span))
     }
 
+    /// The builtin type of `expression`, if it has one. REQ-TYPE-0078: the name of a constant has the
+    /// type that the constant declares.
     pub(crate) fn expression_type(&self, expression: &Expr) -> Option<BuiltinType> {
         if let Some(tail) = self.branch_tail(expression) {
             return tail.builtin;
@@ -59,9 +61,10 @@ impl Analyzer {
                 ..
             } => Some(BuiltinType::Bool),
             Expr::Binary { .. } => Some(BuiltinType::Int),
-            Expr::Identifier { name, span, .. } => {
-                self.binding(name, *span).ok().and_then(|index| self.model.bindings[index].ty)
-            }
+            Expr::Identifier { name, span, .. } => match self.binding(name, *span) {
+                Ok(index) => self.model.bindings[index].ty,
+                Err(_) => lookup_builtin_type(&self.constant_type(name)?.name),
+            },
             Expr::Call { callee, span, .. } => self.call_expression_type(callee, *span),
             Expr::StructLit { .. } | Expr::Constructor { .. } => None,
             Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),

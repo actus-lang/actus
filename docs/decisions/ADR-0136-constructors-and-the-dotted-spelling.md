@@ -255,18 +255,18 @@ of its own lends its contents. The analysis accepted these programs
 ## 2026-12-24: a pass visits every part of an expression
 
 The length of a `Buffer` is an expression like any other, and the analysis
-judges it as one. Two passes between the analysis and the lowering treated
-`Buffer[..]` as a leaf: the one that settles contextual `Ok` and `Err` and the one
-that names the callee of a receiver call. An `Ok` in an arm that leaves and a call
-of a role method inside the length passed `check` and stopped the build.
+judges it as one. Three passes between the analysis and the lowering treated
+`Buffer[..]` as a leaf: the one that settles contextual `Ok` and `Err`, the one
+that names the callee of a receiver call and the one that puts the value of a
+constant in its place. An `Ok` in an arm that leaves, a call of a role method
+and a constant inside the length passed `check` and stopped the build.
 
-[REQ-CG-0072] The passes that settle contextual constructors and the callees of
-receiver calls visit every part of an expression, the length of a `Buffer`
-included.
+[REQ-CG-0072] Every pass between the analysis and the lowering visits every
+part of an expression, the length of a `Buffer` included.
 
 The argument from the model: an action takes part in the program wherever it is
 written, and its participants have the roles that its signature declares there.
 What the analysis settled about it is true in every position, so no position
-may be passed over on the way to the program. No verdict of `check` changes. The
-name of a constant in the length is a question of its own (GitHub issue #247):
-there the check has to accept a program that it rejects today.
+may be passed over on the way to the program. The check accepts `Buffer[SIZE]`
+with a constant `SIZE: Int`, which it rejected (GitHub issue #247, REQ-TYPE-0078
+in ADR-0058). No other verdict changes.
