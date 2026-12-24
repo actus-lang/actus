@@ -39,10 +39,9 @@ pub enum SemanticErrorKind {
     InvalidDatArgument {
         name: String,
     },
-    /// A struct, enum, pack, array or resource read by value through an `abs` view or an `ins`
-    /// loan. A view is not an owner (ADR-0016), so the read would share the value silently
-    /// (ADR-0124). `loan` is true for an `ins` view, `copyable` when the field type is a copy type
-    /// and `copy(value: abs path)` is the fix.
+    /// A struct, enum, pack, array or resource read by value through an `abs` view or an `ins` loan,
+    /// which is no owner (ADR-0016): the read would share the value silently (ADR-0124). `loan` is
+    /// true for an `ins` view, `copyable` when `copy(value: abs path)` is the fix.
     MoveOutOfView {
         path: String,
         loan: bool,
@@ -224,6 +223,7 @@ pub enum SemanticErrorKind {
     DuplicateStructName {
         name: String,
     },
+    TypesOfOneName(String, [&'static str; 2]), // REQ-TYPE-0080: what the two are, in their order
     DuplicatePackName {
         name: String,
     },

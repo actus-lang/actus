@@ -60,3 +60,31 @@ fn a_program_with_shared_names_does_what_the_one_with_unique_names_does() {
         });
     }
 }
+
+/// GitHub issue #352: a role names what a participant can do and is no type, so it may have the
+/// name of the struct, the enum or the pack that performs it.
+///
+/// REQ-TYPE-0080
+#[test]
+fn a_role_may_have_the_name_of_the_type_that_performs_it() {
+    let pack = "pack Mark { erg storage: u8; layout little; fields { erg on: u8 at 0; } }";
+    for (label, declaration, own, made) in [
+        ("struct", "struct Mark { n: Int, }", "self.n", "Mark { n: 4, }"),
+        (
+            "enum",
+            "enum Mark { On, Off, }",
+            "case abs self { Mark.On => 4, Mark.Off => 5, }",
+            "Mark.On",
+        ),
+        ("pack", pack, "self.on as Int", "Mark { storage: 4, }"),
+    ] {
+        let source = format!(
+            "{declaration}
+role Mark {{ verb mark(abs self: Self) -> Int; }}
+perform Mark for Mark {{ verb mark(abs self: Mark) -> Int {{ return {own}; }} }}
+verb main() -> Int {{ erg m = {made}; println(int: mark(self: abs m)); return 0; }}
+"
+        );
+        checked_runs::assert_prints(&format!("role-and-{label}"), &source, "4");
+    }
+}

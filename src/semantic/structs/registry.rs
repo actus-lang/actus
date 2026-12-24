@@ -1,10 +1,35 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{Program, StructDef, TopLevelDecl, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
 use super::super::errors::{DeclaredPlace, SemanticError, SemanticErrorKind};
+
+/// Rejects the second of two declarations that give one name to two types of a different kind. The
+/// name of a type says what takes part in an action, and a struct, an enum and a pack are each a
+/// type; a role names what a type can do, and may have the name of a type. Two types of one kind
+/// have their own rules.
+/// REQ-TYPE-0080
+pub(in crate::semantic) fn reject_types_of_one_name(
+    program: &Program,
+) -> Result<(), SemanticError> {
+    let mut kinds = BTreeMap::new();
+    for declaration in &program.declarations {
+        let (name, kind, span) = match declaration {
+            TopLevelDecl::Struct(definition) => (&definition.name, "a struct", definition.span),
+            TopLevelDecl::Enum(definition) => (&definition.name, "an enum", definition.span),
+            TopLevelDecl::Pack(pack) => (&pack.name, "a pack", pack.span),
+            _ => continue,
+        };
+        let first = *kinds.entry(name).or_insert(kind);
+        if first != kind {
+            let kind = SemanticErrorKind::TypesOfOneName(name.clone(), [first, kind]);
+            return Err(SemanticError { kind, span });
+        }
+    }
+    Ok(())
+}
 
 impl Analyzer {
     pub(crate) fn register_structs(&mut self, program: &Program) -> Result<(), SemanticError> {

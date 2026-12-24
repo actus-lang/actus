@@ -976,3 +976,20 @@ verb f(abs a: T) -> H { erg k = hd(t: abs a);  return H { t: k.t, n: 1, }; }
 ```
 
 The holder that is read stays frozen until then (REQ-VIEW-0022).
+
+### 2026-12-24: one name for two types (GitHub issue #352)
+
+A participant is declared with a role and a type, and the name of the type says
+what takes part in the action: which parts it has, and what is released when it
+ends. `struct Mark { n: Int, }` beside `enum Mark { On, Off, }` gave one name to
+two types. The declarations were accepted, every use of the name meant the
+struct, and `erg m = Mark.On;` was rejected at the use (`E1031`), far from the
+fault. A pack is a type too, and beside a struct or an enum of its name it was
+the same.
+
+- [REQ-TYPE-0080] No two types of one module have the same name, in one file or
+  in two. Of a struct, an enum and a pack that share a name the second
+  declaration is rejected (`E1029`), whatever the order of the two, and the
+  message says what both are. Two modules may each have a type of the name,
+  because they are two types (REQ-MOD-0011). A role is no type: it names what a
+  participant can do, so it may have the name of the type that performs it.

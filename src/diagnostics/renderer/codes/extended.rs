@@ -238,6 +238,9 @@ fn struct_declaration_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::DuplicateStructName { name } => {
             format!("duplicate struct declaration `{name}`")
         }
+        SemanticErrorKind::TypesOfOneName(name, [first, second]) => {
+            format!("`{name}` is declared as {first} and as {second}")
+        }
         SemanticErrorKind::DuplicatePackName { name } => {
             format!("duplicate pack declaration `{name}`")
         }

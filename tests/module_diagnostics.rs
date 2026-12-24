@@ -314,6 +314,40 @@ fn check_and_build_preserve_cross_file_duplicate_provenance() {
     fs::remove_dir_all(root).expect("remove duplicate fixture");
 }
 
+/// GitHub issue #352. The files of a module share one scope; two modules have two types.
+/// REQ-TYPE-0080
+#[test]
+fn two_types_of_one_name_are_reported_in_one_module_only() {
+    let choice = "enum Shared { On, Off, }\n";
+    let pack = "pack Shared { erg storage: u8; layout little; fields { erg on: u8 at 0; } }\n";
+    types_of_one_name(choice);
+    types_of_one_name(pack);
+}
+
+/// `other` declares a type with the name of the struct `Shared`: a fault in a sibling file of the
+/// module, and a second type in another module.
+fn types_of_one_name(other: &str) {
+    let root = duplicate_project();
+    fs::write(root.join("src/demo/other.act"), other).expect("write the type in a sibling");
+    for command in ["check", "build"] {
+        let output = run_provenance(&root, command);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && stderr.contains("E1029"), "stderr was: {stderr}");
+        assert!(stderr.contains(&native_path("src/demo/other.act")), "stderr was: {stderr}");
+    }
+    fs::remove_dir_all(root).expect("remove duplicate fixture");
+
+    let root = duplicate_facade_project();
+    for (module, source) in [("left", "struct Shared { value: Int, }\n"), ("right", other)] {
+        fs::write(root.join(format!("src/{module}/{module}.act")), source).expect("write a type");
+    }
+    for command in ["check", "build"] {
+        let output = run_provenance(&root, command);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    }
+    fs::remove_dir_all(root).expect("remove facade fixture");
+}
+
 #[test]
 fn check_and_build_accept_two_types_of_identical_text_with_distinct_source_spans() {
     let root = duplicate_facade_project();

@@ -85,7 +85,9 @@ pub(crate) fn semantic_code(kind: &SemanticErrorKind) -> &'static str {
 fn declaration_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
     Some(match kind {
         SemanticErrorKind::DuplicateVerbName { .. } => DiagnosticCode::DUPLICATE_VERB_NAME,
-        SemanticErrorKind::DuplicateStructName { .. } => DiagnosticCode::DUPLICATE_STRUCT_NAME,
+        SemanticErrorKind::DuplicateStructName { .. } | SemanticErrorKind::TypesOfOneName(..) => {
+            DiagnosticCode::DUPLICATE_STRUCT_NAME
+        }
         SemanticErrorKind::DuplicatePackName { .. } => DiagnosticCode::DUPLICATE_PACK_NAME,
         SemanticErrorKind::InvalidSerializationContract { .. } => {
             DiagnosticCode::INVALID_SERIALIZATION_CONTRACT

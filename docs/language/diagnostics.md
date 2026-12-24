@@ -35,7 +35,7 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E0030` | Body on a verb marked `meta intrinsic`; the language performs it, so its declaration ends with `;` (REQ-TYPE-0044) |
 | `E0031` | Type parameter with the name of a type of the language (REQ-TYPE-0066) |
 | `E1001`–`E1028` | Bindings, ownership, calls, types, and returns |
-| `E1029`–`E1033` | Struct declarations and initialization |
+| `E1029`–`E1033` | Struct declarations and initialization; `E1029` also a struct, an enum and a pack of which two have one name |
 | `E1034`–`E1035` | Struct mutation and field borrow conflicts |
 | `E1094`–`E1096` | Struct field-role, frozen-field, and self-assignment rules |
 | `E1037` | Invalid receiver: a `self` parameter whose type is not a declared struct |

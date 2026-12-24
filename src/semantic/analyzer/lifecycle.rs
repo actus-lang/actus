@@ -2,6 +2,7 @@ use super::super::errors::SemanticError;
 use super::Analyzer;
 use crate::ast::Program;
 use crate::semantic::implied_releases::ShortForms;
+use crate::semantic::structs::reject_types_of_one_name;
 
 impl Analyzer {
     pub(super) fn new() -> Self {
@@ -33,6 +34,7 @@ impl Analyzer {
     /// Runs every check of `program` up to the first fault.
     fn judge(&mut self, program: &Program) -> Result<(), SemanticError> {
         self.register_enums(program)?;
+        reject_types_of_one_name(program)?;
         self.register_roles(program)?;
         self.register_constants(program)?;
         self.validate_pack_declarations(program)?;
