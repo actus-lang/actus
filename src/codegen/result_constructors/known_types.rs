@@ -11,6 +11,7 @@ use crate::ast::{
     Argument, EnumDef, Expr, GenericParam, LanguageEnum, Param, Pattern, Program, ReturnType,
     StructDef, TopLevelDecl, TypeName, VerbDecl, builtin_enum_definitions,
 };
+use crate::codegen::generic::canonical_type_name;
 use crate::semantic::{argument_names, declared_slots, slots_stood_for, sub_patterns};
 
 /// What a verb or a role method takes and gives, as its declaration writes it.
@@ -248,10 +249,15 @@ impl KnownTypes {
             })
     }
 
-    /// The method `callee` that a `perform` gives the type `target`.
+    /// The method `callee` that a `perform` gives the type `target`: `Option[Int]` and
+    /// `Option[Bool]` are two types, and each may perform a role of its own.
+    /// GitHub issue #351.
+    /// REQ-CG-0015
     fn performed(&self, callee: &str, target: &TypeName) -> Option<&Signature> {
+        let performer = TypeName { reference_role: None, ..target.clone() };
+        let performer = canonical_type_name(&performer);
         let mut methods = self.methods.get(callee)?.iter();
-        methods.find(|(owner, _)| owner.name == target.name).map(|(_, method)| method)
+        methods.find(|(owner, _)| canonical_type_name(owner) == performer).map(|(_, method)| method)
     }
 
     /// The type of the `self` argument among `arguments`.

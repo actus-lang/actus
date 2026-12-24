@@ -146,6 +146,47 @@ verb main() -> Int {
     assert_project_prints("receiver-role", &[("src/main.act", program)], "21 32 2");
 }
 
+/// `P[Int]` and `P[Bool]` are two types of one declaration, and each performs a role of its own.
+///
+/// GitHub issue #351.
+/// REQ-TYPE-0015, REQ-CG-0015
+#[test]
+fn the_type_arguments_of_the_receiver_say_which_role_gives_a_constructor_its_type() {
+    let program = "import { open std::boxed, };
+role Take { verb take(abs self: Self, dat r: Result[Int, Int]) -> Int; }
+role Give { verb take(abs self: Self, dat r: Result[Bool, Int]) -> Int; }
+struct P[T] { v: T, }
+struct S { v: Int, }
+struct Z { v: Int, }
+struct H { p: P[Bool], q: P[Int], }
+perform Take for Option[Int] { verb take(abs self: Option[Int], dat r: Result[Int, Int]) -> Int { return 1; } }
+perform Give for Option[Bool] { verb take(abs self: Option[Bool], dat r: Result[Bool, Int]) -> Int { return 2; } }
+perform Take for P[Int] { verb take(abs self: P[Int], dat r: Result[Int, Int]) -> Int { return 3; } }
+perform Give for P[Bool] { verb take(abs self: P[Bool], dat r: Result[Bool, Int]) -> Int { return 4; } }
+perform Take for Boxed[S] { verb take(abs self: Boxed[S], dat r: Result[Int, Int]) -> Int { return 5; } }
+perform Give for Z { verb take(abs self: Z, dat r: Result[Bool, Int]) -> Int { return 6; } }
+verb lent(abs t: Boxed[Z], abs u: Boxed[S]) -> Int { return take(self: abs t, r: dat Ok(true)) * 10 + take(self: abs u, r: dat Ok(1)); }
+verb held(abs h: H) -> Int { return take(self: abs h.p, r: dat Ok(true)) * 10 + take(self: abs h.q, r: dat Ok(1)); }
+meta effect(\"allocation\")
+verb run() -> Result[Int, BoxedError] {
+    erg z = box(value: dat Z { v: 1, })?;
+    erg s = box(value: dat S { v: 1, })?;
+    return Ok(lent(t: abs z, u: abs s));
+}
+meta effect(\"allocation\")
+verb main() -> Int {
+    erg a: Option[Int] = Option[Int].Some(1);
+    erg b: Option[Bool] = Option[Bool].Some(true);
+    println(int: take(self: abs a, r: dat Ok(1)) * 10 + take(self: abs b, r: dat Ok(true)));
+    println(int: held(h: abs H { p: P[Bool] { v: true, }, q: P[Int] { v: 1, }, }));
+    erg r = run();
+    println(int: case dat r { Result.Ok(n) => n, Result.Err(_) => 98, });
+    return 0;
+}
+";
+    assert_project_prints("receiver-arguments", &[("src/main.act", program)], "12 43 65");
+}
+
 /// The `Err` of a `?` leaves the verb as its tag alone when the `Result` of the verb stores no
 /// payload, whatever the `Result` that was tried stores, in an instance as in the verb.
 ///

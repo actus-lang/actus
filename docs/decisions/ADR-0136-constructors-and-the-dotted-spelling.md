@@ -252,6 +252,13 @@ a `dynamic` object the role that its type names, and a box that performs no role
 of its own lends its contents. The analysis accepted these programs
 (REQ-TYPE-0015) and accepts them now; no program changes its check result.
 
+`Option[Int]` and `Option[Bool]` are two types, and each may perform a role of
+its own, so the type arguments of the receiver take part in the choice as its
+name does. The normalization compared the names alone, took the verb of the
+first `perform` and built the constructor at the type that this verb receives:
+`take(self: abs b, r: dat Ok(true))` with a `b` of type `Option[Bool]` was
+`E1043` (GitHub issue #351). It is accepted now.
+
 ## 2026-12-24: a pass visits every part of an expression
 
 The length of a `Buffer` is an expression like any other, and the analysis
