@@ -115,7 +115,8 @@ impl Analyzer {
 
     /// A loop over an array counts its elements from zero. REQ-CG-0048: the zero that the loop
     /// counts from is not written in the verb, so it takes an identity that follows those of
-    /// the verb.
+    /// the verb. REQ-CLEAN-0101: the loop reads the elements' count alone, so an array that nothing
+    /// holds ends before the first turn.
     pub(in crate::semantic::analyzer) fn visit_for_array(
         &mut self,
         binding: &ForBinding,
@@ -138,6 +139,7 @@ impl Analyzer {
             });
         };
         self.reject_narrow_index(binding, &array)?;
+        self.release_read_operand(collection, expression_span(collection));
         let zero = Expr::Integer {
             value: "0".to_owned(),
             suffix: binding.ty.clone(),

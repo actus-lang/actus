@@ -114,3 +114,84 @@ verb main() -> Int {
 "#;
     assert_prints("observed-large", source, "6 -4 -5 9 -6 3 0 2 3 -9 9 -10 -12 22");
 }
+
+/// A comparison reads its operands: a value that has no name ends after it, once, the last one
+/// first, in a condition, on the path of `&&` and `||` that is taken, beside a `?` and in an arm.
+///
+/// GitHub issue #347: such a value never ended.
+/// REQ-CLEAN-0101
+#[test]
+fn a_value_without_a_name_ends_after_the_comparison_that_reads_it() {
+    let source = r#"
+enum C { Red, Green, }
+struct W { erg c: C, erg n: Int, }
+perform Drop for C { verb drop(ins self: C) { println(int: 7); } }
+verb g(erg k: Int) -> C { println(int: 100 + k); if k == 1 { return C.Red; } return C.Green; }
+verb w(erg k: Int) -> W { return W { c: g(k: k), n: k, }; }
+verb q(erg k: Int) -> Result[Int, Int] { if k == 0 { return Result[Int, Int].Err(5); } return Result[Int, Int].Ok(k); }
+verb beside(erg k: Int) -> Result[Int, Int] {
+    erg m = C.Red;
+    erg b = (m == g(k: 1)) == (q(k: k)? == 1);
+    println(bool: b);
+    return Result[Int, Int].Ok(1);
+}
+verb got(erg k: Int) -> Int { erg r = beside(k: k); return case dat r { Result.Ok(v) => v, Result.Err(e) => e, }; }
+verb operands(abs m: C) {
+    println(bool: m == g(k: 1));
+    println(bool: g(k: 1) != g(k: 2));
+    println(bool: m == C.Red);
+    println(bool: m == ref g(k: 3));
+    println(bool: w(k: 1).c == m);
+    println(bool: m == if g(k: 4) == m { g(k: 5) } else { g(k: 1) });
+}
+verb main() -> Int {
+    erg m = C.Red;
+    operands(m: abs m);
+    println(int: 200);
+    if m == g(k: 2) && g(k: 1) == m { println(int: 0); } else if g(k: 2) == m || m == g(k: 1) { println(int: 1); }
+    loop { if g(k: 1) == m { break; } }
+    println(int: 300);
+    println(int: got(k: 1)); println(int: got(k: 0));
+    println(int: 400);
+    return 0;
+}
+"#;
+    let operands = "101 7 true 101 102 7 7 true 7 true 103 7 false 101 7 true 104 7 101 7 true";
+    let conditions = "200 102 7 102 7 101 7 1 101 7";
+    let beside = "300 101 7 true 7 1 101 7 7 5 400 7";
+    assert_prints("compared", source, &format!("{operands} {conditions} {beside}"));
+}
+
+/// An element or a field that a call observes stays in its value, and the value ends after the
+/// call. An array whose elements a loop counts ends before the first turn.
+///
+/// REQ-CLEAN-0101, REQ-OWN-0105
+#[test]
+fn a_value_that_a_part_is_observed_in_ends_after_the_action() {
+    let source = r#"
+struct T { erg n: Int, erg b: Buffer, }
+struct P { erg x: T, erg y: T, }
+struct Q { erg v: Array[T, 2], erg z: T, }
+perform Drop for T { verb drop(ins self: T) { if self.n > 0 { println(int: self.n); } } }
+verb t(erg n: Int) -> T { erg b = Buffer[8]; b[1] = 65u8; return T { n: n, b: b, }; }
+verb arr() -> Array[T, 2] { erg a = Array[T, 2](); a[0u32] = t(n: 11); a[1u32] = t(n: 12); return a; }
+verb p() -> P { return P { x: t(n: 21), y: t(n: 22), }; }
+verb q() -> Q { return Q { v: arr(), z: t(n: 31), }; }
+verb see(abs c: T) -> Int { println(int: 0 - c.n); return c.b[1] as Int; }
+verb both(abs c: T, abs d: T) -> Int { return c.n * 100 + d.n; }
+verb bytes(abs b: Buffer) -> Int { return b[1] as Int; }
+verb main() -> Int {
+    println(int: see(c: abs arr()[1u32]));
+    println(int: see(c: abs p().x));
+    println(int: see(c: abs q().v[0u32]));
+    println(int: both(c: abs p().y, d: abs arr()[0u32]));
+    println(int: bytes(b: abs p().x.b));
+    println(int: 200);
+    for erg i: u32 in arr() { println(int: i as Int); }
+    for erg i: u32 in q().v { break; }
+    return 0;
+}
+"#;
+    let parts = "-12 12 11 65 -21 22 21 65 -11 31 12 11 65 12 11 22 21 2211 22 21 65";
+    assert_prints("parts", source, &format!("{parts} 200 12 11 0 1 31 12 11"));
+}

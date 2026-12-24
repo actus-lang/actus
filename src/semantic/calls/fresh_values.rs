@@ -51,7 +51,7 @@ impl Analyzer {
 
     /// Records that the values which the call at `span` observes and nothing holds end after it,
     /// the last one first.
-    /// REQ-OWN-0105
+    /// REQ-OWN-0105, REQ-CLEAN-0101
     pub(super) fn release_observed_values(
         &mut self,
         arguments: &[Argument],
@@ -64,7 +64,7 @@ impl Analyzer {
                 && argument.role == Some(Role::Abs)
                 && self.observes_fresh_value(&argument.expression, signature)
             {
-                self.release_after(argument.expression.ungrouped(), span);
+                self.release_observed(argument.expression.ungrouped(), span);
             }
         }
     }

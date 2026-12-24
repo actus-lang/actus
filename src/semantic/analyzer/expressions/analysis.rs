@@ -48,8 +48,8 @@ impl Analyzer {
             Expr::BoolLiteral { value, span, .. } => self.visit_bool_literal(*value, *span),
             Expr::BufferLiteral { length, .. } => self.visit_buffer_literal(length),
             Expr::Identifier { name, span, .. } => self.visit_identifier(name, *span),
-            Expr::Binary { left, operator, right, .. } => {
-                self.visit_binary_expression(left, operator, right)
+            Expr::Binary { left, operator, right, span, .. } => {
+                self.visit_binary_expression((left, right), operator, *span)
             }
             Expr::Grouping { expression, .. } => self.visit_grouped_expression(expression, dropped),
             Expr::Unary { operator, expression: operand, .. } => {
@@ -263,11 +263,12 @@ impl Analyzer {
     }
 
     /// REQ-TYPE-0036: the `Bool` that a comparison is to yield is not expected of its operands.
+    /// REQ-CLEAN-0101: a comparison reads its operands, so what nothing holds ends after it.
     fn visit_binary_expression(
         &mut self,
-        left: &Expr,
+        (left, right): (&Expr, &Expr),
         operator: &BinaryOp,
-        right: &Expr,
+        span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let expected = self.expected_expression_type.clone();
         self.expected_expression_type = expected.clone().filter(|_| !operator.is_comparison());
@@ -280,6 +281,11 @@ impl Analyzer {
         });
         let valid = visited.and_then(|()| self.validate_binary_operator(*operator, left, right));
         self.expected_expression_type = expected;
+        if valid.is_ok() && operator.is_comparison() {
+            // The value that was made last ends first.
+            self.release_read_operand(right, span);
+            self.release_read_operand(left, span);
+        }
         valid
     }
 

@@ -14,6 +14,7 @@ use crate::semantic::cleanup::TemporaryRelease;
 use crate::semantic::errors::SemanticError;
 use crate::semantic::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
 use crate::semantic::state::{AccessState, OwnershipState};
+use crate::semantic::views::borrowed_value;
 
 impl Analyzer {
     /// Records the release of the value of the expression statement
@@ -84,6 +85,34 @@ impl Analyzer {
     /// REQ-CLEAN-0040
     pub(in crate::semantic) fn release_after(&mut self, value: &Expr, span: SourceSpan) {
         self.record_temporary(value, (expression_span(value), span), None);
+    }
+
+    /// Records that the value which `written` makes, and which the action at `span` only reads,
+    /// ends after the action, because nothing holds it: the result of a call, a constructor, the
+    /// value of a conditional, or the value that `written` reads a part of. A conditional after
+    /// `ref` observes what its arms name, so it has no value of its own.
+    /// REQ-CLEAN-0101
+    pub(in crate::semantic) fn release_read_operand(&mut self, written: &Expr, span: SourceSpan) {
+        let written = written.ungrouped();
+        let operand = borrowed_value(written);
+        if self.is_scalar_value(operand) || self.is_view_value(operand) {
+            return;
+        }
+        if TemporaryRead::of(operand).is_some()
+            || made_value_span(operand).is_some()
+            || matches!(written, Expr::If { .. } | Expr::Case { .. })
+        {
+            self.release_observed(operand, span);
+        }
+    }
+
+    /// Records that `operand`, which the action at `span` only observes and which nothing holds,
+    /// ends after the action. An action that observes a part takes nothing out of the value that
+    /// the part is in, so the whole value ends then.
+    /// REQ-OWN-0105, REQ-CLEAN-0101
+    pub(in crate::semantic) fn release_observed(&mut self, operand: &Expr, span: SourceSpan) {
+        let value = TemporaryRead::of(operand).map_or(operand, |read| read.value);
+        self.release_after(value, span);
     }
 
     /// Takes back the release that `release_discarded_value` recorded for
@@ -207,11 +236,12 @@ impl Analyzer {
         }
         let start = self.model.verb_cleanups.last().map_or(0, |record| record.temporaries.start);
         let release = TemporaryRelease { span, release_after, type_name, taken };
-        let recorded = &mut self.model.temporary_releases[start..];
-        match recorded.iter_mut().find(|temporary| temporary.span == span) {
-            Some(recorded) => *recorded = release,
-            None => self.model.temporary_releases.push(release),
+        // The last recording also tells when it ends among those that end after one expression.
+        let releases = &mut self.model.temporary_releases;
+        if let Some(at) = releases[start..].iter().position(|temporary| temporary.span == span) {
+            releases.remove(start + at);
         }
+        releases.push(release);
     }
 }
 

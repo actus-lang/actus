@@ -161,6 +161,22 @@ that last reads it has been evaluated:
   is released once on every path. The same holds for the arms of a conditional
   that ends such an arm, at every depth.
 
+- [REQ-CLEAN-0101] a value that an action only reads or observes ends after the
+  action: the operand of a comparison (`m == made(k: 1)`, `m == C.Red`, also
+  behind a `ref` and as the value of a conditional), and the value whose field
+  or element an operand or an `abs` argument is (`see(c: abs parts()[1u32])`).
+  Such an action takes nothing out, so the part stays in its value and the whole
+  value ends, once, the one that was made last first. A loop over an array reads
+  only how many elements there are, so an array that nothing holds ends before
+  the first turn (`for erg i: u32 in parts()`).
+
+  A comparison is an action whose two participants stay as they are. The value
+  that a call hands over into it is Active until the comparison has read it, and
+  the verb that writes the comparison is the only one that knows it. (GitHub
+  issue #347: the value of an operand and the array of a loop never ended, and
+  an array ended before the call that observed one of its elements, which then
+  ended a second time.)
+
 [REQ-CLEAN-0041] The analyzer records each temporary with the expression after
 which it is released; code generation keeps the temporary's value until then
 and runs the release there.
