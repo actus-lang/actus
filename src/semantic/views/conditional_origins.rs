@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use crate::ast::{Block, CaseBody, Expr, Role, Stmt};
 use crate::lexer::SourceSpan;
 
-use super::origins::Origin;
+use super::observed::Origin;
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::calls::shapes::expression_span;
 use crate::semantic::errors::SemanticError;

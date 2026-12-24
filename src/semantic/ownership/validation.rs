@@ -55,7 +55,7 @@ impl Analyzer {
     }
 
     fn validate_dat_case_subject(
-        &self,
+        &mut self,
         subject: &Expr,
         span: SourceSpan,
     ) -> Result<usize, SemanticError> {
@@ -258,7 +258,7 @@ impl Analyzer {
     /// REQ-VIEW-0094, REQ-OWN-0005: neither can an `abs` view (a `raw_slice` result, a verb's `abs`
     /// result, an `if` or `case` with a branch that yields a view) or a `ref` borrow.
     fn validate_owner_source(
-        &self,
+        &mut self,
         expression: &Expr,
         span: SourceSpan,
     ) -> Result<Option<usize>, SemanticError> {
@@ -413,7 +413,7 @@ impl Analyzer {
         // Dropping a partially moved owner releases only the paths that are
         // still owned (ADR-0016 invariant 3); the moved paths are recorded so
         // that the backends skip exactly those.
-        let moved_fields = match &binding.ownership {
+        let moved_fields = match &self.model.bindings[index].ownership {
             OwnershipState::Active => Vec::new(),
             OwnershipState::PartiallyMoved { fields } => fields.clone(),
             // A moved binding is a use of a moved binding; only a second

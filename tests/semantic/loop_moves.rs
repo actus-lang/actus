@@ -251,3 +251,86 @@ fn a_statement_after_a_break_ends_no_turn() {
         assert!(result.is_ok(), "{source}: {result:?}");
     }
 }
+
+/// A loop whose second turn acts while `kept` observes what `observed` names of the owner `a`, or
+/// of the `Result` `r`, since the first one.
+fn in_a_later_turn(observed: &str, action: &str) -> Result<(), SemanticErrorKind> {
+    let declared = "struct Node { erg id: Int, erg bytes: Buffer, } \
+        struct Pair { erg left: Node, erg right: Node, n: Int, } \
+        struct Look { abs node: Node, } enum Kept { See(Look), Nothing, } \
+        verb node(erg id: Int) -> Node { return Node { id: id, bytes: Buffer[2], }; } \
+        verb end(erg n: Node) -> Int { return n.id; } \
+        verb finish(dat n: Node) -> Int { return n.id; } \
+        verb pair(dat p: Pair) -> Int { return p.n; } \
+        verb same(abs n: Node) -> abs Node { return n; } \
+        verb leftof(abs p: Pair) -> abs Node { return p.left; } ";
+    let body = format!(
+        "erg a = Pair {{ left: node(id: 1), right: node(id: 2), n: 3, }}; \
+         erg r = Result[Node, Int].Ok(node(id: 1)); \
+         case abs r {{ Result.Ok(v) => {{ println(int: v.id); }}, Result.Err(e) => {{ }}, }}; \
+         erg other = node(id: 4); erg kept = Option[abs Node].None; erg k = 0; \
+         loop {{ if k == 1 {{ {action} case abs kept {{ Option.Some(v) => {{ println(int: v.id); }}, \
+         Option.None => {{ }}, }}; break; }} {observed} k += 1; }} return Ok(1);"
+    );
+    let source = format!("{declared}verb go() -> Result[Int, Int] {{ {body} }} verb main() {{}}");
+    let (tokens, errors) = scan(&source);
+    assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+    let program = parse(tokens).unwrap_or_else(|error| panic!("{source}: {error:?}"));
+    analyze(&program).map(|_| ()).map_err(|error| error.kind)
+}
+
+const SEES_LEFT: &str = "kept = Option[abs Node].Some(a.left);";
+const SEES_RESULT: &str =
+    "case abs r { Result.Ok(v) => { kept = Option[abs Node].Some(v); }, Result.Err(e) => { }, };";
+
+/// GitHub issue #307: a hand-over in a later turn was not judged against the view that an earlier
+/// turn left outside the loop.
+/// REQ-VIEW-0107
+#[test]
+fn what_an_earlier_turn_left_a_view_of_is_not_handed_over() {
+    let through_a_verb = "kept = Option[abs Node].Some(same(n: abs a.left));";
+    let of_the_whole = "kept = Option[abs Node].Some(leftof(p: abs a));";
+    for (observed, action, name) in [
+        (SEES_LEFT, "erg y = a.left; drop(y);", "a"),
+        (SEES_LEFT, "erg y = a; drop(y);", "a"),
+        (SEES_LEFT, "println(int: end(n: erg a.left));", "a"),
+        (SEES_LEFT, "println(int: pair(p: dat a));", "a"),
+        (SEES_LEFT, "other = a.left;", "a"),
+        (SEES_LEFT, "a.right = a.left;", "a"),
+        (SEES_LEFT, "erg p = Pair { left: a.left, right: node(id: 5), n: 1, }; drop(p);", "a"),
+        (SEES_LEFT, "erg p = Option[Node].Some(a.left); drop(p);", "a"),
+        (SEES_LEFT, "loop { erg y = a.left; drop(y); break; }", "a"),
+        (through_a_verb, "erg y = a.left; drop(y);", "a"),
+        (of_the_whole, "erg y = a.right; drop(y);", "a"),
+        (SEES_RESULT, "erg y = r?; drop(y);", "r"),
+        (SEES_RESULT, "case dat r { Result.Ok(v) => { drop(v); }, Result.Err(e) => { }, };", "r"),
+        (SEES_RESULT, "return Ok(case dat r { Result.Ok(v) => v.id, Result.Err(e) => e, });", "r"),
+    ] {
+        let error = in_a_later_turn(observed, action).expect_err(action);
+        assert!(
+            matches!(&error, SemanticErrorKind::MoveFrozen { name: found, .. } if found == name),
+            "{observed} {action}: {error:?}"
+        );
+    }
+}
+
+/// REQ-VIEW-0107
+#[test]
+fn what_no_view_of_an_earlier_turn_observes_is_handed_over() {
+    let through_a_verb = "kept = Option[abs Node].Some(same(n: abs a.left));";
+    let through_a_binding = "abs v = ref a.left; kept = Option[abs Node].Some(v);";
+    for (observed, action) in [
+        (SEES_LEFT, "erg y = a.right; drop(y);"),
+        (SEES_LEFT, "println(int: end(n: erg a.right));"),
+        (SEES_LEFT, "println(int: finish(n: dat other));"),
+        (SEES_LEFT, "kept = Option[abs Node].None; erg y = a.left; drop(y);"),
+        (SEES_LEFT, "kept = Option[abs Node].Some(other); erg y = a; drop(y);"),
+        (through_a_verb, "erg y = a.right; drop(y);"),
+        (through_a_binding, "erg y = a.right; drop(y);"),
+        (SEES_RESULT, "kept = Option[abs Node].None; erg y = r?; drop(y);"),
+        (SEES_RESULT, "erg y = other; drop(y);"),
+    ] {
+        in_a_later_turn(observed, action)
+            .unwrap_or_else(|error| panic!("{observed} {action}: {error:?}"));
+    }
+}

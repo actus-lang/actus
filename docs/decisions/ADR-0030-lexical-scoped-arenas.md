@@ -53,7 +53,9 @@ or is rejected when the capacity is statically known to be insufficient.
 Combining references from different arenas into one view is rejected.
 
 [REQ-VIEW-0075] Moving or dropping the arena while a derived view is live is
-rejected by the ownership state machine.
+rejected by the ownership state machine. A view that an earlier turn of a loop
+stored in a place outside the loop is live until that place is given another
+value (`E1079`).
 
 The representation and alignment of arena objects are target contracts. The
 arena API does not define a general-purpose global allocator and does not

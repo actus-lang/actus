@@ -180,7 +180,7 @@ impl Analyzer {
     /// REQ-OWN-0048: a holder field cannot be assigned a value of the holder's own arena.
     /// REQ-DIAG-0006: `E1149` at the assignment.
     pub(in crate::semantic) fn validate_holder_field_assignment(
-        &self,
+        &mut self,
         object: &Expr,
         field: &str,
         value: &Expr,
@@ -193,10 +193,10 @@ impl Analyzer {
         if !self.binding_holds_arena(index) {
             return Ok(());
         }
-        let name = &self.model.bindings[index].name;
+        let name = self.model.bindings[index].name.clone();
         let arenas = self.arena_provenances(value);
         if self.arena_field_type(object, field).is_some() {
-            self.ensure_arena_references_inactive(index, name, span)?;
+            self.ensure_arena_references_inactive(index, &name, span)?;
             self.ensure_placed_owners_ended(index, span)?;
             if arenas.iter().any(|arena| *arena != holder_arena) {
                 return Err(SemanticError {
@@ -211,7 +211,7 @@ impl Analyzer {
         }
         Err(SemanticError {
             kind: SemanticErrorKind::ArenaHolder(ArenaHolderError::SelfReference {
-                holder: name.clone(),
+                holder: name,
                 field: field.to_owned(),
             }),
             span,
@@ -223,7 +223,7 @@ impl Analyzer {
     /// REQ-VIEW-0041: the arena field of a holder cannot be moved out while a view of its values is
     /// live.
     pub(in crate::semantic) fn ensure_holder_field_movable(
-        &self,
+        &mut self,
         object: &Expr,
         field: &str,
         span: SourceSpan,
@@ -232,6 +232,7 @@ impl Analyzer {
             return Ok(());
         }
         let Some(index) = self.root_binding_index(object) else { return Ok(()) };
-        self.ensure_arena_references_inactive(index, &self.model.bindings[index].name, span)
+        let name = self.model.bindings[index].name.clone();
+        self.ensure_arena_references_inactive(index, &name, span)
     }
 }

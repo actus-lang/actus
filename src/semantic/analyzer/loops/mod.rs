@@ -7,4 +7,4 @@ mod views;
 
 pub(crate) use moves::LoopNames;
 pub(crate) use views::LoopViews;
-pub(in crate::semantic) use views::WaitingCheck;
+pub(in crate::semantic) use views::{Ended, WaitingCheck};

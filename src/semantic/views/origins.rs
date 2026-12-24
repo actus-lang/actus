@@ -6,145 +6,18 @@
 //! answer for every expression: whoever freezes an owner, judges what may be returned or decides
 //! what a longer-lived place may hold reads them from here.
 
-use std::collections::BTreeSet;
-
 use crate::ast::{
     Argument, Expr, Param, ReturnAccess, Role, StructFieldInit, StructFieldRole, TypeName,
 };
 use crate::lexer::SourceSpan;
 
-use super::held::HeldViews;
+use super::observed::{Origin, OriginRoot};
 use super::returned::is_view_source;
 use crate::semantic::TypeSubstitution;
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::calls::VerbSignature;
 use crate::semantic::enums::payload_slots;
-
-/// A participant that a view observes.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(crate) enum OriginRoot {
-    /// An `abs` parameter, by its binding: a participant that the caller keeps.
-    Parameter(usize),
-    /// A binding: an owner, a participant lent with `ins`, or an `abs` binding that keeps a value
-    /// that nothing else holds.
-    Binding(usize),
-    /// What the participant that the caller handed over or lent holds: a view of a place that only
-    /// the caller knows.
-    Handed(usize),
-    /// A value that nothing holds. It ends with the scope at this depth, the body of the verb or
-    /// of the loop that the statement stands in.
-    Temporary(usize),
-    /// What the views observe that `binding` holds where a turn of the loop at `level` begins,
-    /// which is known when the loop was analysed.
-    Carried { level: usize, binding: usize },
-}
-
-/// The participants that a view, or every view of a value, observes. None for a literal.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct Origin {
-    roots: BTreeSet<OriginRoot>,
-    /// Whether a view may be one of any place of a participant, and not only of one that its type
-    /// tells.
-    any_place: bool,
-    /// The calls that give a view. One that gives a foreign view gives one of any place.
-    calls: BTreeSet<SourceSpan>,
-}
-
-impl Origin {
-    pub(in crate::semantic) fn of(root: OriginRoot) -> Self {
-        Self { roots: BTreeSet::from([root]), ..Self::none() }
-    }
-
-    pub(in crate::semantic) fn none() -> Self {
-        Self::default()
-    }
-
-    pub(super) fn roots(&self) -> impl Iterator<Item = OriginRoot> + '_ {
-        self.roots.iter().copied()
-    }
-
-    pub(in crate::semantic) fn bindings(&self) -> Vec<usize> {
-        self.roots()
-            .filter_map(|root| match root {
-                OriginRoot::Binding(index) => Some(index),
-                _ => None,
-            })
-            .collect()
-    }
-
-    pub(in crate::semantic) fn with(mut self, other: Self) -> Self {
-        self.roots.extend(other.roots);
-        self.any_place |= other.any_place;
-        self.calls.extend(other.calls);
-        self
-    }
-
-    /// The origin of what `call` gives, which is of any place of its participants when
-    /// `any_place` holds.
-    /// REQ-VIEW-0116
-    fn given_by(mut self, call: SourceSpan, any_place: bool) -> Self {
-        self.any_place |= any_place;
-        self.calls.insert(call);
-        self
-    }
-
-    pub(super) fn is_any_place(&self) -> bool {
-        self.any_place
-    }
-
-    pub(in crate::semantic) fn calls(&self) -> &BTreeSet<SourceSpan> {
-        &self.calls
-    }
-
-    /// What the origin says of `roots`.
-    fn of_roots(&self, roots: BTreeSet<OriginRoot>) -> Self {
-        Self { roots, any_place: self.any_place, calls: self.calls.clone() }
-    }
-
-    /// The origin without the participant `root`.
-    pub(in crate::semantic) fn without(&self, root: OriginRoot) -> Self {
-        self.of_roots(self.roots().filter(|other| *other != root).collect())
-    }
-
-    /// The part of the origin that is known when a loop was analysed.
-    pub(in crate::semantic) fn carried(&self) -> Self {
-        let carried = self.roots().filter(|root| matches!(root, OriginRoot::Carried { .. }));
-        self.of_roots(carried.collect())
-    }
-
-    pub(in crate::semantic) fn is_none(&self) -> bool {
-        self.roots.is_empty()
-    }
-
-    /// The origin, where `head` is what the bindings hold where a turn of the loop at `level`
-    /// begins.
-    /// REQ-VIEW-0110
-    pub(in crate::semantic) fn in_every_turn(&self, level: usize, head: &HeldViews) -> Self {
-        let roots = self.roots().map(|root| match root {
-            OriginRoot::Carried { level: found, binding } if found == level => {
-                head[&binding].clone()
-            }
-            root => Self::of(root),
-        });
-        roots.collect::<Self>().with(self.of_roots(BTreeSet::new()))
-    }
-
-    /// The same participants, where `keeper` holds the values that nothing held.
-    /// REQ-CLEAN-0082
-    fn kept_by(self, keeper: usize) -> Self {
-        let root = |root| match root {
-            OriginRoot::Temporary(_) => OriginRoot::Binding(keeper),
-            other => other,
-        };
-        self.of_roots(self.roots().map(root).collect())
-    }
-}
-
-impl FromIterator<Origin> for Origin {
-    fn from_iter<I: IntoIterator<Item = Origin>>(origins: I) -> Self {
-        origins.into_iter().fold(Self::none(), Self::with)
-    }
-}
+use crate::semantic::loans::loan_place_path;
 
 impl Analyzer {
     /// REQ-VIEW-0102: what a view of `value` observes. A place, and a part of it, is the
@@ -171,9 +44,12 @@ impl Analyzer {
             {
                 self.views_in(object)
             }
-            Expr::FieldAccess { object: base, .. } | Expr::Index { target: base, .. } => {
-                self.viewed_by(base)
-            }
+            Expr::FieldAccess { object: base, .. } | Expr::Index { target: base, .. } => match self
+                .owner_of_part(base)
+            {
+                Some(owner) => Origin::of_part(OriginRoot::Binding(owner), loan_place_path(value)),
+                None => self.viewed_by(base),
+            },
             Expr::Call { callee, arguments, span, .. } => {
                 self.viewed_by_call(callee, arguments, *span)
             }
@@ -250,6 +126,28 @@ impl Analyzer {
                 panic!("internal compiler error: what the binding `{name}` observes is not known")
             }
             None => Origin::of(OriginRoot::Binding(index)),
+        }
+    }
+
+    /// The binding that the place `base` is a part of. None where the path leads through a view: a
+    /// part of what a view observes lies where the view does.
+    fn owner_of_part(&self, base: &Expr) -> Option<usize> {
+        match base {
+            Expr::Identifier { name, span, .. } => {
+                let index = self.named_binding(name, *span)?;
+                (!self.binding_origins.contains_key(&index)
+                    && self.model.bindings[index].role != Role::Abs)
+                    .then_some(index)
+            }
+            Expr::FieldAccess { object, field, .. } => match self.view_field_role(object, field) {
+                Some(_) => None,
+                None => self.owner_of_part(object),
+            },
+            Expr::Index { target, .. } => self.owner_of_part(target),
+            Expr::Borrow { expression, .. } | Expr::Grouping { expression, .. } => {
+                self.owner_of_part(expression)
+            }
+            _ => None,
         }
     }
 

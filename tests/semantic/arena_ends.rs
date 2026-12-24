@@ -490,3 +490,42 @@ fn a_value_under_construction_keeps_the_arenas_that_its_parts_observe() {
     let plain = "erg p = Box1 { n: x, k: END, }; println(int: p.n.value);";
     assert_eq!(after_ending(ENDS, plain), None, "a copy lies in no arena");
 }
+
+/// GitHub issue #308: the arena ended in a later turn than the one that left a view in a place
+/// outside the loop.
+/// REQ-VIEW-0075
+#[test]
+fn a_view_of_an_earlier_turn_keeps_its_arena() {
+    let turns = |stored: &str, action: &str| {
+        let body = format!(
+            "erg b = Arena[64](); erg h = Hv {{ a: Arena[64](), }}; \
+             erg y = place(arena: ins h.a, value: dat node(n: 2)); \
+             {PLACED}erg kept = Option[abs Node].None; \
+             loop {{ if c == 2 {{ {action} println(int: case abs kept {{ Option.Some(n) => n.value, \
+             Option.None => 0, }}); break; }} kept = Option[abs Node].Some({stored}); c += 1; }}"
+        );
+        in_main(&body)
+    };
+    for (stored, action, arena) in [
+        ("x", "a = Arena[64]();", "a"),
+        ("x", "drop(a);", "a"),
+        ("x", "take(a: dat a);", "a"),
+        ("x", "erg other = a;", "a"),
+        ("look(n: abs x)", "drop(a);", "a"),
+        ("x", "loop { a = Arena[64](); break; }", "a"),
+        ("y", "h.a = Arena[64]();", "h"),
+        ("y", "erg other = h.a;", "h"),
+        ("y", "drop(h);", "h"),
+    ] {
+        let found = turns(stored, action).unwrap_or_else(|| panic!("accepted: {action}"));
+        let expected = format!("E1079 cannot move or drop arena `{arena}` while reference `kept`");
+        assert!(found.contains(&expected), "{action}: {found}");
+        let forgets = format!("kept = Option[abs Node].None; {action}");
+        assert_eq!(turns(stored, &forgets), None, "{forgets}");
+    }
+    for action in
+        ["b = Arena[64]();", "drop(h);", "erg z = place(arena: ins a, value: dat node(n: 3));"]
+    {
+        assert_eq!(turns("x", action), None, "{action}");
+    }
+}

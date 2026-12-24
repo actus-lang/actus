@@ -6,7 +6,7 @@
 //! analysed.
 
 use crate::lexer::SourceSpan;
-use crate::semantic::analyzer::Analyzer;
+use crate::semantic::analyzer::{Analyzer, Ended};
 use crate::semantic::model::SemanticModel;
 use crate::semantic::state::{AccessState, OwnershipState};
 
@@ -51,6 +51,8 @@ impl Analyzer {
     /// REQ-OWN-0073: each ownership change is recorded as an event of the binding.
     /// REQ-OWN-0011: a `case` guard that is being analysed is told of the change, because a
     /// guard only observes the participants held outside it.
+    /// REQ-VIEW-0107: what is handed over in a loop is judged against the views that an earlier
+    /// turn left in a place outside it.
     pub(in crate::semantic) fn record_ownership(
         &mut self,
         index: usize,
@@ -58,6 +60,11 @@ impl Analyzer {
         transition: Transition,
     ) {
         self.note_guard_ownership(index, &transition);
+        if transition.kind == OwnershipEventKind::Moved {
+            for path in handed_over(&self.model.bindings[index].ownership, &ownership) {
+                self.end_carried(&Ended::HandedOver { owner: index, path }, transition.span);
+            }
+        }
         self.model.record_ownership(index, ownership, transition);
     }
 
@@ -74,6 +81,19 @@ impl Analyzer {
     ) {
         self.note_guard_access(index, &transition);
         self.model.record_access(index, access, transition);
+    }
+}
+
+/// The parts that leave a binding when its state changes from `before` to `after`, by their paths
+/// of fields: the empty path for the whole value.
+fn handed_over(before: &OwnershipState, after: &OwnershipState) -> Vec<String> {
+    match (before, after) {
+        (
+            OwnershipState::PartiallyMoved { fields: before },
+            OwnershipState::PartiallyMoved { fields: after },
+        ) => after.iter().filter(|path| !before.contains(path)).cloned().collect(),
+        (_, OwnershipState::PartiallyMoved { fields }) => fields.clone(),
+        _ => vec![String::new()],
     }
 }
 

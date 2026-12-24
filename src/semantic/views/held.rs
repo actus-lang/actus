@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::origins::Origin;
+use super::observed::Origin;
 use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::Analyzer;
 

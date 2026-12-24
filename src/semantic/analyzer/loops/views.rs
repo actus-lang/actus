@@ -7,6 +7,8 @@
 //! In the body it is written `OriginRoot::Carried`; a check that depends on it
 //! waits for the end of the loop.
 
+use std::collections::BTreeSet;
+
 use crate::ast::{Block, Expr, Role};
 use crate::lexer::SourceSpan;
 
@@ -43,6 +45,19 @@ pub(in crate::semantic) enum WaitingCheck {
     Lent { participant: usize, value: Expr },
     /// The value is the view that the verb returns.
     Returned { value: Expr },
+    /// The binding `holder`, which was declared outside the loop, holds the value while `ended`
+    /// ends at `span`.
+    Observed { holder: usize, ended: Ended, span: SourceSpan },
+}
+
+/// What ends in the body of a loop, so that no view may observe it any more.
+#[derive(Clone)]
+pub(in crate::semantic) enum Ended {
+    /// The part of the binding at `path` is handed over, the whole binding for the empty path.
+    HandedOver { owner: usize, path: String },
+    /// The arena `arena` ends with its owner, or with the value that its owner holds; the
+    /// bindings `placed` lie in it there.
+    Arena { arena: usize, owner: usize, placed: BTreeSet<usize> },
 }
 
 impl Analyzer {
@@ -85,6 +100,61 @@ impl Analyzer {
     pub(in crate::semantic) fn wait_for_loop(&mut self, origin: Origin, check: WaitingCheck) {
         let views = self.loop_views.last_mut().expect("a view is carried by a loop");
         views.waiting.push((origin, check));
+    }
+
+    /// Judges `ended` against the views that an earlier turn left in the places outside the open
+    /// loops: a view of a turn lives until its place is given another value.
+    /// REQ-VIEW-0075, REQ-VIEW-0107
+    pub(in crate::semantic) fn end_carried(&mut self, ended: &Ended, span: SourceSpan) {
+        if self.loop_views.is_empty() {
+            return;
+        }
+        let owner = match ended {
+            Ended::HandedOver { owner, .. } | Ended::Arena { owner, .. } => *owner,
+        };
+        let mut holders = self.open_binding_indices().into_iter().collect::<Vec<_>>();
+        holders.sort_unstable();
+        for holder in holders {
+            if holder == owner || !self.model.bindings[holder].ownership.is_live() {
+                continue;
+            }
+            let held = [self.binding_origins.get(&holder), self.binding_held_views.get(&holder)];
+            let carried = held.into_iter().flatten().map(Origin::carried).collect::<Origin>();
+            if !carried.is_none() {
+                let ended = ended.clone();
+                self.wait_for_loop(carried, WaitingCheck::Observed { holder, ended, span });
+            }
+        }
+    }
+
+    /// Rejects the end of `ended` at `span` when a view of `origin`, which `holder` holds there,
+    /// observes it.
+    /// REQ-VIEW-0075, REQ-VIEW-0107
+    fn reject_observed_end(
+        &self,
+        origin: &Origin,
+        (holder, ended): (usize, Ended),
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        let name = |index: usize| self.model.bindings[index].name.clone();
+        let kind = match ended {
+            Ended::HandedOver { owner, path } if origin.views_part(owner, &path) => {
+                let borrow_ids = self.blocking_borrow_ids(owner);
+                SemanticErrorKind::MoveFrozen { name: name(owner), borrow_ids }
+            }
+            Ended::Arena { arena, owner, placed }
+                if origin.bindings().iter().any(|index| {
+                    placed.contains(index) || self.arena_around(*index) == Some(arena)
+                }) =>
+            {
+                SemanticErrorKind::ArenaReferenceLive {
+                    arena: name(owner),
+                    reference: name(holder),
+                }
+            }
+            _ => return Ok(()),
+        };
+        Err(SemanticError { kind, span })
     }
 
     /// The views that places outside the innermost loop keep here.
@@ -173,6 +243,9 @@ impl Analyzer {
                 self.reject_origin_left_in(participant, origin, &value)
             }
             WaitingCheck::Returned { value } => self.validate_returned_origin(origin, &value),
+            WaitingCheck::Observed { holder, ended, span } => {
+                self.reject_observed_end(origin, (holder, ended), span)
+            }
         }
     }
 

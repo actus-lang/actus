@@ -857,7 +857,12 @@ place that had ended, moved or been written again.
 - [REQ-VIEW-0107] A view that a turn of a loop stores in a place outside the loop
   lives on: in the next turn, and after the loop when the body ends or leaves with
   `break` or `continue`. What the view observes is frozen there, so a change that
-  the body makes before it stores the view is rejected as well (`E1011`).
+  the body makes before it stores the view is rejected as well (`E1011`). The
+  participant is not handed over either, with any role and in any form, while a
+  place outside the loop may still observe the part that leaves; another part may
+  leave. A view that a verb gives observes the whole participant that the verb was
+  given. What a place observes where a turn begins is what any turn may have left
+  in it (REQ-VIEW-0110), and giving the place another value ends the observation.
 - [REQ-VIEW-0108] An array constructor zeroes its elements, and a zeroed view
   observes nothing. `Array[T, N]()` is rejected with `E1166` when a value of `T`
   has an `abs` field or payload in its zeroed form; an element that holds an

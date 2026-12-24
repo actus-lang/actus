@@ -4,7 +4,7 @@
 use crate::ast::{Expr, ReturnAccess, Role, TypeName};
 use crate::lexer::SourceSpan;
 
-use super::origins::{Origin, OriginRoot};
+use super::observed::{Origin, OriginRoot};
 use crate::semantic::analyzer::{Analyzer, WaitingCheck};
 use crate::semantic::calls::VerbSignature;
 use crate::semantic::calls::shapes::expression_span;

@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use crate::ast::{Argument, EnumPayload, Expr, Role, StructField, StructFieldRole, TypeName};
 use crate::lexer::SourceSpan;
 
-use super::origins::{Origin, OriginRoot};
+use super::observed::{Origin, OriginRoot};
 use super::reads::path_prefix;
 use crate::semantic::TypeSubstitution;
 use crate::semantic::analyzer::{Analyzer, WaitingCheck, expression_span};

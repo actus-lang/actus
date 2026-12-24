@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::ast::{Argument, Expr, Role, TypeName};
 use crate::lexer::SourceSpan;
 
-use crate::semantic::analyzer::Analyzer;
+use crate::semantic::analyzer::{Analyzer, Ended};
 use crate::semantic::calls::VerbSignature;
 use crate::semantic::calls::shapes::{argument_span, expression_span};
 use crate::semantic::errors::{ArenaHolderError, SemanticError, SemanticErrorKind};
@@ -25,7 +25,7 @@ impl Analyzer {
     /// of its values is live.
     /// REQ-VIEW-0075, REQ-VIEW-0082: an arena cannot be moved or dropped while a derived view is live.
     pub(in crate::semantic) fn ensure_arena_references_inactive(
-        &self,
+        &mut self,
         arena_index: usize,
         arena_name: &str,
         span: SourceSpan,
@@ -40,7 +40,16 @@ impl Analyzer {
         live.retain(|index| *index != arena_index);
         live.sort_unstable();
         let live_view = live.into_iter().find(|index| self.views_placed_value(*index, arena_id));
-        let Some(view_index) = live_view else { return Ok(()) };
+        let Some(view_index) = live_view else {
+            let indices = self.binding_arena_provenance.keys().copied();
+            let placed = indices.filter(|index| {
+                self.binding_lies_in(*index, arena_id) && !self.is_arena_owner(*index)
+            });
+            let placed = placed.collect();
+            let ended = Ended::Arena { arena: arena_id, owner: arena_index, placed };
+            self.end_carried(&ended, span);
+            return Ok(());
+        };
         Err(SemanticError {
             kind: SemanticErrorKind::ArenaReferenceLive {
                 arena: arena_name.to_owned(),
@@ -337,7 +346,7 @@ impl Analyzer {
     }
 
     /// The arena that the value of the binding `index` is placed in; none for an owner of arenas.
-    fn arena_around(&self, index: usize) -> Option<usize> {
+    pub(in crate::semantic) fn arena_around(&self, index: usize) -> Option<usize> {
         let arena = self.binding_arena_provenance.get(&index).copied()?;
         (!self.is_arena_owner(index)).then_some(arena)
     }
@@ -399,7 +408,7 @@ impl Analyzer {
             && self.binding_holds_arena(index)
     }
 
-    fn open_binding_indices(&self) -> BTreeSet<usize> {
+    pub(in crate::semantic) fn open_binding_indices(&self) -> BTreeSet<usize> {
         self.scopes.iter().flat_map(|scope| scope.bindings.values().copied()).collect()
     }
 }
