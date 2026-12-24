@@ -5,17 +5,6 @@ use crate::codegen::{BackendContractError, BackendInstruction, BackendValueId};
 use super::super::super::SharedExpressionProvider;
 use super::super::super::errors::{expression_span, unsupported};
 
-type ArrayElementLocationParts = (
-    BackendValueId,
-    BackendValueId,
-    crate::codegen::BackendLayout,
-    crate::codegen::BackendLayout,
-    TypeName,
-    crate::codegen::BackendValueType,
-    u32,
-    bool,
-);
-
 pub(in crate::codegen::shared_lowering::expression) fn parameter_nominal_types(
     verb: &crate::ast::VerbDecl,
     layouts: &dyn crate::codegen::BackendLayoutProvider,
@@ -40,26 +29,6 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_array_element_assig
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(), BackendContractError> {
     arrays::lower_array_element_assignment(provider, collection, index, value, span, instructions)
-}
-
-pub(in crate::codegen::shared_lowering::expression) fn lower_array_element_location(
-    provider: &mut SharedExpressionProvider<'_>,
-    base: BackendValueId,
-    index: BackendValueId,
-    span: crate::lexer::SourceSpan,
-    instructions: &mut Vec<BackendInstruction>,
-) -> Result<ArrayElementLocationParts, BackendContractError> {
-    let location = arrays::lower_array_element_location(provider, base, index, span, instructions)?;
-    Ok((
-        location.base,
-        location.index,
-        location.aggregate_layout,
-        location.element_layout,
-        location.element_type_name,
-        location.element_type,
-        location.capacity,
-        location.big_endian,
-    ))
 }
 
 pub(in crate::codegen::shared_lowering::expression) fn lower_field_assignment(

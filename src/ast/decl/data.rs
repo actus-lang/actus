@@ -149,6 +149,34 @@ impl PackDecl {
             fields
         )
     }
+
+    /// The byte of the storage at which the elements of the array field `name` lie as those of an
+    /// array do: each is the bytes of a number of its type, at an address that a machine can reach.
+    /// `None` for any other field: its elements are bits of the storage and no array in memory.
+    /// REQ-CG-0076, REQ-VIEW-0120
+    pub fn array_place(&self, name: &str) -> Option<u32> {
+        let field = self.fields.iter().find(|field| field.name == name)?;
+        let [element, capacity] = field.ty.arguments.as_slice() else { return None };
+        let Some(PrimitiveType::Integer { width, .. }) = primitive_type(&element.name) else {
+            return None;
+        };
+        let (width, first) = (u32::from(width), u32::from(field.offset));
+        let size = capacity.name.parse::<u32>().ok()?.checked_mul(width / 8)?;
+        // The first byte of a number that has more than one is its lowest.
+        let ordered = width == 8 || self.endianness == LayoutEndianness::Little;
+        // Of the storages, only a number of 128 bits is aligned for an element of 16 bytes.
+        let reached = width <= 64 || matches!(self.storage, PackStorage::Scalar(_));
+        let is_number = width >= 8 && width.is_power_of_two() && first.is_multiple_of(8);
+        if !is_number || !ordered || !reached {
+            return None;
+        }
+        match self.endianness {
+            LayoutEndianness::Little => Some(first / 8),
+            LayoutEndianness::Big => {
+                u32::try_from(self.storage.byte_capacity()?).ok()?.checked_sub(first / 8 + size)
+            }
+        }
+    }
 }
 
 /// Frontend-owned representation of a pack's physical storage contract.

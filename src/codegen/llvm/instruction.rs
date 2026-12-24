@@ -99,7 +99,7 @@ fn emit_non_control_instruction(
         | BackendInstruction::Fail { .. } => emit_terminal_instruction(context, instruction),
         BackendInstruction::Cleanup { .. }
         | BackendInstruction::CleanupWhen { .. }
-        | BackendInstruction::ReleaseElements { .. }
+        | BackendInstruction::EachElement { .. }
         | BackendInstruction::MemoryCopy { .. }
         | BackendInstruction::AggregateFieldStore { .. } => {
             emit_runtime_instruction(context, instruction)
@@ -228,9 +228,7 @@ fn emit_runtime_instruction(
                 context.values,
             )
         }
-        BackendInstruction::ReleaseElements { .. } => {
-            super::release_elements::emit(context, instruction)
-        }
+        BackendInstruction::EachElement { .. } => super::each_element::emit(context, instruction),
         BackendInstruction::MemoryCopy { .. } => emit_memory_copy_instruction(
             context.context,
             context.builder,

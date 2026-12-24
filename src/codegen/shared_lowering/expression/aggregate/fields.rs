@@ -9,6 +9,46 @@ use super::super::super::SharedExpressionProvider;
 use super::super::super::errors::unsupported;
 use super::super::super::scalar_types::slot_types;
 use super::super::heap_blocks::read_view_header;
+use super::super::packed::{PackedArray, PackedField};
+
+/// What an expression names.
+pub(in crate::codegen::shared_lowering::expression) enum Place {
+    Value(BackendValueId),
+    /// The array field of a pack: its elements are bits of the storage, not an array in memory.
+    PackedArray(Box<PackedArray>),
+}
+
+/// The value of `expression`, or the array field of a pack that it names.
+pub(in crate::codegen::shared_lowering::expression) fn lower_place(
+    provider: &mut SharedExpressionProvider<'_>,
+    expression: &Expr,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<Place, BackendContractError> {
+    let after = super::super::dispatch::after_expression;
+    match expression {
+        Expr::Grouping { expression: inner, .. } | Expr::Borrow { expression: inner, .. } => {
+            match lower_place(provider, inner, instructions)? {
+                Place::Value(value) => {
+                    after(provider, expression, value, instructions).map(Place::Value)
+                }
+                packed => Ok(packed),
+            }
+        }
+        Expr::FieldAccess { object, field, span, .. } => {
+            let base = lower_object(provider, object, *span, instructions)?;
+            if PackedArray::of(provider, base, field, *span).is_none() {
+                let value = read_field(provider, base, field, *span, instructions)?;
+                return after(provider, expression, value, instructions).map(Place::Value);
+            }
+            // A pack that no binding holds is read out of its holder before that ends.
+            let base = after(provider, expression, base, instructions)?;
+            PackedArray::of(provider, base, field, *span)
+                .map(|array| Place::PackedArray(Box::new(array)))
+                .ok_or_else(|| unsupported(*span, "a pack lost its type"))
+        }
+        _ => provider.lower_expression(expression, instructions).map(Place::Value),
+    }
+}
 
 pub(super) fn lower_field_access_expression(
     provider: &mut SharedExpressionProvider<'_>,
@@ -18,29 +58,29 @@ pub(super) fn lower_field_access_expression(
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
     let base = lower_object(provider, object, span, instructions)?;
+    read_field(provider, base, field, span, instructions)
+}
+
+/// The field `field` of the value `base`.
+pub(in crate::codegen::shared_lowering::expression) fn read_field(
+    provider: &mut SharedExpressionProvider<'_>,
+    base: BackendValueId,
+    field: &str,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
     let type_name = field_type_name(provider, base, span)?;
+    if let Some(packed) = PackedField::of(provider, base, (&type_name, field), span) {
+        return Ok(packed.read(provider, instructions));
+    }
     let aggregate_layout = provider
         .layouts
         .layout_for(&type_name)
         .ok_or_else(|| unsupported(span, "aggregate base has no neutral layout"))?;
-    if provider
+    let metadata = provider
         .layouts
-        .packed_field_for(&type_name, field)
-        .is_some_and(|metadata| metadata.ty.name != "Array")
-    {
-        return super::super::packed::lower_field_access(
-            provider,
-            base,
-            &type_name,
-            field,
-            aggregate_layout,
-            span,
-            instructions,
-        );
-    }
-    let metadata = provider.layouts.field_for(&type_name, field).ok_or_else(|| {
-        unsupported(span, format!("aggregate field `{field}` has no neutral layout"))
-    })?;
+        .field_for(&type_name, field)
+        .ok_or_else(|| without_place(provider, &type_name, field, span))?;
     let (ty, value_type) = slot_types(provider.layouts, &metadata.ty, metadata.indirect)
         .ok_or_else(|| unsupported(span, "aggregate field type has no neutral layout"))?;
     let mut result = provider.allocate_value(ty);
@@ -58,7 +98,9 @@ pub(super) fn lower_field_access_expression(
     } else {
         provider.remember_value(result, value_type);
     }
-    remember_field_metadata(provider, result, &metadata.ty, &type_name, field);
+    if provider.layouts.layout_for(&metadata.ty).is_some() {
+        provider.remember_nominal_type(result, metadata.ty);
+    }
     // What a view observes is in no place of the value that the field is read from.
     let aggregate =
         matches!(value_type, BackendValueType::Aggregate { .. } | BackendValueType::Enum { .. });
@@ -66,6 +108,25 @@ pub(super) fn lower_field_access_expression(
         provider.remember_aggregate_place(result);
     }
     Ok(result)
+}
+
+/// The error for a view of the array field `field` of a pack whose elements are bits: no place of
+/// the storage is such an array, and a copy would not be what the view observes.
+/// REQ-CG-0076
+fn without_place(
+    provider: &SharedExpressionProvider<'_>,
+    type_name: &TypeName,
+    field: &str,
+    span: SourceSpan,
+) -> BackendContractError {
+    let reason = match provider.layouts.is_pack(type_name) {
+        true => format!(
+            "the elements of `{field}` are bits of the pack `{}`, so a view of the array cannot be kept",
+            type_name.name
+        ),
+        false => format!("aggregate field `{field}` has no neutral layout"),
+    };
+    unsupported(span, reason)
 }
 
 /// The value whose fields `object` names: a box gives its contents.
@@ -92,20 +153,11 @@ pub(super) fn lower_field_assignment(
         .nominal_type(base)
         .cloned()
         .ok_or_else(|| unsupported(span, "aggregate field assignment has no nominal type"))?;
-    if provider
-        .layouts
-        .packed_field_for(&type_name, field)
-        .is_some_and(|metadata| metadata.ty.name != "Array")
-    {
-        return super::super::packed::lower_field_assignment(
-            provider,
-            base,
-            &type_name,
-            field,
-            value,
-            span,
-            instructions,
-        );
+    if let Some(packed) = PackedField::of(provider, base, (&type_name, field), span) {
+        return packed.write(provider, value, instructions);
+    }
+    if let Some(array) = PackedArray::of(provider, base, field, span) {
+        return array.copy_in(provider, value, instructions);
     }
     store_field_value(provider, base, &type_name, field, value, span, instructions)
 }
@@ -202,19 +254,4 @@ fn field_type_name(
                 ),
             )
         })
-}
-
-fn remember_field_metadata(
-    provider: &mut SharedExpressionProvider<'_>,
-    result: BackendValueId,
-    field_type: &TypeName,
-    aggregate_type: &TypeName,
-    field: &str,
-) {
-    if provider.layouts.layout_for(field_type).is_some() {
-        provider.remember_nominal_type(result, field_type.clone());
-        if let Some(packed) = provider.layouts.packed_field_for(aggregate_type, field) {
-            provider.remember_array_endianness(result, packed.big_endian);
-        }
-    }
 }

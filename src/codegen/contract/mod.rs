@@ -25,6 +25,7 @@ pub use cleanup::{
 pub use errors::{BackendContractError, BackendTargetContext, BackendUnsupportedOperation};
 pub use flow::{BackendBlockParameter, BackendEdgeArgument, validate_edge_arguments};
 pub use instruction::{BackendAggregateField, BackendInstruction};
+pub(in crate::codegen) use integer_bounds::{CastLimits, LiteralNumber};
 pub use semantic_cleanup::lower_semantic_cleanup_with_provider;
 pub(crate) use types::reject_float_ir;
 pub(super) use types::validate_value_type;

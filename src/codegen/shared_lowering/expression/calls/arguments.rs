@@ -7,11 +7,12 @@ use crate::lexer::SourceSpan;
 
 use super::super::super::SharedExpressionProvider;
 use super::super::super::errors::expression_span;
-use super::loan::{self, ScalarLoanWriteback};
+use super::super::aggregate::{Place, lower_place};
+use super::loan::{self, LoanWriteback};
 
 pub(super) struct LoweredArguments {
     pub(super) values: Vec<BackendValueId>,
-    pub(super) writebacks: Vec<ScalarLoanWriteback>,
+    pub(super) writebacks: Vec<LoanWriteback>,
 }
 
 /// How the arguments of a call are passed: the mode, the name and the type of
@@ -23,6 +24,8 @@ pub(super) struct ArgumentShape<'a> {
     names: Vec<String>,
     types: Vec<BackendValueType>,
     roles: Vec<Option<String>>,
+    /// Whether what the callee gives back can hold a view of an argument.
+    keeps_view: bool,
 }
 
 impl<'a> ArgumentShape<'a> {
@@ -42,8 +45,16 @@ impl<'a> ArgumentShape<'a> {
             names,
             types,
             roles: roles.into_iter().skip(skipped).collect(),
+            keeps_view: gives_view(provider, callee),
         }
     }
+}
+
+/// Whether what `callee` gives back can hold a view, so that a view of an argument can outlive
+/// the call.
+fn gives_view(provider: &SharedExpressionProvider<'_>, callee: &str) -> bool {
+    let given = provider.return_nominal_types.get(callee).and_then(Option::as_ref);
+    given.is_some_and(|given| provider.layouts.holds_view(given))
 }
 
 impl ArgumentShape<'_> {
@@ -105,14 +116,8 @@ pub(super) fn lower_arguments_for(
     let mut writebacks = Vec::new();
     for (written, argument) in arguments.iter().enumerate() {
         let index = shape.position(written, argument);
-        let (value, writeback) = lower_argument(
-            provider,
-            argument,
-            shape.callee,
-            shape.modes.get(index),
-            span,
-            instructions,
-        )?;
+        let (value, writeback) =
+            lower_argument(provider, argument, shape, shape.modes.get(index), span, instructions)?;
         let value = match shape.roles.get(index).and_then(Option::as_deref) {
             Some(role) => {
                 super::dynamic::to_dynamic_object(provider, value, role, span, instructions)?
@@ -141,35 +146,36 @@ pub(super) fn lower_arguments_for(
 fn lower_argument(
     provider: &mut SharedExpressionProvider<'_>,
     argument: &Argument,
-    callee: &str,
+    shape: &ArgumentShape<'_>,
     mode: Option<&BackendPassingMode>,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
-) -> Result<(BackendValueId, Option<ScalarLoanWriteback>), BackendContractError> {
+) -> Result<(BackendValueId, Option<LoanWriteback>), BackendContractError> {
     let place = expression_span(&argument.expression);
     if provider.exits.is_some_and(|exits| exits.lends_contents(place)) {
         return lower_lent_contents(provider, argument, mode, span, instructions);
     }
-    if let Some(BackendPassingMode::ExclusiveLoan { layout }) = mode {
-        let value = loan::lower_aggregate_loan_argument(
-            provider,
-            &argument.expression,
-            callee,
-            *layout,
-            span,
-            instructions,
-        )?;
-        return Ok((value, None));
+    if let Some(BackendPassingMode::ExclusiveScalarLoan { ty }) = mode {
+        return loan::lower_scalar_loan_argument(provider, argument, *ty, span, instructions);
     }
-    if let Some(BackendPassingMode::OwnershipTransfer { .. }) = mode {
-        let value = provider.lower_expression(&argument.expression, instructions)?;
-        let value = super::super::heap_blocks::own_large_value(provider, value, span, instructions);
-        return Ok((value, None));
-    }
-    let Some(BackendPassingMode::ExclusiveScalarLoan { ty }) = mode else {
-        return Ok((provider.lower_expression(&argument.expression, instructions)?, None));
+    let value = match lower_place(provider, &argument.expression, instructions)? {
+        Place::PackedArray(array) => {
+            let lent = (argument.role.clone(), shape.keeps_view);
+            return loan::lower_packed_array_argument(provider, array, lent, instructions);
+        }
+        Place::Value(value) => value,
     };
-    loan::lower_scalar_loan_argument(provider, argument, *ty, span, instructions)
+    let value = match mode {
+        Some(BackendPassingMode::ExclusiveLoan { layout }) => {
+            let lent = (shape.callee, *layout);
+            loan::lower_aggregate_loan(provider, value, lent, span, instructions)?
+        }
+        Some(BackendPassingMode::OwnershipTransfer { .. }) => {
+            super::super::heap_blocks::own_large_value(provider, value, span, instructions)
+        }
+        _ => value,
+    };
+    Ok((value, None))
 }
 
 /// REQ-STD-0020: the contents of the box `argument` as their parameter takes them. A parameter
@@ -181,7 +187,7 @@ fn lower_lent_contents(
     mode: Option<&BackendPassingMode>,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
-) -> Result<(BackendValueId, Option<ScalarLoanWriteback>), BackendContractError> {
+) -> Result<(BackendValueId, Option<LoanWriteback>), BackendContractError> {
     let owner = provider.lower_expression(&argument.expression, instructions)?;
     if let Some(BackendPassingMode::ExclusiveScalarLoan { .. }) = mode {
         return Ok((owner, None));

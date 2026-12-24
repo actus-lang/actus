@@ -7,6 +7,115 @@ use crate::lexer::SourceSpan;
 
 use super::super::super::SharedExpressionProvider;
 use super::super::super::errors::unsupported;
+use super::super::packed::BitRun;
+use super::fields::{Place, lower_place};
+
+/// The element that an index names, in the collection that holds it.
+pub(in crate::codegen::shared_lowering::expression) enum ElementPlace {
+    /// The byte `index` of the buffer `base`.
+    Buffer {
+        base: BackendValueId,
+        index: BackendValueId,
+    },
+    Array(ArrayElementLocation),
+    /// The element of an array field of a pack.
+    Pack(BitRun, TypeName),
+}
+
+/// The element `index` of `collection`; the index is computed after the collection, once.
+pub(in crate::codegen::shared_lowering::expression) fn lower_element_place(
+    provider: &mut SharedExpressionProvider<'_>,
+    (collection, index): (&Expr, &Expr),
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<ElementPlace, BackendContractError> {
+    let base = match lower_place(provider, collection, instructions)? {
+        Place::PackedArray(array) => {
+            let index = provider.lower_expression(index, instructions)?;
+            let element = array.element(provider, index, instructions)?;
+            return Ok(ElementPlace::Pack(element, array.element_type_name().clone()));
+        }
+        Place::Value(base) => {
+            super::super::boxed::contents_place(provider, base, span, instructions)?
+        }
+    };
+    let index = provider.lower_expression(index, instructions)?;
+    if provider.nominal_type(base).is_some_and(|type_name| type_name.name == "Buffer") {
+        return Ok(ElementPlace::Buffer { base, index });
+    }
+    lower_array_element_location(provider, base, index, span, instructions).map(ElementPlace::Array)
+}
+
+impl ElementPlace {
+    /// The type of the numbers that an element of an array takes; a buffer converts its own.
+    pub(in crate::codegen::shared_lowering::expression) fn element_type(
+        &self,
+    ) -> Option<BackendValueType> {
+        match self {
+            Self::Buffer { .. } => None,
+            Self::Array(location) => Some(location.element_type),
+            Self::Pack(run, _) => Some(run.ty()),
+        }
+    }
+
+    pub(in crate::codegen::shared_lowering::expression) fn read(
+        &self,
+        provider: &mut SharedExpressionProvider<'_>,
+        span: SourceSpan,
+        instructions: &mut Vec<BackendInstruction>,
+    ) -> Result<BackendValueId, BackendContractError> {
+        match self {
+            Self::Buffer { base, index } => super::super::buffer::lower_buffer_element_from_base(
+                provider,
+                *base,
+                *index,
+                span,
+                instructions,
+            ),
+            Self::Array(location) => Ok(location.load(provider, span, instructions)),
+            Self::Pack(run, type_name) => {
+                let value = run.read(provider, instructions);
+                provider.remember_nominal_type(value, type_name.clone());
+                Ok(value)
+            }
+        }
+    }
+
+    /// Writes `value`, which is of the type of the element.
+    pub(in crate::codegen::shared_lowering::expression) fn write(
+        &self,
+        provider: &mut SharedExpressionProvider<'_>,
+        value: BackendValueId,
+        span: SourceSpan,
+        instructions: &mut Vec<BackendInstruction>,
+    ) -> Result<(), BackendContractError> {
+        match self {
+            Self::Buffer { base, index } => {
+                return super::super::buffer::lower_buffer_element_store(
+                    provider,
+                    *base,
+                    *index,
+                    value,
+                    span,
+                    instructions,
+                );
+            }
+            Self::Array(location) => instructions.push(BackendInstruction::ArrayElementStore {
+                base: location.base,
+                index: location.index,
+                aggregate_layout: location.aggregate_layout,
+                element_layout: location.element_layout,
+                element_type: location.element_type,
+                value,
+                capacity: location.capacity,
+                big_endian: false,
+                span,
+            }),
+            Self::Pack(run, _) => run.write(provider, value, instructions),
+        }
+        Ok(())
+    }
+}
 
 pub(super) fn lower_array_element(
     provider: &mut SharedExpressionProvider<'_>,
@@ -15,39 +124,8 @@ pub(super) fn lower_array_element(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let base = super::fields::lower_object(provider, collection, span, instructions)?;
-    let index = provider.lower_expression(index, instructions)?;
-    if provider.nominal_type(base).is_some_and(|type_name| type_name.name == "Buffer") {
-        return super::super::buffer::lower_buffer_element_from_base(
-            provider,
-            base,
-            index,
-            span,
-            instructions,
-        );
-    }
-    let location = lower_array_element_location(provider, base, index, span, instructions)?;
-    let result = provider.allocate();
-    provider.remember_value(result, location.element_type);
-    provider.remember_nominal_type(result, location.element_type_name);
-    if matches!(
-        location.element_type,
-        BackendValueType::Aggregate { .. } | BackendValueType::Enum { .. }
-    ) {
-        provider.remember_aggregate_place(result);
-    }
-    instructions.push(BackendInstruction::ArrayElementLoad {
-        result,
-        base: location.base,
-        index: location.index,
-        aggregate_layout: location.aggregate_layout,
-        element_layout: location.element_layout,
-        element_type: location.element_type,
-        capacity: location.capacity,
-        big_endian: location.big_endian,
-        span,
-    });
-    Ok(result)
+    let place = lower_element_place(provider, (collection, index), span, instructions)?;
+    place.read(provider, span, instructions)
 }
 
 pub(super) fn lower_array_element_assignment(
@@ -58,42 +136,23 @@ pub(super) fn lower_array_element_assignment(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(), BackendContractError> {
-    let base = super::fields::lower_object(provider, collection, span, instructions)?;
-    let index = provider.lower_expression(index, instructions)?;
-    if provider.nominal_type(base).is_some_and(|type_name| type_name.name == "Buffer") {
-        return super::super::buffer::lower_buffer_element_store(
-            provider,
-            base,
-            index,
-            value,
-            span,
-            instructions,
-        );
-    }
-    let location = lower_array_element_location(provider, base, index, span, instructions)?;
+    let place = lower_element_place(provider, (collection, index), span, instructions)?;
+    let element_type = place.element_type();
     let value = super::super::state::coerce_value_to_type(
         provider,
         value,
-        Some(location.element_type),
+        element_type,
         span,
         instructions,
     )?;
-    if provider.value_type(value) != Some(location.element_type) {
+    if element_type.is_some() && provider.value_type(value) != element_type {
         return Err(unsupported(span, "array element assignment type mismatch"));
     }
-    release_replaced_element(provider, &location, span, instructions);
-    instructions.push(BackendInstruction::ArrayElementStore {
-        base: location.base,
-        index: location.index,
-        aggregate_layout: location.aggregate_layout,
-        element_layout: location.element_layout,
-        element_type: location.element_type,
-        value,
-        capacity: location.capacity,
-        big_endian: location.big_endian,
-        span,
-    });
-    if matches!(location.element_type, BackendValueType::Aggregate { .. }) {
+    if let ElementPlace::Array(location) = &place {
+        release_replaced_element(provider, location, span, instructions);
+    }
+    place.write(provider, value, span, instructions)?;
+    if matches!(element_type, Some(BackendValueType::Aggregate { .. })) {
         super::super::cleanup::release_moved_storage(provider, value, span, instructions);
     }
     Ok(())
@@ -112,41 +171,54 @@ fn release_replaced_element(
     if provider.exits.and_then(|exits| exits.place_replacement(span)).is_none() {
         return;
     }
-    let old = provider.allocate();
-    provider.remember_value(old, location.element_type);
-    provider.remember_nominal_type(old, location.element_type_name.clone());
-    if matches!(location.element_type, BackendValueType::Aggregate { .. }) {
-        provider.remember_aggregate_place(old);
-    }
-    instructions.push(BackendInstruction::ArrayElementLoad {
-        result: old,
-        base: location.base,
-        index: location.index,
-        aggregate_layout: location.aggregate_layout,
-        element_layout: location.element_layout,
-        element_type: location.element_type,
-        capacity: location.capacity,
-        big_endian: location.big_endian,
-        span,
-    });
+    let old = location.load(provider, span, instructions);
     super::super::cleanup::emit_place_replacement(provider, span, old, instructions);
 }
 
-pub(super) struct ArrayElementLocation {
-    pub(super) base: BackendValueId,
-    pub(super) index: BackendValueId,
-    pub(super) aggregate_layout: BackendLayout,
-    pub(super) element_layout: BackendLayout,
-    pub(super) element_type_name: TypeName,
-    pub(super) element_type: BackendValueType,
-    pub(super) capacity: u32,
-    pub(super) big_endian: bool,
+pub(in crate::codegen::shared_lowering::expression) struct ArrayElementLocation {
+    base: BackendValueId,
+    index: BackendValueId,
+    aggregate_layout: BackendLayout,
+    element_layout: BackendLayout,
+    element_type_name: TypeName,
+    element_type: BackendValueType,
+    capacity: u32,
+}
+
+impl ArrayElementLocation {
+    fn load(
+        &self,
+        provider: &mut SharedExpressionProvider<'_>,
+        span: SourceSpan,
+        instructions: &mut Vec<BackendInstruction>,
+    ) -> BackendValueId {
+        let result = provider.allocate_value(self.element_type);
+        provider.remember_nominal_type(result, self.element_type_name.clone());
+        if matches!(
+            self.element_type,
+            BackendValueType::Aggregate { .. } | BackendValueType::Enum { .. }
+        ) {
+            provider.remember_aggregate_place(result);
+        }
+        instructions.push(BackendInstruction::ArrayElementLoad {
+            result,
+            base: self.base,
+            index: self.index,
+            aggregate_layout: self.aggregate_layout,
+            element_layout: self.element_layout,
+            element_type: self.element_type,
+            capacity: self.capacity,
+            big_endian: false,
+            span,
+        });
+        result
+    }
 }
 
 /// REQ-CG-0003, REQ-CG-0006, REQ-CG-0068: the index is checked against the declared capacity and the address
 /// uses the declared element layout.
 /// REQ-CG-0004: the declared capacity, element type and layout are kept.
-pub(super) fn lower_array_element_location(
+fn lower_array_element_location(
     provider: &mut SharedExpressionProvider<'_>,
     base: BackendValueId,
     index: BackendValueId,
@@ -184,8 +256,32 @@ pub(super) fn lower_array_element_location(
         element_type_name,
         element_type,
         capacity,
-        big_endian: provider.array_is_big_endian(base),
     })
+}
+
+/// The number of the elements of the array that `collection` names. A loop needs nothing else, so
+/// an array whose elements are bits of a pack is no value here.
+/// REQ-CG-0076
+pub(in crate::codegen::shared_lowering::expression) fn lower_array_capacity(
+    provider: &mut SharedExpressionProvider<'_>,
+    collection: &Expr,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<u32, BackendContractError> {
+    let value = match lower_place(provider, collection, instructions)? {
+        Place::Value(value) => value,
+        Place::PackedArray(array) => return Ok(array.capacity()),
+    };
+    let Some(type_name) = provider.nominal_type(value) else {
+        return Err(unsupported(span, "array loop collection has no nominal type"));
+    };
+    // A box of an array has the index space of its contents.
+    let type_name = type_name.boxed_contents().unwrap_or(type_name);
+    if type_name.name != "Array" || type_name.arguments.len() != 2 {
+        return Err(unsupported(span, "array loop requires a fixed array collection"));
+    }
+    let capacity = type_name.arguments[1].name.parse();
+    capacity.map_err(|_| unsupported(span, "array capacity is not a concrete integer"))
 }
 
 fn validate_array_layouts(
@@ -194,9 +290,7 @@ fn validate_array_layouts(
     capacity: u32,
     span: SourceSpan,
 ) -> Result<(), BackendContractError> {
-    if element_layout.size == 0
-        || u64::from(element_layout.size) * u64::from(capacity) != u64::from(aggregate_layout.size)
-    {
+    if u64::from(element_layout.size) * u64::from(capacity) != u64::from(aggregate_layout.size) {
         return Err(unsupported(span, "array element layout does not match capacity"));
     }
     Ok(())

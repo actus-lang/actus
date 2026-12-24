@@ -293,6 +293,15 @@ ends take these bounds from one function.
 numbers, not in the type of the index: an array of 300 elements takes every `u8`
 index. A negative index is out of bounds.
 
+[REQ-CG-0074] Every integer type of 1 to 128 bits is built by both back ends: a
+number of it is written as a literal, computed with, compared, cast with its
+range check, counted by a loop, stored in an array, a structure or an enum,
+handed to a verb, and used as an index. A number is a value and not a participant
+(ADR-0126), so no role depends on its width, and a width that the check accepts
+and a back end refuses would be a hole between the two. The remainder of the
+smallest number divided by -1 is 0. `print` takes no number of more than 64 bits
+(`E1139`).
+
 ## Non-goals
 
 - This ADR does not define an unbounded dynamic array or general allocator.
@@ -368,3 +377,43 @@ before a bit of the pack changes (`9` into a `u3`), and arithmetic on the field
 overflows, wraps and saturates at that width (ADR-0115): with `5` in a `u3`,
 `field += 4` stops the program and `field +|= 4` leaves 7. Before, the width
 was the next one of 8, 16, 32 and 64 bits.
+
+### 2026-12-24: the elements of an array field (GitHub issue #344)
+
+An array field is one part of the pack, and each element of it is a number that
+the pack keeps in a run of its bits, as a field with a number is. The verb names
+the pack as the participant; the elements beside the one that an index names take
+no part in the action, so they come out of it as they went in. Before, an element
+was built only when its width was one of a machine number, and in `layout big` the
+elements of a field that did not fill the storage lay over the bits of its
+neighbours.
+
+[REQ-CG-0075] The bits of a pack are the bits of its storage as one number, bit 0
+the lowest: `layout little` has the lowest eight bits in the first byte and
+`layout big` in the last one. A field at `at o` with `w` bits is the run that
+begins at bit `o`. Element `i` of an array field with `N` elements begins at
+`o + i * w` in `layout little` and at `o + (N - 1 - i) * w` in `layout big`, so the
+elements follow one another from the first byte on in both, as an array does. A
+read, a write and a compound assignment of a field or of an element, for every
+width of 1 to 128 bits, by a constant and by a computed index, reaches these bits
+and changes no other bit of the storage.
+
+[REQ-CG-0076] An array field as a whole is an array of its declared type for the
+action that takes it. An assignment writes each element into its bits, `copy`
+gives an array of its own, and a verb that takes the field as `abs` or `ins` gets
+the elements as an array and, for `ins`, gives them back into the bits when the
+call ends. Where the elements already lie in the storage as they do in an array,
+the verb gets that place itself. The program never gets the address of a copy for
+longer than the call.
+
+[REQ-VIEW-0120] The elements of an array field lie as those of an array when each
+has 8, 16, 32, 64 or 128 bits and begins at a whole byte, when its bytes are in
+the order of a number (`layout little`, or elements of 8 bits) and, for 128 bits,
+when the storage is one number. The elements of every other array field are bits
+of the storage. A view observes a participant where it is, and such a field is
+nowhere as an array: only a call can observe it, for as long as it runs. Nothing
+keeps a view of it (`E1174`): no `abs` binding, no `abs` field or payload, no `-> abs`
+result and no `case` of the field, and it is no `abs` or `ins` participant of a call
+whose result is a view or can hold one. An `if` or a `case` that yields the field
+in an arm is judged as the field. The pack itself is a participant with a place, so
+a view of the pack is kept as any other.

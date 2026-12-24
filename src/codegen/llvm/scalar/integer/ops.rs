@@ -9,13 +9,15 @@ use llvm_sys::core::{
     LLVMBuildSub, LLVMBuildTrunc, LLVMBuildUDiv, LLVMBuildURem, LLVMBuildXor, LLVMBuildZExt,
     LLVMGetIntTypeWidth, LLVMTypeOf,
 };
-use llvm_sys::prelude::{LLVMBuilderRef, LLVMValueRef};
+use llvm_sys::prelude::{LLVMBuilderRef, LLVMTypeRef, LLVMValueRef};
 
 use super::super::super::super::{
     BackendEmitError, BackendInstruction, BackendIntegerBinaryOp, BackendIntegerCompareOp,
     BackendIntegerUnaryOp, BackendValueId,
 };
-use llvm_sys::core::{LLVMConstAllOnes, LLVMConstInt, LLVMConstNull};
+use llvm_sys::core::{
+    LLVMConstAllOnes, LLVMConstInt, LLVMConstIntOfArbitraryPrecision, LLVMConstNull,
+};
 
 pub(in crate::codegen::llvm) fn emit_integer_binary(
     site: &super::overflow::OverflowSite,
@@ -65,6 +67,12 @@ pub(in crate::codegen::llvm) fn emit_integer_binary(
     };
     values.insert(*result, value);
     Ok(false)
+}
+
+/// The number of the integer type `ty` that `bits` are in two's complement.
+pub(super) fn integer_constant(ty: LLVMTypeRef, bits: u128) -> LLVMValueRef {
+    let words = [bits as u64, (bits >> 64) as u64];
+    unsafe { LLVMConstIntOfArbitraryPrecision(ty, words.len() as u32, words.as_ptr()) }
 }
 
 fn build_integer_binary(

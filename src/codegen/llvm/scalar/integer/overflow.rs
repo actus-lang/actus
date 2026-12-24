@@ -9,7 +9,7 @@
 use llvm_sys::LLVMIntPredicate;
 use llvm_sys::core::{
     LLVMAppendBasicBlockInContext, LLVMBuildCall2, LLVMBuildCondBr, LLVMBuildExtractValue,
-    LLVMBuildICmp, LLVMBuildSelect, LLVMBuildXor, LLVMConstInt, LLVMConstNull, LLVMGetGlobalParent,
+    LLVMBuildICmp, LLVMBuildSelect, LLVMBuildXor, LLVMConstNull, LLVMGetGlobalParent,
     LLVMGetIntTypeWidth, LLVMGetIntrinsicDeclaration, LLVMIntrinsicGetType, LLVMLookupIntrinsicID,
     LLVMPositionBuilderAtEnd, LLVMTypeOf,
 };
@@ -124,8 +124,8 @@ fn emit_saturating_multiply(
         let (minimum, maximum) = bounds.ok_or_else(|| {
             BackendEmitError(format!("LLVM has no saturating multiply of {width} bits"))
         })?;
-        let maximum = unsafe { LLVMConstInt(ty, maximum, 0) };
-        let minimum = unsafe { LLVMConstInt(ty, minimum.cast_unsigned(), 1) };
+        let maximum = super::integer_constant(ty, maximum);
+        let minimum = super::integer_constant(ty, minimum.cast_unsigned());
         let signs = unsafe { LLVMBuildXor(site.builder, left, right, c"actus.sat.signs".as_ptr()) };
         let negative = unsafe {
             LLVMBuildICmp(

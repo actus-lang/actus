@@ -23,6 +23,8 @@ pub(crate) struct ArmValue {
     path_types: Vec<Option<String>>,
     /// The name of the `ins` loan that the value is, if it is one.
     pub(in crate::semantic) loan: Option<String>,
+    /// The error where a view of the value is kept, when no view of it can be.
+    pub(super) kept_bits: Option<SemanticError>,
 }
 
 impl Analyzer {
@@ -37,6 +39,7 @@ impl Analyzer {
             ty: self.resolved_type_name(borrowed_value(value)),
             path_types: self.path_types(value),
             loan: self.branch_loan_name(value),
+            kept_bits: self.bits_in(value),
         };
         let key = self.expression_cache_key(crate::parser::expression_span(value));
         self.arm_values.insert(key, judged);

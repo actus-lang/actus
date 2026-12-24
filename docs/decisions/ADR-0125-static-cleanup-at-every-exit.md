@@ -785,3 +785,15 @@ it.
 
 - [REQ-CLEAN-0095] The block of a large value that a C function takes over is
   released after the call, by the verb that calls it.
+
+## 2026-12-24: a field without bytes
+
+A struct without fields may have a drop contract, for example a mark that
+reports the end of an action. A local of such a type was released, but a field
+of it passed the check and no back end built the release, because a field of
+size zero was refused as the place of one (GitHub issue #343).
+
+- [REQ-CLEAN-0100] A field, a payload or an element of a type without bytes is
+  released like every other one: its drop contract runs once, in the place that
+  the order of the release gives it. The contract belongs to the participant,
+  not to the bytes that it takes in its owner.

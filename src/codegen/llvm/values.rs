@@ -1,7 +1,7 @@
 use llvm_sys::core::{
     LLVMArrayType2, LLVMDoubleTypeInContext, LLVMFloatTypeInContext, LLVMInt1TypeInContext,
     LLVMInt8TypeInContext, LLVMInt16TypeInContext, LLVMInt32TypeInContext, LLVMInt64TypeInContext,
-    LLVMIntTypeInContext, LLVMPointerTypeInContext, LLVMVoidTypeInContext,
+    LLVMInt128TypeInContext, LLVMIntTypeInContext, LLVMPointerTypeInContext, LLVMVoidTypeInContext,
 };
 use llvm_sys::prelude::{LLVMContextRef, LLVMTypeRef};
 
@@ -59,9 +59,10 @@ fn aggregate_type(
         2 => unsafe { LLVMInt16TypeInContext(context) },
         4 => unsafe { LLVMInt32TypeInContext(context) },
         8 => unsafe { LLVMInt64TypeInContext(context) },
+        16 => unsafe { LLVMInt128TypeInContext(context) },
         _ => {
             return Err(BackendEmitError(
-                "LLVM direct aggregate alignment must be 1, 2, 4, or 8 bytes".to_owned(),
+                "LLVM direct aggregate alignment must be 1, 2, 4, 8 or 16 bytes".to_owned(),
             ));
         }
     };

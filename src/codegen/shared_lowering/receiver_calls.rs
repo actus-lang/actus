@@ -69,10 +69,8 @@ fn register(
     let result =
         (signature.return_value.ty != BackendValueType::Unit).then_some(signature.return_value.ty);
     maps.return_types.insert(callee.clone(), result);
-    maps.return_nominal_types.insert(
-        callee.clone(),
-        method.return_type.as_ref().map(|return_type| return_type.ty.clone()),
-    );
+    maps.return_nominal_types
+        .insert(callee.clone(), super::performance::given_type(method.return_type.as_ref()));
     let returned = method.return_type.as_ref().map(|return_type| &return_type.ty);
     if let Some(payload) = super::returns::result_payload_types(returned, layouts) {
         maps.return_payload_types.insert(callee.clone(), payload);

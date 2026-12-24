@@ -1,7 +1,8 @@
-//! REQ-CLEAN-0033: the release of the elements of an array, a loop from the
-//! last element to the first, so the code does not grow with the array.
+//! What is done for each element of an array, a loop from the last element to
+//! the first, so the code does not grow with the array.
+//! REQ-CLEAN-0033, REQ-CG-0076
 
-use cranelift_codegen::ir::{BlockArg, InstBuilder, Value};
+use cranelift_codegen::ir::{BlockArg, InstBuilder, Value, types};
 use cranelift_frontend::FunctionBuilder;
 use cranelift_module::Module;
 use cranelift_object::ObjectModule;
@@ -15,18 +16,19 @@ pub(super) fn lower(
     instruction: &BackendInstruction,
     state: &mut LoweringState<'_>,
 ) -> Result<(), BackendEmitError> {
-    let BackendInstruction::ReleaseElements {
+    let BackendInstruction::EachElement {
         condition,
         base,
         offset,
         count,
         element_layout,
+        index: number_of_element,
         element,
-        release,
+        steps,
         ..
     } = instruction
     else {
-        return Err(BackendEmitError("Cranelift release of elements expected".to_owned()));
+        return Err(BackendEmitError("Cranelift repetition for elements expected".to_owned()));
     };
     let number = module.isa().pointer_type();
     let condition = condition.map(|condition| value_of(state, condition)).transpose()?;
@@ -48,8 +50,13 @@ pub(super) fn lower(
     let distance = builder.ins().imul(index, size);
     let distance = builder.ins().iadd_imm_s(distance, i64::from(*offset));
     let address = builder.ins().iadd(base, distance);
+    let element_index = match number == types::I32 {
+        true => index,
+        false => builder.ins().ireduce(types::I32, index),
+    };
     state.values.insert(*element, address);
-    for step in release {
+    state.values.insert(*number_of_element, element_index);
+    for step in steps {
         lower_instruction(module, builder, step, state)?;
     }
     builder.ins().brif(index, each, &[BlockArg::Value(index)], next, &[]);
@@ -60,6 +67,6 @@ pub(super) fn lower(
 }
 
 fn value_of(state: &LoweringState<'_>, id: BackendValueId) -> Result<Value, BackendEmitError> {
-    let missing = || BackendEmitError(format!("Cranelift release value {} is unavailable", id.0));
+    let missing = || BackendEmitError(format!("Cranelift value {} is unavailable", id.0));
     state.values.get(&id).copied().ok_or_else(missing)
 }

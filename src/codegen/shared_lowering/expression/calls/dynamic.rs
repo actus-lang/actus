@@ -145,7 +145,7 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_dynamic_call(
         result,
         span,
     });
-    loan::append_scalar_loan_writebacks(provider, lowered.writebacks, span, instructions);
+    loan::append_loan_writebacks(provider, lowered.writebacks, span, instructions)?;
     Ok(result)
 }
 

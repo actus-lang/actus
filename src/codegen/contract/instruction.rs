@@ -17,6 +17,8 @@ pub struct BackendAggregateField {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BackendInstruction {
+    /// A number of the type `ty`: `value` is its two's complement at 64 bits, which is extended
+    /// with the sign of the type when that is wider.
     Constant {
         result: super::BackendValueId,
         ty: BackendValueType,
@@ -227,18 +229,21 @@ pub enum BackendInstruction {
         operand: BackendCleanupOperand,
         span: SourceSpan,
     },
-    /// Releases the elements of an array, the last one first (REQ-CLEAN-0033):
-    /// runs `release` for each of the `count` elements that are stored from
-    /// `offset` in the value at `base`, with the address of the element as the
-    /// value `element`, when the boolean `condition`, if there is one, holds.
-    ReleaseElements {
+    /// Runs `steps` for each of the `count` elements that are stored from
+    /// `offset` in the value at `base`, the last one first, with the index of
+    /// the element, a `u32`, as the value `index` and its address as the value
+    /// `element`, when the boolean `condition`, if there is one, holds. The
+    /// elements of an array are released (REQ-CLEAN-0033) and those of an array
+    /// field of a pack are copied (REQ-CG-0076) by it.
+    EachElement {
         condition: Option<super::BackendValueId>,
         base: super::BackendValueId,
         offset: u32,
         count: u32,
         element_layout: super::BackendLayout,
+        index: super::BackendValueId,
         element: super::BackendValueId,
-        release: Vec<BackendInstruction>,
+        steps: Vec<BackendInstruction>,
         span: SourceSpan,
     },
     MemoryCopy {
@@ -392,8 +397,8 @@ impl BackendInstruction {
         match self {
             Self::Call { callee, .. } | Self::DynamicCall { callee, .. } => vec![callee],
             Self::DynamicObjectConstruct { slots, .. } => slots.iter().collect(),
-            Self::ReleaseElements { release, .. } => {
-                release.iter().flat_map(Self::referenced_functions).collect()
+            Self::EachElement { steps, .. } => {
+                steps.iter().flat_map(Self::referenced_functions).collect()
             }
             _ => self
                 .cleanup_operand()
@@ -416,8 +421,8 @@ impl BackendInstruction {
     /// The cleanup operands of this instruction and of those it repeats.
     pub fn cleanup_operands(&self) -> Vec<&BackendCleanupOperand> {
         match self {
-            Self::ReleaseElements { release, .. } => {
-                release.iter().flat_map(Self::cleanup_operands).collect()
+            Self::EachElement { steps, .. } => {
+                steps.iter().flat_map(Self::cleanup_operands).collect()
             }
             _ => self.cleanup_operand().into_iter().collect(),
         }

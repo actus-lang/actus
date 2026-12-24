@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use super::*;
 
 impl BackendLayoutProvider for ProgramLayouts<'_> {
@@ -7,6 +9,10 @@ impl BackendLayoutProvider for ProgramLayouts<'_> {
 
     fn is_pack(&self, type_name: &TypeName) -> bool {
         self.packs.contains_key(self.normalize_type_name(type_name).name.as_str())
+    }
+
+    fn holds_view(&self, type_name: &TypeName) -> bool {
+        self.part_is_view(type_name)
     }
 
     fn type_key(&self, type_name: &TypeName) -> String {
@@ -73,8 +79,9 @@ impl BackendLayoutProvider for ProgramLayouts<'_> {
             })
     }
 
-    /// The bits of a field, as a number of the type and the width that the pack declares for it.
-    /// REQ-CG-0070
+    /// The bits of a field, or of each element of an array field, as a number of the type and the
+    /// width that the pack declares for it.
+    /// REQ-CG-0070, REQ-CG-0075
     fn packed_field_for(
         &self,
         type_name: &TypeName,
@@ -88,7 +95,7 @@ impl BackendLayoutProvider for ProgramLayouts<'_> {
             &field.ty
         };
         let (scalar_ty, width) = match primitive_type(&primitive.name)? {
-            crate::ast::PrimitiveType::Integer { signed, width: width @ 1..=64 } => {
+            crate::ast::PrimitiveType::Integer { signed, width: width @ 1..=128 } => {
                 (super::super::super::super::BackendValueType::Integer { signed, width }, width)
             }
             _ => return None,
@@ -222,20 +229,44 @@ impl ProgramLayouts<'_> {
             let layout = self.type_layout(&storage, &mut Vec::new())?;
             return Some(BackendFieldLayout { offset: 0, layout, ty: storage, indirect: false });
         }
-        let field = pack.fields.iter().find(|field| field.name == field_name)?;
-        if field.ty.name != "Array"
-            || field.ty.arguments.len() != 2
-            || !field.offset.is_multiple_of(8)
-        {
-            return None;
+        let packed = self.packed_field_for(type_name, field_name)?;
+        let offset = pack.array_place(field_name)?;
+        let layout = self.type_layout(&packed.ty, &mut Vec::new())?;
+        Some(BackendFieldLayout { offset, layout, ty: packed.ty, indirect: false })
+    }
+
+    /// Whether a value of the type holds a view: it is one, or a part of it at any depth is.
+    fn part_is_view(&self, type_name: &TypeName) -> bool {
+        let (mut parts, mut seen) = (vec![type_name.clone()], BTreeSet::new());
+        while let Some(part) = parts.pop() {
+            if part.reference_role.is_some() {
+                return true;
+            }
+            if !seen.insert(part.name.clone()) {
+                parts.extend(part.arguments);
+                continue;
+            }
+            if let Some(definition) = self.structs.get(part.name.as_str()) {
+                for field in &definition.fields {
+                    if matches!(field.role, StructFieldRole::Abs | StructFieldRole::Ins) {
+                        return true;
+                    }
+                    parts.push(field.ty.clone());
+                }
+            } else if let Some(definition) = self.enums.get(part.name.as_str()) {
+                for variant in &definition.variants {
+                    match &variant.payload {
+                        EnumPayload::Unit => {}
+                        EnumPayload::Tuple(types) => parts.extend(types.iter().cloned()),
+                        EnumPayload::Struct(fields) => {
+                            parts.extend(fields.iter().map(|field| field.ty.clone()));
+                        }
+                    }
+                }
+            }
+            parts.extend(part.arguments);
         }
-        let layout = self.type_layout(&field.ty, &mut Vec::new())?;
-        Some(BackendFieldLayout {
-            offset: u32::from(field.offset / 8),
-            layout,
-            ty: field.ty.clone(),
-            indirect: false,
-        })
+        false
     }
 
     /// REQ-CG-0022, BUG-0228: the layout of `Result[T, E]`, a 4-byte

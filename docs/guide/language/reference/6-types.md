@@ -23,10 +23,12 @@ The compiler knows these central types:
 | `f32` | 32-bit floating-point family | only where backend and contract support it |
 | `f64` | 64-bit floating-point family | only where backend and contract support it |
 
-The parser accepts integer widths from 1 through 128 in the primitive type
-registry. Native support and useful arithmetic semantics still depend on the
-backend and the individual operation. Do not claim that every width has the
-same ABI or instruction quality on every target.
+Every width from 1 through 128 is built by both back ends: literals, arithmetic
+with its overflow checks, casts with their range checks, loops, elements, fields
+and indexes. A width that no machine integer has is stored in the next wider one,
+and a number wider than 64 bits costs several instructions for each operation (a
+division of 128-bit numbers is the most expensive one). `print` and `println`
+take no number of more than 64 bits (`E1139`): cast it to `i64` or `u64` first.
 
 ### 6.2 User-defined types
 

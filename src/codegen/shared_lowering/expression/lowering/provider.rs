@@ -30,17 +30,13 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
     fn supports_array_loops(&self) -> bool {
         true
     }
-    fn array_capacity(
-        &self,
-        value: BackendValueId,
+    fn lower_array_collection(
+        &mut self,
+        collection: &Expr,
         span: SourceSpan,
+        instructions: &mut Vec<BackendInstruction>,
     ) -> Result<u32, BackendContractError> {
-        // A box of an array has the index space of its contents.
-        let held = self.nominal_type(value).map(|held| held.boxed_contents().unwrap_or(held));
-        let array = held.filter(|held| held.name == "Array" && held.arguments.len() == 2);
-        array
-            .and_then(|array| array.arguments[1].name.parse::<u32>().ok())
-            .ok_or_else(|| unsupported(span, "array loop requires a fixed array collection"))
+        aggregate::lower_array_capacity(self, collection, span, instructions)
     }
 
     fn enter_loop(&mut self) {
@@ -349,7 +345,8 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
             super::super::cleanup::track_temporaries(self, *span, value, instructions);
             return Ok(());
         }
-        self.lower_expression(expression, instructions).map(|_| ())
+        // Nothing keeps what the statement names, so the array field of a pack needs no place.
+        super::super::aggregate::lower_place(self, expression, instructions).map(|_| ())
     }
 
     fn coerce_return_value(
@@ -484,12 +481,10 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         span: SourceSpan,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
-        array_ops::lower_array_element_compound_assignment(
+        aggregate::lower_array_element_compound_assignment(
             self,
-            target,
-            index,
-            operator,
-            value,
+            (target, index),
+            (operator, value),
             span,
             instructions,
         )

@@ -49,7 +49,6 @@ pub(crate) struct SharedExpressionProvider<'a> {
     /// the merge of a conditional whose branch values are all literals; they
     /// take the type of the other operand of an operation.
     pub(super) literal_typed: std::collections::BTreeSet<BackendValueId>,
-    array_big_endian: BTreeMap<BackendValueId, bool>,
     aggregate_places: std::collections::BTreeSet<BackendValueId>,
     heap_owned_aggregate_values: std::collections::BTreeSet<BackendValueId>,
     pub(super) enum_payload_types: BTreeMap<(BackendValueId, u32), BackendValueType>,
@@ -107,7 +106,6 @@ impl<'a> SharedExpressionProvider<'a> {
             value_types: parameter_state.value_types,
             nominal_types: parameter_state.nominal_types,
             literal_typed: std::collections::BTreeSet::new(),
-            array_big_endian: BTreeMap::new(),
             aggregate_places: std::collections::BTreeSet::new(),
             heap_owned_aggregate_values: parameter_state.heap_owned_parameters,
             enum_payload_types: parameter_state.enum_payload_types,
@@ -280,19 +278,6 @@ impl<'a> SharedExpressionProvider<'a> {
         type_name: crate::ast::TypeName,
     ) {
         self.nominal_types.insert(value, type_name.or_builtin_by_name());
-    }
-    pub(in crate::codegen::shared_lowering) fn remember_array_endianness(
-        &mut self,
-        value: BackendValueId,
-        big_endian: bool,
-    ) {
-        self.array_big_endian.insert(value, big_endian);
-    }
-    pub(in crate::codegen::shared_lowering) fn array_is_big_endian(
-        &self,
-        value: BackendValueId,
-    ) -> bool {
-        self.array_big_endian.get(&value).copied().unwrap_or(false)
     }
     pub(in crate::codegen::shared_lowering) fn remember_aggregate_place(
         &mut self,

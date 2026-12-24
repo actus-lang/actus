@@ -3,10 +3,10 @@ use super::super::super::{
 };
 use super::super::constructors::lower_constructor;
 use super::super::errors::{expression_kind, expression_span, unsupported, unsupported_operation};
-use super::super::scalar_types::parse_integer;
 use super::SharedExpressionProvider;
 use crate::ast::Expr;
 use crate::codegen::body::BackendExpressionProvider;
+use crate::codegen::contract::LiteralNumber;
 use crate::lexer::SourceSpan;
 
 /// The internal error for a conditional value that reached the expression
@@ -31,7 +31,18 @@ pub(super) fn lower_expression(
     expression: &Expr,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let mut value = lower_expression_kind(provider, expression, instructions)?;
+    let value = lower_expression_kind(provider, expression, instructions)?;
+    after_expression(provider, expression, value, instructions)
+}
+
+/// What follows the evaluation of `expression` to `value`: the temporaries that it read last end,
+/// and what a view of it observes takes its place.
+pub(super) fn after_expression(
+    provider: &mut SharedExpressionProvider<'_>,
+    expression: &Expr,
+    mut value: BackendValueId,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
     // A value no binding receives is released after the expression that
     // last reads it (ADR-0125, bug #128).
     let span = expression_span(expression);
@@ -199,13 +210,10 @@ fn lower_integer_literal(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let value = parse_integer(value)
+    let number = LiteralNumber::parse(value)
         .ok_or_else(|| unsupported(span, format!("invalid scalar integer literal `{value}`")))?;
-    let ty = super::literals::integer_literal_type(suffix);
-    let result = provider.allocate();
-    instructions.push(BackendInstruction::Constant { result, ty, value, span });
-    provider.remember_value(result, ty);
-    Ok(result)
+    let ty = super::literals::integer_literal_type(suffix, number);
+    Ok(super::literals::integer_constant(provider, ty, number, span, instructions))
 }
 
 fn lower_constant_if(

@@ -199,6 +199,38 @@ Indexed pack fields compose with arrays of packs and nested aggregate places.
 The compiler keeps the pack stride, field width, and indexed element bounds in
 the layout contract; callers do not calculate byte offsets manually.
 
+The elements may have every integer type, also one that is no whole number of
+bytes. They follow one another without a gap, and a write changes the bits of its
+element and no neighbor:
+
+```actus
+pack Levels {
+    erg storage: u16;
+    layout little;
+    fields {
+        erg level: Array[u3, 5] at 0;
+        erg on: u1 at 15;
+    }
+}
+
+verb raise(ins levels: Levels, erg channel: Int) {
+    levels.level[channel] += 1;
+}
+```
+
+In `layout little`, element 0 has the lowest bits of the field. In `layout big`,
+where the last byte of the storage has the lowest bits, element 0 has the highest
+ones. In both layouts the elements lie in the storage from the first byte on.
+
+The whole field is an array of its type. It is assigned from one, copied with
+`copy(value: abs levels.level)`, and handed to a verb as `abs` or `ins`. When the
+elements are not whole bytes, the verb works on an array that the compiler fills
+from the bits and, for `ins`, writes back when the call ends. A view of such a
+field cannot be kept after the call, because the bits are not an array in memory:
+a binding, an `abs` field or payload, or a `-> abs` result of it is rejected with
+[`E1174`](../../language/diagnostics/E1174.md). Keep a view of the pack, or a copy
+of the field.
+
 ## Native representation and ownership
 
 A pack value contains its declared backing storage and field metadata. Named

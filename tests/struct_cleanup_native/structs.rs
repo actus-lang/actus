@@ -196,3 +196,27 @@ return 5; }}"
     let expected = "105\n104\n103\n101\n1234\n107\n106\n687\n7\n6\n5\n4\n3\n1\n";
     assert_eq!(run_on_every_backend("field-order", &source, expected, 5), BACKENDS_BUILT);
 }
+
+/// GitHub issue #343: the drop contract of a part without bytes, which stands first, last, in an
+/// array or in a payload, runs in the order of the release, and before a new value is stored in a
+/// field, in an element or through a loan.
+///
+/// REQ-CLEAN-0100, REQ-CLEAN-0027
+#[test]
+fn a_part_without_bytes_runs_its_drop_contract() {
+    let source = format!(
+        "{PRELUDE}struct Stamp {{ }} \
+perform Drop for Stamp {{ verb drop(ins self: Stamp) {{ println(int: 77); }} }} \
+struct Stamped {{ first: Stamp, t: Tracker, last: Stamp, }} struct Row {{ all: Array[Stamp, 2], n: Int, }} \
+verb look(abs o: Option[Stamp]) -> Int {{ return case abs o {{ _ => 0, }}; }} \
+verb count(erg id: Int) -> Int {{ erg m = Stamped {{ first: Stamp {{ }}, t: Tracker {{ id: id, }}, last: Stamp {{ }}, }}; \
+m.last = Stamp {{ }}; println(int: 0); return m.t.id; }} \
+verb renew(ins m: Stamp) {{ m = Stamp {{ }}; }} \
+verb main() -> Int {{ erg row = Array[Stamp, 2](); row[1] = Stamp {{ }}; renew(m: ins row[0]); println(int: 1); \
+println(int: count(id: 3)); println(int: Row {{ all: Array[Stamp, 2](), n: 4, }}.n); \
+erg some = Option[Stamp].Some(Stamp {{ }}); erg none = Option[Stamp].None; \
+return 5 + look(o: abs some) + look(o: abs none); }}"
+    );
+    let expected = "77\n77\n1\n77\n0\n77\n3\n77\n3\n77\n77\n4\n77\n77\n77\n";
+    assert_eq!(run_on_every_backend("no-bytes", &source, expected, 5), BACKENDS_BUILT);
+}

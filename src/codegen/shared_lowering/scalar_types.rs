@@ -1,25 +1,8 @@
 use crate::ast::TypeName;
 
-pub(super) fn parse_integer(value: &str) -> Option<u64> {
-    let (negative, digits) =
-        value.strip_prefix('-').map_or((false, value), |digits| (true, digits));
-    let magnitude = digits
-        .strip_prefix("0x")
-        .or_else(|| digits.strip_prefix("0X"))
-        .map(|hex| u64::from_str_radix(hex, 16).ok())
-        .unwrap_or_else(|| digits.parse().ok())?;
-    Some(if negative { 0u64.wrapping_sub(magnitude) } else { magnitude })
-}
-
-pub(super) fn scalar_integer_type(type_name: &TypeName) -> Option<(bool, u8)> {
-    scalar_integer_type_name(&type_name.name)
-}
-
 fn scalar_integer_type_name(name: &str) -> Option<(bool, u8)> {
     match crate::ast::primitive_type(name) {
-        Some(crate::ast::PrimitiveType::Integer { signed, width }) if width <= 64 => {
-            Some((signed, width))
-        }
+        Some(crate::ast::PrimitiveType::Integer { signed, width }) => Some((signed, width)),
         _ if name == "Int" => Some((true, 32)),
         _ => None,
     }
@@ -119,12 +102,4 @@ fn view_as_tag(
     let layout = layouts.enum_layout_for(&TypeName { reference_role: None, ..viewed.clone() })?;
     let tag = super::super::BackendValueType::Integer { signed: false, width: 32 };
     layout.is_tag().then_some(tag)
-}
-
-pub(super) fn integer_value_fits(value: u64, signed: bool, width: u8) -> bool {
-    if signed {
-        width == 64 || value <= ((1u64 << (width - 1)) - 1)
-    } else {
-        width == 64 || value <= ((1u64 << width) - 1)
-    }
 }

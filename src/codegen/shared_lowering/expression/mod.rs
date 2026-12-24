@@ -1,7 +1,6 @@
 mod aggregate;
 mod arena;
 mod arithmetic;
-mod array_ops;
 mod boxed;
 mod buffer;
 mod calls;

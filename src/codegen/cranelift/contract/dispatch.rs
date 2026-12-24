@@ -85,8 +85,8 @@ fn lower_non_scalar(
             state.values,
             state.aggregate_values,
         ),
-        BackendInstruction::ReleaseElements { .. } => {
-            super::release_elements::lower(module, builder, instruction, state)
+        BackendInstruction::EachElement { .. } => {
+            super::each_element::lower(module, builder, instruction, state)
         }
         BackendInstruction::DynamicObjectConstruct { .. }
         | BackendInstruction::DynamicCall { .. } => {

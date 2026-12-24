@@ -36,8 +36,8 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
         if !self.provider.supports_array_loops() {
             return Err(unsupported(span, "array loop"));
         }
-        let collection_value = self.provider.lower_expression(collection, open.instructions())?;
-        let capacity = self.provider.array_capacity(collection_value, span)?;
+        let capacity =
+            self.provider.lower_array_collection(collection, span, open.instructions())?;
         let entry = self.provider.snapshot_bindings();
         let setup = self.prepare_array_loop(binding, capacity, body, span, open.instructions())?;
         self.lower_range(open, (binding, body, span), entry, setup)

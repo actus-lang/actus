@@ -238,6 +238,7 @@ impl Analyzer {
         )?;
         self.release_observed_values(&resolved_arguments, &parameter_indices, signature, span);
         self.register_call_result_views(&resolved_arguments, &parameter_indices, signature)?;
+        self.reject_bits_handed_on(&resolved_arguments, &parameter_indices, signature)?;
         self.execute_exclusive_loans(
             callee,
             &resolved_arguments,

@@ -88,7 +88,7 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
     ) -> Result<RangeSetup, BackendContractError> {
         let index = range_binding_type(binding.ty.as_deref(), span)?;
         let holds_end =
-            index.integer_bounds().is_some_and(|(_, largest)| u64::from(capacity) <= largest);
+            index.integer_bounds().is_some_and(|(_, largest)| u128::from(capacity) <= largest);
         let wide = BackendValueType::Integer { signed: true, width: 64 };
         let types = CountTypes { index, counter: if holds_end { index } else { wide } };
         let mut bound = |value: u64| {

@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use super::{BackendAggregateField, BackendInstruction, BackendValueId};
 
 fn field_values(fields: &[BackendAggregateField]) -> impl Iterator<Item = BackendValueId> + '_ {
@@ -51,7 +53,7 @@ impl BackendInstruction {
             | Self::Fail { .. }
             | Self::Trap { .. } => Vec::new(),
             Self::DynamicCall { .. }
-            | Self::ReleaseElements { .. }
+            | Self::EachElement { .. }
             | Self::AggregateConstruct { .. }
             | Self::AggregateCopy { .. }
             | Self::AggregateFieldLoad { .. }
@@ -65,6 +67,40 @@ impl BackendInstruction {
         }
     }
 
+    /// The value that the instruction makes, if it makes one.
+    pub(in crate::codegen) fn result(&self) -> Option<BackendValueId> {
+        match self {
+            Self::Constant { result, .. }
+            | Self::FloatConstant { result, .. }
+            | Self::StringLiteral { result, .. }
+            | Self::IntegerBinary { result, .. }
+            | Self::IntegerCast { result, .. }
+            | Self::FloatCast { result, .. }
+            | Self::IntegerCompare { result, .. }
+            | Self::ScalarSelect { result, .. }
+            | Self::FloatCompare { result, .. }
+            | Self::FloatNegate { result, .. }
+            | Self::EnumDiscriminant { result, .. }
+            | Self::EnumPayload { result, .. }
+            | Self::EnumPayloadBinding { result, .. }
+            | Self::EnumConstruct { result, .. }
+            | Self::IntegerUnary { result, .. }
+            | Self::ScalarLoanLoad { result, .. }
+            | Self::ScalarLoanMaterialize { result, .. }
+            | Self::ArenaConstruct { result, .. }
+            | Self::DynamicObjectConstruct { result, .. }
+            | Self::ArenaPlace { result, .. }
+            | Self::AggregateConstruct { result, .. }
+            | Self::AggregateCopy { result, .. }
+            | Self::AggregateFieldLoad { result, .. }
+            | Self::AggregateFieldLoadWhen { result, .. }
+            | Self::PackedFieldLoad { result, .. }
+            | Self::ArrayElementLoad { result, .. } => Some(*result),
+            Self::Call { result, .. } | Self::DynamicCall { result, .. } => *result,
+            _ => None,
+        }
+    }
+
     /// The values that a call through a vtable, or an instruction on an
     /// aggregate or a part of one, reads.
     fn compound_inputs(&self) -> Vec<BackendValueId> {
@@ -72,14 +108,19 @@ impl BackendInstruction {
             Self::DynamicCall { receiver, arguments, .. } => {
                 std::iter::once(*receiver).chain(arguments.iter().copied()).collect()
             }
-            Self::ReleaseElements { condition, base, .. } => {
-                condition.iter().copied().chain([*base]).collect()
+            Self::EachElement { condition, base, index, element, steps, .. } => {
+                let made = steps.iter().filter_map(Self::result).chain([*index, *element]);
+                let made = made.collect::<BTreeSet<_>>();
+                let read = steps.iter().flat_map(Self::input_values);
+                let read = read.filter(|value| !made.contains(value));
+                condition.iter().copied().chain([*base]).chain(read).collect()
             }
             Self::AggregateConstruct { fields, .. } => field_values(fields).collect(),
             Self::AggregateCopy { source, .. } => vec![*source],
-            Self::AggregateFieldLoad { base, .. }
-            | Self::PackedFieldLoad { base, .. }
-            | Self::ArrayElementLoad { base, .. } => vec![*base],
+            Self::AggregateFieldLoad { base, .. } | Self::PackedFieldLoad { base, .. } => {
+                vec![*base]
+            }
+            Self::ArrayElementLoad { base, index, .. } => vec![*base, *index],
             Self::AggregateFieldLoadWhen { condition, base, .. } => vec![*condition, *base],
             Self::AggregateInitializeWhen { condition, base, fields, .. } => {
                 field_values(fields).chain([*condition, *base]).collect()

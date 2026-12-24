@@ -18,6 +18,7 @@ impl Analyzer {
         &mut self,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
+        self.reject_kept_bits(expression)?;
         let origin = self.viewed_by(expression);
         let carried = origin.carried();
         if carried.is_none() {

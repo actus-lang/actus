@@ -27,6 +27,11 @@ pub trait BackendLayoutProvider {
         false
     }
 
+    /// Whether a value of the type may hold a view of another participant.
+    fn holds_view(&self, _type_name: &TypeName) -> bool {
+        true
+    }
+
     /// The key by which the program finds what it declares for a type: one key for one type,
     /// whichever way the type is spelled.
     fn type_key(&self, type_name: &TypeName) -> String {

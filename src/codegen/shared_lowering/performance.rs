@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
-use crate::ast::{ExternalVerbDecl, TypeName};
-use crate::ast::{PerformDecl, VerbDecl};
+use crate::ast::{
+    ExternalVerbDecl, PerformDecl, ReturnAccess, ReturnType, Role, TypeName, VerbDecl,
+};
 
 use super::super::{
     BackendBlockId, BackendContractError, BackendFunction, BackendLayoutProvider, BackendSignature,
@@ -41,16 +42,20 @@ pub(super) fn shared_return_nominal_types(
 ) -> BTreeMap<String, Option<TypeName>> {
     verbs
         .iter()
-        .map(|verb| {
-            (verb.name.clone(), verb.return_type.as_ref().map(|return_type| return_type.ty.clone()))
-        })
-        .chain(externals.iter().map(|external| {
-            (
-                external.name.clone(),
-                external.return_type.as_ref().map(|return_type| return_type.ty.clone()),
-            )
-        }))
+        .map(|verb| (verb.name.clone(), given_type(verb.return_type.as_ref())))
+        .chain(
+            externals
+                .iter()
+                .map(|external| (external.name.clone(), given_type(external.return_type.as_ref()))),
+        )
         .collect()
+}
+
+/// The type of what a callee gives back; a view (`-> abs T`) has its role.
+pub(super) fn given_type(return_type: Option<&ReturnType>) -> Option<TypeName> {
+    let ReturnType { ty, access, .. } = return_type?;
+    let role = (*access == ReturnAccess::Abs).then_some(Role::Abs);
+    Some(TypeName { reference_role: role.or_else(|| ty.reference_role.clone()), ..ty.clone() })
 }
 
 pub(super) fn lower_shared_functions(

@@ -24,9 +24,7 @@ pub(in crate::codegen::body) fn range_binding_type(
 ) -> Result<BackendValueType, BackendContractError> {
     let name = name.unwrap_or("Int");
     let (signed, width) = match crate::ast::primitive_type(name) {
-        Some(crate::ast::PrimitiveType::Integer { signed, width }) if width <= 64 => {
-            (signed, width)
-        }
+        Some(crate::ast::PrimitiveType::Integer { signed, width }) => (signed, width),
         _ if name == "Int" => (true, 32),
         _ => return Err(unsupported(span, "range binding must have an integer type")),
     };

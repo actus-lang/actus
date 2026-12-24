@@ -162,6 +162,8 @@ mod operator_paths;
 mod origins;
 #[path = "semantic/owned_temporaries.rs"]
 mod owned_temporaries;
+#[path = "semantic/pack_field_views.rs"]
+mod pack_field_views;
 #[path = "semantic/packs.rs"]
 mod packs;
 #[path = "semantic/partial_field_moves.rs"]

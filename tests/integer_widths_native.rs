@@ -211,3 +211,145 @@ verb main() -> Int {{ println(int: show(k: 0) + show(k: 1) + show(k: 2)); return
     );
     assert_prints("pack-conditionals", &source, "200 7 -16 3 2 5 15 200 9");
 }
+
+/// A cast from or to a type wider than 64 bits gives the number or stops the program, with the
+/// bounds of the target as they are.
+///
+/// GitHub issue #345.
+/// REQ-CG-0067, REQ-CG-0074
+#[test]
+fn a_cast_of_a_wide_number_is_checked_at_its_whole_width() {
+    let (least, most) = (i128::MIN, i128::MAX);
+    for (source, target, outside, smallest, largest) in [
+        ("i128", "u64", "-1".into(), "0".into(), u64::MAX.to_string()),
+        ("i128", "i64", "9223372036854775808".into(), i64::MIN.to_string(), i64::MAX.to_string()),
+        ("i128", "u128", "-1".into(), "0".into(), most.to_string()),
+        ("u128", "i128", (most as u128 + 1).to_string(), "0".into(), most.to_string()),
+        (
+            "i128",
+            "i100",
+            (1i128 << 99).to_string(),
+            (-(1i128 << 99)).to_string(),
+            ((1i128 << 99) - 1).to_string(),
+        ),
+        ("u128", "u65", (1u128 << 65).to_string(), "0".into(), ((1u128 << 65) - 1).to_string()),
+        ("i128", "i8", least.to_string(), "-128".into(), "127".into()),
+        ("i64", "u128", "-1".to_string(), "0".to_string(), i64::MAX.to_string()),
+    ] {
+        let program = |third: &str| {
+            format!(
+                "verb to(erg n: {source}) -> {target} {{ return n as {target}; }}
+verb main() -> Int {{
+    if to(n: {smallest}) == {smallest} {{ println(int: 1); }}
+    if to(n: {largest}) == {largest} {{ println(int: 2); }}
+    if to(n: {third}) == 0 {{ println(int: 3); }}
+    return 0;
+}}
+"
+            )
+        };
+        let label = format!("wide-cast-{source}-{target}");
+        assert_prints(&label, &program("0"), "1 2 3");
+        assert_stops(&label, &program(&outside), ("1 2", OUT_OF_RANGE));
+    }
+}
+
+/// A verb that applies `operation` to two numbers of `type_name`, and a call that prints 1 when the
+/// result is `expected`.
+fn operation(
+    type_name: &str,
+    (left, operator, right): (&str, &str, &str),
+    expected: &str,
+) -> String {
+    format!(
+        "verb act(erg a: {type_name}, erg b: {type_name}) -> {type_name} {{ return a {operator} b; }}
+verb main() -> Int {{
+    println(int: 1);
+    erg result = act(a: {left}, b: {right});
+    println(int: if result == {expected} {{ 2 }} else {{ (result >> 64) as Int }});
+    return 0;
+}}
+"
+    )
+}
+
+/// Arithmetic of a type wider than 64 bits gives the number at the whole width, with the carry from
+/// one half to the other, or stops the program.
+///
+/// GitHub issue #345.
+/// REQ-CG-0074
+#[test]
+fn wide_numbers_are_computed_at_their_whole_width() {
+    let (half, most, least) = (1u128 << 64, u128::MAX.to_string(), i128::MIN.to_string());
+    let greatest = i128::MAX.to_string();
+    let text = |number: u128| number.to_string();
+    let (below, square) = (text(half - 1), text((half - 1) * (half - 1)));
+    for (type_name, terms, expected) in [
+        ("u128", (below.as_str(), "+", "1"), text(half)),
+        ("u128", (&text(half), "-", "1"), below.clone()),
+        ("u128", (&below, "*", &below), square.clone()),
+        ("u128", (&square, "/", &below), below.clone()),
+        ("u128", (&most, "%", "1000000007"), text(u128::MAX % 1_000_000_007)),
+        ("u128", (&most, "+%", "3"), "2".into()),
+        ("u128", (&most, "*|", "3"), most.clone()),
+        ("i128", (&least, "-|", "1"), least.clone()),
+        ("i128", (&greatest, "*|", "-2"), least.clone()),
+        ("i128", ("-36893488147419103232", "/", "-3"), "12297829382473034410".into()),
+        ("i128", ("-36893488147419103233", "%", "36893488147419103232"), "-1".into()),
+        ("i128", (&least, "%", "-1"), "0".into()),
+        ("u65", (&text((half << 1) - 1), "+%", "2"), "1".into()),
+        ("i100", (&text((1 << 99) - 1), "+|", "1"), text((1 << 99) - 1)),
+    ] {
+        let label = format!("wide-operation-{type_name}");
+        assert_prints(&label, &operation(type_name, terms, &expected), "1 2");
+    }
+    let overflow = "integer overflow";
+    for (type_name, terms, message) in [
+        ("u128", (most.as_str(), "+", "1"), overflow),
+        ("u128", ("0", "-", "1"), overflow),
+        ("u128", (&text(half), "*", &text(half)), overflow),
+        ("i128", (&greatest, "+", "1"), overflow),
+        ("i128", (&least, "*", "-1"), overflow),
+        ("i128", (&least, "/", "-1"), overflow),
+        ("u65", (&text((half << 1) - 1), "+", "1"), overflow),
+        ("i128", ("1", "/", "0"), "division by zero"),
+    ] {
+        let label = format!("wide-overflow-{type_name}");
+        assert_stops(&label, &operation(type_name, terms, "0"), ("1", message));
+    }
+}
+
+/// A wide number is counted by a loop, stored in an array and a structure, lent for a call and used
+/// as an index, which is compared with the capacity before any bit of it is left out.
+///
+/// GitHub issue #345, GitHub issue #327.
+/// REQ-CG-0068, REQ-CG-0074
+#[test]
+fn a_wide_number_is_an_element_a_count_and_an_index() {
+    let program = |index: &str| {
+        format!(
+            "struct Row {{ first: u8, sum: i128, last: u100, }}
+verb grow(ins sum: i128) {{ sum *= 3; }}
+verb main() -> Int {{
+    erg cells = Array[i128, 3]();
+    for erg i: u128 in 0..3 {{ cells[i] = (i as i128 << 90) - 1; }}
+    grow(sum: ins cells[1]);
+    erg row = Row {{ first: 200, sum: cells[1], last: 1267650600228229401496703205375, }};
+    grow(sum: ins row.sum);
+    println(int: ((row.sum + 9) >> 90) as Int); println(int: (cells[2] >> 88) as Int);
+    println(int: row.first); println(int: (row.last >> 99) as Int);
+    erg last: {index};
+    println(int: (cells[last] & 255) as Int);
+    return 0;
+}}
+"
+        )
+    };
+    assert_prints("wide-index", &program("u128 = 2"), "9 7 200 1 255");
+    for outside in
+        ["u128 = 3", "u128 = 18446744073709551616", "i128 = -1", "i128 = 18446744073709551618"]
+    {
+        let program = program(outside);
+        assert_stops("wide-index-outside", &program, ("9 7 200 1", "index out of bounds"));
+    }
+}

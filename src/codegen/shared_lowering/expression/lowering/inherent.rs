@@ -1,5 +1,6 @@
 use super::*;
 use crate::ast::BinaryOp;
+use crate::codegen::contract::LiteralNumber;
 
 impl SharedExpressionProvider<'_> {
     pub(in crate::codegen::shared_lowering) fn return_type_for(
@@ -44,8 +45,9 @@ impl SharedExpressionProvider<'_> {
         };
         if let (UnaryOp::Negate, Expr::Integer { value, suffix, span: literal_span, .. }) =
             (operator, expression.as_ref())
+            && let Some(number) = LiteralNumber::parse(&format!("-{value}"))
             && matches!(
-                super::super::literals::integer_literal_type(suffix.as_deref()),
+                super::super::literals::integer_literal_type(suffix.as_deref(), number),
                 BackendValueType::Integer { signed: true, .. }
             )
         {

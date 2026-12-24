@@ -19,6 +19,7 @@ impl Analyzer {
         let Some(index) = self.participant(name, *subject_span)? else {
             return Err(invalid_case_role("abs", "non-binding", span));
         };
+        self.reject_kept_bits(subject)?;
         self.ensure_place_readable(subject, index, name, *subject_span)?;
         if self.model.bindings[index].role != Role::Abs {
             self.add_borrow(name, borrow_field(subject), index, span);
@@ -53,7 +54,8 @@ impl Analyzer {
         let mark = self.next_borrow_id;
         let result = self.register_held_view_borrow(source, span);
         self.temporary_view_borrows.extend(mark..self.next_borrow_id);
-        result
+        result?;
+        self.reject_kept_bits(source)
     }
 
     fn register_held_view_borrow(
@@ -202,6 +204,7 @@ impl Analyzer {
         initializer: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
+        self.reject_kept_bits(initializer)?;
         let origin = self.record_view_origin(index, initializer);
         if borrow_base(super::views::borrowed_value(initializer)).is_some() {
             return Ok(());

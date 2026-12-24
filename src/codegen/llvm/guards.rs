@@ -144,7 +144,7 @@ pub(super) fn emit_llvm_trap(
 
 /// `number` in a type that holds it and every limit that a guard compares it with.
 /// REQ-CG-0060, REQ-CG-0068
-fn number_at_64_bits(
+fn number_of_64_bits_or_more(
     context: llvm_sys::prelude::LLVMContextRef,
     builder: LLVMBuilderRef,
     number: LLVMValueRef,
@@ -179,7 +179,7 @@ pub(super) fn emit_trap_if_shift_count_out_of_range(
     let count = values.get(count).copied().ok_or_else(|| {
         BackendEmitError(format!("LLVM shift-count value {} is unavailable", count.0))
     })?;
-    let count = number_at_64_bits(context, builder, count, false)?;
+    let count = number_of_64_bits_or_more(context, builder, count, false)?;
     let limit = unsafe { LLVMConstInt(LLVMTypeOf(count), u64::from(*width), 0) };
     let condition = unsafe {
         LLVMBuildICmp(
@@ -229,7 +229,7 @@ pub(super) fn emit_trap_if_array_index_out_of_bounds(
         return Err(BackendEmitError("LLVM array-index guard expected".to_owned()));
     };
     let index = guard_value(values, *index, "array-index value")?;
-    let index = number_at_64_bits(context, builder, index, *signed)?;
+    let index = number_of_64_bits_or_more(context, builder, index, *signed)?;
     let limit = unsafe { LLVMConstInt(LLVMTypeOf(index), u64::from(*capacity), 0) };
     let condition = unsafe {
         LLVMBuildICmp(

@@ -7,11 +7,12 @@ use cranelift_object::ObjectModule;
 
 use super::super::checks::lower_trap_if_buffer_index_out_of_bounds;
 use super::super::numeric::{
-    lower_trap_if_array_index_out_of_bounds, lower_trap_if_shift_count_out_of_range,
-    lower_trap_if_signed_division_overflow, lower_trap_if_zero,
+    integer_constant, lower_trap_if_array_index_out_of_bounds,
+    lower_trap_if_shift_count_out_of_range, lower_trap_if_signed_division_overflow,
+    lower_trap_if_zero,
 };
 use crate::codegen::BackendEmitError;
-use crate::codegen::{BackendInstruction, BackendValueId};
+use crate::codegen::{BackendInstruction, BackendValueId, BackendValueType};
 
 pub(super) fn lower_guard(
     builder: &mut FunctionBuilder<'_>,
@@ -49,9 +50,11 @@ pub(super) fn lower_constant(
     let BackendInstruction::Constant { result, ty, value, .. } = instruction else {
         return Err(BackendEmitError("Cranelift constant instruction is not supported".to_owned()));
     };
+    let signed = matches!(ty, BackendValueType::Integer { signed: true, .. });
     let ty = super::scalar_type(module, *ty)?
         .ok_or_else(|| BackendEmitError("Cranelift constant cannot have unit type".to_owned()))?;
-    values.insert(*result, builder.ins().iconst(ty, *value as i64));
+    let number = if signed { i128::from(value.cast_signed()) } else { i128::from(*value) };
+    values.insert(*result, integer_constant(builder, ty, number));
     Ok(())
 }
 

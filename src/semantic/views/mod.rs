@@ -1,4 +1,5 @@
 mod arm_values;
+mod bit_arrays;
 mod boxed_contents;
 mod conditional_origins;
 mod escaping;

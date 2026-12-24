@@ -4,8 +4,9 @@ use super::super::super::super::{
 };
 use super::super::super::errors::{expression_span, unsupported};
 use super::super::SharedExpressionProvider;
+use super::super::aggregate::{Place, lower_place};
 use super::{arguments, boxed, constructors, dynamic, loan, print, resolution, runtime};
-use crate::ast::{Expr, IntrinsicKind, IntrinsicVerb, lookup_call_intrinsic};
+use crate::ast::{Expr, IntrinsicKind, IntrinsicVerb, TypeName, lookup_call_intrinsic};
 use crate::lexer::SourceSpan;
 
 pub(in crate::codegen::shared_lowering::expression) fn callee_for(
@@ -139,7 +140,7 @@ fn lower_user_call(
     provider: &mut SharedExpressionProvider<'_>,
     callee: &str,
     arguments: Vec<BackendValueId>,
-    writebacks: Vec<loan::ScalarLoanWriteback>,
+    writebacks: Vec<loan::LoanWriteback>,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
@@ -150,7 +151,7 @@ fn lower_user_call(
         remember_return_metadata(provider, result, callee);
     }
     push_call(provider, callee, (arguments, result), span, instructions)?;
-    loan::append_scalar_loan_writebacks(provider, writebacks, span, instructions);
+    loan::append_loan_writebacks(provider, writebacks, span, instructions)?;
     Ok(result.unwrap_or_else(|| {
         let nothing = crate::ast::TypeName::builtin("Void", Vec::new(), None, span);
         provider.value_without_bytes(&nothing, span, instructions)
@@ -179,7 +180,10 @@ fn lower_copy_call(
     let [argument] = arguments else {
         return Err(unsupported(span, "copy requires one value"));
     };
-    let source = provider.lower_expression(&argument.expression, instructions)?;
+    let source = match lower_place(provider, &argument.expression, instructions)? {
+        Place::PackedArray(array) => return array.copy_out(provider, instructions),
+        Place::Value(source) => source,
+    };
     // A struct or a pack is stored in memory that the source and the copy
     // would share, so the copy gets storage of its own (ADR-0124). A scalar or
     // an enum is a value, and an enum is never modified in place.
@@ -215,8 +219,10 @@ pub(super) fn remember_return_metadata(
     {
         provider.remember_aggregate_place(result);
     }
-    if let Some(Some(nominal_type)) = provider.return_nominal_types.get(callee) {
-        provider.remember_nominal_type(result, nominal_type.clone());
+    if let Some(Some(given)) = provider.return_nominal_types.get(callee) {
+        // The value of a view (`-> abs T`) is the place that it observes.
+        let place = TypeName { reference_role: None, ..given.clone() };
+        provider.remember_nominal_type(result, place);
     }
     if let Some(payload_types) = provider.return_payload_types.get(callee) {
         for (discriminant, payload_type) in payload_types.iter().enumerate() {
@@ -255,7 +261,7 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_unit_call(
     }
     let lowered = arguments::lower_arguments(provider, callee, arguments, *span, instructions)?;
     push_call(provider, callee, (lowered.values, None), *span, instructions)?;
-    loan::append_scalar_loan_writebacks(provider, lowered.writebacks, *span, instructions);
+    loan::append_loan_writebacks(provider, lowered.writebacks, *span, instructions)?;
     super::super::cleanup::release_temporaries(provider, *span, instructions);
     Ok(())
 }

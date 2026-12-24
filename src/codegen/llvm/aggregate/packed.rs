@@ -4,23 +4,22 @@ use llvm_sys::core::{
     LLVMBuildAShr, LLVMBuildAnd, LLVMBuildGEP2, LLVMBuildLShr, LLVMBuildLoad2, LLVMBuildNot,
     LLVMBuildOr, LLVMBuildShl, LLVMBuildStore, LLVMBuildTrunc, LLVMBuildZExt, LLVMConstInt,
     LLVMInt8TypeInContext, LLVMInt16TypeInContext, LLVMInt32TypeInContext, LLVMInt64TypeInContext,
+    LLVMSetAlignment,
 };
 use llvm_sys::prelude::{LLVMBuilderRef, LLVMContextRef, LLVMTypeRef, LLVMValueRef};
 
-use super::super::super::super::{
-    BackendEmitError, BackendInstruction, BackendValueId, BackendValueType,
-};
+use super::super::super::{BackendEmitError, BackendInstruction, BackendValueId, BackendValueType};
 
 #[derive(Clone, Copy)]
-pub(in crate::codegen::llvm) struct PackedField {
-    pub(super) storage_layout: super::super::super::super::BackendLayout,
-    pub(super) bit_offset: u16,
-    pub(super) width: u8,
-    pub(super) big_endian: bool,
-    pub(super) ty: BackendValueType,
+struct PackedField {
+    storage_layout: super::super::super::BackendLayout,
+    bit_offset: u16,
+    width: u8,
+    big_endian: bool,
+    ty: BackendValueType,
 }
 
-pub(in crate::codegen::llvm) fn emit_packed_field_load(
+pub(super) fn emit_packed_field_load(
     context: LLVMContextRef,
     builder: LLVMBuilderRef,
     instruction: &BackendInstruction,
@@ -42,22 +41,6 @@ pub(in crate::codegen::llvm) fn emit_packed_field_load(
     let base = values.get(base).copied().ok_or_else(|| {
         BackendEmitError(format!("LLVM packed field base {} is unavailable", base.0))
     })?;
-    if storage_layout.size > 8 {
-        return super::wide::emit_wide_packed_field_load(
-            context,
-            builder,
-            base,
-            PackedField {
-                storage_layout: *storage_layout,
-                bit_offset: *bit_offset,
-                width: *width,
-                big_endian: *big_endian,
-                ty: *ty,
-            },
-            *result,
-            values,
-        );
-    }
     emit_scalar_packed_field_load(
         context,
         builder,
@@ -74,7 +57,7 @@ pub(in crate::codegen::llvm) fn emit_packed_field_load(
     )
 }
 
-pub(in crate::codegen::llvm) fn emit_packed_field_store(
+pub(super) fn emit_packed_field_store(
     context: LLVMContextRef,
     builder: LLVMBuilderRef,
     instruction: &BackendInstruction,
@@ -96,22 +79,6 @@ pub(in crate::codegen::llvm) fn emit_packed_field_store(
     let base = values.get(base).copied().ok_or_else(|| {
         BackendEmitError(format!("LLVM packed field base {} is unavailable", base.0))
     })?;
-    if storage_layout.size > 8 {
-        return super::wide::emit_wide_packed_field_store(
-            context,
-            builder,
-            base,
-            PackedField {
-                storage_layout: *storage_layout,
-                bit_offset: *bit_offset,
-                width: *width,
-                big_endian: *big_endian,
-                ty: *ty,
-            },
-            *value,
-            values,
-        );
-    }
     emit_scalar_packed_field_store(
         context,
         builder,
@@ -144,6 +111,7 @@ fn emit_scalar_packed_field_load(
     if storage.is_null() {
         return Err(BackendEmitError("LLVM failed to load packed storage".to_owned()));
     }
+    unsafe { LLVMSetAlignment(storage, field.storage_layout.alignment) };
     let storage_bits = field
         .storage_layout
         .size
@@ -159,7 +127,7 @@ fn emit_scalar_packed_field_load(
         builder,
         extracted,
         storage_bits,
-        super::super::super::values::llvm_type(context, field.ty)?,
+        super::super::values::llvm_type(context, field.ty)?,
         integer_width(field.ty)?,
         "packed.field.result",
     )?;
@@ -193,6 +161,7 @@ fn emit_scalar_packed_field_store(
     if current.is_null() {
         return Err(BackendEmitError("LLVM failed to load packed storage for store".to_owned()));
     }
+    unsafe { LLVMSetAlignment(current, field.storage_layout.alignment) };
     let storage_bits = field
         .storage_layout
         .size
@@ -216,9 +185,11 @@ fn emit_scalar_packed_field_store(
     if field.big_endian && storage_bits > 8 {
         updated = byte_swap(context, builder, updated, storage_bits as u8);
     }
-    if unsafe { LLVMBuildStore(builder, updated, address) }.is_null() {
+    let store = unsafe { LLVMBuildStore(builder, updated, address) };
+    if store.is_null() {
         return Err(BackendEmitError("LLVM failed to store packed storage".to_owned()));
     }
+    unsafe { LLVMSetAlignment(store, field.storage_layout.alignment) };
     Ok(false)
 }
 
@@ -363,7 +334,7 @@ fn update_packed_value(
 
 fn packed_storage_type(
     context: LLVMContextRef,
-    layout: super::super::super::super::BackendLayout,
+    layout: super::super::super::BackendLayout,
 ) -> Result<LLVMTypeRef, BackendEmitError> {
     let ty = unsafe {
         match layout.size {
@@ -379,9 +350,7 @@ fn packed_storage_type(
     })
 }
 
-pub(in crate::codegen::llvm) fn integer_width(
-    ty: BackendValueType,
-) -> Result<u32, BackendEmitError> {
+fn integer_width(ty: BackendValueType) -> Result<u32, BackendEmitError> {
     match ty {
         BackendValueType::Integer { width: width @ 1..=64, .. } => Ok(u32::from(width)),
         _ => Err(BackendEmitError("LLVM packed fields require integer values".to_owned())),
@@ -406,7 +375,7 @@ fn packed_shift(
     Ok(if big_endian { storage_bits - end } else { u32::from(bit_offset) })
 }
 
-pub(in crate::codegen::llvm) fn cast_integer(
+fn cast_integer(
     builder: LLVMBuilderRef,
     value: LLVMValueRef,
     source_width: u32,
@@ -439,7 +408,7 @@ pub(in crate::codegen::llvm) fn cast_integer(
         .ok_or_else(|| BackendEmitError("LLVM integer cast failed".to_owned()))
 }
 
-pub(in crate::codegen::llvm) fn field_address(
+fn field_address(
     context: LLVMContextRef,
     builder: LLVMBuilderRef,
     base: LLVMValueRef,

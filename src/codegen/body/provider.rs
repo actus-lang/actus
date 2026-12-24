@@ -46,10 +46,13 @@ pub trait BackendExpressionProvider {
         false
     }
 
-    fn array_capacity(
-        &self,
-        _value: BackendValueId,
+    /// Lowers the collection of a loop over an array as the place that it names, and gives the
+    /// number of its elements.
+    fn lower_array_collection(
+        &mut self,
+        _collection: &Expr,
         span: SourceSpan,
+        _instructions: &mut Vec<BackendInstruction>,
     ) -> Result<u32, BackendContractError> {
         Err(unsupported(span, "fixed-array iteration"))
     }
