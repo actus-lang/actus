@@ -46,9 +46,10 @@ rejected before layout because it has no indexable slot and would otherwise
 require a target-specific zero-sized representation. Future zero-sized
 storage requires a separate decision rather than inheriting this contract.
 
-[REQ-TYPE-0083] An array has an element or more. A type or a generic verb whose
-const parameter is the capacity of an array, itself or through the types and
-verbs that it hands the parameter to, is rejected for the argument 0 with
+[REQ-TYPE-0083] An array has an element or more, and 4294967295 elements or
+fewer: every layout counts them in 32 bits. A type or a generic verb whose const
+parameter is the capacity of an array, itself or through the types and verbs that
+it hands the parameter to, is rejected for 0 and for a larger number with
 `E1083`, at the place that gives the argument. The message names the parameter
 and the declaration that it belongs to.
 

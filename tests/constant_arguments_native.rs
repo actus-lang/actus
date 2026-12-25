@@ -174,3 +174,52 @@ open verb read[M: Usize]() -> Int { return M as Int; }
         assert!(error.contains(&expected), "{main}{error}");
     }
 }
+
+/// A type whose const argument takes more than 32 bits is a type of its own in every name that the
+/// program and its layouts give it: the instance, the method that performs a role for it, the
+/// payload and the element. Each owner is released once.
+/// REQ-TYPE-0082
+#[test]
+fn a_type_with_a_wide_const_argument_is_built_and_released() {
+    let program = r#"
+struct Kept[N: Usize] { erg bytes: Buffer, n: Int, }
+struct Out[M: Usize] { erg kept: Kept[M], }
+enum Slot[N: Usize] { Full(Kept[N]), Empty, }
+role Tell { verb tell(abs self: Self) -> Int; }
+perform Tell for Kept[4294967296] { verb tell(abs self: Kept[4294967296]) -> Int { return self.n; } }
+perform Tell for Kept[0] { verb tell(abs self: Kept[0]) -> Int { return self.n + 1; } }
+verb kept[N: Usize](erg n: Int) -> Kept[N] { return Kept[N] { bytes: Buffer[8], n: n, }; }
+verb wide[N: Usize](abs k: Kept[N]) -> Int { return (N / 4294967296) as Int * 10 + k.n; }
+verb full[N: Usize](dat k: Kept[N]) -> Slot[N] { return Slot[N].Full(k); }
+verb same[T](dat value: T) -> T { return value; }
+verb main() -> Int {
+    erg first = kept[4294967296](n: 7);
+    erg second = kept[0](n: 7);
+    println(int: tell(self: abs first));
+    println(int: tell(self: abs second));
+    println(int: wide(k: abs first));
+    println(int: wide[0](k: abs second));
+    erg out = Out[8589934592] { kept: kept[8589934592](n: 5), };
+    println(int: wide(k: abs out.kept));
+    erg slot = full[4294967296](k: dat first);
+    println(int: case slot { Slot.Full(k) => k.n, Slot.Empty => 0, });
+    erg many = Array[Kept[4294967296], 2]();
+    many[1] = same[Kept[4294967296]](value: dat kept[4294967296](n: 9));
+    println(int: many[1].n + many[0].n);
+    return 0;
+}
+"#;
+    assert_prints("const-argument-wide", program, "7 8 17 7 25 7 9");
+}
+
+/// The message names the parameter that is the capacity and the number that it gets.
+/// REQ-TYPE-0083
+#[test]
+fn a_capacity_that_no_array_has_is_named_at_the_place_that_gives_it() {
+    let main = "verb made[N: Usize]() -> Int { erg a = Array[Int, N](); return a[0]; }\n\
+                verb main() -> Int { return made[4294967296](); }\n";
+    let error = check_error(&[("src/main.act", main)]);
+    let expected = "src/main.act: error[E1083] at 2:29: `made` gives an array the capacity `N`, \
+                    which is 4294967296 here; an array holds 4294967295 elements or fewer";
+    assert!(error.contains(expected), "{error}");
+}

@@ -20,7 +20,7 @@ pub(crate) fn check_program<'a>(
     let program = ProgramFacts::of(&units);
     program.reject_endless_instances()?;
     program.reject_scalar_views()?;
-    program.reject_empty_arrays()?;
+    program.reject_handed_capacities()?;
     program.reject_unsized_elements()?;
     program.reject_oversized_values()?;
     program.reject_reentered_drop_contracts()?;

@@ -64,3 +64,56 @@ fn an_array_has_an_element_or_more() {
         assert_outcome(&source, &source, expected);
     }
 }
+
+/// A type takes the same numbers as a verb, and each number gives a type of its own.
+/// REQ-TYPE-0082
+#[test]
+fn a_type_takes_every_number_that_a_usize_holds() {
+    const BOX: &str = "struct Box[N: Usize] { erg kept: Buffer, }";
+    for number in ["4294967296", "18446744073709551615"] {
+        for (given, expected) in [(number, "accepted"), ("0", "E1027"), ("4294967297", "E1027")] {
+            let source = format!(
+                "{BOX} struct Out {{ erg o: Option[Box[{number}]], }} \
+                 verb main() -> Int {{ erg b: Box[{number}] = Box[{given}] {{ kept: Buffer[1], }}; return 0; }}"
+            );
+            assert_outcome(&source, &source, expected);
+        }
+    }
+}
+
+/// The storage of an arena is a value, so its limit is the one of a value.
+/// REQ-TYPE-0038, REQ-TYPE-0082
+#[test]
+fn an_arena_whose_capacity_takes_more_than_32_bits_is_a_value_that_is_too_large() {
+    for (capacity, expected) in [
+        ("1024", "accepted"),
+        ("4294967295", "E1170"),
+        ("4294967296", "E1170"),
+        ("18446744073709551616", "E1076"),
+    ] {
+        let source = format!("verb main() -> Int {{ erg a = Arena[{capacity}](); return 1; }}");
+        assert_outcome(&source, &source, expected);
+    }
+}
+
+/// A capacity that is larger than any array has is rejected however it is written, and also when a
+/// const parameter gives it to elements that take no bytes.
+/// REQ-TYPE-0083
+#[test]
+fn an_array_has_no_more_elements_than_its_layout_counts() {
+    const NONE: &str = "struct None { } struct Box[N: Usize] { erg a: Array[None, N], } \
+                        verb made[N: Usize]() -> Int { erg a = Array[None, N](); return 1; }";
+    for (capacity, expected) in [("4294967295", "accepted"), ("4294967296", "E1083")] {
+        for body in [
+            format!("verb f(abs a: Array[None, {capacity}]) -> Int {{ return 1; }}"),
+            format!(
+                "const MANY: Usize = {capacity}; verb f() -> Int {{ erg a = Array[None, MANY](); return 1; }}"
+            ),
+            format!("verb f(abs b: Option[Box[{capacity}]]) -> Int {{ return 1; }}"),
+            format!("verb f() -> Int {{ return made[{capacity}](); }}"),
+        ] {
+            let source = format!("{NONE} {body}");
+            assert_outcome(&source, &source, expected);
+        }
+    }
+}

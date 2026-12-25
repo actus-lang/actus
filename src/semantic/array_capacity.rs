@@ -40,15 +40,11 @@ impl Analyzer {
             }
             return Ok(());
         }
-        for argument in &mut type_name.arguments {
-            if argument.name.parse::<u32>().is_ok()
-                || self.is_const_generic_parameter(&argument.name)
-                || self.constants.contains_key(&argument.name)
-            {
-                continue;
-            }
-            self.normalize_array_capacities(argument)?;
-        }
-        Ok(())
+        let types = (0..type_name.arguments.len())
+            .filter(|place| !self.takes_a_number(type_name, *place))
+            .collect::<Vec<_>>();
+        types
+            .into_iter()
+            .try_for_each(|place| self.normalize_array_capacities(&mut type_name.arguments[place]))
     }
 }

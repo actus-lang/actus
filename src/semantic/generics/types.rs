@@ -5,7 +5,7 @@ use super::analyzer::{Analyzer, canonical_type_name};
 use super::arity_error;
 use super::substitution::TypeSubstitution;
 use crate::semantic::errors::{DeclaredPlace, SemanticError, SemanticErrorKind};
-use crate::semantic::program_facts::is_unsized_language_type;
+use crate::semantic::program_facts::{is_capacity, is_unsized_language_type};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::semantic) enum ResolvedType {
@@ -45,7 +45,8 @@ impl Analyzer {
     }
 
     /// REQ-OWN-0122, REQ-TYPE-0083: an array that a program writes, at any depth of the written
-    /// type, has an element or more, and each element is a place, so its type is not `Void`.
+    /// type, has a capacity that an array can have, and each element is a place, so its type is not
+    /// `Void`.
     pub(in crate::semantic) fn validate_written_elements(
         &self,
         written: &TypeName,
@@ -53,7 +54,7 @@ impl Analyzer {
         if written.is_language_type("Array")
             && let [element, capacity] = written.arguments.as_slice()
         {
-            if self.capacity_value(capacity) == Some(0) {
+            if self.capacity_value(capacity).is_some_and(|number| !is_capacity(number)) {
                 return Err(array_capacity_error(capacity));
             }
             self.reject_void_declaration(element, || DeclaredPlace::Elements)?;
@@ -117,10 +118,8 @@ impl Analyzer {
             .arguments
             .iter()
             .enumerate()
-            .map(|(index, argument)| {
-                if parameters.as_ref().and_then(|parameters| parameters.get(index)).is_some_and(
-                    |parameter| matches!(parameter.kind, GenericParamKind::Const { .. }),
-                ) {
+            .map(|(place, argument)| {
+                if self.takes_a_number(type_name, place) {
                     Ok(ResolvedType::Concrete(argument.name.clone()))
                 } else {
                     self.resolve_written_type(argument, sizes)
@@ -128,6 +127,19 @@ impl Analyzer {
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(ResolvedType::Applied { name: name.to_owned(), arguments })
+    }
+
+    /// Whether the argument at `place` of `type_name` is a number and no type: the one of a const
+    /// parameter of a declared type, or the capacity of an array or an arena.
+    pub(in crate::semantic) fn takes_a_number(&self, type_name: &TypeName, place: usize) -> bool {
+        if type_name.is_language_type("Array") {
+            return place == 1;
+        }
+        type_name.is_language_type("Arena")
+            || self
+                .named_type_parameters(&type_name.name)
+                .and_then(|parameters| parameters.into_iter().nth(place))
+                .is_some_and(|parameter| matches!(parameter.kind, GenericParamKind::Const { .. }))
     }
 
     fn resolve_arena_type(&self, type_name: &TypeName) -> Result<ResolvedType, SemanticError> {
@@ -165,9 +177,9 @@ impl Analyzer {
         })
     }
 
-    /// The number that the capacity of an array is: a literal or a constant of the type `Usize`.
-    /// `None` for a const parameter, and for what is no capacity.
-    fn capacity_value(&self, capacity: &TypeName) -> Option<u32> {
+    /// The number that is written as the capacity of an array: a literal or a constant of the type
+    /// `Usize`. `None` for a const parameter, and for what is no number.
+    fn capacity_value(&self, capacity: &TypeName) -> Option<u64> {
         if let Ok(value) = capacity.name.parse() {
             return Some(value);
         }
@@ -180,7 +192,7 @@ impl Analyzer {
             &self.constant_initializers,
             &mut Vec::new(),
         )?;
-        u32::try_from(value).ok()
+        u64::try_from(value).ok()
     }
 
     /// REQ-TYPE-0052: the element is checked as a type first, and it is asked whether its size

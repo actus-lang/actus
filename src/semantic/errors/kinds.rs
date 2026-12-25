@@ -354,7 +354,7 @@ pub enum SemanticErrorKind {
     InvalidArrayCapacity {
         capacity: String,
     },
-    EmptyArray(Box<super::EmptyArray>), // A const parameter that gives an array the capacity 0 (`E1083`).
+    HandedCapacity(Box<super::HandedCapacity>), // A const parameter that is no capacity (`E1083`).
     InvalidRegionElementType {
         element: String,
     },

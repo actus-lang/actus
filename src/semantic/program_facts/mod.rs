@@ -3,10 +3,10 @@
 //! analysed, those checks run once over the units together.
 
 mod drop_reentry;
-mod empty_arrays;
 mod endless_instances;
 mod fixed_sizes;
 mod foreign_views;
+mod handed_capacities;
 mod parameter_uses;
 mod program;
 mod recursive_paths;
@@ -15,6 +15,8 @@ mod type_sizes;
 mod unit_facts;
 
 pub(super) use fixed_sizes::is_unsized_language_type;
+pub(crate) use handed_capacities::LARGEST_CAPACITY;
+pub(super) use handed_capacities::is_capacity;
 pub(crate) use program::check_program;
 pub(crate) use type_sizes::LARGEST_VALUE;
 pub use unit_facts::UnitFacts;

@@ -63,8 +63,8 @@ pub(crate) use enums::payload_slots::{
 pub use errors::{
     ArenaHolderError, ArrayCopyError, BoxedFormError, BranchConstruct, BranchReleaseFault,
     Conditional, ConsoleFormRewrite, ConstantError, DeclaredPlace, DottedCallRewrite,
-    DuplicatePerformance, EmptyArray, EndlessInstances, EscapingFieldView, FreshViewOwner,
-    GuardAction, GuardFault, HeldBranchMismatch, IntrinsicDeclarationError, LocalArenaEscape,
+    DuplicatePerformance, EndlessInstances, EscapingFieldView, FreshViewOwner, GuardAction,
+    GuardFault, HandedCapacity, HeldBranchMismatch, IntrinsicDeclarationError, LocalArenaEscape,
     OversizedValue, PackLayoutError, RealtimeError, ReturnFault, RoleMethodError,
     ScalarViewTypeError, SemanticError, SemanticErrorKind, SilentGuard, UnhandledCarrier,
     UnhandledValue, UnusedBinding, ValueFieldMove, VoidPlaceFault, ZeroedElementsError, ZeroedPart,
@@ -96,7 +96,7 @@ pub(crate) use name_suggestion::closest_name;
 use normalization::misplaced_try;
 pub(crate) use normalization::normalize_program as normalize_generated_locals;
 pub use program_facts::UnitFacts;
-pub(crate) use program_facts::check_program;
+pub(crate) use program_facts::{LARGEST_CAPACITY, check_program};
 pub use stack_limit::validate_stack_limit_backend_target;
 pub use state::{AccessState, OwnershipState, ResourceState};
 pub use target_filter::{filter_program_for_target, filter_program_for_target_checked};

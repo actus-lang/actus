@@ -93,7 +93,7 @@ verb make_fabric() -> Fabric[8] {
 ```
 
 The supported domain is `Usize`: the argument is an integer literal that it
-holds, 0 included, or another const parameter. The
+holds, from 0 to 18446744073709551615, or another const parameter. The
 compiler preserves the const argument in generic identity, layout identity,
 specialized native symbols, and deterministic cache/build decisions.
 

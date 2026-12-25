@@ -1,16 +1,21 @@
 //! The messages of an array: its capacity, its index and its elements.
 
-use crate::semantic::SemanticErrorKind;
+use crate::semantic::{HandedCapacity, LARGEST_CAPACITY, SemanticErrorKind};
 
 pub(super) fn message(kind: &SemanticErrorKind) -> Option<String> {
     let message = match kind {
         SemanticErrorKind::InvalidArrayCapacity { capacity } => {
             format!("array capacity `{capacity}` must be a positive compile-time integer")
         }
-        SemanticErrorKind::EmptyArray(empty) => {
-            let crate::semantic::EmptyArray { giver, capacity } = empty.as_ref();
+        SemanticErrorKind::HandedCapacity(fault) => {
+            let HandedCapacity { giver, parameter, number } = fault.as_ref();
+            let limit = if number.parse() == Ok(0u64) {
+                "an element or more".to_owned()
+            } else {
+                format!("{LARGEST_CAPACITY} elements or fewer")
+            };
             format!(
-                "{giver} gives an array the capacity `{capacity}`, which is 0 here; an array holds an element or more"
+                "{giver} gives an array the capacity `{parameter}`, which is {number} here; an array holds {limit}"
             )
         }
         SemanticErrorKind::InvalidRegionElementType { element } => {
