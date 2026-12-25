@@ -13,7 +13,7 @@ calls (ADR-0084). It contains six related parts:
 | Buffered adapters | Reusing a caller-owned buffer around a reader or writer. |
 | `copy_stream` | Copying data between compatible reader and writer values. |
 
-```actus
+```actus compiles
 import { open std::io };
 
 verb main() -> Int {
@@ -36,7 +36,8 @@ fail.
 The public facade is `library/std/src/io/io.act`. It re-exports declarations
 from these implementation units:
 
-- `stdin.act`: `read_line`, `read_byte`, and the `read` reader operation;
+- `stdin.act`: `read_line` and `read_byte`;
+- `read.act` and `write.act`: `read` and `write` on standard input and output;
 - `reader.act` and `writer.act`: the static `Reader` and `Writer` contracts;
 - `cursor.act`: the in-memory `Cursor` type and its operations;
 - `buffered.act`: buffered adapters and buffer helpers;

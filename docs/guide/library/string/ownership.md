@@ -1,12 +1,19 @@
 # Ownership and cleanup
 
-## Borrowed inspection
+## Inspection
 
-These parameters are borrowed:
+These parameters are only observed:
 
-```actus fragment
-abs text: String
-abs text: Utf8Buffer
+```actus compiles
+import { open std::string };
+
+verb first_byte(abs text: String) -> Result[Int, StringError] {
+    return string_byte_at(text: abs text, index: 0);
+}
+
+verb first_owned_byte(abs text: Utf8Buffer) -> Result[Int, StringError] {
+    return utf8_byte_at(text: abs text, index: 0);
+}
 ```
 
 The callee cannot consume the source through these APIs. `string_length`,
@@ -17,15 +24,23 @@ to the caller after return.
 
 Constructors take the destination as `dat storage: Buffer`:
 
-```actus fragment
-utf8_from_buffer(storage: dat storage)
-utf8_from_string(text: abs source, storage: dat storage)
+```actus compiles
+import { open std::string };
+
+verb accept(dat storage: Buffer) -> Result[Utf8Buffer, StringError] {
+    return utf8_from_buffer(storage: dat storage);
+}
+
+verb copy_text(abs source: String, dat storage: Buffer)
+    -> Result[Utf8Buffer, StringError] {
+    return utf8_from_string(text: abs source, storage: dat storage);
+}
 ```
 
-The transfer makes the lifetime decision explicit. On success, the returned
+The `dat` at the call shows who owns the storage from there on. On success, the returned
 `Utf8Buffer` owns the storage. On failure, rejected storage is dropped before
 the typed error is returned. The caller must not use the consumed binding as
-if the call had borrowed it.
+if the call had only observed it.
 
 ## Exclusive provider loan
 

@@ -5,10 +5,16 @@
 `now()` captures an `Instant` from the active monotonic provider. The value is
 ordered within that provider domain, but its origin is unspecified:
 
-```actus
-erg started: Instant = now();
-# perform bounded work here
-erg elapsed = elapsed_since(earlier: abs started)?;
+```actus compiles
+import { open std::time };
+
+meta effect("clock")
+verb measure() -> Result[Duration, TimeError] {
+    erg started: Instant = now();
+    # perform bounded work here
+    erg elapsed = elapsed_since(earlier: abs started)?;
+    return Ok(elapsed);
+}
 ```
 
 `instant_ticks` exposes the provider tick only for same-domain diagnostics or
@@ -27,9 +33,15 @@ than wrapping. Both instants must come from the same monotonic domain.
 `Overflow` if the tick boundary cannot fit in `u64`. `deadline_from_now` uses
 one current instant and the same checked addition.
 
-```actus
-erg timeout: Duration = duration_seconds(seconds: 1u64)?;
-erg deadline = deadline_from_now(duration: abs timeout)?;
+```actus compiles
+import { open std::time };
+
+meta effect("clock")
+verb one_second_from_now() -> Result[Deadline, TimeError] {
+    erg timeout: Duration = duration_seconds(seconds: 1u64)?;
+    erg deadline = deadline_from_now(duration: abs timeout)?;
+    return Ok(deadline);
+}
 ```
 
 A `Deadline` is a scalar expiration boundary. It does not register a callback,

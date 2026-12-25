@@ -45,6 +45,6 @@ state where required by the implementation.
 
 ## Ownership
 
-The parser is mutated through `ins`. Input chunks are borrowed through `abs`.
-Payload output is an existing caller buffer loaned through `ins`; the parser
+The parser is mutated through `ins`. Input chunks are observed through `abs`.
+Payload output is an existing caller buffer lent through `ins`; the parser
 never returns hidden storage or retains the input chunk after the feed call.

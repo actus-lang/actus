@@ -2,7 +2,7 @@
 
 ## Hosted provider
 
-The current implementation calls a hosted provider for borrowed `String`
+The current implementation calls a hosted provider for `String`
 length and byte access, UTF-8 validation, buffer length, buffer byte access,
 and copying a string into caller storage. The raw provider symbols are private
 to `std::string`.

@@ -1,6 +1,6 @@
 # `std::region` public API
 
-```actus
+```actus compiles
 import std::region;
 ```
 

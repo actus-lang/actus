@@ -17,7 +17,7 @@ failure itself must be preserved. Their `MetadataError` result distinguishes
 compatibility `metadata` and `symlink_metadata` verbs continue to expose the
 existing `IoError` surface.
 
-`remove_file`, `rename`, `copy_file`, `create_dir`, and `remove_dir` borrow
+`remove_file`, `rename`, `copy_file`, `create_dir`, and `remove_dir` observe
 validated `Path` values and perform one hosted side effect. They return a
 status or copied byte count through `Result`.
 
@@ -57,7 +57,7 @@ before creating a separate bounded consumer contract.
 Use `directory_entry_is_file`, `directory_entry_is_dir`, and
 `directory_entry_is_symlink` for boolean classification, or
 `directory_entry_file_type` when the complete `DirectoryEntryKind` value is
-needed. These helpers borrow the entry immutably and do not inspect the host
+needed. These helpers observe the entry and do not inspect the host
 filesystem again.
 
 `read_dir_filtered` applies a transferred `DirectoryFilter` before returning
@@ -125,7 +125,7 @@ current filesystem facade represents validated text as length-delimited bytes.
 
 ## Direct write
 
-`write_file` creates or truncates the destination and writes the borrowed
+`write_file` creates or truncates the destination and writes the
 contents. It reports the provider's byte count and typed failure. It does not
 stage the destination, so callers needing crash-safe publication should use
 `write_file_atomic`.
@@ -154,7 +154,7 @@ The operation consumes `staging` because every failure path must have one clear
 owner for cleanup. It does not allocate a hidden path or buffer.
 
 `sync_parent_directory` exposes the directory-sync operation independently for
-callers that publish through another validated rename path. It borrows the
+callers that publish through another validated rename path. It observes the
 path, performs no publication, and has no hidden allocation.
 
 ## Coordinated compare-before-publish

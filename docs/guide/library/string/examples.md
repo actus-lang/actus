@@ -2,7 +2,7 @@
 
 ## Validate a buffer
 
-```actus
+```actus compiles
 import { open std::string };
 
 open verb validate(dat storage: Buffer)
@@ -14,9 +14,9 @@ open verb validate(dat storage: Buffer)
 The returned value owns the validated buffer. The caller must handle the
 `Err` branch; invalid storage is not returned as an apparently usable value.
 
-## Copy a borrowed string
+## Copy a string
 
-```actus
+```actus compiles
 import { open std::string };
 
 open verb retain(abs source: String, dat destination: Buffer)
@@ -31,7 +31,7 @@ the resulting bytes pass UTF-8 validation.
 
 ## Inspect a byte safely
 
-```actus
+```actus compiles
 import { open std::string };
 
 open verb inspect(abs value: Utf8Buffer, erg index: Int)
@@ -56,10 +56,12 @@ visible to `utf8_length` and `utf8_byte_at`.
 
 ## Forward a result
 
-```actus
+```actus compiles
+import { open std::string };
+
 open verb length_of(abs source: String) -> Result[Int, StringError] {
     erg result = string_length(text: abs source);
-    return case result {
+    return case dat result {
         Result.Ok(length) => Ok(length),
         Result.Err(error) => Err(error),
     };

@@ -4,17 +4,17 @@ This is the usage reference for the public `std::path` facade. It describes
 what application code may call and the contract of each operation. Private
 runtime bridges and implementation helpers are intentionally excluded.
 
-```actus
+```actus compiles
 import std::path;
 ```
 
 This binds the `path` namespace. Callers use qualified names such as
-`path::from_bytes`; use `import { open std::path };` only when an unqualified
+`path::path_from_posix`; use `import { open std::path };` only when an unqualified
 consumer scope is intentional.
 
 ## Types
 
-```actus
+```actus compiles
 open struct Path {
     erg storage: Buffer,
     erg platform: PathPlatform,
@@ -81,7 +81,7 @@ open verb components(abs self: Path) -> PathComponents;
 open verb next_component(ins iter: PathComponents) -> Option[PathComponent];
 ```
 
-Components borrow the source path. They do not own or copy bytes. `None` is
+Components observe the source path. They do not own or copy bytes. `None` is
 returned when a requested component does not exist. The iterator returns
 components in path order and returns `None` at the end.
 
@@ -136,8 +136,8 @@ open verb set_extension(ins self: Path, abs extension: Path) -> Result[Int, Path
 ```
 
 `normalize` and `join` consume the receiver and return it or a typed error.
-`push`, `reserve_path`, and `set_*` borrow the receiver exclusively and return
-the owner to the caller. `reserve_path` preserves existing path bytes.
+`push`, `reserve_path`, and `set_*` are lent the receiver with `ins`; the caller
+stays its owner. `reserve_path` preserves existing path bytes.
 
 All builders preserve the platform representation. Combining POSIX and Windows
 paths returns `UnsupportedPlatform`. Insufficient existing capacity returns
@@ -146,12 +146,16 @@ allocation.
 
 ## Result handling
 
-```actus
-erg result = path_from_ascii(storage: dat raw);
-return case dat result {
-    Result.Ok(path) => use_path(path: dat path),
-    Result.Err(error) => report_path_error(error: dat error),
-};
+```actus compiles
+import { open std::path };
+
+verb path_size(dat raw: Buffer) -> Int {
+    erg result = path_from_ascii(storage: dat raw);
+    return case dat result {
+        Result.Ok(path) => path.length,
+        Result.Err(_) => -1,
+    };
+}
 ```
 
 Use `?` when the surrounding verb returns the same `PathError` domain. Never

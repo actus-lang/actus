@@ -11,16 +11,21 @@
 
 The role must be visible at the declaration and at every call site:
 
-```actus
-erg input = Buffer[0];
-erg output = Buffer[0];
+```actus compiles
+import { open std::io };
 
-read_line(buffer: ins input)?;
-print(buffer: abs input);
+meta effect("filesystem", "blocking")
+verb echo_and_copy() -> Result[Int, IoError] {
+    erg input = Buffer[0];
+    erg output = Buffer[0];
 
-erg source = Cursor { buffer: input, position: 0, };
-erg target = Cursor { buffer: output, position: 0, };
-copy_stream(reader: ins source, writer: ins target)?;
+    read_line(buffer: ins input)?;
+    print(buffer: abs input);
+
+    erg source = Cursor { buffer: input, position: 0, };
+    erg target = Cursor { buffer: output, position: 0, };
+    return copy_stream(reader: ins source, writer: ins target);
+}
 ```
 
 The cursor construction consumes the two buffers. The original buffer owners
@@ -32,18 +37,22 @@ them.
 Every fallible public operation returns `Result[Int, IoError]` or another
 typed result. Handle it explicitly:
 
-```actus
-erg result = read_line(buffer: ins input);
-return case dat result {
-    Result.Ok(count) => count,
-    Result.Err(error) => case dat error {
-        IoError.EndOfStream => 0,
-        IoError.Failed => 1,
-        IoError.InvalidInput => 2,
-        IoError.InvalidData => 3,
-    IoError.Unsupported => 4,
-    },
-};
+```actus compiles
+import { open std::io };
+
+meta effect("filesystem", "blocking")
+verb line_length(ins input: Buffer) -> Int {
+    erg result = read_line(buffer: ins input);
+    return case dat result {
+        Result.Ok(count) => count,
+        Result.Err(error) => case dat error {
+            IoError.EndOfStream => 0,
+            IoError.InvalidInput => -1,
+            IoError.InvalidData => -2,
+            _ => -3,
+        },
+    };
+}
 ```
 
 Use `?` when the surrounding verb returns a compatible `Result`. The raw

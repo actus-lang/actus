@@ -5,7 +5,7 @@
 Path construction validates the source representation and transfers caller
 storage when the constructor takes `dat`:
 
-```actus
+```actus compiles
 import { open std::path };
 
 open verb make_path(dat storage: Buffer) -> Result[Path, PathError] {
@@ -20,7 +20,7 @@ as a substitute for platform-native Windows data.
 ## Inspect components
 
 `parent`, `file_name`, `file_stem`, and `extension` return bounded component
-views. A component view borrows the source path. Keep the path owner alive and
+views. A component view observes the source path. Keep the path owner alive and
 do not store a view after the path is consumed or replaced.
 
 `components` creates iterator state and `next_component` advances it. The

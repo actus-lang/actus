@@ -9,7 +9,7 @@ Actus wrappers.
 
 ## `IoError`
 
-`IoError` has five variants:
+`IoError` has nine variants:
 
 | Variant | Meaning |
 | --- | --- |
@@ -18,6 +18,12 @@ Actus wrappers.
 | `InvalidInput` | A buffer, stream, or argument is invalid. |
 | `InvalidData` | The data or requested range is not accepted. |
 | `Unsupported` | The selected target cannot provide the requested operation. |
+| `PermissionDenied` | The caller lacks permission. |
+| `Busy` | Another owner holds the lock of the resource. |
+| `CrossDevice` | The source and the destination are on different filesystems. |
+| `AlreadyExists` | The destination exists and overwriting was not selected. |
+
+A `case` on an `IoError` names all nine or ends with the arm `_`.
 
 ## Console input
 
@@ -39,11 +45,11 @@ the kind of the value, and the role of the value is written at the call.
 
 | Call | Contract |
 | --- | --- |
-| `print(string: abs value)` | Writes the bytes of a borrowed `String`, with no newline. |
+| `print(string: abs value)` | Writes the bytes of a `String`, with no newline. |
 | `print(int: erg value)` | Writes one integer of any type up to 64 bits (`i8` to `i64`, `u8` to `u64`, `Usize`, `Int`) as its exact decimal value, with no newline. No `as Int` cast is needed. |
 | `print(byte: erg value)` | Writes one `u8` value as a decimal number (the byte is not a character), with no newline. |
 | `print(bool: erg value)` | Writes `true` or `false`, with no newline. |
-| `print(buffer: abs bytes)` | Writes the live bytes of a borrowed buffer as they are, with no newline. |
+| `print(buffer: abs bytes)` | Writes the live bytes of a buffer as they are, with no newline. |
 | `print(format: abs template, int: erg value)` and `print(format: abs template, bool: erg value)` | Replaces the one `{}` of the template with the integer (same types as `print(int:)`) or with `true` or `false`, and writes the result with no newline. |
 | `println(...)` | The same six forms, followed by a newline. `println(buffer:)` has delivered the line to the stream when the call returns. |
 | `eprint(...)` and `eprintln(...)` | The same six forms of `print` and `println` on standard error. |
@@ -80,13 +86,15 @@ buffer written with `print(x)` becomes `print(buffer: abs x)`.
 
 | Verb | Contract |
 | --- | --- |
-| `write(abs buffer: Buffer) -> Result[Int, IoError]` | Writes borrowed bytes to standard output and returns the exact byte count. |
+| `write(abs buffer: Buffer) -> Result[Int, IoError]` | Writes the bytes to standard output and returns the exact byte count. |
 
 ## Static stream contracts
 
 `Reader` and `Writer` are Actus roles used for static generic dispatch.
 
-```actus
+```actus compiles
+import { std::io { IoError } };
+
 open role Reader {
     verb read(ins self: Self, ins buffer: Buffer) -> Result[Int, IoError];
 }
@@ -124,7 +132,9 @@ position is valid. Reading at the end returns `EndOfStream`.
 
 ## Buffered adapters
 
-```actus
+```actus compiles
+import { std::io { Reader, Writer } };
+
 open struct BufferedReader[Source: Reader] {
     erg source: Source,
     erg buffer: Buffer,

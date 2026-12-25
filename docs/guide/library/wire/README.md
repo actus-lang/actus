@@ -5,7 +5,7 @@ encodes and validates fixed-width metadata, payloads, CRC16 integrity trailers,
 incremental input, replay-window state, fragmentation, and optional endpoint
 text parsing.
 
-```actus
+```actus compiles
 import std::wire;
 ```
 

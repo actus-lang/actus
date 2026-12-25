@@ -2,9 +2,10 @@
 
 ## Read bytes into an owned result
 
-```actus
-import { open std::fs };
+```actus compiles
+import { open std::fs, open std::io, open std::path };
 
+meta effect("filesystem", "blocking")
 open verb load(abs path: Path) -> Result[Buffer, IoError] {
     return read_to_bytes(path: abs path);
 }
@@ -15,7 +16,10 @@ the temporary buffer.
 
 ## Read validated UTF-8 bytes
 
-```actus
+```actus compiles
+import { open std::fs, open std::io, open std::path };
+
+meta effect("filesystem", "blocking")
 open verb load_text(abs path: Path) -> Result[Buffer, IoError] {
     return read_to_string(path: abs path);
 }
@@ -26,18 +30,24 @@ filesystem operation has established that its contents are valid UTF-8.
 
 ## Write a complete payload
 
-```actus
+```actus compiles
+import { open std::fs, open std::io, open std::path };
+
+meta effect("filesystem", "blocking")
 open verb save(abs path: Path, abs contents: Buffer)
     -> Result[Int, IoError] {
     return write_file(path: abs path, contents: abs contents);
 }
 ```
 
-The source remains borrowed. The result is the provider's byte count.
+The source is only observed. The result is the provider's byte count.
 
 ## Publish through staging
 
-```actus
+```actus compiles
+import { open std::fs, open std::io, open std::path };
+
+meta effect("filesystem", "blocking")
 open verb publish(
     abs final_path: Path,
     dat staging_path: Path,
@@ -57,7 +67,10 @@ attempts to remove staging and returns the original typed error.
 
 ## Configure exclusive creation
 
-```actus
+```actus compiles
+import { open std::fs, open std::io, open std::path };
+
+meta effect("filesystem", "blocking")
 open verb create_once(abs path: Path) -> Result[File, IoError] {
     erg initial = options_new();
     erg writable = options_write(dat initial);
@@ -68,25 +81,27 @@ open verb create_once(abs path: Path) -> Result[File, IoError] {
 
 An existing target is rejected by the provider and becomes `IoError.Failed`.
 
-## Copy and rename
+## Rename
 
-```actus
+```actus compiles
+import { open std::fs, open std::io, open std::path };
+
+meta effect("filesystem", "blocking")
 open verb relocate(abs source: Path, abs destination: Path)
     -> Result[Int, IoError] {
-    erg copied = copy_file(from: abs source, to: abs destination);
-    return case dat copied {
-        Result.Err(error) => Err(error),
-        Result.Ok(_) => rename(from: abs destination, to: abs source),
-    };
+    return rename(from: abs source, to: abs destination);
 }
 ```
 
-Both paths are borrowed for their respective calls. The application must
-choose and document whether the source should remain after the operation.
+Both paths are only observed. Afterwards the file has the name `destination`
+and `source` names nothing. To keep the source, call `copy_file` instead.
 
 ## Directory lifecycle
 
-```actus
+```actus compiles
+import { open std::fs, open std::io, open std::path };
+
+meta effect("filesystem", "blocking")
 open verb make_directory(abs path: Path) -> Result[Int, IoError] {
     return create_dir(path: abs path);
 }
@@ -97,7 +112,10 @@ which normally requires an empty directory.
 
 ## Read a caller-owned chunk
 
-```actus
+```actus compiles
+import { open std::fs, open std::io };
+
+meta effect("filesystem", "blocking")
 open verb read_chunk(ins file: File, ins buffer: Buffer)
     -> Result[Int, IoError] {
     return file_read(self: ins file, buffer: ins buffer);

@@ -1,10 +1,12 @@
 # `std::path` components and predicates
 
-## Borrowed components
+## Components are views
 
 `PathComponent` is a view into a source path:
 
-```actus
+```actus compiles
+import { std::path { Path } };
+
 open struct PathComponent {
     abs source: Path,
     erg offset: Int,
@@ -26,7 +28,7 @@ For example, `archive.tar.gz` has file name `archive.tar.gz`, stem
 
 ## Iteration
 
-`components(abs self: Path)` creates borrowed iterator state. Each
+`components(abs self: Path)` creates an iterator that observes the path. Each
 `next_component(ins iter: PathComponents)` advances the iterator and returns
 an `Option[PathComponent]`. The iterator stores the source origin and
 offset; it does not allocate or copy component bytes.

@@ -1,11 +1,11 @@
 # Using `std::string`
 
-## 1. Inspect a borrowed string
+## 1. Inspect a string
 
 `string_length` returns the UTF-8 byte length without consuming the source.
 `string_byte_at` returns one byte at a checked index.
 
-```actus
+```actus compiles
 import { open std::string };
 
 open verb first_byte(abs text: String) -> Result[Int, StringError] {
@@ -22,7 +22,7 @@ invalid source encoding is not converted into a sentinel byte.
 The destination is supplied explicitly. Its capacity is part of the caller's
 design and must account for the UTF-8 bytes that will be copied.
 
-```actus
+```actus compiles
 import { open std::string };
 
 open verb copy_text(abs source: String, dat storage: Buffer)
@@ -31,7 +31,7 @@ open verb copy_text(abs source: String, dat storage: Buffer)
 }
 ```
 
-The source remains borrowed. The destination buffer is consumed by the call;
+The source is only observed. The destination buffer is consumed by the call;
 on success it is owned by the returned `Utf8Buffer`, and on failure the
 library performs deterministic cleanup before returning the error.
 
@@ -40,7 +40,7 @@ library performs deterministic cleanup before returning the error.
 Use `utf8_from_buffer` when the bytes are already in a `Buffer` and should be
 treated as UTF-8 data.
 
-```actus
+```actus compiles
 import { open std::string };
 
 open verb validate_text(dat storage: Buffer)
@@ -57,7 +57,9 @@ stored explicitly, so an embedded zero byte is allowed in this representation.
 `utf8_length` returns the stored byte length. `utf8_byte_at` reads a byte from
 the owned value through an `abs` view:
 
-```actus
+```actus compiles
+import { open std::string };
+
 open verb byte_at(abs value: Utf8Buffer, erg index: Int)
     -> Result[Int, StringError] {
     return utf8_byte_at(text: abs value, index: erg index);
@@ -72,12 +74,16 @@ return `InvalidStorage` if an invalid aggregate reaches the public boundary.
 The exact `case` shape depends on the surrounding operation, but callers must
 preserve both branches:
 
-```actus
-erg length_result = string_length(text: abs text);
-return case length_result {
-    Result.Ok(length) => Ok(length),
-    Result.Err(error) => Err(error),
-};
+```actus compiles
+import { open std::string };
+
+verb length_or_error(abs text: String) -> Result[Int, StringError] {
+    erg length_result = string_length(text: abs text);
+    return case dat length_result {
+        Result.Ok(length) => Ok(length),
+        Result.Err(error) => Err(error),
+    };
+}
 ```
 
 Do not treat `0` as an error and do not interpret an error enum as a byte

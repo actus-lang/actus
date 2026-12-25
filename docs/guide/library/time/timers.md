@@ -15,9 +15,15 @@ heap object, or own a scheduler entry.
 
 ## One-shot lifecycle
 
-```actus
-erg timer: Timer = timer_one_shot();
-timer_arm(timer: ins timer, delay: abs duration)?;
+```actus compiles
+import { open std::time };
+
+meta effect("clock")
+verb start(abs duration: Duration) -> Result[Timer, TimeError] {
+    erg timer: Timer = timer_one_shot();
+    timer_arm(timer: ins timer, delay: abs duration)?;
+    return Ok(timer);
+}
 ```
 
 Before the deadline, `timer_poll` returns `Pending`. At or after the deadline,
@@ -32,13 +38,18 @@ provider tests and embedded integrations. `timer_arm` captures `now()` first.
 
 Configure a fresh timer with a positive period:
 
-```actus
-erg timer: Timer = timer_one_shot();
-timer_periodic(
-    timer: ins timer,
-    period: abs period,
-    policy: abs MissedTickPolicy.CatchUp
-)?;
+```actus compiles
+import { open std::time };
+
+verb repeating(abs period: Duration) -> Result[Timer, TimeError] {
+    erg timer: Timer = timer_one_shot();
+    timer_periodic(
+        timer: ins timer,
+        period: abs period,
+        policy: abs MissedTickPolicy.CatchUp
+    )?;
+    return Ok(timer);
+}
 ```
 
 A zero period returns `InvalidTimerPeriod`. Configuration of a timer outside

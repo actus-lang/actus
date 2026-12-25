@@ -1,6 +1,6 @@
 # `std::boxed` API
 
-```actus fragment
+```actus compiles
 import { open std::boxed, };
 ```
 

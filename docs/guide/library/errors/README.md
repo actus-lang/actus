@@ -7,14 +7,17 @@ or report.
 
 ## Result shape
 
-```actus
+```actus compiles
+import { open std::fs, open std::io, open std::path };
+
+meta effect("filesystem", "blocking")
 open verb load(abs path: Path) -> Result[Buffer, IoError] {
     erg bytes = read_to_bytes(path: abs path)?;
     return Result[Buffer, IoError].Ok(bytes);
 }
 ```
 
-`Ok` owns or borrows exactly the value promised by the operation. `Err` owns an
+`Ok` owns or observes exactly the value promised by the operation. `Err` owns an
 error enum whose domain belongs to the module. Do not replace an error with a
 zero, empty buffer, false flag, or generic success.
 
@@ -22,11 +25,18 @@ zero, empty buffer, false flag, or generic success.
 
 Use `case dat value` when inspecting or translating a result:
 
-```actus
-return case dat decoded {
-    Result.Ok(frame) => inspect(frame: abs frame),
-    Result.Err(error) => report(error: dat error),
-};
+```actus compiles
+import { open std::io };
+
+verb handle(dat decoded: Result[Buffer, IoError]) -> Int {
+    return case dat decoded {
+        Result.Ok(frame) => buffer_length(buffer: abs frame),
+        Result.Err(error) => case dat error {
+            IoError.EndOfStream => 0,
+            _ => 1,
+        },
+    };
+}
 ```
 
 The `dat` subject makes ownership consumption explicit. Every branch must
@@ -43,7 +53,7 @@ success type.
 | --- | --- |
 | `IoError` | console, buffers, files, streams, end-of-stream, invalid data |
 | `PathError` | path representation, roots, components, capacity, encoding |
-| `StringError` | borrowed text, UTF-8 validation, byte bounds, storage |
+| `StringError` | text, UTF-8 validation, byte bounds, storage |
 | `TimeError` | monotonic arithmetic, precision, provider and timer state |
 | `RegionError` | region descriptor, generation, window and lifecycle checks |
 | `BoxedError` | a box whose block could not be allocated |

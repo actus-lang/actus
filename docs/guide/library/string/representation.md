@@ -1,6 +1,6 @@
 # String representations
 
-## Borrowed `String`
+## `String`
 
 `String` is the runtime text representation accepted by existing text APIs.
 The public string functions receive it as `abs text: String`. This means the
@@ -11,14 +11,14 @@ The library does not expose the hosted pointer ABI. Provider details remain
 behind the facade so callers depend on the checked Actus contract rather than
 on a platform pointer or terminator convention.
 
-## Owned `Utf8Buffer`
+## `Utf8Buffer`
 
 `Utf8Buffer` is a separate public type:
 
-```actus
+```actus compiles
 struct Utf8Buffer {
-    storage: Buffer,
-    length: Int,
+    erg storage: Buffer,
+    erg length: Int,
 }
 ```
 
@@ -28,8 +28,8 @@ from a later scan at every read.
 
 ## Why the representations are separate
 
-The borrowed runtime value and the owned buffer have different lifetime and
-storage rules. Keeping them separate makes the following facts visible:
+The runtime value is only observed, and the buffer has an owner; they follow
+different storage rules. Keeping them separate makes the following facts visible:
 
 1. inspecting a runtime string does not transfer ownership;
 2. retaining text requires explicit destination storage;

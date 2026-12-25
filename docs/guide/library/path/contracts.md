@@ -16,7 +16,7 @@ storage uses native-endian UTF-16 code units. A malformed UTF-16 sequence is
 - Read-only queries take `abs Path` and cannot mutate or retain the path.
 - In-place builders take `ins Path` and restore the owner after the call.
 - Consuming builders take `dat Path` and return the replacement owner in `Ok`.
-- Components and iterators borrow the source path and cannot outlive it.
+- Components and iterators observe the source path and cannot outlive it.
 
 These roles are part of the API contract. A caller cannot replace an `ins` or
 `dat` operation with an implicit copy.
@@ -59,7 +59,7 @@ terminators, and inconsistent storage remain constructor errors.
 
 ## Concurrency and views
 
-`PathComponent` and `PathComponents` are borrowed views. Do not retain them
+`PathComponent` and `PathComponents` are views. Do not retain them
 while mutating or moving their source path. If a component must survive the
 source path, copy its units into separately owned storage through an explicit
 application operation.

@@ -37,10 +37,12 @@ must compare the returned count with the requested length.
 
 ## `BufferedReader`
 
-```actus
+```actus compiles
+import { std::io { Reader } };
+
 struct BufferedReader[Source: Reader] {
-    source: Source,
-    buffer: Buffer,
+    erg source: Source,
+    erg buffer: Buffer,
 }
 ```
 
@@ -51,10 +53,12 @@ the call.
 
 ## `BufferedWriter`
 
-```actus
+```actus compiles
+import { std::io { Writer } };
+
 struct BufferedWriter[Target: Writer] {
-    target: Target,
-    buffer: Buffer,
+    erg target: Target,
+    erg buffer: Buffer,
 }
 ```
 

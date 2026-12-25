@@ -3,12 +3,14 @@
 `std::path` owns representation and lexical validation. `std::fs` performs
 external operations. Keep the boundary explicit:
 
-```actus
+```actus compiles
 import {
     open std::fs,
+    open std::io,
     open std::path,
 };
 
+meta effect("filesystem", "blocking")
 open verb save(dat raw_path: Buffer, abs payload: Buffer)
     -> Result[Int, IoError] {
     erg path_result = path_from_ascii(storage: dat raw_path);

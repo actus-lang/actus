@@ -23,7 +23,7 @@ The protocol accepts at most 64 fragments, each fragment payload is bounded by
 
 `wire_fragment_encode` validates version, count, index, total length, offset,
 payload size, and output capacity before writing metadata and payload. The
-input is borrowed and the output is an existing `ins Buffer`.
+input is observed and the output is an existing `ins Buffer`.
 
 `wire_fragment_decode` requires the 17-byte prefix and validates the decoded
 metadata against the remaining payload length. It returns a typed error before
