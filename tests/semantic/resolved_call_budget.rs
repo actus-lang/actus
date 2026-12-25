@@ -219,6 +219,51 @@ fn the_count_of_a_loop_is_computed() {
     }
 }
 
+/// The array that a loop reads tells the turns, and no array that has its name in another scope.
+///
+/// GitHub issue #325
+/// REQ-EFF-0009
+#[test]
+fn the_turns_of_a_loop_are_counted_by_the_array_that_it_reads() {
+    for (body, count) in [
+        // A later array of the name has 3 elements, and one of another block has 5.
+        ("if n > 0 { erg xs = Array[Int, 9](); LOOP } erg xs = Array[Int, 3](); return 0;", 9),
+        (
+            "case n { 1 => { erg xs = Array[Int, 40](); LOOP }, _ => { }, }; \
+             erg xs = Array[Int, 1](); return 0;",
+            40,
+        ),
+        (
+            "if n > 0 { erg xs = Array[Int, 3](); LOOP } else { erg xs = Array[Int, 5](); LOOP } \
+             return 0;",
+            5,
+        ),
+        // The scope that declares the array is closed when the contract is proven.
+        ("for erg k in 0..2 { erg xs = Array[Int, 3](); LOOP } return 0;", 8),
+        ("{ { erg xs = Array[Int, 7](); LOOP } } return 0;", 7),
+        ("case held { Held.Full(xs) => { LOOP }, Held.Empty => { }, }; return 0;", 2),
+        // The array is no name.
+        ("for erg x in rows[1] { n += x; } return n;", 6),
+        ("for erg x in grid.cells { n += x; } return n;", 4),
+        ("for erg x in Array[Int, 3]() { n += x; } return n;", 3),
+        ("for erg x in limited { n += x; } return n;", 8),
+    ] {
+        let source = |limit: u32| {
+            let body = body.replace("LOOP", "for erg x in xs { println(int: x); }");
+            format!(
+                "const LIMIT: Usize = 8; struct Grid {{ cells: Array[Int, 4], }} \
+                 enum Held {{ Full(Array[Int, 2]), Empty, }} \
+                 meta bounded(max_iterations: {limit}u32) \
+                 verb count(erg n: Int, erg held: Held, abs rows: Array[Array[Int, 6], 2], \
+                 abs grid: Grid, abs limited: Array[Int, LIMIT]) -> Int {{ {body} }} \
+                 verb main() -> Int {{ return 0; }}"
+            )
+        };
+        assert_eq!(diagnostic(&source(count)), accepted(), "{body}");
+        assert_eq!(diagnostic(&source(count - 1)).0, "E1130", "{body}");
+    }
+}
+
 /// REQ-EFF-0010
 #[test]
 fn a_value_that_the_language_makes_is_not_a_call() {

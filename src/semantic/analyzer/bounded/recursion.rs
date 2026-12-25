@@ -2,6 +2,7 @@ use crate::ast::{
     Block, BoundedContract, Expr, IfBranch, Stmt, VerbDecl, evaluate_constant_expression,
 };
 use crate::lexer::SourceSpan;
+use crate::semantic::NodeYield;
 use crate::semantic::packs::evaluate_constant_name;
 
 use super::super::errors::{SemanticError, SemanticErrorKind};
@@ -179,9 +180,12 @@ impl Analyzer {
         u64::try_from(end.checked_sub(start)?.max(0)).ok()
     }
 
-    /// The number of elements of the array `collection`.
+    /// The number of elements of the array `collection`, by its record: the scopes of the verb are
+    /// closed when its contract is proven, so a name in it means nothing any more.
+    /// REQ-EFF-0009
     fn array_count(&self, collection: &Expr) -> Option<u64> {
-        let mut array = self.resolved_type_name(collection)?;
+        let Some(NodeYield::Value(held)) = self.recorded(collection.id()) else { return None };
+        let mut array = held.type_name(collection.span());
         self.normalize_array_capacities(&mut array).ok()?;
         match (array.name.as_str(), array.arguments.as_slice()) {
             ("Array", [_, capacity]) => capacity.name.parse().ok(),
