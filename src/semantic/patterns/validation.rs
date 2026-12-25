@@ -166,12 +166,13 @@ impl Analyzer {
         }
     }
 
-    /// Accepts a guard call only when the callee takes every participant with `abs`, so the call
-    /// reads and cannot move or change one. A number or a `Bool` that is handed over by value is
-    /// no participant.
+    /// Accepts a guard call when the callee takes every participant that is held outside the guard
+    /// with `abs`, so the call reads and cannot move or change one. A number or a `Bool` that is
+    /// handed over by value is no participant, and an owner that the guard makes itself is lost by
+    /// nobody outside it.
     /// A call `name(self: ROLE x, ...)` that resolves to a role method is
     /// checked against that method's parameters, as the plain verb is.
-    /// REQ-OWN-0011 (a guard call cannot transfer ownership), REQ-VIEW-0008.
+    /// REQ-OWN-0011, REQ-VIEW-0008.
     fn validate_guard_call(
         &self,
         callee: &str,
@@ -183,36 +184,63 @@ impl Analyzer {
         let Some(signature) = method.as_ref().or(verb) else {
             return Ok(());
         };
-        if !self.guard_call_observes(signature, arguments) {
+        if !signature.params.iter().all(|taken| self.guard_may_give(signature, taken, arguments)) {
             return Err(self.invalid_guard_access(callee, span));
         }
-        for argument in arguments {
-            self.validate_guard_access(&argument.expression)?;
+        for (place, argument) in arguments.iter().enumerate() {
+            let taken = signature.parameter_of(place, argument);
+            let handed = taken.is_some_and(|(_, role, _)| matches!(role, Role::Erg | Role::Dat));
+            match self.fresh_owner_in(&argument.expression).filter(|_| handed) {
+                // What a value that the guard builds takes is judged by the watch, as everywhere
+                // below the forms that are written as the guard.
+                Some(Expr::StructLit { .. } | Expr::Constructor { .. }) => {}
+                Some(made) => self.validate_guard_access(made)?,
+                None => self.validate_guard_access(&argument.expression)?,
+            }
         }
         Ok(())
     }
 
-    /// Whether the verb takes each of `arguments` with `abs`, or by value when it is a number or a
-    /// `Bool`. A type parameter is the type of its argument.
-    fn guard_call_observes(&self, signature: &VerbSignature, arguments: &[Argument]) -> bool {
-        let by_value = |(name, _, declared): &(String, Role, TypeName)| {
-            let is_type_parameter =
-                signature.generic_parameters.iter().any(|known| known.name == declared.name);
-            if !is_type_parameter {
-                return self.type_is_scalar(declared);
-            }
-            let given = arguments.iter().enumerate().find(|(place, argument)| {
-                signature.parameter_of(*place, argument).is_some_and(|taken| taken.0 == *name)
-            });
-            given
-                .and_then(|(_, argument)| self.expression_type_name(&argument.expression))
-                .is_some_and(|given| self.type_name_is_scalar(&given))
-        };
-        signature.params.iter().all(|parameter| match parameter.1 {
-            Role::Abs => true,
-            Role::Ins => false,
-            Role::Erg | Role::Dat => by_value(parameter),
+    /// Whether a guard may give what the parameter `taken` of `signature` takes: a participant
+    /// that is observed, a number or a `Bool` by value, or an owner that one of `arguments` makes.
+    /// A type parameter is the type of its argument.
+    /// REQ-OWN-0011
+    fn guard_may_give(
+        &self,
+        signature: &VerbSignature,
+        taken: &(String, Role, TypeName),
+        arguments: &[Argument],
+    ) -> bool {
+        let (name, role, declared) = taken;
+        match role {
+            Role::Abs => return true,
+            Role::Ins => return false,
+            Role::Erg | Role::Dat => {}
+        }
+        let is_type_parameter =
+            signature.generic_parameters.iter().any(|known| known.name == declared.name);
+        if !is_type_parameter && self.type_is_scalar(declared) {
+            return true;
+        }
+        let given = arguments.iter().enumerate().find(|(place, argument)| {
+            signature.parameter_of(*place, argument).is_some_and(|taken| taken.0 == *name)
+        });
+        given.is_some_and(|(_, Argument { expression, .. })| {
+            let number = is_type_parameter
+                && self
+                    .expression_type_name(expression)
+                    .is_some_and(|given| self.type_name_is_scalar(&given));
+            number || self.fresh_owner_in(expression).is_some()
         })
+    }
+
+    /// The value that nothing holds when `expression` gives it or a part of it.
+    fn fresh_owner_in<'e>(&self, expression: &'e Expr) -> Option<&'e Expr> {
+        let mut made = expression.ungrouped();
+        while let Expr::FieldAccess { object, .. } = made {
+            made = object.ungrouped();
+        }
+        self.is_fresh_owned_value(made).then_some(made)
     }
 
     fn validate_binary_guard_access(&self, left: &Expr, right: &Expr) -> Result<(), SemanticError> {

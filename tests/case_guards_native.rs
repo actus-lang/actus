@@ -304,3 +304,34 @@ fn a_guarded_wildcard_over_an_owned_payload_releases_the_subject_once() {
         }\n";
     assert_clean_run("payload-wildcard", source, "7\n4\n8\n5\n");
 }
+
+/// Each owner that a guard makes and hands over is released once: by the verb that takes it, or by
+/// the owner that takes it, whether the guard holds or not and also when a later guard is tried.
+/// REQ-OWN-0011, REQ-CLEAN-0002
+#[test]
+fn an_owner_that_a_guard_makes_and_hands_over_is_released_once() {
+    let source = "enum K { V(Int), }\n\
+        struct Page { bytes: Buffer, id: Int, }\n\
+        perform Drop for Page { verb drop(ins self: Page) { println(int: self.id); } }\n\
+        struct Own { erg page: Page, n: Int, }\n\
+        verb page(erg id: Int) -> Page { return Page { bytes: Buffer[4], id: id, }; }\n\
+        verb wrap(dat page: Page, erg n: Int) -> Own { return Own { page: page, n: n, }; }\n\
+        verb by_erg(erg page: Page, erg limit: Int) -> Bool { return page.id > limit; }\n\
+        verb by_dat(dat page: Page, erg limit: Int) -> Bool { return page.id > limit; }\n\
+        verb nested(dat own: Own) -> Bool { return own.n > 1; }\n\
+        verb pick(erg n: Int) -> Int {\n\
+        erg k = K.V(n);\n\
+        return case k {\n\
+        K.V(x) if by_erg(page: page(id: 10 + x), limit: 12) => 100,\n\
+        K.V(x) if by_dat(page: Page { bytes: Buffer[2], id: 20 + x, }, limit: 21) => 200,\n\
+        K.V(x) if nested(own: wrap(page: page(id: 30 + x), n: x)) || by_dat(page: page(id: 40 + x), limit: 40) => 300,\n\
+        K.V(x) => 400,\n\
+        };\n\
+        }\n\
+        verb main() -> Int {\n\
+        for erg n in 0..4 { println(int: pick(n: n)); }\n\
+        return 0;\n\
+        }\n";
+    let printed = "10\n20\n30\n40\n400\n11\n21\n31\n41\n300\n12\n22\n200\n13\n100\n";
+    assert_clean_run("owners-made-in-guards", source, printed);
+}

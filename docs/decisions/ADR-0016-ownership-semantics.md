@@ -102,7 +102,10 @@ read-only access.
 
 [REQ-OWN-0011] A guard only observes. A guard in which a participant held
 outside it is handed over, released, assigned to or lent with `ins` is
-rejected (`E1062`), wherever in the guard that is written. A participant is held outside the guard when its
+rejected (`E1062`), wherever in the guard that is written. An owner that the
+guard makes itself may be handed over, wherever in the guard that is written:
+nobody outside the guard loses a participant, so it does not matter whether the
+arm is taken. A participant is held outside the guard when its
 binding was declared before the guard; the names that the pattern of the arm
 binds are among them. The rule holds for the whole expression of the guard, at
 any depth and in every position: an operand of an operator, the object of a
@@ -143,8 +146,11 @@ or not.
 
 The forms that REQ-VIEW-0008 rejects where they are written as the guard or
 as an operand of its operators stay rejected there whatever they do: a call of
-a verb that takes a participant with `erg`, `dat` or `ins`, a struct literal, a
-constructor with a payload, an index, an `if` and a `case`. A number and a
+a verb that takes a participant with `ins`, or with `erg` or `dat` one that the
+guard does not make, a struct literal, a constructor with a payload, an index, an
+`if` and a `case`. The guard makes what a call that hands over an owner gives, a
+struct literal, a constructor, and a part of one of these. What such a literal or
+constructor takes is judged as everywhere below the forms of REQ-VIEW-0008. A number and a
 `Bool` are values and no participants (ADR-0126): a call may hand them over by
 value, wherever in the guard it is written. A parameter whose type is a type
 parameter is judged by the type of its argument. A number that is lent with

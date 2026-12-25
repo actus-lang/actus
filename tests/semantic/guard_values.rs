@@ -16,7 +16,14 @@ verb plain[T](erg v: T) -> Int { return 1; } verb number[T: Numeric](erg v: T) -
 verb own_erg(erg o: Own) -> Int { return o.n; } verb own_dat(dat o: Own) -> Int { return o.n; } \
 verb own_ins(ins o: Own) -> Int { o.n += 1; return o.n; } \
 verb flat_erg(erg f: Flat) -> Int { return f.n; } \
-verb made() -> Own { return Own { s: Buffer[2], n: 4, }; } ";
+verb made() -> Own { return Own { s: Buffer[2], n: 4, }; } \
+enum Held { Full(Own), Empty, } struct Pair { erg o: Own, n: Int, } \
+role Take { verb taken(dat self: Self) -> Int; } \
+perform Take for Own { verb taken(dat self: Own) -> Int { return self.n; } } \
+verb full(dat o: Own) -> Held { return Held.Full(o); } verb same[T](dat v: T) -> T { return v; } \
+verb pair(erg o: Own) -> Pair { return Pair { o: o, n: 1, }; } \
+verb held(dat h: Held) -> Int { return case h { Held.Full(y) => y.n, Held.Empty => 0, }; } \
+verb mixed(dat o: Own, abs seen: Own) -> Int { return o.n + seen.n; } ";
 
 /// The program whose `case` has a guard that asks for the number `asked`.
 fn guarded(asked: &str) -> String {
@@ -77,7 +84,62 @@ fn a_guard_hands_over_and_lends_no_participant() {
 /// REQ-OWN-0011
 #[test]
 fn a_guard_that_is_a_call_reads_the_roles_of_a_verb_with_written_type_arguments() {
-    for asked in ["plain(v: made())", "plain[Own](v: made())", "own_erg(o: made())"] {
-        assert_outcome(asked, &guarded(asked), "E1062");
+    for (given, expected) in [("made()", "accepted"), ("dat o", "E1062")] {
+        for asked in [
+            format!("plain(v: {given})"),
+            format!("plain[Own](v: {given})"),
+            format!("own_dat(o: {given})"),
+        ] {
+            assert_outcome(&asked, &guarded(&asked), expected);
+        }
     }
+}
+
+/// The same call is judged alike as the guard and inside a literal.
+/// REQ-OWN-0011
+#[test]
+fn a_guard_hands_over_an_owner_that_it_makes() {
+    for asked in [
+        "own_erg(o: made())",
+        "own_erg(o: erg made())",
+        "own_dat(o: dat made())",
+        "own_dat(o: Own { s: Buffer[2], n: x, })",
+        "flat_erg(f: Flat { n: x, })",
+        "plain(v: made())",
+        "plain[Own](v: made())",
+        "held(h: Held.Full(made()))",
+        "held(h: full(o: made()))",
+        "own_dat(o: pair(o: made()).o)",
+        "own_dat(o: pair(o: pair(o: made()).o).o)",
+        "mixed(o: made(), seen: abs o)",
+        "taken(self: dat made())",
+    ] {
+        assert_both_places(asked, "accepted");
+    }
+}
+
+/// An owner that the guard makes does not give away what is held outside it, at any depth.
+/// REQ-OWN-0011
+#[test]
+fn a_guard_hands_over_no_owner_that_takes_one_held_outside() {
+    for asked in [
+        "held(h: Held.Full(o))",
+        "held(h: full(o: dat o))",
+        "own_dat(o: pair(o: dat o).o)",
+        "own_dat(o: pair(o: pair(o: erg o).o).o)",
+        "own_dat(o: same(v: dat o))",
+        "mixed(o: dat o, seen: abs made())",
+        "taken(self: dat o)",
+        "own_dat(o: held_outside.o)",
+    ] {
+        let source =
+            guarded(asked).replace("erg f =", "erg held_outside = pair(o: made()); erg f =");
+        assert_outcome(asked, &source, "E1062");
+    }
+    let payload = format!(
+        "{DECLARED} verb main() -> Int {{ erg k = Held.Full(made()); \
+         return case dat k {{ Held.Full(y) if own_dat(o: dat y) > 0 => 1, Held.Full(y) => y.n, \
+         Held.Empty => 2, }}; }}"
+    );
+    assert_outcome("payload of the subject", &payload, "E1062");
 }

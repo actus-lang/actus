@@ -1,6 +1,6 @@
-//! A `case` guard may call a verb that takes each participant with `abs`: such a
-//! call only reads (ADR-0016, E1062). A number and a `Bool` are handed over by
-//! value. Any other call is rejected with a message that names the rule. The
+//! A `case` guard may call a verb that takes each participant held outside it with
+//! `abs`: such a call only reads (ADR-0016, E1062). A number, a `Bool` and an owner
+//! that the guard makes itself are handed over. Any other call is rejected with a message that names the rule. The
 //! tests drive the CLI so the code is the contract.
 #![cfg(unix)]
 
@@ -45,7 +45,7 @@ fn assert_guard_call_rejected(output: &Output, name: &str) {
     assert!(stderr.contains(&format!("case guard `{name}`")), "{stderr}");
     assert!(
         stderr.contains(
-            "a guard may read bindings and call verbs that take each participant with `abs` and a number or a `Bool` by value; bind anything else before the `case`"
+            "a guard may read bindings, call verbs that take each participant held outside it with `abs`, and hand over what it makes itself, a number or a `Bool`; bind anything else before the `case`"
         ),
         "{stderr}"
     );
@@ -77,8 +77,9 @@ fn guard_may_pass_an_abs_view_of_the_subject_payload() {
 fn guard_rejects_a_verb_with_an_erg_parameter() {
     let source = guarded_area(
         "struct Kept { n: Int, } verb positive(erg k: Kept) -> Bool { return k.n > 0; }",
-        "positive(k: Kept { n: r, })",
-    );
+        "positive(k: erg kept)",
+    )
+    .replace("abs s: Shape", "abs s: Shape, dat kept: Kept");
     assert_guard_call_rejected(&check("erg", &source), "positive");
 }
 
@@ -87,8 +88,9 @@ fn guard_rejects_a_verb_with_an_erg_parameter() {
 fn guard_rejects_a_verb_with_a_dat_parameter() {
     let source = guarded_area(
         "struct Kept { n: Int, } verb positive(dat k: Kept) -> Bool { return k.n > 0; }",
-        "positive(k: Kept { n: r, })",
-    );
+        "positive(k: dat kept)",
+    )
+    .replace("abs s: Shape", "abs s: Shape, dat kept: Kept");
     assert_guard_call_rejected(&check("dat", &source), "positive");
 }
 

@@ -106,7 +106,8 @@ constructs, a `drop` or an assignment in a block of a conditional value. A
 number and a `Bool` are values and not participants, so a guard may hand them to
 a verb, as in `Option.Some(number) if even(n: number) => number`. The message
 says what the guard does to which participant. What the guard makes itself is
-its own and is released when the guard has been evaluated:
+its own: it may hand it over, as in `1 if accepted(packet: fresh(id: 7)) => ..`,
+and what it still holds is released when the guard has been evaluated:
 
 ```actus compiles
 struct Holder {
