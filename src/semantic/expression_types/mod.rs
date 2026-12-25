@@ -5,6 +5,7 @@
 
 #[cfg(test)]
 mod agreement_tests;
+mod answers;
 mod faults;
 #[cfg(test)]
 mod judged_tests;

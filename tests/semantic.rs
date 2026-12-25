@@ -132,6 +132,8 @@ mod integer_operands;
 mod intrinsic_roles;
 #[path = "semantic/intrinsic_verbs.rs"]
 mod intrinsic_verbs;
+#[path = "semantic/leaving_operands.rs"]
+mod leaving_operands;
 #[path = "semantic/literal_contexts.rs"]
 mod literal_contexts;
 #[path = "semantic/literal_range.rs"]

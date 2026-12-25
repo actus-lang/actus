@@ -61,18 +61,19 @@ impl Analyzer {
         written
     }
 
-    /// Whether `value`, which the analysis has judged, has the type `expected`. A value that
-    /// arrives has its type in its record (REQ-CG-0050). A value that control leaves has none, and
-    /// the place judges the type that the form of the expression names (REQ-TYPE-0063).
+    /// Whether `value`, which the analysis has judged, has the type `expected`. Where control
+    /// leaves the value, the place judges the type that the form of the expression names
+    /// (REQ-TYPE-0063). A participant without bytes is what a place of the type `Void` takes in the
+    /// instance of a generic verb (REQ-CG-0057).
     /// REQ-TYPE-0081
     pub(in crate::semantic) fn value_has_type(&self, expected: &TypeName, value: &Expr) -> bool {
-        match self.recorded(value.id()) {
-            Some(NodeYield::Value(found)) => {
+        match self.type_of(value) {
+            Some(found) => {
                 self.compared_type(expected).is_some_and(|expected| expected.same_type(found))
             }
-            _ => self.expression_type_name(value).is_some_and(|found| {
-                found == canonical_type_name(&TypeName { reference_role: None, ..expected.clone() })
-            }),
+            None => {
+                expected.holds_nothing() && self.recorded(value.id()) == Some(NodeYield::Nothing)
+            }
         }
     }
 

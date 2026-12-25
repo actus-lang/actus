@@ -103,7 +103,7 @@ impl Coverage {
             match handed {
                 NodeYield::Value(_) => self.values += 1,
                 NodeYield::Nothing => self.nothing += 1,
-                NodeYield::Leaves => self.leaves += 1,
+                NodeYield::Leaves { .. } => self.leaves += 1,
             }
         }
         for fault in analysis.type_faults() {

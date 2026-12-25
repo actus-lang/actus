@@ -9,8 +9,8 @@
 use std::cell::RefCell;
 
 use crate::ast::{
-    Expr, HeldType, Holding, IntrinsicKind, NodeId, Owner, Place, Role, Stmt, TypeName,
-    lookup_call_intrinsic,
+    BinaryOp, Expr, HeldType, Holding, IntrinsicKind, NodeId, Owner, Place, Role, Stmt, TypeName,
+    UnaryOp, lookup_call_intrinsic,
 };
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::errors::SemanticError;
@@ -109,15 +109,31 @@ impl Analyzer {
         self.settle_arm_values(expression);
     }
 
+    /// REQ-CG-0051: what `expression` hands to the place it stands in, or, where control leaves
+    /// it, the type that its form names. A conditional whose arms all leave names the type that
+    /// the place expects (REQ-TYPE-0063), and an operator that computes a number names the type
+    /// of its operand.
+    fn handed_over(&self, expression: &Expr) -> Option<NodeYield> {
+        if !expression.always_leaves() {
+            return self.handed_by_form(expression);
+        }
+        let expected = self.expected_expression_type.as_ref();
+        let named = match expected.filter(|_| expression.arms_always_leave()) {
+            Some(expected) => handed_value(expected),
+            None => match number_operands(expression).as_slice() {
+                [] => self.handed_by_form(expression),
+                operands => operands.iter().find_map(|operand| self.recorded(operand.id())),
+            },
+        };
+        Some(NodeYield::Leaves { named: named.and_then(NodeYield::named_type) })
+    }
+
     /// REQ-CG-0050 to REQ-CG-0052: what `expression` hands to the place it
     /// stands in, as the analysis has just judged it; `None` when the
     /// analysis has no type with an identity for it. A view hands over what the
     /// expression inside it does (REQ-CG-0054): `ref (if a { 3 } else { 4 })` in a place of the
     /// type `u8` observes the `u8` that the `if` is.
-    fn handed_over(&self, expression: &Expr) -> Option<NodeYield> {
-        if expression.always_leaves() {
-            return Some(NodeYield::Leaves);
-        }
+    fn handed_by_form(&self, expression: &Expr) -> Option<NodeYield> {
         match expression {
             Expr::If { .. } | Expr::Case { .. } => self.conditional_yield(expression),
             Expr::Call { .. } => self.call_yield(expression),
@@ -295,7 +311,7 @@ impl Analyzer {
     /// value, or observes it when its role is `abs` or when the value was
     /// taken out of a slot that observes. A scalar is a value and is owned in
     /// every role (ADR-0126). `leaves` is whether control leaves before the
-    /// participant is given a value (REQ-CG-0051).
+    /// participant is given a value (REQ-CG-0051): its node then names the type that it has.
     pub(in crate::semantic) fn record_participant(
         &self,
         node: NodeId,
@@ -303,20 +319,44 @@ impl Analyzer {
         type_name: Option<&TypeName>,
         leaves: bool,
     ) {
+        let held = type_name.and_then(|type_name| participant_type(role, type_name));
         if leaves {
-            return self.record(node, NodeYield::Leaves);
+            let named = type_name.filter(|type_name| !type_name.holds_nothing()).and(held);
+            self.record(node, NodeYield::Leaves { named });
+        } else if let Some(held) = held {
+            self.record(node, NodeYield::Value(held));
         }
-        let Some(type_name) = type_name else { return };
-        let Ok(held) = HeldType::of(type_name) else { return };
-        let scalar =
-            type_name.arguments.is_empty() && crate::ast::names_scalar_type(&type_name.name);
-        let holding = match role {
-            _ if scalar => Holding::Owned,
-            Role::Abs => Holding::Observed,
-            _ => held.holding,
-        };
-        self.record(node, NodeYield::Value(HeldType { ty: held.ty, holding }));
     }
+}
+
+/// The operands whose type the number has that `operator` computes, without the literals, which
+/// take the type of the operand beside them (REQ-CG-0055). Empty for every other expression.
+fn number_operands(operator: &Expr) -> Vec<&Expr> {
+    let operands = match operator {
+        Expr::Unary { operator, expression, .. } if *operator != UnaryOp::LogicalNot => {
+            vec![expression.as_ref()]
+        }
+        Expr::Binary { left, operator, right, .. }
+            if !operator.is_comparison()
+                && !matches!(operator, BinaryOp::LogicalAnd | BinaryOp::LogicalOr) =>
+        {
+            vec![left.as_ref(), right.as_ref()]
+        }
+        _ => Vec::new(),
+    };
+    operands.into_iter().filter(|operand| !operand.is_plain_numeric_literal()).collect()
+}
+
+/// REQ-CG-0052: how a participant of the type `type_name` holds its value in the role `role`.
+fn participant_type(role: &Role, type_name: &TypeName) -> Option<HeldType> {
+    let held = HeldType::of(type_name).ok()?;
+    let scalar = type_name.arguments.is_empty() && crate::ast::names_scalar_type(&type_name.name);
+    let holding = match role {
+        _ if scalar => Holding::Owned,
+        Role::Abs => Holding::Observed,
+        _ => held.holding,
+    };
+    Some(HeldType { ty: held.ty, holding })
 }
 
 /// REQ-CG-0050, REQ-CG-0051: a value of `type_name`, held the way the type

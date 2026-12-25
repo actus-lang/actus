@@ -41,9 +41,11 @@ impl Analyzer {
             return;
         }
         if initializer.always_leaves() {
-            // Nothing hands the binding a value, so it holds none and nothing is released.
-            let nothing = TypeName::builtin("Void", Vec::new(), None, span);
-            self.binding_type_names.insert(binding_index, nothing);
+            // Nothing hands the binding a value. It has the type that the initializer names, and
+            // one that names none leaves a binding that holds nothing.
+            let named = self.type_of(initializer).map(|named| self.spelled(named, span));
+            let named = named.unwrap_or_else(|| TypeName::builtin("Void", Vec::new(), None, span));
+            self.binding_type_names.insert(binding_index, named);
             return;
         }
         if let Some(type_name) = self.builtin_type_name(initializer, span) {

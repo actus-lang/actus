@@ -17,8 +17,22 @@ pub enum NodeYield {
     /// Nothing (REQ-CG-0051): the action has no result, or the node is an
     /// `if` or a `case` whose value no place receives.
     Nothing,
-    /// No control (REQ-CG-0051): it leaves on every path through the node.
-    Leaves,
+    /// No control (REQ-CG-0051): it leaves on every path through the node, so no value arrives and
+    /// lowering reads nothing here. `named` is the type that the form of the node names, held as
+    /// it says: the place that would receive the value is judged with it, as the code after a
+    /// `return` is (REQ-TYPE-0063). `None` when the form names none.
+    Leaves { named: Option<HeldType> },
+}
+
+impl NodeYield {
+    /// The type of the value, or the one that the form names where control leaves.
+    pub(in crate::semantic) fn named_type(self) -> Option<HeldType> {
+        match self {
+            Self::Value(held) => Some(held),
+            Self::Nothing => None,
+            Self::Leaves { named } => named,
+        }
+    }
 }
 
 /// A record that was refused because its node already had a different one

@@ -151,7 +151,7 @@ impl Rewriting for LiteralTypes<'_> {
 
 /// REQ-CG-0055, REQ-CG-0058: an owned `Int`, or an owned `f64` for a floating
 /// literal: the type of a literal that takes none from its place.
-fn owned_default(literal: &Expr) -> NodeYield {
+pub(super) fn owned_default(literal: &Expr) -> NodeYield {
     let default = TypeName::builtin(owned_default_name(literal), Vec::new(), None, literal.span());
     handed_value(&default).expect("`Int` and `f64` are types of the language")
 }

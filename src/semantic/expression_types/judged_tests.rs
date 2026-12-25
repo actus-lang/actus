@@ -4,6 +4,7 @@
 //! assertions at records that break their rules (REQ-CG-0054).
 
 use crate::ast::{Holding, Node, NodeId, Owner, Stmt};
+use crate::lexer::SourceSpan;
 use crate::semantic::{Analysis, analyze_program};
 
 use super::tests::{held, owned, owner, program};
@@ -73,7 +74,7 @@ impl Judged {
             match handed {
                 NodeYield::Value(_) => counts.0 += 1,
                 NodeYield::Nothing => counts.1 += 1,
-                NodeYield::Leaves => counts.2 += 1,
+                NodeYield::Leaves { .. } => counts.2 += 1,
             }
         }
         counts
@@ -126,8 +127,43 @@ fn an_action_without_a_result_and_a_dropped_conditional_hand_over_nothing() {
 fn control_leaves_a_conditional_whose_arms_all_leave() {
     let judged = judged(PARTICIPANTS);
     let returned = "case flag { true => { return 1; }, false => { return 2; }, }";
-    assert_eq!(judged.handed("pick", returned), NodeYield::Leaves);
+    let named = owned("Int").named_type();
+    assert_eq!(judged.handed("pick", returned), NodeYield::Leaves { named });
     assert_eq!(judged.handed("pick", "1"), owned("Int"));
+}
+
+const LEAVING: &str = "struct Page { data: Buffer, n: Int, }
+verb size(erg n: Int) -> u8 { return 3u8; }
+verb call(erg c: Bool) -> Int { erg x = size(n: if c { return 1; } else { return 2; }); return 3; }
+verb negated(erg c: Bool) -> Int { erg x = -(if c { return 1; } else { return 2; }); return 3; }
+verb sum(erg c: Bool) -> Int { erg x: Int = 1 + (if c { return 1; } else { return 2; }); return 3; }
+verb page(erg c: Bool) -> Int {
+    erg x = Page { data: Buffer[4], n: (if c { return 1; } else { return 2; }), }; return 3; }
+verb main() -> Int { return 0; }";
+
+/// Where control leaves, a call names its result, a struct value its struct, an operator what
+/// its operand names, and a conditional whose arms all leave the type that its place expects.
+/// REQ-CG-0051
+#[test]
+fn a_leaving_node_keeps_the_type_that_its_form_names() {
+    let judged = judged(LEAVING);
+    let leaves = "if c { return 1; } else { return 2; }";
+    let named = |verb: &str, text: &str| match judged.handed(verb, text) {
+        NodeYield::Leaves { named } => {
+            named.map(|held| (held.type_name(SourceSpan::new(0, 0)).name, held.holding))
+        }
+        other => panic!("control leaves `{text}`: {other:?}"),
+    };
+    let owned = |name: &str| Some((name.to_owned(), Holding::Owned));
+    assert_eq!(named("call", &format!("size(n: {leaves})")), owned("u8"));
+    assert_eq!(named("call", leaves), owned("Int"));
+    assert_eq!(named("negated", &format!("-({leaves})")), None);
+    assert_eq!(named("negated", leaves), None);
+    assert_eq!(named("sum", &format!("1 + ({leaves})")), owned("Int"));
+    assert_eq!(
+        named("page", &format!("Page {{ data: Buffer[4], n: ({leaves}), }}")),
+        owned("Page")
+    );
 }
 
 /// REQ-CG-0052

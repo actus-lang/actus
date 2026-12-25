@@ -373,7 +373,7 @@ impl BodyCheck<'_> {
                     self.require(node, Agreement::Inner, recorded, Some(required));
                 }
             }
-            _ if recorded == NodeYield::Leaves => {}
+            _ if matches!(recorded, NodeYield::Leaves { .. }) => {}
             Expr::Cast { target, .. } => {
                 let required = HeldType::of(target).ok().map(NodeYield::Value);
                 self.require(node, Agreement::CastTarget, recorded, required);
@@ -387,7 +387,7 @@ impl BodyCheck<'_> {
             Expr::If { .. } | Expr::Case { .. } if matches!(recorded, NodeYield::Value(_)) => {
                 for value in arm_values(expression) {
                     match self.records.recorded(value.id()) {
-                        None | Some(NodeYield::Leaves) => {}
+                        None | Some(NodeYield::Leaves { .. }) => {}
                         Some(handed) => {
                             self.require(
                                 value.id(),

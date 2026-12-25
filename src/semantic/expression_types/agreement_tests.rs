@@ -6,12 +6,14 @@
 use crate::ast::Holding::{Lent, Observed};
 use crate::ast::{Expr, Node, Owner, Place, Program, Stmt};
 
-use super::NodeYield::{Leaves, Nothing};
+use super::NodeYield::Nothing;
 use super::tests::{
     ExpressionForm, disagreement, expression, fault, held, integer, named, no_fault, node, nodes,
     owned, owner, parameter, parsed, program, records,
 };
 use super::{Agreement, NodeYield, TypeFaultKind};
+
+const LEAVES: NodeYield = NodeYield::Leaves { named: None };
 
 const VALUES: &str = "verb quiet() { } \
     verb main(abs flag: Bool, ins totals: Array[Int, 2]) -> Int { \
@@ -104,7 +106,7 @@ fn a_record_that_the_form_of_its_node_does_not_allow_is_reported() {
     let (int, boolean, byte) = (owned("Int"), owned("Bool"), owned("u8"));
     let inner = |recorded| disagreement(Agreement::Inner, recorded, int);
     let forms: [(ExpressionForm, NodeYield, TypeFaultKind); 4] = [
-        (|found| matches!(found, Expr::Borrow { .. }), Leaves, inner(Leaves)),
+        (|found| matches!(found, Expr::Borrow { .. }), LEAVES, inner(LEAVES)),
         (
             |found| matches!(found, Expr::Cast { .. }),
             int,
@@ -180,7 +182,7 @@ fn a_cast_and_a_comparison_that_control_leaves_agree_and_a_cast_to_no_type_does_
         [|found| matches!(found, Expr::Cast { .. }), |found| matches!(found, Expr::Binary { .. })];
     for form in forms {
         let left = expression(&main, form);
-        let types = records(&main, forms_records, &[(left, Some(Leaves))]);
+        let types = records(&main, forms_records, &[(left, Some(LEAVES))]);
         assert_eq!(types.faults(&program), no_fault());
     }
 
@@ -238,7 +240,7 @@ fn the_value_of_an_arm_that_stays_is_the_value_of_its_conditional() {
     // An arm that leaves, the value returned in an arm, and an arm of a
     // conditional whose value no place receives are not compared.
     let apart = [
-        (integer(&main, "1"), Leaves),
+        (integer(&main, "1"), LEAVES),
         (integer(&main, "3"), owned("Bool")),
         (integer(&main, "5"), owned("Bool")),
     ];

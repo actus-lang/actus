@@ -380,7 +380,10 @@ no control at all, when every path leaves. A record says which.
   that module: the analysis of this program makes no record for its nodes.
 - [REQ-CG-0051] A node hands over nothing when its action has no result, or
   when it is an `if` or a `case` whose value no place receives. Control leaves
-  a node when it leaves on every path through it.
+  a node when it leaves on every path through it. Where control leaves, the
+  record keeps the type that the form of the node names, and none when the
+  form names none. The place that would receive the value is judged with it
+  (REQ-TYPE-0063). No later phase makes a value of it.
 - [REQ-CG-0052] A value that an action makes is owned. A value taken out of a
   slot is held the way the slot holds it. The name of a participant is recorded
   with the type of the participant; the role belongs to the participant and is
