@@ -8,9 +8,7 @@
 
 use std::cell::RefCell;
 
-use crate::ast::{
-    BinaryOp, Expr, HeldType, Holding, NodeId, Owner, Place, Role, Stmt, TypeName, UnaryOp,
-};
+use crate::ast::{Expr, HeldType, Holding, NodeId, Owner, Place, Role, Stmt, TypeName};
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::errors::SemanticError;
 
@@ -91,16 +89,6 @@ impl Analyzer {
         self.recording.open.borrow().as_ref().and_then(|body| body.recorded(node))
     }
 
-    /// REQ-CG-0050, REQ-CG-0051: records that `node` hands over a value of
-    /// `type_name`, held the way the type says, or nothing when the type is
-    /// `Void`. REQ-CG-0049: a type that names no declaration has no identity
-    /// and makes no record, so the node is reported as one without a record.
-    pub(in crate::semantic) fn record_value(&self, node: NodeId, type_name: &TypeName) {
-        if let Some(handed) = handed_value(type_name) {
-            self.record(node, handed);
-        }
-    }
-
     /// REQ-CG-0050: makes the record of `expression`, which the analysis has
     /// just finished. REQ-CG-0055: an unsuffixed integer literal makes none
     /// here; the action that receives it does, and an operand of `expression`
@@ -118,8 +106,7 @@ impl Analyzer {
 
     /// REQ-CG-0051: what `expression` hands to the place it stands in, or, where control leaves
     /// it, the type that its form names. A conditional whose arms all leave names the type that
-    /// the place expects (REQ-TYPE-0063), and an operator that computes a number names the type
-    /// of its operand.
+    /// the place expects (REQ-TYPE-0063).
     fn handed_over(&self, expression: &Expr) -> Option<NodeYield> {
         if !expression.always_leaves() {
             return self.handed_by_form(expression);
@@ -127,44 +114,9 @@ impl Analyzer {
         let expected = self.expected_expression_type.as_ref();
         let named = match expected.filter(|_| expression.arms_always_leave()) {
             Some(expected) => handed_value(expected),
-            None => match number_operands(expression).as_slice() {
-                [] => self.handed_by_form(expression),
-                operands => operands.iter().find_map(|operand| self.recorded(operand.id())),
-            },
+            None => self.handed_by_form(expression),
         };
         Some(NodeYield::Leaves { named: named.and_then(NodeYield::named_type) })
-    }
-
-    /// REQ-CG-0050 to REQ-CG-0052: what `expression` hands to the place it
-    /// stands in, as the analysis has just judged it; `None` when the
-    /// analysis has no type with an identity for it. A view hands over what the
-    /// expression inside it does (REQ-CG-0054): `ref (if a { 3 } else { 4 })` in a place of the
-    /// type `u8` observes the `u8` that the `if` is. A call has the record that its action made
-    /// (`record_call`).
-    fn handed_by_form(&self, expression: &Expr) -> Option<NodeYield> {
-        match expression {
-            Expr::If { .. } | Expr::Case { .. } => self.conditional_yield(expression),
-            Expr::Call { .. } => self.recorded(expression.id()),
-            Expr::Borrow { expression: inner, .. } if self.recorded(inner.id()).is_some() => {
-                self.recorded(inner.id())
-            }
-            Expr::Identifier { name, .. } => {
-                let constant = || match self.declared_binding(name) {
-                    Some(_) => None,
-                    None => self.constant_type(name).cloned(),
-                };
-                handed_value(&self.resolved_type_name(expression).or_else(constant)?)
-            }
-            _ => handed_value(&self.judged_type(expression)?),
-        }
-    }
-
-    /// The type that the analysis has for `expression` at this moment, with
-    /// the identity of what it names: the one it resolved, or the builtin
-    /// type of a value that has no other, like the number of an intrinsic.
-    pub(in crate::semantic) fn judged_type(&self, expression: &Expr) -> Option<TypeName> {
-        self.resolved_type_name(expression)
-            .or_else(|| self.builtin_type_name(expression, expression.span()))
     }
 
     /// REQ-CG-0051: what the `if` or `case` `conditional` hands over. No
@@ -173,7 +125,7 @@ impl Analyzer {
     /// an `if` that is the value of the arm it ends and has no type of its
     /// own (REQ-OWN-0111): it hands over the value of the conditional that
     /// receives it, which makes its record (`settle_arm_values`).
-    fn conditional_yield(&self, conditional: &Expr) -> Option<NodeYield> {
+    pub(super) fn conditional_yield(&self, conditional: &Expr) -> Option<NodeYield> {
         if !self.conditional_is_received(conditional) {
             return Some(NodeYield::Nothing);
         }
@@ -213,9 +165,16 @@ impl Analyzer {
         if self.recorded(place.id()).is_some() {
             return;
         }
-        if let Some(found) = self.judged_type(&place.to_expr()) {
-            self.record_value(place.id(), &found);
-        }
+        let handed = match place {
+            Place::Binding { name, span, .. } => self.named_yield(name, *span),
+            Place::Field { object, field, span, .. } => {
+                self.recorded(object.id()).and_then(|object| self.field_yield(object, field, *span))
+            }
+            Place::Index { target, span, .. } => {
+                self.recorded(target.id()).and_then(|target| self.element_yield(target, *span))
+            }
+        };
+        handed.into_iter().for_each(|handed| self.record(place.id(), handed));
     }
 
     /// REQ-CG-0050: records the parts of the read `path` that the analysis
@@ -288,24 +247,6 @@ impl Analyzer {
             self.record(node, NodeYield::Value(held));
         }
     }
-}
-
-/// The operands whose type the number has that `operator` computes, without the literals, which
-/// take the type of the operand beside them (REQ-CG-0055). Empty for every other expression.
-fn number_operands(operator: &Expr) -> Vec<&Expr> {
-    let operands = match operator {
-        Expr::Unary { operator, expression, .. } if *operator != UnaryOp::LogicalNot => {
-            vec![expression.as_ref()]
-        }
-        Expr::Binary { left, operator, right, .. }
-            if !operator.is_comparison()
-                && !matches!(operator, BinaryOp::LogicalAnd | BinaryOp::LogicalOr) =>
-        {
-            vec![left.as_ref(), right.as_ref()]
-        }
-        _ => Vec::new(),
-    };
-    operands.into_iter().filter(|operand| !operand.is_plain_numeric_literal()).collect()
 }
 
 /// REQ-CG-0052: how a participant of the type `type_name` holds its value in the role `role`.

@@ -385,7 +385,9 @@ no control at all, when every path leaves. A record says which.
   form names none. The place that would receive the value is judged with it
   (REQ-TYPE-0063). No later phase makes a value of it.
 - [REQ-CG-0052] A value that an action makes is owned. A value taken out of a
-  slot is held the way the slot holds it. The name of a participant is recorded
+  slot is held the way the slot holds it. That a field of a struct observes is
+  said by the declaration of the field, not by the record of a read of it. The
+  name of a participant is recorded
   with the type of the participant; the role belongs to the participant and is
   recorded on the node that introduces it: the statement that declares an
   owner, a pattern binding or a `for` binding. A scalar is a value (ADR-0126)
@@ -419,6 +421,31 @@ no control at all, when every path leaves. A record says which.
   spelled alike: a type parameter `Page` beside the declared `Page` is `E1025`,
   and the message names the verb that declares the parameter. Before, the
   spellings were compared, and the program failed after the check.
+- [REQ-CG-0082] The record of a node is made from its form and from the records
+  of its parts, which the analysis has finished before it, so two nodes of one
+  form whose parts have equal records have equal records:
+
+  | Form | What it hands over |
+  |---|---|
+  | literal with a suffix, `Bool`, `String` or `Buffer` literal | an owned value of the type that it is written with |
+  | name | the value of its participant, of its constant, or the `Usize` of a const generic parameter |
+  | `!`, a comparison, `&&`, `\|\|` | an owned `Bool` |
+  | `-`, `~` | an owned value of the type of the operand |
+  | shift | an owned value of the type of the value that is shifted |
+  | any other operator | an owned value of the type of the first operand that is no literal without a suffix |
+  | cast | a value of the target type |
+  | `ref` | what the expression inside it hands over |
+  | `?` | the first slot of the type of its operand, held as the slot holds it |
+  | struct literal, constructor | an owned value of the type that it names |
+  | field | the field of the type of its object, with the type arguments of the object |
+  | element | the slot of the array, or a `u8` of a `Buffer` |
+  | call | what its action says (REQ-CG-0080) |
+  | `if`, `case` | what its arms agree on (REQ-CG-0081) |
+
+  A field and an element of a box are those of its contents (REQ-STD-0020). A
+  form whose part hands over nothing hands over nothing (REQ-CG-0057), and one
+  that control leaves names the type that this table gives (REQ-CG-0051). A
+  place that is written has the record of the read of it.
 - [REQ-CG-0055] An unsuffixed integer literal takes the type of the place that
   receives it (ADR-0119) and is `Int` when that place gives none; the action
   that receives the literal makes its record. A place gives the literal a type

@@ -10,6 +10,8 @@ mod answers;
 mod answers_tests;
 mod faults;
 mod forms;
+#[cfg(test)]
+mod forms_tests;
 mod joined_arms;
 #[cfg(test)]
 mod judged_tests;

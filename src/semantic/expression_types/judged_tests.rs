@@ -11,18 +11,18 @@ use super::tests::{held, owned, owner, program};
 use super::{NodeYield, ProgramTypes};
 
 /// A program that the analysis accepted, with its source.
-struct Judged {
+pub(super) struct Judged {
     source: &'static str,
     analysis: Analysis,
 }
 
-fn judged(source: &'static str) -> Judged {
+pub(super) fn judged(source: &'static str) -> Judged {
     let analysis = analyze_program(&program(source)).expect("the program is accepted");
     Judged { source, analysis }
 }
 
 impl Judged {
-    fn owner(&self, name: &str) -> Owner<'_> {
+    pub(super) fn owner(&self, name: &str) -> Owner<'_> {
         owner(self.analysis.program(), name)
     }
 
@@ -32,7 +32,7 @@ impl Judged {
 
     /// What the first expression of the owner `name` that is written `text`
     /// hands over.
-    fn handed(&self, name: &str, text: &str) -> NodeYield {
+    pub(super) fn handed(&self, name: &str, text: &str) -> NodeYield {
         let owner = self.owner(name);
         let mut found = None;
         owner.for_each_node(|node| {
