@@ -1,6 +1,6 @@
-# Complete reference details
+# Reference map
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## 30. Reference map
 
@@ -11,7 +11,7 @@ Actus repository root:
 - `docs/language/alpha-user-guide.md`: implemented Alpha workflow.
 - `docs/language/lexical-map.md`: keywords and future/reserved vocabulary.
 - `docs/language/operators.md`: operator precedence and operand contracts.
-- `docs/language/alpha-guarantees.md`: ownership, borrowing, cleanup, and
+- `docs/language/alpha-guarantees.md`: ownership, views and loans, cleanup, and
   bounded storage guarantees.
 - `docs/language/style-and-conventions.md`: source style and naming.
 - `docs/language/lsp-protocol.md`: editor/LSP contract.

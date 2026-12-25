@@ -22,7 +22,7 @@ overlays), loads the configuration under the `Require` lockfile policy, checks
 the entry file or module in a compilation session and, in strict mode, the
 package sources. It returns the findings in report order and can build the JSON
 `check` document. `actus check` renders that outcome for the terminal and
-`actus mcp` will return the document; neither has its own check logic, and
+`actus mcp` returns the document; neither has its own check logic, and
 `src/project/check/` depends on neither `src/cli/` nor `src/mcp/`.
 
 ## Project fix

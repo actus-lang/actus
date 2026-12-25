@@ -20,7 +20,7 @@ Const parameters may also be used as type arguments in generic verb
 signatures and bodies, and their specialized values may be read in the verb
 body:
 
-```act
+```actus compiles
 struct Storage[N: Usize] {
     erg values: Array[u32, N],
 }
@@ -54,7 +54,11 @@ defined generic aggregate.
 Generic verbs may call other generic verbs without manually materializing the
 helper. The compiler propagates the concrete caller substitution transitively:
 
-```act
+```actus compiles
+struct Storage[N: Usize] {
+    bytes: Array[u8, N],
+}
+
 verb inner[N: Usize](ins storage: Storage[N]) -> u32 {
     return N as u32;
 }
@@ -90,7 +94,7 @@ Const generic parameters are also valid read-only compile-time values inside
 case guards. They may be used directly or through a cast and are resolved
 before native lowering:
 
-```act
+```actus compiles
 verb choose[N: Usize]() -> u32 {
     return case true {
         true if 0u32 < (N as u32) => N as u32,
@@ -100,7 +104,7 @@ verb choose[N: Usize]() -> u32 {
 ```
 
 The compiler specializes `choose[4]` with the concrete value `4`; `N` is not
-a mutable runtime binding and cannot be assigned, borrowed, or transferred.
+a mutable runtime binding and cannot be assigned, lent, or handed over.
 Case-guard access must remain deterministic across direct and transitively
 specialized generic verbs.
 
@@ -112,7 +116,7 @@ access must remain explicit and checked. A region is a distinct owned resource;
 it is not an implicit array conversion, an unbounded heap, or a filesystem
 handle.
 
-```act
+```actus compiles
 import { open std::region };
 
 meta effect("allocation")
@@ -159,7 +163,7 @@ indirect aggregate values. The caller allocates the destination slot, the
 callee copies the complete bounded array into it, and the caller may then
 index the returned value normally:
 
-```act
+```actus compiles
 verb make_values() -> Array[u32, 2] {
     erg values: Array[u32, 2] = Array[u32, 2]();
     values[0] = 41u32;
@@ -184,10 +188,10 @@ with both small arrays and systems-sized arrays such as `Array[u32, 8]`.
 returns, call arguments, aggregate fields, array elements, conditions, case
 expressions, nested blocks, and value-producing branches:
 
-```act
+```actus compiles
 verb accepts_packet(abs packet: Buffer) -> Bool {
     erg linked: Bool = false;
-    if linked || length(packet) > 0 {
+    if linked || buffer_length(buffer: abs packet) > 0 {
         return true;
     }
     return false;
@@ -203,7 +207,7 @@ integers. `&&` and `||` remain short-circuiting and require `Bool` operands.
 The parser and AST represent complete writable place chains without losing
 selector order:
 
-```act
+```actus compiles
 struct Column {
     erg link_0: u32,
 }
@@ -235,7 +239,7 @@ same place.
 Case subjects may also be readable aggregate places, including a struct field
 or an indexed element:
 
-```act
+```actus compiles
 enum State { Ready, Busy, }
 struct Slot { state: State, }
 
@@ -248,9 +252,9 @@ verb inspect(erg slot: Slot) -> Int {
 ```
 
 The semantic analyzer resolves the root binding of the place and applies the
-case borrow or ownership rule to that binding. `case abs` remains read-only,
+rule of its role to that binding. `case abs` remains read-only,
 and `case dat` still requires an owned movable subject. A field or indexed
-place does not bypass borrow tracking or turn a temporary expression into an
+place does not bypass the tracking of views or turn a temporary expression into an
 owner.
 
 #### Package-aware test execution
@@ -304,7 +308,7 @@ pack storage.
 #### Native IR verification
 
 When a workload promises integer-only or zero-floating-point execution, inspect
-the generated Cranelift IR rather than relying on source appearance or object
+the generated IR of the selected backend rather than relying on source appearance or object
 byte-pattern guesses. A valid audit checks:
 
 - instruction opcodes for floating-point operations and constants;
@@ -362,17 +366,20 @@ the storage is inline, and the pack's total width is `N * 8` bits.
 
 The following 64-byte/512-bit shape is accepted and natively lowered:
 
-```act
+```actus compiles
 pack Record {
     erg storage: Array[u8, 64];
     layout little;
     fields {
         erg marker: u8 at 0;
         erg limit: u8 at 8;
+        abs _reserved_0: Array[u8, 6] at 16;
         erg low_word: u64 at 64;
         erg high_word: u64 at 128;
         erg link_0: u32 at 192;
+        abs _reserved_1: Array[u32, 6] at 224;
         erg link_7: u32 at 416;
+        abs _reserved_2: u32 at 448;
         erg back_link: u32 at 480;
     }
 }
@@ -387,7 +394,7 @@ Array-backed packs provide:
 - checked indexed byte reads, writes, and compound assignments;
 - bit-packed field reads/writes with masking, shifting, width validation, and
   little-endian mapping;
-- fixed-width `u8`, `u16`, `u32`, and `u64` field arithmetic;
+- arithmetic on fields at their declared fixed width;
 - copy, move, return, aggregate initialization, and bounded inline layout;
 - `erg`, `abs`, and `ins` ownership behavior through indexed storage places;
 - deterministic bounds traps for invalid runtime indexes and compile-time
@@ -401,7 +408,7 @@ Array-backed packs provide:
 A packed value may contain one bounded, fixed-width array field when the field
 is fully covered by the declared storage:
 
-```act
+```actus compiles
 pack Example {
     erg storage: Array[u8, 32];
     layout little;
@@ -419,10 +426,21 @@ total width, offset, and ownership role in semantic and LSP metadata.
 Use the ordinary checked indexing syntax for reads, writes, and compound
 updates:
 
-```act
-erg value: u32 = example.links[index];
-example.links[index] = next_value;
-example.links[index] += 1u32;
+```actus compiles
+pack Links {
+    erg storage: Array[u8, 32];
+    layout little;
+    fields {
+        erg links: Array[u32, 8] at 0;
+    }
+}
+
+verb replace(ins example: Links, erg index: u32, erg next_value: u32) -> u32 {
+    erg value: u32 = example.links[index];
+    example.links[index] = next_value;
+    example.links[index] += 1u32;
+    return value;
+}
 ```
 
 Constant indexes outside `[0, count)` are rejected during semantic analysis;
@@ -439,7 +457,15 @@ fields keep their masking and shifting lowering.
 
 For dynamic indexed byte loops, use a supported integer index such as `u32`:
 
-```act
+```actus compiles
+pack Record {
+    erg storage: Array[u8, 64];
+    layout little;
+    fields {
+        erg words: Array[u32, 16] at 0;
+    }
+}
+
 verb snapshot(ins output: Buffer, abs record: Record) -> Int {
     erg index: u32 = 0;
     loop {
@@ -483,7 +509,7 @@ For a direct static call argument, the compiler may materialize a hidden
 argument explicitly uses `abs`. This keeps small arithmetic and bounded index
 expressions readable without changing ownership or evaluation order:
 
-```act
+```actus compiles
 verb read(abs value: u32) -> Int {
     return value as Int;
 }
@@ -503,7 +529,7 @@ internally and avoid collisions with source bindings. Formatter and LSP
 semantic declarations do not display the hidden local. The initializer may
 contain scalar literals, arithmetic, bitwise operations, comparisons, casts,
 grouping, and bounded scalar indexing. Calls, buffers,
-aggregates, resources, mutation, borrows, conditional expressions, and
+aggregates, resources, mutation, views, conditional expressions, and
 ownership transfers remain explicit source forms.
 
 Validated scalar constants are handled by the same normalization boundary when
@@ -511,15 +537,15 @@ they are passed with an explicit `abs` role. The compiler materializes the
 constant as a hidden scalar `erg` local before native constant inlining, then
 passes that local as `abs`. This preserves the source ownership contract and
 prevents native preparation from turning `abs CONSTANT` into an invalid
-borrow of a literal (`E1016`). Constants are not generalized into runtime
+view of a literal (`E1016`). Constants are not generalized into runtime
 storage, and non-scalar or resource constants remain outside this rule.
 
 The generated form has the same native text as its equivalent explicit local,
-and its object relocations contain no allocation reference. A prior move or
-borrow rule is still diagnosed by ordinary semantic analysis; normalization
+and its object relocations contain no allocation reference. A broken rule of a move or a
+view is still diagnosed by ordinary semantic analysis; normalization
 does not repair invalid ownership.
 
-`copy` is an intrinsic name (ADR-0134, REQ-TYPE-0014): a top-level verb
+`copy` is an intrinsic name (ADR-0134): a top-level verb
 named `copy` is rejected with `E1022`, so `copy(value: abs x)` always means
 the language's copy of a scalar or a `meta copy` value and never resolves to a
 declaration elsewhere. The standard library's reader-to-writer transfer is the
@@ -561,7 +587,7 @@ supported form is `Array[Pack, N]`, where every element is stored inline using
 the pack's complete native layout and stride. A pack is not lowered as a
 pointer, opaque handle, or manually flattened byte array.
 
-```act
+```actus compiles
 pack Cell {
     erg storage: Array[u8, 2];
     layout little;

@@ -1,6 +1,6 @@
-# Complete reference details
+# Language mental model
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## 2. Language mental model
 
@@ -14,7 +14,7 @@ source -> lexer -> parser -> AST -> semantic analysis -> ownership/cleanup
 The compiler owns four distinct concerns:
 
 - syntax: tokens, declarations, expressions, statements, and spans;
-- semantics: types, ownership roles, borrowing, module visibility, constant
+- semantics: types, ownership roles, views and loans, module visibility, constant
   evaluation, and diagnostics;
 - cleanup: deterministic destruction and scope unwinding;
 - native behavior: ABI layout, bounds checks, calls, branches, and object code.

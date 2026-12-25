@@ -1,6 +1,6 @@
-# Complete reference details
+# LSP and editor behavior
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## LSP and editor behavior
 
@@ -35,8 +35,7 @@ the document itself gets the error at the import declaration through which a
 failing file is reached. Every analysis of an open document publishes its list
 for that document, empty when there is nothing to report. The analysis is kept
 per document for one state of the workspace, and the diagnostics, the semantic
-model and the memory graph of a document version share it (ADR-0127,
-REQ-DIAG-0014, REQ-DIAG-0015).
+model and the memory graph of a document version share it (ADR-0127).
 
 ### Definition and completion in a package
 
@@ -96,12 +95,12 @@ the variants are offered. After `x.` the fields of the struct that `x` is are
 offered, and the verbs whose `self` parameter takes the type of `x`: accepting
 one replaces `x.` with the call in the one form of ADR-0134,
 `verb(self: ROLE x, )`, with the role the signature declares. The methods of a
-`perform` or `role` block are not offered yet (BUG-0184).
+`perform` or `role` block are not offered yet.
 
 ### Semantic model
 
 The facts behind `actus/semanticModel` (bindings with ownership and access
-state, borrows, loans, cleanup, literals, packs, serializations, declarations
+state, views, loans, cleanup, literals, packs, serializations, declarations
 and target capabilities) are compiler-owned: `SemanticFacts::collect` in
 `src/semantic/facts/` builds them as typed values with byte spans, and carries
 no protocol type. The language server only renders them, adding LSP ranges and

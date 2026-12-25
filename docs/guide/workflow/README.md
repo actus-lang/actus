@@ -13,7 +13,9 @@ checking, testing, examples, benchmarks, debugging, and contributions.
 - [Debugging](debugging.md)
 - [Contribution workflow](contribution-workflow.md)
 
-## Complete reference details
+## Limits and patterns
 
-The [limits and patterns reference](limits-and-patterns-reference/) preserves
-the detailed workflow boundaries and coding patterns.
+These pages hold the full detail:
+
+- [What is not currently safe to assume](limits-and-patterns-reference/27-what-is-not-currently-safe-to-assume.md)
+- [Recommended coding patterns](limits-and-patterns-reference/28-recommended-coding-patterns.md)

@@ -1,6 +1,6 @@
-# Complete reference details
+# Minimal valid program
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## 3. Minimal valid program
 
@@ -9,7 +9,7 @@ contract is an integer-returning main for application execution, although a
 `Void` verb is also a valid language declaration and is useful for helpers and
 runtime-profile examples.
 
-```act
+```actus compiles
 verb main() -> Int {
     return 0;
 }
@@ -23,7 +23,7 @@ A verb that declares `Void`, or no result, hands nothing to its caller. It has
 no `return` and ends at the end of its body (ADR-0152); a `return` in it is
 `E1172`:
 
-```act
+```actus compiles
 verb initialize() -> Void {
 }
 ```

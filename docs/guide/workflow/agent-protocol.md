@@ -199,7 +199,7 @@ For this program, where line 5 moves `data` into `take`:
 2  }
 3  verb main() -> Int {
 4      erg data = Buffer[2];
-5      take(bytes: data);
+5      take(bytes: dat data);
 6      erg later: u32 = 1u32;
 7      return 0;
 8  }
@@ -225,7 +225,7 @@ For this program, where line 5 moves `data` into `take`:
         "kind": "moved",
         "cause": { "kind": "dat_argument", "callee": "take", "parameter": "bytes" },
         "line": 5,
-        "column": 17
+        "column": 21
       }
     }
   ]

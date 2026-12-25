@@ -1,17 +1,24 @@
-# Complete reference details
+# Recommended coding patterns
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## 28. Recommended coding patterns
 
 ### Typed failure instead of sentinel status
 
-```act
+```actus compiles
+const HEADER_SIZE: Int = 4;
+
+enum DecodeError {
+    ShortFrame,
+}
+
 verb parse_length(abs frame: Buffer) -> Result[u16, DecodeError] {
-    if length(frame) < HEADER_SIZE {
+    if buffer_length(buffer: abs frame) < HEADER_SIZE {
         return Result[u16, DecodeError].Err(DecodeError.ShortFrame);
     }
-    return Result[u16, DecodeError].Ok(read_length(frame: abs frame));
+    erg length = (frame[0] as u16) | ((frame[1] as u16) << 8);
+    return Result[u16, DecodeError].Ok(length);
 }
 ```
 
@@ -20,11 +27,13 @@ and preserve the typed error after that.
 
 ### Explicit ownership in a pipeline
 
-```act
+```actus compiles
+import { open std::io };
+
+meta effect("filesystem", "blocking")
 verb process(ins storage: Buffer) -> Result[Int, IoError] {
-    erg bytes = read_line(buffer: ins storage)?;
-    inspect(input: abs bytes)?;
-    return write(buffer: abs bytes);
+    read_line(buffer: ins storage)?;
+    return write(buffer: abs storage);
 }
 ```
 
@@ -33,7 +42,7 @@ pass an owner as an ordinary argument when the callee needs a different role.
 
 ### Fixed-width protocol arithmetic
 
-```act
+```actus compiles
 const HEADER_SIZE: u16 = 8u16;
 const FLAG_VALID: u8 = 0x01u8;
 

@@ -276,8 +276,8 @@ actus check src/main.act --stdin-path src/shapes/circle.act < circle.act
 
 ## Focused tests and internal fixtures
 
-`actus test` accepts a Rust-style positional substring filter, so a large test
-suite does not need to run in full:
+`actus test` accepts a filter that matches a part of the test name, so a large
+test suite does not need to run in full:
 
 ```sh
 actus test persistence

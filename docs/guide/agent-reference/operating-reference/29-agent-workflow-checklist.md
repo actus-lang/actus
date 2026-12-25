@@ -1,6 +1,6 @@
-# Complete reference details
+# Agent workflow checklist
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## 29. Agent workflow checklist
 
