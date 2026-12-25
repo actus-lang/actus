@@ -34,6 +34,14 @@ pub fn primitive_type(name: &str) -> Option<PrimitiveType> {
     }
 }
 
+/// Whether `name` is a scalar type of the language: `Int`, `Bool`, `Usize`, an integer of a fixed
+/// width or a float. A scalar is a value without ownership state (ADR-0126).
+/// REQ-COPY-0017
+pub(crate) fn names_scalar_type(name: &str) -> bool {
+    matches!(name, "Int" | "Bool")
+        || primitive_type(name).is_some_and(|primitive| primitive != PrimitiveType::Void)
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BuiltinTypeSpec {
     pub name: &'static str,

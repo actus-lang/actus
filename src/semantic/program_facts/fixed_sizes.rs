@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::ast::{DeclarationIdentity, PrimitiveType, TypeName, primitive_type};
+use crate::ast::{DeclarationIdentity, TypeName, names_scalar_type};
 use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 
@@ -80,8 +80,5 @@ pub(in crate::semantic) fn is_unsized_language_type(type_name: &TypeName) -> boo
 }
 
 fn is_scalar(type_name: &TypeName) -> bool {
-    let name = type_name.name.as_str();
-    let scalar = matches!(name, "Int" | "Bool")
-        || primitive_type(name).is_some_and(|ty| !matches!(ty, PrimitiveType::Void));
-    scalar && type_name.arguments.is_empty()
+    names_scalar_type(&type_name.name) && type_name.arguments.is_empty()
 }

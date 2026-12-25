@@ -23,6 +23,7 @@ impl Analyzer {
                 "enum `{}` is declared twice with different definitions; E0005, E1106 or E1110 must reject this earlier",
                 definition.name
             );
+            self.declared_types.declare(definition.identity, &definition.name);
             self.enum_types.entry(definition.name.clone()).or_insert_with(|| definition.clone());
         }
         for definition in builtin_enum_definitions() {

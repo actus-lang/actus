@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use crate::ast::{
     Argument, EnumPayload, Expr, GenericParam, Param, Program, ReturnAccess, ReturnType, Role,
-    StructFieldRole, TopLevelDecl, TypeName, lookup_call_intrinsic, primitive_type,
+    StructFieldRole, TopLevelDecl, TypeName, lookup_call_intrinsic, names_scalar_type,
 };
 use crate::semantic::TypeSubstitution;
 use crate::semantic::enums::payload_slots;
@@ -101,7 +101,7 @@ impl DeclaredParts {
     fn add_verb(&mut self, name: &str, parameters: &[Param], returned: Option<&ReturnType>) {
         let gives = returned.map_or(Gives::Scalar, |returned| match returned.access {
             ReturnAccess::Abs => Gives::View,
-            ReturnAccess::Owned if is_scalar(&returned.ty) => Gives::Scalar,
+            ReturnAccess::Owned if is_value(&returned.ty) => Gives::Scalar,
             ReturnAccess::Owned => Gives::Owner,
         });
         match self.verbs.get_mut(name) {
@@ -218,7 +218,7 @@ impl DeclaredParts {
             named.or_else(|| verb.parameters.get(index)).and_then(|(_, ty)| ty.as_ref())
         };
         let takes = |(index, argument)| match parameter((index, argument)) {
-            Some(ty) if is_scalar(ty) && argument.role != Some(Role::Ins) => PartUse::Scalar,
+            Some(ty) if is_value(ty) && argument.role != Some(Role::Ins) => PartUse::Scalar,
             // Only a scalar is given to a verb without a role word (ADR-0126).
             None if argument.role.is_none() => PartUse::Scalar,
             _ => argument_use(argument),
@@ -245,7 +245,7 @@ fn payload_parts(payload: &EnumPayload) -> Vec<(String, TypeName, PartUse)> {
 fn part_use(ty: &TypeName, views: bool) -> PartUse {
     if views || ty.reference_role.is_some() {
         PartUse::Participant
-    } else if is_scalar(ty) {
+    } else if is_value(ty) {
         PartUse::Scalar
     } else {
         PartUse::Owned
@@ -257,6 +257,7 @@ fn settled(ty: &TypeName) -> Option<TypeName> {
     (!ty.names_type_parameter()).then(|| ty.clone())
 }
 
-fn is_scalar(ty: &TypeName) -> bool {
-    matches!(ty.name.as_str(), "Int" | "Bool") || primitive_type(&ty.name).is_some()
+/// Whether `ty` has no owner: a scalar is a value (ADR-0126), and `Void` holds nothing.
+fn is_value(ty: &TypeName) -> bool {
+    names_scalar_type(&ty.name) || ty.holds_nothing()
 }

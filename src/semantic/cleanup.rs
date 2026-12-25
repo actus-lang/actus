@@ -1,4 +1,4 @@
-use crate::ast::{BindingOrigin, PrimitiveType, Role, TypeName, primitive_type};
+use crate::ast::{BindingOrigin, Role, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::{Analyzer, ScopeFrame};
@@ -189,15 +189,6 @@ pub struct LoopUnwindPlan {
     pub span: SourceSpan,
     pub kind: LoopExitKind,
     pub scopes: Vec<ScopeCleanup>,
-}
-
-/// REQ-COPY-0017: the scalar types are `Int`, `Bool`, `Usize`, the fixed-width
-/// integers, and the floats; every one of them is a value without ownership state.
-/// REQ-COPY-0027: a binding fact says whether its declared type is a scalar.
-pub(super) fn is_scalar_type_name(type_name: &str) -> bool {
-    matches!(type_name, "Int" | "Bool")
-        || primitive_type(type_name)
-            .is_some_and(|primitive| !matches!(primitive, PrimitiveType::Void))
 }
 
 /// The releases of the owners of `frame`, last declared first: each live owner, and in the

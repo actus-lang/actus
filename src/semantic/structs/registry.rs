@@ -44,6 +44,7 @@ impl Analyzer {
                     span: definition.span,
                 });
             }
+            self.declared_types.declare(definition.identity, &definition.name);
             self.struct_types.insert(definition.name.clone(), definition.clone());
         }
         let mut definitions = self.struct_types.values().cloned().collect::<Vec<_>>();

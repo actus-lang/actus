@@ -7,6 +7,7 @@ mod status;
 mod tests;
 
 pub use boxed::BOXED_TYPE_NAME;
+pub(crate) use builtin_types::names_scalar_type;
 pub use builtin_types::{
     BuiltinType, BuiltinTypeSpec, PrimitiveType, lookup_builtin_type, primitive_type,
 };

@@ -308,8 +308,8 @@ impl Analyzer {
         }
         let Some(type_name) = type_name else { return };
         let Ok(held) = HeldType::of(type_name) else { return };
-        let scalar = type_name.arguments.is_empty()
-            && crate::semantic::cleanup::is_scalar_type_name(&type_name.name);
+        let scalar =
+            type_name.arguments.is_empty() && crate::ast::names_scalar_type(&type_name.name);
         let holding = match role {
             _ if scalar => Holding::Owned,
             Role::Abs => Holding::Observed,

@@ -387,6 +387,12 @@ no control at all, when every path leaves. A record says which.
   recorded on the node that introduces it: the statement that declares an
   owner, a pattern binding or a `for` binding. A scalar is a value (ADR-0126)
   and is owned.
+- [REQ-CG-0078] The type that a record names is a declaration (REQ-CG-0049). A
+  message names it the way the unit that is judged spells it (REQ-TYPE-0026,
+  REQ-TYPE-0027), at every depth, and under that spelling the analysis finds its
+  declaration. Before, a message said `Page` for the `Page` of another module:
+  an `abs left::Page` that was given an owner was `expected abs left::Page,
+  found Page`.
 - [REQ-CG-0055] An unsuffixed integer literal takes the type of the place that
   receives it (ADR-0119) and is `Int` when that place gives none; the action
   that receives the literal makes its record. A place gives the literal a type

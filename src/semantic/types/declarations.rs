@@ -2,7 +2,10 @@
 //!
 //! REQ-TYPE-0081: a type is compared by the declaration that it names and never by its spelling.
 
-use crate::ast::{DeclarationIdentity, Expr, HeldType, TypeName};
+use std::collections::BTreeMap;
+
+use crate::ast::{DeclarationId, DeclarationIdentity, Expr, HeldType, TypeName};
+use crate::lexer::SourceSpan;
 use crate::semantic::NodeYield;
 use crate::semantic::analyzer::{Analyzer, canonical_type_name};
 
@@ -16,7 +19,48 @@ impl HeldType {
     }
 }
 
+/// How the unit that is judged spells the types that it and its modules declare. Two modules may
+/// each declare a `Page`; one of them is spelled `shapes::Page` in the unit (REQ-TYPE-0027), and
+/// under that name the tables of the analysis hold its declaration. The role that a `dynamic`
+/// participant names is spelled the same way.
+#[derive(Default)]
+pub(crate) struct DeclaredTypes {
+    spellings: BTreeMap<DeclarationId, String>,
+}
+
+impl DeclaredTypes {
+    /// Keeps that the unit spells the type `declaration` as `spelling`.
+    pub(in crate::semantic) fn declare(
+        &mut self,
+        declaration: Option<DeclarationId>,
+        spelling: &str,
+    ) {
+        if let Some(declaration) = declaration {
+            self.spellings.insert(declaration, spelling.to_owned());
+        }
+    }
+
+    /// Writes in `written`, at every depth, how the unit spells the type that it names. A type of
+    /// the language, a type parameter and a capacity have one name everywhere.
+    fn spell(&self, written: &mut TypeName) {
+        let spelling = written.resolved.and_then(|named| self.spellings.get(&named));
+        if let Some(spelling) = spelling {
+            written.name.clone_from(spelling);
+        }
+        written.arguments.iter_mut().for_each(|argument| self.spell(argument));
+    }
+}
+
 impl Analyzer {
+    /// The type `held` of a record, written at `span` the way the unit spells it: so a message
+    /// names it, and so it is looked up in the tables of the analysis.
+    /// REQ-CG-0078
+    pub(in crate::semantic) fn spelled(&self, held: HeldType, span: SourceSpan) -> TypeName {
+        let mut written = held.type_name(span);
+        self.declared_types.spell(&mut written);
+        written
+    }
+
     /// Whether `value`, which the analysis has judged, has the type `expected`. A value that
     /// arrives has its type in its record (REQ-CG-0050). A value that control leaves has none, and
     /// the place judges the type that the form of the expression names (REQ-TYPE-0063).
@@ -54,7 +98,7 @@ impl Analyzer {
         match self.recorded(value.id()) {
             Some(NodeYield::Value(other)) if found == spelled => (
                 canonical_type_name(&with_parameter_owners(expected)),
-                canonical_type_name(&with_parameter_owners(&other.type_name(expected.span))),
+                canonical_type_name(&with_parameter_owners(&self.spelled(other, expected.span))),
             ),
             _ => (spelled, found),
         }

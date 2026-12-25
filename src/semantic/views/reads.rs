@@ -131,7 +131,7 @@ impl Analyzer {
             parts.filter(|arm| matches!(arm, Expr::FieldAccess { .. } | Expr::Index { .. }));
         let found = parts.find_map(|part| match self.recorded(part.id()) {
             Some(NodeYield::Value(held)) if held.holding == Holding::Observed => {
-                Some(held.type_name(expression_span(part)))
+                Some(self.spelled(held, expression_span(part)))
             }
             _ => None,
         })?;

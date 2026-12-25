@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{
     Argument, BindingOrigin, Block, Expr, IfBranch, NodeId, NodeIds, Param, Role, Stmt,
-    TopLevelDecl, TypeName,
+    TopLevelDecl, TypeName, names_scalar_type,
 };
 use crate::parser::expression_span;
 
@@ -347,7 +347,7 @@ fn materialize_arguments(
             || !pure
             || argument.role != Some(Role::Abs)
             || parameter.role != Role::Abs
-            || !is_scalar_type(&parameter.ty)
+            || !names_scalar_type(&parameter.ty)
             || matches!(&argument.expression, Expr::Identifier { name, .. } if !context.constants.contains(name))
         {
             continue;
@@ -379,24 +379,6 @@ fn argument_parameter<'a>(
         .as_ref()
         .and_then(|name| parameters.iter().find(|parameter| parameter.name == *name))
         .or_else(|| parameters.get(index))
-}
-
-fn is_scalar_type(name: &str) -> bool {
-    matches!(
-        name,
-        "Int"
-            | "Bool"
-            | "u8"
-            | "u16"
-            | "u32"
-            | "u64"
-            | "i8"
-            | "i16"
-            | "i32"
-            | "i64"
-            | "f32"
-            | "f64"
-    )
 }
 
 /// Whether evaluating `expression` only computes a value from literals and

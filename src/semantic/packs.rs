@@ -19,6 +19,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         for declaration in &program.declarations {
             let TopLevelDecl::Pack(pack) = declaration else { continue };
+            self.declared_types.declare(pack.identity, &pack.name);
             let mut resolved_pack = pack.clone();
             resolve_pack_offsets(&mut resolved_pack, &self.constant_initializers)?;
             let contract = validate_pack(&resolved_pack)?;

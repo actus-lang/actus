@@ -266,3 +266,62 @@ fn a_type_with_the_name_of_a_language_type_is_a_type_of_its_own() {
     );
     let _ = fs::remove_dir_all(root);
 }
+
+/// The message of a rule that reads the type of a value from its record names that type the way the
+/// program spells it, at every depth.
+/// REQ-CG-0078, REQ-TYPE-0027, REQ-OWN-0127, REQ-OWN-0128
+#[test]
+fn a_message_names_the_type_of_a_record_as_the_program_spells_it() {
+    let module = "open struct Page { erg bytes: Buffer, }\nopen struct Hold[T] { erg v: T, }\n";
+    let taker = "verb take[T](dat v: T) -> Int { return 1; }\n";
+    for (verb, message) in [
+        (
+            "verb act(dat p: wire_home::Page) -> Int { return take[abs wire_home::Page](v: dat p); }",
+            "expected `abs wire_home::Page`, found `wire_home::Page`",
+        ),
+        (
+            "verb act(dat p: wire_work::Hold[wire_home::Page]) -> Int { return take[abs wire_work::Hold[wire_home::Page]](v: dat p); }",
+            "expected `abs wire_work::Hold[wire_home::Page]`, found `wire_work::Hold[wire_home::Page]`",
+        ),
+        (
+            "verb act(abs h: wire_work::Hold[abs wire_home::Page]) -> Int { erg z = h.v; return 1; }",
+            "expected `wire_home::Page`, found `abs wire_home::Page`",
+        ),
+        (
+            "verb act(abs h: wire_work::Hold[abs Page]) -> Int { erg z = h.v; return 1; }",
+            "expected `Page`, found `abs Page`",
+        ),
+    ] {
+        let own = "struct Page { n: Int, }";
+        let main = format!(
+            "import wire_home;\nimport wire_work;\n{own}\n{taker}{verb}\nverb main() -> Int {{ return 0; }}\n"
+        );
+        let root = project(&main, module, module);
+        let check = actus(&root, &["check"]);
+        let stderr = String::from_utf8_lossy(&check.stderr);
+        assert!(!check.status.success() && stderr.contains(message), "{verb}: {stderr}");
+        let _ = fs::remove_dir_all(root);
+    }
+}
+
+/// Two modules declare a role `Tell`: a message names the role of a `dynamic` participant the way
+/// the program spells it.
+/// REQ-CG-0078, REQ-TYPE-0027
+#[test]
+fn a_message_names_the_role_of_a_dynamic_participant_as_the_program_spells_it() {
+    let module = "open role Tell { verb tell(abs self: Self) -> Int; }\n";
+    let main = "import wire_home;\nimport wire_work;\n\
+        verb act(abs t: dynamic wire_home::Tell) -> Int { return tell(self: abs t); }\n\
+        verb main() -> Int { return 0; }\n";
+    let accepted = project(main, module, module);
+    let check = actus(&accepted, &["check"]);
+    assert!(check.status.success(), "{}", String::from_utf8_lossy(&check.stderr));
+
+    let rejected = project(&main.replace("tell(self: abs t)", "t"), module, module);
+    let check = actus(&rejected, &["check"]);
+    let stderr = String::from_utf8_lossy(&check.stderr);
+    assert!(stderr.contains("expected `Int`, found `wire_home::Tell`"), "{stderr}");
+    for root in [accepted, rejected] {
+        let _ = fs::remove_dir_all(root);
+    }
+}

@@ -19,6 +19,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         for declaration in &program.declarations {
             let TopLevelDecl::Role(role) = declaration else { continue };
+            self.declared_types.declare(role.identity, &role.name);
             if self.role_types.insert(role.name.clone(), role.clone()).is_some() {
                 return Err(role_error(
                     SemanticErrorKind::DuplicateRoleName { name: role.name.clone() },

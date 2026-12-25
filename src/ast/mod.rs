@@ -44,7 +44,9 @@ pub use language::{
     IntrinsicKind, IntrinsicSpec, IntrinsicVerb, explicit_discard_operand, is_flush_call,
     lookup_call_intrinsic, lookup_intrinsic,
 };
-pub(crate) use language::{is_type_constructor_callee, language_declares_type, names_builtin_type};
+pub(crate) use language::{
+    is_type_constructor_callee, language_declares_type, names_builtin_type, names_scalar_type,
+};
 pub use node::Node;
 pub use node::{NodeId, NodeIds};
 pub use node::{NodeIdentityFault, NodeIdentityFaultKind};

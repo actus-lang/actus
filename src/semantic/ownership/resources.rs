@@ -1,8 +1,7 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{
-    BuiltinType, EnumPayload, EnumVariant, Expr, PrimitiveType, Role, StructFieldRole, TypeName,
-    primitive_type,
+    BuiltinType, EnumPayload, EnumVariant, Expr, Role, StructFieldRole, TypeName, names_scalar_type,
 };
 
 use crate::semantic::TypeSubstitution;
@@ -32,10 +31,7 @@ impl Analyzer {
     /// number can be given for.
     /// REQ-COPY-0032
     pub(in crate::semantic) fn type_name_is_scalar(&self, name: &str) -> bool {
-        matches!(name, "Int" | "Bool")
-            || primitive_type(name)
-                .is_some_and(|primitive| !matches!(primitive, PrimitiveType::Void))
-            || self.is_numeric_parameter(name)
+        names_scalar_type(name) || self.is_numeric_parameter(name)
     }
 
     /// Whether the binding at `index` holds a scalar, which is copied by every

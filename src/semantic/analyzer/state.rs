@@ -111,6 +111,8 @@ pub(crate) struct Analyzer {
     pub(crate) struct_types: BTreeMap<String, StructDef>,
     pub(crate) pack_types: BTreeMap<String, crate::ast::PackDecl>,
     pub(crate) enum_types: BTreeMap<String, EnumDef>,
+    /// How the unit spells each type that it and its modules declare (REQ-CG-0078).
+    pub(crate) declared_types: super::super::types::DeclaredTypes,
     pub(crate) role_types: BTreeMap<String, RoleDecl>,
     pub(crate) performances: BTreeSet<(String, String)>,
     /// Where each performance of a role for a type was written: the module of the program that

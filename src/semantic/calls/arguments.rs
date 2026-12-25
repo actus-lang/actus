@@ -252,7 +252,7 @@ impl Analyzer {
         let given = argument.expression.ungrouped();
         match self.recorded(given.id()) {
             Some(NodeYield::Value(held)) if held.holding == Holding::Owned => {
-                let found = held.type_name(expression_span(given));
+                let found = self.spelled(held, expression_span(given));
                 Err(SemanticError {
                     kind: SemanticErrorKind::TypeMismatch {
                         callee: callee.to_owned(),
