@@ -8,7 +8,7 @@ may change only through the classification and migration rules below.
 
 An Actus package declares `edition = "alpha"` in `Actus.toml`. `alpha` is the
 only accepted language edition; an unknown edition is a configuration error.
-The supported application workflow is:
+These commands make up the daily workflow (`actus --help` lists all of them):
 
 | Command | Contract | Strict mode |
 | --- | --- | --- |
@@ -17,8 +17,11 @@ The supported application workflow is:
 | `actus run` | Build a temporary executable, run it, and remove the artifact. | Normal run surface only |
 | `actus test` | Discover and run Actus `meta test` verbs. | `--strict` supported |
 | `actus fmt` | Format source or verify with `fmt --check`. | Not applicable |
+| `actus fix` | Apply the safe fixes of diagnostics. | Not applicable |
 | `actus watch` | Re-run the selected validation workflow after source changes. | Not applicable |
-| `actus lock` | Validate or update deterministic dependency metadata. | Not applicable |
+| `actus lock` | Resolve dependencies into `Actus.lock`, or validate it with `--check`. | Not applicable |
+| `actus add` | Add a registry dependency to `Actus.toml` and lock it. | Not applicable |
+| `actus publish` | Check a package and publish it to a registry. | Runs the strict check and tests itself |
 
 Release evidence uses the strict forms where the command supports them. The
 absence of `--strict` from `run`, `fmt`, `watch`, and `lock` is intentional and
@@ -63,8 +66,7 @@ compiler and target contract that produced them.
 Experimental features must be identified in the relevant ADR and roadmap.
 They are not Alpha guarantees until their acceptance tests, documentation,
 and compatibility classification are complete. Deferred features must name a
-future owner phase; extension-platform work remains outside the Alpha core
-until Phase 19 handoff is complete.
+future owner phase; extension-platform work remains outside the Alpha core.
 
 The C ABI boundary remains the stable interoperability boundary for external
 libraries and platform runtimes. The internal Actus unit ABI, compiler

@@ -14,7 +14,7 @@ Operators bind from tighter to looser as follows:
 
 | Precedence | Operators | Result |
 | --- | --- | --- |
-| 1 | postfix `.field`, `.method()`, `[index]`, `?` | operand-dependent |
+| 1 | postfix `.field`, `[index]`, `?` | operand-dependent |
 | 2 | unary `!`, `~`, `-`, `-%` | operand-dependent |
 | 3 | `as` (checked cast) | target type |
 | 4 | `*`, `*%`, `*\|`, `/`, `%` | numeric/integer |
@@ -31,12 +31,12 @@ Operators bind from tighter to looser as follows:
 Binary operators and `as` are left-associative. Parentheses explicitly
 override this table.
 
-A prefix operator applies to its operand before a following `as`, as in Rust
-and C: `-1 as u8` is `(-1) as u8` and `-x as i64` negates `x` in its own type
-and then casts the result. To cast first and negate afterwards, write the
-parentheses: `-(x as i64)`. A postfix form binds tighter than a prefix
-operator, so `-v.len() as u8` is `(-(v.len())) as u8`. `as` binds tighter than
-every binary operator: `a - 1 as u8` is `a - (1 as u8)`, and `x as u8 + 1` is
+A prefix operator applies to its operand before a following `as`: `-1 as u8` is
+`(-1) as u8` and `-x as i64` negates `x` in its own type and then casts the
+result. To cast first and negate afterwards, write the parentheses:
+`-(x as i64)`. A postfix form binds tighter than a prefix operator, so
+`-v.count as u8` is `(-(v.count)) as u8`. `as` binds tighter than every binary
+operator: `a - 1 as u8` is `a - (1 as u8)`, and `x as u8 + 1` is
 `(x as u8) + 1`.
 
 ## Operand contracts
@@ -92,7 +92,7 @@ Unary `-` also applies to `f32` and `f64`. A negative float literal such as
 negation: it flips the sign and never traps. `-%` requires an integer operand.
 The operand of `-` is a number: an integer, a float, or a value of a type
 parameter with the bound `Numeric`. Any other operand, such as a `Bool`, a
-variant of an enum, a buffer or a struct, is `E1025` (ADR-0119, REQ-TYPE-0075).
+variant of an enum, a buffer or a struct, is `E1025` (ADR-0119).
 
 Wrapping and saturating operators require integer operands. A trapping
 operation whose operands are integer literals and whose result does not fit
@@ -129,7 +129,7 @@ code uses field access rather than manually reproducing the packed layout.
 
 ## Accepted examples
 
-```actus
+```actus compiles
 verb classify(erg sample: u8, erg limit: u8) -> Bool {
     return sample < limit && sample != (0 as u8);
 }
@@ -147,17 +147,21 @@ verb mask(erg input: u8) -> u8 {
 
 ## Rejected examples
 
-```actus
+```actus fails=E1140
 # Signed and unsigned values are not implicitly converted.
 verb invalid(erg left: i8, erg right: u8) -> Bool {
     return left < right;
 }
+```
 
+```actus fails=E1140
 # Operands of an arithmetic or bitwise operator have one integer type.
 verb invalid_sum(erg small: u8, erg wide: u32) -> u32 {
     return small + wide;
 }
+```
 
+```actus fails=E1092
 # The semantic analyzer rejects a statically known zero divisor.
 verb invalid_remainder() -> Int {
     return 7 % 0;

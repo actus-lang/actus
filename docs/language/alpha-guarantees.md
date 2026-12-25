@@ -4,7 +4,7 @@ This document records the guarantees implemented by the Alpha compiler.
 
 ## Ownership
 
-- `erg` is an owned binding and may be read, mutated, borrowed, moved, or
+- `erg` is an owned binding and may be read, mutated, observed, lent, moved, or
   dropped.
 - `dat` transfers ownership. The caller binding becomes `Moved`, and the
   receiving function becomes responsible for cleanup.
@@ -15,19 +15,20 @@ This document records the guarantees implemented by the Alpha compiler.
 - Explicit `drop` changes an owned binding to `Dropped`; cleanup never drops
   the same binding twice.
 
-## Borrowing
+## Views and loans
 
-- `abs name = ref owner` creates a lexical, read-only borrow.
-- Active borrows are represented by `BorrowRecord` entries containing the
-  owner, scope, identity, and source span.
-- An owner with an active borrow is derived as `Frozen`.
-- Frozen owners cannot be mutated, moved, or dropped.
-- Suspended owners cannot be read, mutated, moved, dropped, or borrowed.
-- `ins` may be forwarded to nested helper calls, but never aliased in one
-  call.
-- Returned views create caller-scope borrow records and cannot be stored in a
-  longer-lived structure.
-- Borrowed bindings end automatically at their lexical scope boundary.
+- `abs name = ref owner` creates a read-only view of `owner`.
+- The compiler records every live view with its owner, scope, identity, and
+  place in the source.
+- An owner that a view observes is `Frozen`: it cannot be mutated, moved, or
+  dropped.
+- An owner that is lent with `ins` is `Suspended`: it cannot be read, mutated,
+  moved, dropped, or observed.
+- `ins` may be forwarded to nested helper calls, but one owner is never lent
+  twice in one call.
+- A returned view is recorded in the scope of the caller. A value that holds a
+  view cannot outlive the owner of what it observes.
+- A view ends with the scope of its binding.
 
 ## Cleanup
 

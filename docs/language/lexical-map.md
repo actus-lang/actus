@@ -15,22 +15,23 @@ assigns them meaning:
 
 | Area | Keywords |
 | --- | --- |
-| Declarations | `verb`, `struct`, `enum`, `role`, `perform` |
+| Declarations | `verb`, `struct`, `enum`, `role`, `perform`, `const`, `pack`, `serialize` |
 | FFI and safety boundary | `extern`, `unsafe` |
 | Ownership roles | `erg`, `abs`, `dat`, `ins` |
 | Resource operations | `ref`, `drop` |
-| Control flow | `return`, `loop`, `break`, `continue`, `case` |
-| Pattern guards | `if` (only after a case pattern) |
+| Control flow | `return`, `loop`, `for`, `repeat`, `in`, `break`, `continue`, `if`, `else`, `case` |
 | Modules and visibility | `import`, `open` |
 | Dispatch and metadata | `dynamic`, `meta` |
+| Conversion | `as` |
 | Boolean and wildcard literals | `true`, `false`, `_` |
 
-`case` is the Actus pattern-matching construct. A general conditional statement
-is not part of the language; `if` is valid only as a boolean pattern guard in
-the form `Pattern if condition => body`. The current lexer also recognizes the
-implemented punctuation and operators, including `->`, `=>`, relational and
-equality operators, arithmetic, logical, bitwise, shift, cast (`as`),
-indexing, and field access with `.`.
+`if` and `else` choose between two blocks, as a statement or as a value.
+`case` takes a value apart by pattern; `Pattern if condition => body` adds a
+guard to an arm. `for` runs over a range or a bounded collection
+([ADR-0061](../decisions/ADR-0061-bounded-for-iteration-contract.md)). The
+lexer also recognizes the punctuation and operators, including `->`, `=>`,
+relational and equality operators, arithmetic, logical, bitwise, shift, cast
+(`as`), indexing, and field access with `.`.
 
 Relational operators are `<`, `<=`, `>`, and `>=`. They bind below arithmetic
 operators and produce `Bool`. The operands must belong to the same numeric
@@ -47,14 +48,13 @@ The complete implemented operator contract is documented in the
 integer cast; it is not an implicit conversion. `Array[T, N]` and `Buffer`
 indexing accept `Int`, `Usize`, and unsigned primitive integer indices.
 
-`for` is reserved by the lexer but has no parser construct. `else`, `while`,
-and `in` are not active language constructs. `self` remains an identifier; a
-receiver role is expressed by an ordinary parameter in the current syntax.
+`self` is an identifier. The participant that a verb of a `perform` block works
+on is an ordinary parameter with a role.
 
 ## 2. Reserved and Future Vocabulary
 
-These names are reserved by design documents or future work, but are not
-implemented language constructs:
+These names belong to accepted designs that are not implemented. A program may
+use them as ordinary names today:
 
 | Name | Planned meaning | Design location |
 | --- | --- | --- |
@@ -65,10 +65,6 @@ implemented language constructs:
 `actor` is not a language keyword. The future `std::actor` design is an
 official library specification and must use ordinary Actus declarations.
 
-General conditional and iteration statements remain outside the current
-language surface. Pattern guards are the only conditional form currently
-implemented.
-
 ## 3. Reserved Future Keywords
 
 The following names are reserved for future language features and should not
@@ -76,22 +72,23 @@ be used in new language design:
 
 ```text
 async  await  yield  spawn
-const  static  pragma
-Self
+static  pragma
 ```
 
-`unsafe`, `extern`, `role`, `perform`, `dynamic`, `import`, `open`, and `meta`
-are active and therefore do not belong in this reserved list.
+`Self` names, inside a `role`, the type that performs the role. It is a type
+name, not a keyword.
 
 The current compiler has not yet rejected every reserved name as an
 identifier. Adding that enforcement is a separate lexer/diagnostics change.
 
-## 4. Planned Banned-Word Diagnostics
+## 4. Words of Other Languages
 
-These names are rejected to catch terminology imported from other languages.
-The diagnostic should explain the Actus spelling:
+These words are not Actus keywords. At the start of a declaration they are
+`E0009`, "unknown keyword". For the loop words of other languages, such as
+`while`, the message also shows the Actus loop forms. For the other words the
+message does not name the Actus spelling yet:
 
-| Banned spelling | Diagnostic hint |
+| Word | Actus spelling |
 | --- | --- |
 | `pub` | Use `open` for visibility. |
 | `use` | Use `import` for modules. |
@@ -99,38 +96,19 @@ The diagnostic should explain the Actus spelling:
 | `trait`, `interface` | Declare contracts with `role`. |
 | `impl` | Use `perform` for a role realization. |
 | `let`, `var` | Use `erg`, `abs`, or `dat` bindings. |
-| `mut` | Mutability is expressed by the `erg` role. |
+| `mut` | An `erg` binding may change its value; an `ins` parameter may change what it was lent. |
 | `null`, `nil` | Actus is null-free; use `Option`. |
 
-These hints are planned diagnostics, not current lexer behavior. Until the
-diagnostic rule is implemented, the words must not be described as already
-enforced bans.
+Inside a verb such a word is an ordinary name, and a statement that starts with
+it is a syntax error.
 
-## 5. Implemented Built-in Types
+## 5. Built-in Types
 
-The current semantic built-in type registry contains:
-
-```text
-Int  Bool  String  Buffer  Array  Map
-```
-
-These are type names, not keywords. They remain available to the type
-resolver without a type declaration in the source program.
-
-## 6. Accepted Future Built-in Types
-
-The following types are part of the accepted language design but are not all
-registered in the current compiler:
-
-```text
-Char  Unit
-Option[T]
-Result[T, E]
-```
-
-Primitive integer names use lowercase widths such as `u8`, `i32`, and `u128`;
-`Usize` is the unsigned target-sized index type. Floating primitives are
-`f32` and `f64`.
+The built-in types are the integer types (`Int`, `Usize`, `i1` to `i128`, `u1`
+to `u128`), `f32`, `f64`, `Bool`, `String`, `Buffer`, `Array[T, N]`,
+`Option[T]` and `Result[T, E]`. [Types and literals](../guide/language/types-and-literals.md)
+describes them. `Map` is a reserved type name without operations. `Char` and
+`Unit` do not exist.
 
 ## Integer Literals
 
@@ -146,10 +124,6 @@ written directly after the digits with no separator: `255u8`, `0xFFu8`,
 hex digit, hex literals take no float suffix and there are no hex floats:
 `0x1f32` is the integer `0x1f32`. A hex literal with no digits (`0xu8`) or an
 unknown suffix (`0x12G`, `0xFFu`) is E0026.
-
-`Option[T]` and `Result[T, E]` depend on the generic type phase and exhaustive
-pattern semantics. They must not be documented as fully built-in until their
-registry, construction, and lowering are implemented.
 
 ## Compatibility Rule
 

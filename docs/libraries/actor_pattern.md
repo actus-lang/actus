@@ -38,23 +38,23 @@ semantic treatment.
 Messages are ordinary Actus values, preferably enums with unit or payload
 variants:
 
-```act
+```actus compiles
 enum SensorMessage {
     Read,
-    Configure { rate: U32 },
+    Configure { rate: u32 },
     Shutdown,
 }
 ```
 
 Sending a message transfers ownership:
 
-```act
+```actus fragment
 std::actor::send(dat sensor, dat message);
 ```
 
 The sender loses ownership, the mailbox temporarily owns the message, and the
 handler receives ownership when the message is delivered. A message must not
-contain a borrow that outlives the operation which created it.
+contain a view of something that the message does not own.
 
 Ownership transfer does not require a physical copy. Resource handles and
 other transferable representations may move without copying when the target
@@ -108,7 +108,7 @@ The library design is governed by these invariants:
 2. Actor communication uses message passing rather than shared mutable state.
 3. Shared mutable state between actors is prohibited by the library contract.
 4. Message ownership crosses the boundary through `dat` transfer.
-5. `abs` borrows cannot be stored in a mailbox or retained in actor state.
+5. `abs` views cannot be stored in a mailbox or retained in actor state.
 6. Mailbox capacity and allocation policy are explicit and bounded.
 7. Actor handles are owned resources with deterministic lifecycle behavior.
 8. Completion, `join`, and `detach` are explicit operations.

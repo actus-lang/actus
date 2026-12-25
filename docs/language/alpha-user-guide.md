@@ -53,39 +53,54 @@ board = { path = "../board" }
 ```
 
 Run `actus lock` after changing dependencies. `actus lock --check` verifies
-that the committed `Actus.lock` matches the manifest and package checksums. Only `actus lock` (and `actus new`
-and `actus init` for a new project) writes `Actus.lock`; `check`, `build`, `run`
+that the committed `Actus.lock` matches the manifest and package checksums. Only `actus lock`
+and `actus add` (and `actus new` and `actus init` for a new project) write
+`Actus.lock`; `check`, `build`, `run`
 and `test` fail with `E1800` when a needed lockfile is missing.
 
 ## 2. Ownership at the call site
 
 Roles are semantic contracts, not comments:
 
-```act
+```actus compiles
+import { open std::io };
+
+meta effect("filesystem", "blocking")
 verb transform(ins buffer: Buffer) -> Result[Int, IoError] {
+    append(handle: ins buffer, byte: 10u8);
     return write(buffer: abs buffer);
 }
 
 verb consume(dat input: Buffer) -> Int {
-    return input.length;
+    return buffer_length(buffer: abs input);
 }
 
 verb inspect(abs input: Buffer) -> Int {
-    return input.length;
+    return buffer_length(buffer: abs input);
 }
 
-verb main() -> Int {
-    erg buffer = Buffer[128];
+meta effect("filesystem", "blocking")
+verb run() -> Result[Int, IoError] {
+    erg buffer = Buffer[0];
     erg written = transform(buffer: ins buffer)?;
     inspect(input: abs buffer);
     consume(input: dat buffer);
-    return written;
+    return Ok(written);
+}
+
+meta effect("filesystem", "blocking")
+verb main() -> Int {
+    erg result = run();
+    return case dat result {
+        Result.Ok(_) => 0,
+        Result.Err(_) => 1,
+    };
 }
 ```
 
 `erg` owns mutable storage, `abs` reads without consuming it, `ins` loans
 exclusive mutation for the call and restores the caller, and `dat` transfers
-terminal ownership. Borrowed views cannot escape their source scope. The
+terminal ownership. A view cannot outlive the owner it observes. The
 compiler rejects use-after-move, mutation through a frozen view, aliased
 exclusive loans, and double cleanup before native code generation.
 
@@ -94,7 +109,7 @@ exclusive loans, and double cleanup before native code generation.
 When a direct static call uses an explicit `abs` role with a pure scalar
 expression, Actus may create the short-lived owner binding internally:
 
-```act
+```actus compiles
 verb read(abs value: u32) -> Int {
     return value as Int;
 }
@@ -106,7 +121,7 @@ verb main() -> Int {
 ```
 
 This applies to scalar arithmetic, casts, comparisons, bitwise expressions,
-and bounded scalar indexing. Calls, borrows, mutation, aggregates, buffers,
+and bounded scalar indexing. Calls, views, mutation, aggregates, buffers,
 resources, and ownership transfers remain explicit. The hidden binding is not
 shown by the formatter or LSP, does not alter the caller's ownership state,
 and uses the same deterministic cleanup and native lowering as an explicit
@@ -119,12 +134,13 @@ Fallible `std::io`, `std::fs`, and `std::path` operations return typed
 the application API. Use `?` when the enclosing verb returns a compatible
 error:
 
-```act
+```actus compiles
+import { open std::fs, open std::io, open std::path };
+
+meta effect("filesystem", "blocking")
 verb read_file(abs path: Path) -> Result[Buffer, IoError] {
-    erg file = file_open(path: abs path)?;
     erg contents = read_to_bytes(path: abs path)?;
-    drop(file);
-    return Result[Buffer, IoError].Ok(contents);
+    return Ok(contents);
 }
 ```
 
@@ -167,20 +183,28 @@ src/control/runtime/safety.act
 src/main.act
 ```
 
-```act
-# src/control/control.act
+```actus file=src/control/control.act
 open runtime;
+```
 
-# src/control/runtime/runtime.act
+```actus file=src/control/runtime/runtime.act
 open safety;
+```
+
+```actus file=src/control/runtime/safety.act
+"""Returns the value that the control loop starts with."""
+open verb control_value() -> Int {
+    return 0;
+}
 ```
 
 The application imports only the parent:
 
-```act
+```actus compiles file=src/main.act
 import control;
+
 verb main() -> Int {
-    return control_value();
+    return control::control_value();
 }
 ```
 
@@ -192,10 +216,10 @@ private declarations do not cross the facade.
 
 Valid application code uses `import control;` and `import std::io;` as
 namespace bindings. Use qualified names such as `control::control_value()`
-and `io::print(...)`. If unqualified access is intentional, put the opening
+and `io::read_line(...)`. If unqualified access is intentional, put the opening
 inside the unified import block:
 
-```act
+```actus fragment
 import {
     open control,
     open std::io,
@@ -209,7 +233,7 @@ declarations `runtime.act` opens are reachable through `runtime::` (ADR-0110).
 These paths are invalid because they bypass a facade or address an
 implementation file:
 
-```act
+```actus fragment
 import control::runtime::safety;   # a file, not a module
 import control::runtime::runtime;  # the facade file itself
 ```
@@ -219,7 +243,7 @@ parent and cannot be imported from outside it.
 
 A facade can also open a file or child directory for its unit only:
 
-```act
+```actus compiles
 # src/control/runtime/runtime.act
 open safety;          # public: reachable from other units
 open unit checks;     # reachable from every module of `control`, not outside it
@@ -267,12 +291,13 @@ unqualified access, write `import { open std::time };`. The facade provides
 `delay`, `sleep`, and caller-owned one-shot or periodic timers. It does not
 provide wall-clock, calendar, timezone, or platform clock APIs.
 
-```act
+```actus compiles
 import { open std::time };
 
+meta effect("clock")
 verb main() -> Int {
     erg started: Instant = now();
-    erg budget: Duration = duration_nanos(nanos: erg 1000000u64);
+    erg budget: Duration = duration_nanos(nanos: 1000000u64);
     erg deadline = deadline_after(start: abs started, duration: abs budget);
     return case dat deadline {
         Result.Ok(value) => if expired(deadline: abs value) { 1 } else { 0 },
@@ -328,10 +353,9 @@ are working from a checkout may use the equivalent form below:
 cargo run --bin actus -- check examples/hello.act --strict
 ```
 
-This command is development evidence, not an installation requirement for
-Alpha users. Release installation and platform-specific binary artifacts are
-Gate 19.6 deliverables and are not claimed by this guide until their checks
-pass.
+This command is for work on the compiler, not an installation requirement.
+[Installing a release](../guide/workflow/project-setup.md#installing-a-release)
+gives the installers for Linux, macOS and Windows.
 
 ## 7. Supported Alpha boundary
 

@@ -36,7 +36,7 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E0031` | Type parameter with the name of a type of the language (REQ-TYPE-0066) |
 | `E1001`–`E1028` | Bindings, ownership, calls, types, and returns |
 | `E1029`–`E1033` | Struct declarations and initialization; `E1029` also a struct, an enum and a pack of which two have one name |
-| `E1034`–`E1035` | Struct mutation and field borrow conflicts |
+| `E1034`–`E1035` | A struct field changed through a view, or changed or moved while its struct is frozen |
 | `E1094`–`E1096` | Struct field-role, frozen-field, and self-assignment rules |
 | `E1037` | Invalid receiver: a `self` parameter whose type is not a declared struct |
 | `E1040`–`E1079` | Enum patterns, roles, generics, packs, and arenas |
@@ -190,8 +190,8 @@ path and leaves it held where another path ends is accepted without `--strict`,
 where the owner is released at the end of that path, and in strict mode the
 release must be written as `drop(name);`.
 
-The source-limit validator measures code-bearing lines. Blank lines, Rust-style
-`//` and `/* ... */` comments, and Actus `#` comments do not count; inline
+The source-limit validator measures code-bearing lines. Blank lines, Actus
+`#` comments, and the `//` and `/* ... */` comments of Rust files do not count; inline
 comments are ignored after the code on their line has been counted. Actus
 triple-quoted `""" ... """` documentation blocks, single-line or multi-line, are
 documentation and do not count either; code on the line of a closing `"""`
@@ -217,7 +217,7 @@ has no catalog entry. The table names the code that reports the case now.
 | `E1038` | Receiver of a method call whose type is not the type of `self` | `E1152` for the spelling itself; `E1025`, type mismatch for `self`, for `name(self: ROLE x, ...)` |
 | `E1039` | Duplicate enum declaration found by semantic analysis | `E0005` for one file, `E1106` for two files of one module, `E1110` for two modules |
 | `E1049` | Type of a pattern binding differs from the expected type | `E1048`; a binding takes the type of its payload, so only the pattern as a whole can differ from the subject |
-| `E1064` | Binding used while an exclusive loan suspends it | `E1065` for a second use of the owner in the call that borrows it |
+| `E1064` | Binding used while an exclusive loan suspends it | `E1065` for a second use of the owner in the call that observes or lends it |
 | `E1075` | Pack field with an access role other than `erg` or `abs` | `E0003`, from the parser |
 | `E1080` | Malformed internal type name of a `for` range binding | `E1025`, the binding is not an integer type |
 | `E1107` | Lexical failure with no error at a module boundary | The lexical error itself (`E0001`, `E0002`, `E0024`–`E0028`), with the path of the module file |
