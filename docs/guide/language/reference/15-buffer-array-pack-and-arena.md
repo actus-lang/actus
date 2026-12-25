@@ -1,6 +1,6 @@
-# Complete reference details
+# `Buffer`, `Array`, `pack`, and `Arena`: complete rules
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## 15. `Buffer`, `Array`, `pack`, and `Arena`
 
@@ -9,10 +9,13 @@ This page preserves the complete technical detail for this source section. The s
 `Buffer` is the primary owned byte container. It has a live length and a
 capacity and is used for protocol frames, file data, streams, and raw I/O.
 
-```act
-erg buffer: Buffer = Buffer[128];
-append(handle: ins buffer, byte: 0x42u8);
-erg length = buffer_length(buffer: abs buffer)?;
+```actus compiles
+verb main() -> Int {
+    erg buffer: Buffer = Buffer[128];
+    append(handle: ins buffer, byte: 0x42u8);
+    erg length = buffer_length(buffer: abs buffer);
+    return length;
+}
 ```
 
 Buffer indexing is checked against the live range. A zero-length buffer is
@@ -28,10 +31,13 @@ caller-owned storage in place. `dat Buffer` transfers cleanup responsibility.
 
 `Array[T, N]` is contiguous, fixed-capacity storage:
 
-```act
-erg values: Array[u32, 4] = Array[u32, 4]();
-values[0] = 10u32;
-values[1] += 1u32;
+```actus compiles
+verb main() -> Int {
+    erg values: Array[u32, 4] = Array[u32, 4]();
+    values[0] = 10u32;
+    values[1] += 1u32;
+    return (values[0] + values[1]) as Int;
+}
 ```
 
 Indexing accepts `Int`, `Usize`, and unsigned integer indices where the
@@ -44,7 +50,7 @@ copying the entire array.
 `pack` expresses an explicit storage layout for registers, headers, flags, and
 protocol fields. Follow the accepted repository form when adding new code:
 
-```act
+```actus compiles
 pack Register {
     erg storage: u8;
     layout little;
@@ -64,7 +70,17 @@ a pack declaration expresses the actual representation.
 Fixed-width binary formats may be declared with `serialize` when the byte
 layout is part of the type contract:
 
-```act
+```actus compiles
+pack FramePack {
+    erg storage: Array[u8, 22];
+    layout little;
+    fields {
+        erg version: u16 at 0;
+        erg payload: Array[u8, 16] at 16;
+        erg checksum: u32 at 144;
+    }
+}
+
 serialize Frame from FramePack {
     layout little;
     version u16 at 0;
@@ -101,7 +117,7 @@ declared checksum, and returns a typed byte count. Dynamic payloads, implicit
 allocation, and automatic filesystem commits remain outside this profile until
 their contracts are implemented and tested.
 
-When generated migration is available, use the explicit form
+Call the generated migration in its explicit form,
 `<contract>_migrate(abs input: Buffer, abs from_version: u16,
 abs to_version: u16, ins output: Buffer)`. It validates the source version,
 rewrites the target version, recomputes the declared checksum, and writes into
@@ -114,9 +130,13 @@ filesystem persistence layer.
 The native backend contains bounded arena support used by current aggregate
 and systems examples:
 
-```act
-erg arena: Arena[64] = Arena[64]();
-erg slot = place(arena: ins arena, value: Array[Int, 2]());
+```actus compiles
+verb main() -> Int {
+    erg arena: Arena[64] = Arena[64]();
+    erg slot = place(arena: ins arena, value: Array[Int, 2]());
+    slot[0] = 42;
+    return slot[0];
+}
 ```
 
 Arena capacity and cleanup are explicit. Treat this as a bounded storage

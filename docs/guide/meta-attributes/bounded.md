@@ -4,13 +4,22 @@
 value is an explicit, non-negative integer literal with a width matching the
 field. Zero is meaningful when a resource must not be consumed.
 
-```actus
+```actus compiles
+struct State {
+    total: u32,
+}
+
+meta bounded(max_iterations: 0u32)
+verb step(ins state: State, erg index: u32) {
+    state.total += index;
+}
+
 meta bounded(max_iterations: 1024u32)
 verb process(erg state: State) -> Int {
     for erg index: u32 in 0u32..8u32 {
-        step(state: ins state, index: erg index);
+        step(state: ins state, index: index);
     }
-    return 0;
+    return state.total as Int;
 }
 ```
 

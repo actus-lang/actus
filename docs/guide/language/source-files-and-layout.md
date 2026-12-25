@@ -43,9 +43,11 @@ boundary; sibling files contain related implementation declarations.
 
 Use names that describe domain meaning:
 
-```actus
-erg destination_index: u32 = 0u32;
-erg descriptor_checksum: u16 = 0u16;
+```actus compiles
+struct Descriptor {
+    destination_index: u32,
+    descriptor_checksum: u16,
+}
 ```
 
 Use `PascalCase` for types and enum variants, `snake_case` for verbs, fields,

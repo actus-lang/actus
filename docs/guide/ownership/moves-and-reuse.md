@@ -34,7 +34,7 @@ it. It is optional there, and it is the explicit form for a reader who wants the
 duplication spelled out; its result is an owned value that an `erg` or `dat`
 argument, a return, a payload or a field initializer accepts:
 
-```actus
+```actus compiles
 verb read(abs value: u32) -> Int {
     return value as Int;
 }
@@ -56,7 +56,7 @@ the copy.
 A struct of plain data (an enum or a pack in the same way) is moved like any other owner. To keep the source, the
 type declares `meta copy` and the duplication is written:
 
-```actus
+```actus compiles
 meta copy
 struct Header {
     kind: u8,
@@ -90,7 +90,7 @@ or a path inside a moved field. Nested paths behave in the same way:
 `config.inner.first` and `config.inner.second` are independent, while
 `config.inner` overlaps both.
 
-```actus
+```actus compiles
 struct Config {
     erg first: Buffer,
     erg second: Buffer,
@@ -118,7 +118,7 @@ fields the owner still owns, once, and stores the new value, so the owner is
 whole again (ADR-0132). Two `erg` fields can be swapped in steps or with one
 literal of the owner:
 
-```actus
+```actus compiles
 struct Pair {
     erg left: Buffer,
     erg right: Buffer,
@@ -170,7 +170,7 @@ Two shapes are valid. A move on a path that leaves the loop, with `break` or
 `return` after it, never reaches the next iteration. A value that is declared
 inside the body is a new owner in every iteration:
 
-```actus
+```actus compiles
 verb finish(dat data: Buffer) {
     drop(data);
 }
@@ -196,7 +196,7 @@ A move before a `continue` reaches the next iteration, so it is rejected like a
 move at the end of the body. Assigning the binding a new value after the move
 is a way out (ADR-0132): the binding is live again at the end of the iteration.
 
-```actus
+```actus compiles
 verb finish(dat data: Buffer) {
     drop(data);
 }
@@ -248,5 +248,6 @@ verb main() {
 }
 ```
 
-A value that is borrowed or moved cannot be reused until the relevant loan or
-ownership transition has ended.
+An owner that is lent cannot be used until the call returns, and one that is
+observed cannot be changed until the view ends. An owner that was moved cannot
+be used until it receives a new value.

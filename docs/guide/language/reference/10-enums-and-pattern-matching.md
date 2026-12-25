@@ -1,12 +1,12 @@
-# Complete reference details
+# Enums and pattern matching: complete rules
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## 10. Enums and pattern matching
 
 ### 10.1 Enum declaration
 
-```act
+```actus compiles
 enum DecodeError {
     Empty,
     InvalidLength,
@@ -16,7 +16,7 @@ enum DecodeError {
 
 Variants may be unit, tuple, or named-field payloads:
 
-```act
+```actus compiles
 enum Message {
     Ping,
     Data { length: u16, flags: u8 },
@@ -27,24 +27,40 @@ enum Message {
 
 `case` is the pattern-matching construct:
 
-```act
-erg result = read_value();
-case dat result {
-    Result.Ok(value) => process(dat frame),
-    Result.Err(error) => {
-        return report_error(error: dat error);
-    },
-};
+```actus compiles
+enum ReadError {
+    Empty,
+}
+
+verb read_value() -> Result[Buffer, ReadError] {
+    erg frame = Buffer[8];
+    append(handle: ins frame, byte: 7u8);
+    return Ok(frame);
+}
+
+verb process(dat input: Buffer) -> Int {
+    return buffer_length(buffer: abs input);
+}
+
+verb main() -> Int {
+    erg result = read_value();
+    return case dat result {
+        Result.Ok(value) => process(input: dat value),
+        Result.Err(_) => 1,
+    };
+}
 ```
 
 The `abs` or `dat` mode after `case` controls how the subject is inspected or
 transferred where the contract permits. Use `_` for a wildcard:
 
-```act
-case status {
-    0 => 0,
-    _ => 1,
-};
+```actus compiles
+verb is_running(erg status: Int) -> Int {
+    return case status {
+        0 => 0,
+        _ => 1,
+    };
+}
 ```
 
 A `case` must cover every value of its subject. An enum is covered when each
@@ -134,11 +150,21 @@ do not produce a value and do not incorrectly force an unrelated type join.
 
 Use qualified variants when the type context is ambiguous:
 
-```act
-case dat decoded {
-    Result.Ok(frame) => process(dat frame),
-    Result.Err(error) => recover(dat error),
-};
+```actus compiles
+verb process(dat frame: Buffer) -> Int {
+    return buffer_length(buffer: abs frame);
+}
+
+verb recover(dat error: Buffer) -> Int {
+    return -buffer_length(buffer: abs error);
+}
+
+verb finish(dat decoded: Result[Buffer, Buffer]) -> Int {
+    return case dat decoded {
+        Result.Ok(frame) => process(frame: dat frame),
+        Result.Err(error) => recover(error: dat error),
+    };
+}
 ```
 
 The `_` pattern deliberately ignores a value. If the ignored value owns a

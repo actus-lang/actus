@@ -3,7 +3,7 @@
 An enum defines a closed set of named variants. Variants may be unit variants or
 carry typed payloads.
 
-```actus
+```actus compiles
 enum Status {
     Ready,
     Failed,
@@ -13,26 +13,60 @@ enum Status {
 
 Construct a variant with its declared type:
 
-```actus
-erg status: Status = Status.Count(3u32);
+```actus compiles
+enum Status {
+    Ready,
+    Failed,
+    Count(u32),
+}
+
+verb counted() -> Status {
+    erg status: Status = Status.Count(3u32);
+    return status;
+}
 ```
 
 ## `case`
 
 Use `case` to inspect an enum:
 
-```actus
-case status {
-    Status.Ready => {
-        return 0;
-    },
-    Status.Failed => {
-        return 1;
-    },
-    Status.Count(value) => {
-        return value as Int;
-    },
-};
+```actus compiles
+enum Status {
+    Ready,
+    Failed,
+    Count(u32),
+}
+
+verb exit_code(abs status: Status) -> Int {
+    return case status {
+        Status.Ready => 0,
+        Status.Failed => 1,
+        Status.Count(value) => value as Int,
+    };
+}
+```
+
+The subject of `case` is a binding or a parameter, not a call: `case f() { ... }`
+and `case dat f() { ... }` are `E1050`. Bind the result first, then take it
+apart:
+
+```actus compiles
+enum Status {
+    Ready,
+    Count(u32),
+}
+
+verb counted() -> Status {
+    return Status.Count(3u32);
+}
+
+verb main() -> Int {
+    erg status = counted();
+    return case dat status {
+        Status.Ready => 0,
+        Status.Count(value) => value as Int,
+    };
+}
 ```
 
 Patterns must be exhaustive unless the language form explicitly permits a
@@ -168,7 +202,7 @@ An enum whose payloads are copy types can declare
 [`meta copy`](../meta-attributes/copy.md) and be duplicated by a written
 `copy(value: abs mode)`:
 
-```actus
+```actus compiles
 meta copy
 enum Mode {
     Idle,
@@ -194,15 +228,13 @@ for every path.
 
 `Option[T]` and `Result[T, E]` use the same pattern rules:
 
-```actus
-case maybe_value {
-    Option.Some(value) => {
-        return value as Int;
-    },
-    Option.None => {
-        return 0;
-    },
-};
+```actus compiles
+verb value_or_zero(abs maybe_value: Option[u32]) -> Int {
+    return case maybe_value {
+        Option.Some(value) => value as Int,
+        Option.None => 0,
+    };
+}
 ```
 
 A result branch can propagate a compatible error with `?` from nested calls.

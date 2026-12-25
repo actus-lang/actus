@@ -9,7 +9,11 @@ attribute, recursion, dynamic calls and the claims of the verbs that are called,
 and then rejects the declaration with [`E1863`](../../language/diagnostics/E1863.md).
 A program cannot use the attribute until the proof is written for its target.
 
-```actus
+```actus fails=E1863
+struct ControlState {
+    position: Int,
+}
+
 meta stack_limit(bytes: 2048u32)
 verb control_step(ins state: ControlState) -> Int {
     return 0;

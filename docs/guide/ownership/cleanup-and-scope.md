@@ -36,7 +36,7 @@ an `if` is released at the end of the other paths (see "An owner handed over on
 one path" below), so an assignment after the `if` gives it a value again on
 every path. An element is
 always owned, so a value that holds a resource cannot be moved out of an
-element (`E1010`); borrow it with `abs` or assign a new value in its place.
+element (`E1010`); observe it with `abs` or assign a new value in its place.
 
 A value that no binding receives is released as soon as it is no longer read:
 the result of a call that a statement discards (`make();`) at the end of the
@@ -61,12 +61,12 @@ A `Drop` performance receives its value through `ins self` and releases what
 it owns in place. It must not build or pass on another owner of its own type:
 that owner would be released by the same performance again.
 
-A moved value is removed from the previous owner's cleanup plan. A borrowed
-value cannot be cleaned up while its view or loan is live. A failed operation
+A moved value is removed from the previous owner's cleanup plan. An owner
+cannot be cleaned up while a view or a loan of it is live. A failed operation
 must leave cleanup in the state described by its ownership contract.
 
 Do not add manual cleanup to compensate for an ownership error. Fix the role,
-move, borrow scope, or return contract that produces the invalid state.
+move, scope of the view, or return contract that produces the invalid state.
 
 Resources that cross a foreign-function boundary need a documented cleanup and
 status contract. Keep raw bridge details behind a typed public facade.

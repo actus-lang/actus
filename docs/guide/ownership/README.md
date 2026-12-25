@@ -10,12 +10,13 @@ and deterministic cleanup.
 - [`dat`](dat.md)
 - [`ins`](ins.md)
 - [Moves and scalar reuse](moves-and-reuse.md)
-- [Borrowing and loans](borrowing-and-loans.md)
+- [Views and loans](borrowing-and-loans.md)
 - [Cleanup and scope](cleanup-and-scope.md)
 - [Case and branch ownership](case-and-branch-ownership.md)
 - [Common diagnostics](common-diagnostics.md)
 
-## Complete reference details
+## Full reference
 
-The [ownership reference directory](reference/) preserves the detailed source
-rules for ownership states and cleanup.
+This page holds the full rules:
+
+- [Ownership roles](reference/7-ownership-roles.md)

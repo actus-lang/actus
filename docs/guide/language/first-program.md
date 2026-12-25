@@ -34,7 +34,7 @@ cast is explicit because `u32` and `Int` are different types.
 
 A public operation that can fail returns a typed result:
 
-```actus
+```actus compiles
 enum ParseError {
     Empty,
     Invalid,
@@ -50,16 +50,23 @@ verb parse_code(abs input: u32) -> Result[u32, ParseError] {
 
 Use `case` to handle the result:
 
-```actus
+```actus compiles
+enum ParseError {
+    Invalid,
+}
+
+verb parse_code(erg input: u32) -> Result[u32, ParseError] {
+    if input == 0u32 {
+        return Err(ParseError.Invalid);
+    }
+    return Ok(input);
+}
+
 verb main() -> Int {
-    erg result: Result[u32, ParseError] = parse_code(input: abs 7u32);
-    case result {
-        Result.Ok(value) => {
-            return value as Int;
-        },
-        Result.Err(error) => {
-            return 1;
-        },
+    erg result: Result[u32, ParseError] = parse_code(input: 7u32);
+    return case result {
+        Result.Ok(value) => value as Int,
+        Result.Err(_) => 1,
     };
 }
 ```

@@ -4,10 +4,43 @@
 the marked verb, applies the requested module/file filters, compiles the test
 artifact, and reports its process result.
 
-```actus
+```actus compiles file=src/main.act
+import parser;
+
+verb main() -> Int {
+    erg line = Buffer[8];
+    append(handle: ins line, byte: 44u8);
+    return parser::field_count(line: abs line);
+}
+```
+
+```actus file=src/parser/parser.act
+"""
+Counts the fields of a line that commas (byte 44) separate.
+
+Inputs: `line` is observed.
+Outputs: the number of fields; an empty line has none.
+"""
+open verb field_count(abs line: Buffer) -> Int {
+    erg length = buffer_length(buffer: abs line);
+    if length == 0 {
+        return 0;
+    }
+    erg fields = 1;
+    for erg index in 0..length {
+        if line[index] == 44u8 {
+            fields += 1;
+        }
+    }
+    return fields;
+}
+```
+
+```actus file=src/parser/tests/field_count_test.act
 meta test
 verb accepts_empty_input() -> Int {
-    return 0;
+    erg line = Buffer[0];
+    return field_count(line: abs line);
 }
 ```
 

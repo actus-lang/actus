@@ -3,9 +3,13 @@
 `abs` is a shared, read-only view. It lets a callee inspect an existing value
 without taking ownership or scheduling its cleanup.
 
-```actus
+```actus compiles
 verb checksum(abs input: Buffer) -> u16 {
-    return crc16(input: abs input);
+    erg sum: u16 = 0u16;
+    for erg index in 0..buffer_length(buffer: abs input) {
+        sum = sum +% (input[index] as u16);
+    }
+    return sum;
 }
 ```
 
@@ -39,8 +43,31 @@ the views of the value it matched.
 What an `Option[abs T]` or a `Result[abs T, E]` holds is a view as well. Take it out
 with a pattern or with `?` behind `ref`:
 
-```actus
-abs page = ref find(book: abs book)?;
+```actus compiles
+struct Page {
+    number: Int,
+}
+
+struct Book {
+    first: Page,
+    pages: Int,
+}
+
+enum BookError {
+    Empty,
+}
+
+verb find(abs book: Book) -> Result[abs Page, BookError] {
+    if book.pages == 0 {
+        return Err(BookError.Empty);
+    }
+    return Ok(abs book.first);
+}
+
+verb first_number(abs book: Book) -> Result[Int, BookError] {
+    abs page = ref find(book: abs book)?;
+    return Ok(page.number);
+}
 ```
 
 A view owns nothing, so a struct, enum, pack, array or buffer read from one of
@@ -49,7 +76,7 @@ its fields or elements cannot be taken by value: `return parser.header;`,
 silently. The compiler rejects these reads with `E1010` (`E1082` through an
 `ins` loan) and names the path. For a type declared
 [`meta copy`](../meta-attributes/copy.md) write the duplication,
-`copy(value: abs parser.header)`; for any other type keep borrowing it with
+`copy(value: abs parser.header)`; for any other type keep observing it with
 `abs` (`abs h = ref parser.header;`, an `abs` argument) or take ownership of the
 parser instead. Scalar fields read through a view are unchanged.
 
@@ -64,7 +91,7 @@ loan. If a callee needs one of those meanings, declare that contract explicitly.
 `b`, exactly like the result of a verb declared `-> abs Buffer` (ADR-0146,
 ADR-0021). Hold it in an `abs` binding, which takes it with `ref`:
 
-```actus
+```actus compiles
 verb main() {
     erg packet = Buffer[8];
     {
@@ -97,7 +124,7 @@ verb main() {
 - An `if` or `case` value with a branch that yields a view is a view too:
   hold it with `abs`, and every buffer one of its branches views stays frozen
   while it lives.
-- An owner is never initialized from a `ref` borrow: `erg copy = ref packet;`
+- An owner is never initialized from a `ref` view: `erg copy = ref packet;`
   is `E1019`. Take a view with `abs`, or transfer the owner with `dat`.
 - An `abs` binding of a fresh buffer (`abs scratch = ref Buffer[4];`, or the
   owned result of a verb or a role method) is the only participant that
@@ -123,7 +150,7 @@ verb main() {
   so a view never allocates. A view outside its buffer traps when it is made,
   with the message of `buffer[i]` outside the length.
 
-```actus
+```actus compiles
 verb head(abs input: Buffer) -> abs Buffer {
     return raw_slice(buffer: abs input, start: 0, length: 1);
 }

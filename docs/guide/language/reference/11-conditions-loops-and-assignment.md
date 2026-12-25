@@ -1,14 +1,21 @@
-# Complete reference details
+# Conditions, loops, and assignment: complete rules
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## 11. Conditions, loops, and assignment
 
 ### 11.1 If statements
 
-```act
-if index >= count {
-    break;
+```actus compiles
+verb count_up(erg count: Int) -> Int {
+    erg index = 0;
+    loop {
+        if index >= count {
+            break;
+        }
+        index += 1;
+    }
+    return index;
 }
 ```
 
@@ -17,12 +24,15 @@ ownership/cleanup semantics.
 
 ### 11.2 If expressions
 
-```act
-erg selected: u32 = if ready {
-    41u32
-} else {
-    7u32
-};
+```actus compiles
+verb choose(erg ready: Bool) -> u32 {
+    erg selected: u32 = if ready {
+        41u32
+    } else {
+        7u32
+    };
+    return selected;
+}
 ```
 
 Both value-producing branches must unify to a compatible type. A diverging
@@ -39,12 +49,21 @@ when that branch is taken.
 
 ### 11.3 Loops
 
-```act
-loop {
-    if done {
-        break;
+```actus compiles
+verb odd_sum(erg limit: Int) -> Int {
+    erg number = 0;
+    erg sum = 0;
+    loop {
+        if number >= limit {
+            break;
+        }
+        number += 1;
+        if number % 2 == 0 {
+            continue;
+        }
+        sum += number;
     }
-    continue;
+    return sum;
 }
 ```
 
@@ -54,13 +73,17 @@ an ownership-safe way.
 
 Actus also supports two bounded `for` forms:
 
-```act
-for erg index: u32 in 0..8 {
-    total += index;
-}
+```actus compiles
+verb sum(abs values: Array[u32, 8]) -> u32 {
+    erg total: u32 = 0u32;
+    for erg index: u32 in 0..8 {
+        total += index;
+    }
 
-for erg index: u32 in values {
-    total += values[index];
+    for erg index: u32 in values {
+        total += values[index];
+    }
+    return total;
 }
 ```
 
@@ -103,19 +126,35 @@ model.
 
 Simple assignment:
 
-```act
-counter = 1u32;
-packet[index] = byte;
-state.flags = state.flags | 0x01u8;
+```actus compiles
+struct State {
+    flags: u8,
+}
+
+verb assign(ins packet: Buffer, ins state: State, erg index: Int, erg byte: u8) -> u32 {
+    erg counter = 0u32;
+    counter = 1u32;
+    packet[index] = byte;
+    state.flags = state.flags | 0x01u8;
+    return counter;
+}
 ```
 
 Compound assignment is supported for scalar, field, index, and pack-field
 places where the operator and types are valid:
 
-```act
-index += 1u32;
-state.flags |= 0x01u8;
-packet[offset] ^= mask;
+```actus compiles
+struct State {
+    flags: u8,
+}
+
+verb mark(ins packet: Buffer, ins state: State, erg offset: Int, erg mask: u8) -> u32 {
+    erg index = 0u32;
+    index += 1u32;
+    state.flags |= 0x01u8;
+    packet[offset] ^= mask;
+    return index;
+}
 ```
 
 The left-hand place must be evaluated exactly once. Native lowering must

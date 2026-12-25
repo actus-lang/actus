@@ -16,7 +16,7 @@ A pack is different from a normal `struct`:
 The backing storage is declared first. It can be a fixed-width integer or a
 byte array with a compile-time extent:
 
-```actus
+```actus compiles
 pack ControlRegister {
     erg storage: u32;
     layout little;
@@ -32,7 +32,7 @@ pack ControlRegister {
 For a multi-word representation, use a byte array whose size is fixed in the
 type:
 
-```actus
+```actus compiles
 pack CacheLine {
     erg storage: Array[u8, 64];
     layout little;
@@ -70,7 +70,7 @@ The compiler validates the complete layout before native lowering:
 For example, this layout covers all eight bits and makes the unused region
 explicit:
 
-```actus
+```actus compiles
 pack Flags {
     erg storage: u8;
     layout little;
@@ -103,7 +103,18 @@ the declaration next to the field offsets that depend on it.
 
 Initialize the backing storage explicitly, then access named fields:
 
-```actus
+```actus compiles
+pack ControlRegister {
+    erg storage: u32;
+    layout little;
+    fields {
+        erg enabled: u1 at 0;
+        abs ready: u1 at 1;
+        erg mode: u2 at 2;
+        abs _reserved: u28 at 4 = 0;
+    }
+}
+
 verb read_control() -> Int {
     erg control = ControlRegister { storage: 0u32, };
     control.enabled = 1;
@@ -130,7 +141,18 @@ of their own type. Arithmetic on a field is done at its declared width, so a
 An `erg` pack owner can mutate writable `erg` fields. An `abs` pack view can
 inspect fields but cannot mutate them:
 
-```actus
+```actus compiles
+pack ControlRegister {
+    erg storage: u32;
+    layout little;
+    fields {
+        erg enabled: u1 at 0;
+        abs ready: u1 at 1;
+        erg mode: u2 at 2;
+        abs _reserved: u28 at 4 = 0;
+    }
+}
+
 verb inspect(abs control: ControlRegister) -> u8 {
     return control.enabled as u8;
 }
@@ -148,7 +170,7 @@ return move it, exactly as they move a struct; a field read and an `abs`
 argument leave it usable. To keep the source, declare the pack `meta copy` and
 write the copy:
 
-```actus
+```actus compiles
 meta copy
 pack Flags {
     erg storage: u8;
@@ -176,7 +198,7 @@ without it `copy` is rejected. See [`meta copy`](../meta-attributes/copy.md).
 A pack field can itself be a fixed array. Its elements retain ordinary bounded
 array indexing and ownership rules:
 
-```actus
+```actus compiles
 pack Links {
     erg storage: Array[u8, 8];
     layout little;
@@ -203,7 +225,7 @@ The elements may have every integer type, also one that is no whole number of
 bytes. They follow one another without a gap, and a write changes the bits of its
 element and no neighbor:
 
-```actus
+```actus compiles
 pack Levels {
     erg storage: u16;
     layout little;

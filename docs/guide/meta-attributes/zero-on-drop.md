@@ -1,9 +1,9 @@
 # `meta zero_on_drop`
 
 `meta zero_on_drop` marks a concrete `repr(C)` struct whose owned storage must
-be overwritten with zero bytes when its ownership lifetime ends.
+be overwritten with zero bytes when its owner ends.
 
-```actus
+```actus compiles
 meta repr(C)
 meta zero_on_drop
 struct SessionKey {
@@ -15,7 +15,7 @@ struct SessionKey {
 ```
 
 The declaration is deliberately explicit. The attribute does not make every
-copy or borrow volatile, does not grant access to hardware, and does not
+copy or view volatile, does not grant access to hardware, and does not
 change the ownership role of a binding. An `abs` view observes the value and
 does not clear it; the owner is responsible for the eventual cleanup.
 
@@ -36,6 +36,6 @@ Moving a field out of a `zero_on_drop` owner (`dat owner.field`) is rejected
 with `E1145`, because the owner is zeroed as a whole.
 
 `zero_on_drop` is not a substitute for key rotation, process isolation, or
-hardware-backed key storage. It protects the Actus-owned storage lifetime and
+hardware-backed key storage. It clears the storage that Actus owns and
 does not promise that copies made outside the contract or prior allocator
 backing storage have been erased.

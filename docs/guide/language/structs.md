@@ -17,7 +17,7 @@ A value that is too large for the frame of a verb lives in a block that a
 Fields use ordinary Actus types. Ownership roles are written on fields that
 carry an ownership or view contract; scalar fields usually need no role marker:
 
-```actus
+```actus compiles
 struct Point {
     x: u32,
     y: u32,
@@ -44,7 +44,7 @@ read-only view and does not own the value it refers to. `ins` is a temporary
 call-scoped loan and is not a persistent struct-field role. `dat` describes a
 transfer at an operation boundary rather than a stored field:
 
-```actus
+```actus compiles
 struct PacketState {
     erg payload: Buffer,
     abs header: Buffer,
@@ -76,7 +76,12 @@ owns no resource, such as a struct of plain fields or one whose fields are all
 An `erg` owner can mutate its fields. An `abs` view can read fields but cannot
 mutate them:
 
-```actus
+```actus compiles
+struct Point {
+    x: u32,
+    y: u32,
+}
+
 verb read_point(abs point: Point) -> u32 {
     return point.x + point.y;
 }
@@ -90,7 +95,7 @@ Passing a struct with `ins` lends the existing owner for the duration of the
 call. The caller keeps the owner after the call and observes the mutation.
 Passing a field to a `dat` parameter moves that field out of the aggregate:
 
-```actus
+```actus compiles
 struct Outer {
     erg first: Buffer,
     erg second: Buffer,
@@ -144,7 +149,7 @@ declare [`meta copy`](../meta-attributes/copy.md) and be duplicated by a written
 `copy(value: abs x)`; the declaration is rejected with `E1146` when a field is a
 `Buffer`, an `Arena`, a view or a type that is not itself a copy type:
 
-```actus
+```actus compiles
 meta copy
 struct Header {
     length: u16,
@@ -224,7 +229,7 @@ views end with it: after the call that takes it with `dat` or `erg`, when that
 call returns nothing that can hold a view, or at the end of the statement that
 discards it. The source can change after that:
 
-```actus
+```actus compiles
 struct Header {
     abs bytes: Buffer,
 }
@@ -264,7 +269,7 @@ verb main() {
 }
 ```
 
-```actus
+```actus compiles
 struct Header {
     abs bytes: Buffer,
 }
@@ -288,7 +293,7 @@ Struct cleanup is planned at scope boundaries and on return or error paths. If
 a type has a `Drop` performance implementation, the compiler uses its
 `ins` receiver as the deterministic cleanup operation:
 
-```actus
+```actus compiles
 struct Counter {
     value: Int,
 }
@@ -301,18 +306,18 @@ perform Drop for Counter {
 ```
 
 The receiver must be exclusive. The compiler rejects dropping an owner while
-it is frozen by an `abs` view or while it is borrowed by an `ins` call. If the
+it is frozen by an `abs` view or while it is lent to an `ins` call. If the
 owner is transferred through `dat`, the original binding is removed from its
 cleanup plan because the callee now owns it.
 
 Do not call `drop` to bypass a live view or loan. End the view or loan first,
-or change the operation boundary so the lifetime is correct.
+or change the operation so that the owner lives long enough.
 
 ## Generic structs
 
 A struct can be parameterized by a type or a bounded compile-time value:
 
-```actus
+```actus compiles
 struct Box[T] {
     erg item: T,
     label: Int,
@@ -340,16 +345,16 @@ its containing struct still follows normal move and cleanup rules.
 
 Structs with a known native layout can be placed in an `Arena[N]`. Recursive
 structures commonly use `Option[abs Node]` fields for child links. The arena
-controls the lifetime of the placed values; a view cannot outlive the arena
+is the owner of the placed values; a view cannot outlive the arena
 owner. See [arenas and bounded placement](arenas.md) for placement, capacity,
-and reference-lifetime examples.
+and the end of views.
 
 ## Roles and `perform`
 
 A `role` declares a callable contract. A `perform` block supplies that
 contract for a concrete struct:
 
-```actus
+```actus compiles
 role Writer {
     verb write(abs self: Self) -> Int;
 }
@@ -381,7 +386,7 @@ A struct does not automatically provide:
 
 - a serialized byte layout;
 - a dynamic collection or unbounded capacity;
-- a garbage-collected lifetime;
+- garbage collection;
 - implicit copying of the struct or of its fields (`meta copy` allows a written
   `copy(value: abs x)` only);
 - permission to use a field after it has moved.

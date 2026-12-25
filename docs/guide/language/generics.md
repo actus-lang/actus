@@ -9,7 +9,7 @@ use is checked for arity, argument kinds, ownership, layout, and role bounds.
 
 A type parameter is written in square brackets after the declaration name:
 
-```actus
+```actus compiles
 struct Box[T] {
     erg item: T,
     label: Int,
@@ -41,7 +41,7 @@ parameter.
 
 Generic enums and results keep their typed payloads:
 
-```actus
+```actus compiles
 verb make_result[T](erg value: T) -> Result[T, Int] {
     return Result[T, Int].Ok(value);
 }
@@ -66,14 +66,14 @@ is instantiated with a scalar, as in `Box[Int]`.
 A generic parameter does not erase ownership. The role on a parameter remains
 part of the instantiated call contract:
 
-```actus
+```actus compiles
 verb consume[T](dat value: T) -> T {
     return value;
 }
 ```
 
 When `T` is specialized with an owning type, the call transfers that value. A
-generic function cannot hide a move, borrow, or mutable loan behind the type
+generic function cannot hide a move, a view, or a loan behind the type
 parameter. Nested generic calls are checked after their concrete arguments are
 known and before native code is emitted.
 
@@ -89,7 +89,7 @@ it is not read out of a view, and it writes its role at a call. With the bound
 read, returned and stored like an `Int`, also out of a view, an element or a
 payload:
 
-```actus
+```actus compiles
 struct Cell[T] {
     value: T,
 }
@@ -117,7 +117,7 @@ the view what the view does not own. Return a view instead,
 A const parameter represents a compile-time bounded number rather than a type
 or a mutable runtime binding. The current supported domain is `Usize`:
 
-```actus
+```actus compiles
 struct Cell {
     erg charge: u8,
 }
@@ -142,7 +142,7 @@ positive representable argument before semantic layout and native lowering.
 A const parameter can also be used inside a generic verb as a compile-time
 expression value:
 
-```actus
+```actus compiles
 verb capacity[N: Usize]() -> u32 {
     if 0u32 < (N as u32) {
         return N as u32;
@@ -170,7 +170,7 @@ constant arithmetic or every compile-time context is supported just because
 
 A type parameter can require one or more declared roles:
 
-```actus
+```actus compiles
 struct Input {
     state: Int,
 }
@@ -192,7 +192,11 @@ verb refill[Source: Reader](ins adapter: Adapter[Source]) -> Int {
 The concrete type must provide a matching `perform` implementation for every
 required role. Multiple bounds use `+`:
 
-```actus
+```actus compiles
+role Reader {
+    verb read(ins self: Self) -> Int;
+}
+
 role Serializable {
     verb encode(abs self: Self) -> Int;
 }
@@ -205,8 +209,9 @@ verb encode[T: Reader + Serializable](abs value: T) -> Int {
 Role bounds are simple declared role names. An applied role such as
 `Reader[Int]` is not a valid bound. Dispatch is primarily static: the compiler
 selects the concrete implementation during specialization and creates a
-deterministic native call boundary. Generic bounds are not Rust-style trait
-inference, specialization, associated types, or arbitrary metaprogramming.
+deterministic native call boundary. A bound only says which role the type
+performs; there are no associated types, no specialization by the program, and
+no generic metaprogramming.
 
 ## Fixed-layout generic values
 

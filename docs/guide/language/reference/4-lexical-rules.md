@@ -1,6 +1,6 @@
-# Complete reference details
+# Lexical structure: complete rules
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## 4. Lexical rules
 
@@ -20,16 +20,16 @@ and `remaining_bytes` are preferable.
 
 Actus documentation strings use triple double quotes:
 
-```act fragment
-"""Encode one bounded frame without allocating a second payload buffer."""
-verb encode_frame(abs payload: Buffer) -> Result[Int, EncodeError] {
-    ...
+```actus compiles
+"""Append the length of the payload, one byte, to the output."""
+verb encode_length(abs payload: Buffer, ins output: Buffer) {
+    append(handle: ins output, byte: buffer_length(buffer: abs payload) as u8);
 }
 ```
 
-The repository's Actus documentation convention is `""" ... """`, not
-Rust/C/C++ `//` comments. An agent must never replace Actus docstrings with
-`//`, `///`, or block comments from another language. Preserve docstrings,
+Documentation is written between `"""` and `"""`, and an ordinary comment starts
+with `#`. An agent must never replace either of them with the comment forms of
+another language, which Actus does not have. Preserve docstrings,
 their position, and their line structure during formatting or refactoring.
 
 Public structs, enums, packs, roles, constants, external bridges, and verbs
@@ -43,8 +43,7 @@ Actus uses `#` for ordinary source comments. Comment-only lines and inline
 must be preserved for documentation validation, but they are not counted by
 the source-size metric either, single-line or multi-line, so a complete
 docstring never pushes a file or verb over its limit. Code on the same line as
-a closing `"""` still counts (ADR-0048). Rust source keeps its normal `//` and
-`/* ... */` comment rules.
+a closing `"""` still counts (ADR-0048).
 
 #### Structured verb contracts
 
@@ -53,22 +52,29 @@ string may begin with the exact marker `contract:`. The compiler stores the
 following named sections as documentation metadata and exposes them to the
 formatter, semantic model, hover, completion, and signature-help tools:
 
-```act fragment
+```actus compiles
+enum DecodeError {
+    ShortFrame,
+}
+
 """
 contract:
 purpose:
-    Read one bounded frame.
+    Read the payload length of one bounded frame.
 inputs:
     source: an immutable input buffer.
 outputs:
-    Returns the decoded frame or a typed error.
+    Returns the payload length or a typed error.
 ownership:
-    The input view does not escape.
+    The input is observed and stays with the caller.
 errors:
-    Reports short or corrupt input.
+    ShortFrame when the input is empty.
 """
-open verb read_frame(abs source: Buffer) -> Result[Frame, DecodeError] {
-    ...
+open verb read_length(abs source: Buffer) -> Result[Int, DecodeError] {
+    if buffer_length(buffer: abs source) == 0 {
+        return Err(DecodeError.ShortFrame);
+    }
+    return Ok(source[0] as Int);
 }
 ```
 
@@ -141,7 +147,7 @@ prevents source traversal order from changing the data-symbol identity.
 
 For readable output, use the public `std::io` facade:
 
-```act
+```actus compiles
 import { open std::io };
 
 verb main() -> Void {
@@ -155,11 +161,11 @@ The executable example at
 selected `case` branch, an unreachable `if` branch, and a selected `else if`
 branch. Its acceptance test verifies strict build, executable output, empty
 stderr, and deterministic exit status. Do not replace text output with a
-Buffer workaround when a `String` is the intended API value. Case guards still
-follow their semantic access rules; arbitrary calls in guards are rejected and
-must not be forced into an invalid native example.
+Buffer workaround when a `String` is the intended API value. A guard of a
+`case` arm may read bindings and call verbs whose parameters are all `abs`; any
+other call is `E1062`.
 
-### 4.1 String views and owned UTF-8 storage
+### 4.5 String views and owned UTF-8 storage
 
 `String` and `Utf8Buffer` are intentionally different representations.
 `String` is the existing immutable, null-terminated text view used by string
@@ -167,7 +173,7 @@ literals and `std::io` text output. Its native ABI is a pointer to compiler-
 owned UTF-8 data with a trailing null byte. Do not treat it as an owned,
 mutable byte buffer and do not return a pointer to a local buffer as `String`.
 
-The hosted `std::string` facade provides allocation-free, borrowed inspection.
+The hosted `std::string` facade provides allocation-free inspection.
 `string_length(abs text: String)` and
 `string_byte_at(abs text: String, erg index: Int)` both return
 `Result[Int, StringError]`. They validate UTF-8 before exposing bytes;
@@ -179,7 +185,7 @@ transfer, and escaping views.
 When bytes must become an owned text value, use `Utf8Buffer` instead of
 changing the `String` ABI:
 
-```act
+```actus compiles
 import { open std::string };
 
 verb make_text(dat storage: Buffer) -> Result[Utf8Buffer, StringError] {
@@ -200,6 +206,6 @@ cleanup. Capacity, invalid UTF-8, invalid storage, and bounds failures are
 typed `StringError` results. Raw runtime bridges remain private; application
 code uses the typed facade and `Result` errors.
 
-For text processing, borrow `String` when reading static text, and use owned
+For text processing, use `abs String` when reading static text, and use owned
 `Utf8Buffer` when building or retaining dynamic UTF-8. A direct `String` to
 owned-`String` conversion is not currently part of the language contract.

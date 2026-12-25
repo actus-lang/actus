@@ -1,6 +1,6 @@
-# Complete reference details
+# Types: complete rules
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## 6. Types
 
@@ -15,7 +15,7 @@ The compiler knows these central types:
 | `String` | text value used by the string ABI | text output and text APIs |
 | `Buffer` | owned, bounded byte storage with live length and capacity | packets, files, byte-oriented I/O |
 | `Array[T, N]` | fixed-capacity contiguous storage of `N` values of `T` | embedded tables, bounded state, fixed frames |
-| `Map` | registered built-in type name; current native support is limited and must be checked before use | do not assume a full map API |
+| `Map` | reserved name; it has no operations yet | none |
 | `Void` | the type that holds nothing | the result of a verb that hands nothing back, and a payload slot that holds nothing (`Result[Void, E]`); no parameter, binding, field, constant or array element has it (`E1141`) |
 | `Usize` | target-sized unsigned index family | array and buffer indexing |
 | `u1` through `u128` | unsigned fixed-width integer families | bit fields, protocol fields, registers |
@@ -42,7 +42,7 @@ take no number of more than 64 bits (`E1139`): cast it to `i64` or `u64` first.
 
 Generic parameters are written in square brackets:
 
-```act
+```actus compiles
 struct Box[T] {
     erg item: T,
 }
@@ -54,17 +54,21 @@ verb identity[T](erg item: T) -> T {
 
 Role-bounded generic declarations use a bound:
 
-```act
-open struct BufferedReader[Source: Reader] {
+```actus compiles
+role Reader {
+    verb read(ins self: Self, ins buffer: Buffer) -> Int;
+}
+
+struct BufferedReader[Source: Reader] {
     erg source: Source,
     erg buffer: Buffer,
 }
 ```
 
 Generic dispatch is primarily static. A concrete instantiation must have
-deterministic layout and native symbol generation. Do not assume Rust-like
-trait inference, specialization, associated types, or arbitrary generic
-metaprogramming.
+deterministic layout and native symbol generation. A role bound says what the
+type can do; there are no associated types, no specialization by the program,
+and no generic metaprogramming.
 
 #### 6.3.1 Const generic parameters
 
@@ -72,7 +76,7 @@ Actus supports a production const-generic slice. A const parameter is distinct
 from a type parameter and represents a compile-time bounded numeric value, not
 mutable runtime storage:
 
-```act
+```actus compiles
 struct Record {
     erg marker: u8,
 }
@@ -110,7 +114,7 @@ Const expressions and additional compile-time positions beyond the bounded
 a const parameter is declared on a generic verb, its value may be used as a
 compile-time expression value inside that verb:
 
-```act
+```actus compiles
 verb capacity[N: Usize]() -> u32 {
     if 0u32 < (N as u32) {
         return N as u32;
@@ -140,7 +144,7 @@ parameter's specialization contract.
 
 The compiler supplies the canonical generic enum shapes:
 
-```act
+```actus compiles
 enum Option[T] {
     Some(T),
     None,
@@ -155,13 +159,20 @@ enum Result[T, E] {
 Use `Option[T]` when a value may be absent without using null. Use
 `Result[T, E]` when an operation can succeed or fail with a typed error.
 
-```act
-verb lookup(abs input: Buffer) -> Option[Int] {
-    return Option[Int].Some(7);
+```actus compiles
+enum ReadError {
+    Failed,
 }
 
-verb read_value() -> Result[Int, IoError] {
-    return Result[Int, IoError].Ok(7);
+verb lookup(abs input: Buffer) -> Option[Int] {
+    if buffer_length(buffer: abs input) == 0 {
+        return Option[Int].None;
+    }
+    return Option[Int].Some(input[0] as Int);
+}
+
+verb read_value() -> Result[Int, ReadError] {
+    return Result[Int, ReadError].Ok(7);
 }
 ```
 

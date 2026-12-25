@@ -4,13 +4,26 @@
 latency-sensitive execution path. It is checked by the compiler; it is not a
 comment, optimization hint, or permission grant.
 
-```actus
+```actus compiles
+struct Input {
+    gain: Int,
+}
+
+struct State {
+    position: Int,
+}
+
 meta realtime
-verb advance(erg state: State, abs input: Input) -> Int {
+verb update(ins state: State, abs input: Input) {
+    state.position += input.gain;
+}
+
+meta realtime
+verb advance(ins state: State, abs input: Input) -> Int {
     for erg index: u32 in 0u32..8u32 {
-        update(state: ins state, input: abs input, index: erg index);
+        update(state: ins state, input: abs input);
     }
-    return 0;
+    return state.position;
 }
 ```
 
@@ -24,6 +37,7 @@ A realtime verb cannot call a verb declared with any of these effects:
 - `network`
 - `allocation`
 - `entropy`
+- `volatile`
 
 The restriction is transitive through imported signatures, facades, generic
 calls, external declarations, and role dispatch. The caller must therefore

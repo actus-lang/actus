@@ -1,6 +1,6 @@
-# Complete reference details
+# Keywords and words: complete rules
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## 5. Keywords and words
 
@@ -21,10 +21,10 @@ The implemented vocabulary includes the following groups.
 ### Ownership and resource words
 
 - `erg` is an owned, active binding.
-- `abs` is a read-only, non-owning view/borrow.
+- `abs` is a read-only, non-owning view.
 - `dat` is a terminal ownership transfer.
 - `ins` is an exclusive call-scope loan.
-- `ref` creates a borrow expression.
+- `ref` observes an owner and gives a view of it.
 - `drop` explicitly ends ownership and cleanup for a binding.
 
 ### Control flow and expressions

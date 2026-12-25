@@ -5,7 +5,7 @@ directory. It is the only external gateway to that directory module.
 
 A facade can expose sibling declarations with extensionless `open` declarations:
 
-```actus
+```actus compiles
 open frame;
 open checksum;
 ```

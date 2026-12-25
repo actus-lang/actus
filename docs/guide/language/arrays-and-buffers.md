@@ -5,10 +5,13 @@
 `Array[T, N]` is fixed-capacity inline storage. `N` is a compile-time extent;
 it is not runtime capacity and does not allocate an unbounded collection.
 
-```actus
-erg values: Array[u32, 4] = Array[u32, 4]();
-values[0] = 10u32;
-values[1] = values[0] + 1u32;
+```actus compiles
+verb main() -> Int {
+    erg values: Array[u32, 4] = Array[u32, 4]();
+    values[0] = 10u32;
+    values[1] = values[0] + 1u32;
+    return values[1] as Int;
+}
 ```
 
 The elements of a new array are zeroed: a scalar is 0, a struct or an array is
@@ -32,13 +35,15 @@ that owns it, and `owner[i]` reads and writes its elements. See
 ## Buffers
 
 `Buffer` is caller-owned byte storage with a bounded current length and
-capacity. The bytes of a new `Buffer[n]` are zero. Use `abs Buffer` for inspection and `ins Buffer` for exclusive
-in-place mutation.
+capacity. A new `Buffer[n]` holds `n` bytes, all zero, so its length is `n`.
+`append` adds a byte after them. `Buffer[0]` is empty: start with it when the
+content is appended. Use `abs Buffer` for inspection and `ins Buffer` for
+exclusive in-place mutation.
 
-```actus
-verb append_marker(ins output: Buffer) -> Result[Int, BufferError] {
+```actus compiles
+verb append_marker(ins output: Buffer) -> Int {
     append(handle: ins output, byte: 0x2Au8);
-    return Result[Int, BufferError].Ok(1);
+    return buffer_length(buffer: abs output);
 }
 ```
 

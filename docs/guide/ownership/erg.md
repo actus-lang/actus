@@ -2,9 +2,12 @@
 
 `erg` declares the active owner of a value or resource.
 
-```actus
-erg counter: u32 = 0u32;
-counter += 1u32;
+```actus compiles
+verb main() -> Int {
+    erg counter: u32 = 0u32;
+    counter += 1u32;
+    return counter as Int;
+}
 ```
 
 An `erg` binding may be changed when its type and current ownership state allow
@@ -28,7 +31,7 @@ array constructor, a call whose declared result is owned (not `abs`),
 own exits; the caller releases nothing. A view (`ref x`, an `abs` binding, a call
 that returns `abs`) is not an owned value and is rejected.
 
-```actus
+```actus compiles
 struct Point {
     x: Int,
 }
@@ -50,4 +53,4 @@ An owner can create a read-only `abs` view for a nested call. It cannot be
 mutated while a conflicting view or loan remains active.
 
 Use `erg` for local state, parser state, output storage, and other values whose
-lifetime and mutation belong to the current scope.
+end and mutation belong to the current scope.

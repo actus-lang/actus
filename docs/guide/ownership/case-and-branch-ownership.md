@@ -19,7 +19,7 @@ it with `abs`. When the case ends, the views of the subject and of its arms end
 with it, the owner is mutable again, and it can be moved or dropped: an arm that
 read another field leaves the owner as free as an arm that read nothing.
 
-```actus
+```actus compiles
 struct Config {
     erg first: Buffer,
     erg second: Option[Buffer],

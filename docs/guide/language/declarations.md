@@ -7,7 +7,7 @@ boundaries.
 
 A constant has an explicit type and a compile-time value:
 
-```actus
+```actus compiles
 const HEADER_BYTES: u16 = 12u16;
 ```
 
@@ -18,7 +18,7 @@ Constants are immutable and do not use ownership roles. See
 
 A verb declares an operation:
 
-```actus
+```actus compiles
 verb add(abs left: u32, abs right: u32) -> u32 {
     return left + right;
 }
@@ -43,7 +43,7 @@ facade over the raw external declaration.
 
 Public declarations use a triple-quoted Actus documentation block:
 
-```actus
+```actus compiles
 """
 Adds two non-owning integer views.
 

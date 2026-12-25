@@ -5,7 +5,7 @@ writes its role and a value does not (ADR-0151): a binding of a buffer, a
 string, a struct or any other non-scalar type writes the role the parameter
 declares, and a scalar needs none for `abs`, `erg` or `dat`.
 
-```actus
+```actus compiles
 verb inspect(abs value: u32) -> Bool {
     return value == 0u32;
 }
@@ -19,10 +19,21 @@ verb update(erg value: u32) -> u32 {
 The callee's role describes what it may do. The caller's argument role states
 how the value crosses that call boundary.
 
-```actus
-erg count: u32 = 0u32;
-count = update(value: erg count);
-inspect(value: abs count);
+```actus compiles
+verb inspect(abs value: u32) -> Bool {
+    return value == 0u32;
+}
+
+verb update(erg value: u32) -> u32 {
+    value += 1u32;
+    return value;
+}
+
+verb main() -> Int {
+    erg count: u32 = 0u32;
+    count = update(value: erg count);
+    return if inspect(value: abs count) { 1 } else { 0 };
+}
 ```
 
 A scalar is a value, so `inspect(value: count)` and `update(value: count)`

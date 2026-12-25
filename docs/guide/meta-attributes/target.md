@@ -3,7 +3,7 @@
 `meta target("selector")` makes a declaration available only when the
 configured compiler target belongs to the selected platform family.
 
-```actus
+```actus compiles
 meta target("unix")
 verb unix_path_policy() -> Int {
     return 1;

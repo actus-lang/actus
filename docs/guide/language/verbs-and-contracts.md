@@ -9,7 +9,7 @@ for a concrete type.
 
 The role is part of every parameter contract:
 
-```actus
+```actus compiles
 verb inspect(abs value: u32) -> Bool {
     return value == 0u32;
 }
@@ -26,20 +26,32 @@ verb consume(dat value: Buffer) {
 
 `abs` receives a read-only view, `ins` receives an exclusive temporary loan,
 and `dat` transfers ownership to the callee. The caller must provide an
-argument whose type and ownership state satisfy that contract. The role can be
-made explicit at the call site:
+argument whose type and ownership state satisfy that contract. The call writes
+the role again:
 
-```actus
-erg count: u32 = 0u32;
-inspect(value: abs count);
-increment(value: ins count);
+```actus compiles
+struct Meter {
+    count: u32,
+}
+
+verb inspect(abs value: Meter) -> u32 {
+    return value.count;
+}
+
+verb increment(ins value: Meter) {
+    value.count += 1u32;
+}
+
+verb main() -> Int {
+    erg meter = Meter { count: 0u32, };
+    increment(value: ins meter);
+    return inspect(value: abs meter) as Int;
+}
 ```
 
-Role inference is intentionally narrow. The compiler may infer a compatible
-role for simple scalar calls in the supported cases, but aggregate values,
-buffers, external calls, generic boundaries, dynamic calls, and ownership
-transfers should keep the role explicit. Do not rely on inference to hide a
-lifetime or mutation boundary.
+A participant writes its role at every call; a missing role is `E1016`. A
+number or a `Bool` is a value and needs no role, except `ins`, when the verb
+changes it (ADR-0151).
 
 A verb returns a value only with `return`. A final expression without `;` gives
 a value only inside an expression block, such as the branches of
@@ -54,7 +66,7 @@ result, or `Void`, hands nothing over: it has no `return` (`E1172`) and ends at
 the end of its body. To run only part of such a body, choose it with `if` and
 `else`:
 
-```actus
+```actus compiles
 verb show(erg count: Int) {
     if count >= 0 {
         println(int: count);
@@ -84,7 +96,7 @@ A role lists the methods a conforming type must provide. Each method has an
 explicit receiver parameter; `self` is an ordinary parameter name, not a
 special keyword:
 
-```actus
+```actus compiles
 struct File {
     value: Int,
 }
@@ -107,7 +119,7 @@ names and method names must be unique within their declaration.
 
 A `perform` block associates a role with one concrete type:
 
-```actus
+```actus compiles
 struct File {
     value: Int,
 }
@@ -142,7 +154,11 @@ reachable implementation and lowers a direct, deterministic native call.
 
 The receiver role determines what happens to the caller's value:
 
-```actus
+```actus compiles
+struct File {
+    value: Int,
+}
+
 role Consumer {
     verb consume(dat self: Self);
 }
@@ -168,7 +184,13 @@ verbs; `perform` does not create an exception to them.
 For deterministic resource cleanup, the built-in `Drop` performance requires
 an exclusive receiver:
 
-```actus
+```actus compiles
+import { open std::io };
+
+struct File {
+    value: Int,
+}
+
 perform Drop for File {
     verb drop(ins self: File) {
         print(int: self.value);
@@ -184,13 +206,17 @@ live.
 
 A generic declaration can require a role:
 
-```actus
+```actus compiles
+role Writer {
+    verb write(ins self: Self) -> Int;
+}
+
 struct Adapter[Source: Writer] {
     erg source: Source,
 }
 
-verb flush[Source: Writer](ins adapter: Adapter[Source]) -> Int {
-    return write(self: abs adapter.source);
+verb forward[Source: Writer](ins adapter: Adapter[Source]) -> Int {
+    return write(self: ins adapter.source);
 }
 ```
 
@@ -205,7 +231,11 @@ Static dispatch is the default. Dynamic dispatch is an explicit boundary when
 the program needs to carry a role value whose concrete type is selected at
 runtime:
 
-```actus
+```actus compiles
+role Writer {
+    verb write(abs self: Self) -> Int;
+}
+
 verb send(abs writer: dynamic Writer) -> Int {
     return write(self: abs writer);
 }
@@ -223,7 +253,9 @@ Roles, performances, and their methods are private unless exposed through the
 canonical module facade. `open` controls whether a declaration can cross that
 facade; it does not change ownership or dispatch:
 
-```actus
+```actus compiles
+import { std::io { IoError } };
+
 open role Reader {
     verb read(ins self: Self, ins buffer: Buffer) -> Result[Int, IoError];
 }

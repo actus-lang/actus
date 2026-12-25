@@ -4,10 +4,10 @@
 call. The owner is restored when the call returns, including a typed failure
 path where the contract permits restoration.
 
-```actus
-verb fill(ins output: Buffer) -> Result[Int, BufferError] {
+```actus compiles
+verb fill(ins output: Buffer) -> Int {
     append(handle: ins output, byte: 0x2Au8);
-    return Result[Int, BufferError].Ok(1);
+    return 1;
 }
 ```
 
