@@ -15,12 +15,11 @@ impl Analyzer {
         (self.call_value_dropped, self.conditional_value_dropped) = (dropped, dropped);
         let discarded = self.discarded_expression;
         self.discarded_expression = discarded && passes_discard_on(expression);
-        let visited = self.visit_expression_node(expression, dropped);
-        let result = visited.and_then(|()| self.reject_void_place_read(expression, dropped));
-        if result.is_ok() {
+        let result = self.visit_expression_node(expression, dropped).and_then(|()| {
             // The node is finished, in the scopes and at the place it stands in.
             self.settle(expression);
-        }
+            self.reject_void_place_read(expression, dropped)
+        });
         self.discarded_expression = discarded;
         (self.call_value_dropped, self.conditional_value_dropped) = previous;
         result

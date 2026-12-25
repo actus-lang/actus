@@ -396,6 +396,12 @@ no control at all, when every path leaves. A record says which.
   declaration. Before, a message said `Page` for the `Page` of another module:
   an `abs left::Page` that was given an owner was `expected abs left::Page,
   found Page`.
+- [REQ-CG-0079] A rule asks for the type of a node that the analysis has
+  finished, and the record answers. So a read has its record before the value
+  that it reads a part of ends, a call before the views that it took end, an
+  operator before its number is judged, and the place of an assignment before
+  the operator that is applied to it. A numeric literal that no action has given
+  a type has no record yet; it answers by its form, an owned `Int` or `f64`.
 - [REQ-CG-0055] An unsuffixed integer literal takes the type of the place that
   receives it (ADR-0119) and is `Int` when that place gives none; the action
   that receives the literal makes its record. A place gives the literal a type

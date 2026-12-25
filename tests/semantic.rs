@@ -198,6 +198,8 @@ mod reassignment;
 mod receiver_call_recursion;
 #[path = "semantic/receiver_calls.rs"]
 mod receiver_calls;
+#[path = "semantic/recorded_operands.rs"]
+mod recorded_operands;
 #[path = "semantic/recursive_types.rs"]
 mod recursive_types;
 #[path = "semantic/ref_branch_views.rs"]

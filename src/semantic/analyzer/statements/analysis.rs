@@ -118,7 +118,7 @@ impl Analyzer {
         match target {
             Place::Binding { name, span: target_span, .. } => {
                 self.reject_constant_assignment(name, *target_span)?;
-                self.visit_assignment(name, value, span)
+                self.visit_assignment((target, name), value, span)
             }
             Place::Field { object, field, .. } => {
                 let object = object.to_expr();
@@ -131,14 +131,14 @@ impl Analyzer {
         }
     }
 
-    /// Analyses `name = value`. A binding whose value was moved or dropped is
+    /// Analyses `name = value`, where `target` is the place `name`. A binding whose value was moved or dropped is
     /// accepted like a live one and is active again afterwards, without a
     /// release of the old value (`replace_owned_value`).
     /// REQ-OWN-0049, REQ-CLEAN-0055: assignment revives a moved or dropped binding.
     /// REQ-OWN-0050: the join of branches is still checked by the branch analysis, not here.
     fn visit_assignment(
         &mut self,
-        name: &str,
+        (target, name): (&Place, &str),
         value: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
@@ -148,6 +148,7 @@ impl Analyzer {
         self.reject_write_to_pending_loan(index, "", span)?;
         self.ensure_arena_references_inactive(index, name, span)?;
         self.ensure_placed_owners_ended(index, span)?;
+        self.record_place(target);
         self.reject_void_value(value)?;
         // The binding's type is the expected type of the value, so a
         // conditional of unsuffixed literals takes it (ADR-0119).

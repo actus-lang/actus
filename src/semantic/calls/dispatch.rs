@@ -7,7 +7,8 @@ use super::signatures;
 
 impl Analyzer {
     /// Analyses the call `expression`, then ends the views of the temporaries
-    /// that it consumed when its result cannot hold them (REQ-VIEW-0099).
+    /// that it consumed when its result cannot hold them (REQ-VIEW-0099). REQ-CG-0079: the record
+    /// of the call says what its result is.
     pub(in crate::semantic) fn visit_call_expression(
         &mut self,
         expression: &Expr,
@@ -19,6 +20,7 @@ impl Analyzer {
         };
         let mark = self.next_borrow_id;
         self.visit_call(callee, arguments, resolved_type.as_ref(), generic_arguments, *span)?;
+        self.settle(expression);
         self.end_views_of_consumed_temporaries(expression, mark);
         Ok(())
     }

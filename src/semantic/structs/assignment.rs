@@ -28,6 +28,8 @@ impl Analyzer {
         self.record_place_views((object, Some(field)), &part, (value, mark))
     }
 
+    /// Judges the object `object` of the assigned field `field` and gives the name of its type.
+    /// REQ-CG-0079: the object has its record before the value of the assignment is judged.
     fn validate_assignment_target(
         &mut self,
         object: &Expr,
@@ -64,6 +66,7 @@ impl Analyzer {
                 span,
             });
         };
+        self.record_read_path(object);
         Ok(struct_name)
     }
 

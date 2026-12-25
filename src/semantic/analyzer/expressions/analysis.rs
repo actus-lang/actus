@@ -95,9 +95,9 @@ impl Analyzer {
         }
     }
 
-    /// Visits a field read or an element read, and records the release of
-    /// the call the path starts from when it is a temporary (bug #128).
-    /// REQ-CG-0050: the parts of the path get their records here. REQ-OWN-0123: so is the base.
+    /// Visits a field read or an element read, and records the release of the call the path starts
+    /// from when it is a temporary (bug #128). REQ-CG-0050, REQ-CG-0079: the read and the parts of
+    /// its path get their records here, before that value ends. REQ-OWN-0123: so does the base.
     fn visit_place_read(&mut self, expression: &Expr) -> Result<(), SemanticError> {
         match expression {
             Expr::FieldAccess { object, field, span, .. } => {
@@ -115,11 +115,13 @@ impl Analyzer {
             // The object was judged as a part of the path that is read.
             self.record_read_path(object);
         }
+        self.settle(expression);
         self.release_read_temporary(expression);
         Ok(())
     }
 
-    /// Visits `unary`, the operator `operator` applied to `operand`.
+    /// Visits `unary`, the operator `operator` applied to `operand`. REQ-CG-0079: the number that
+    /// it computes is judged by its record.
     fn visit_unary_expression(
         &mut self,
         unary: &Expr,
@@ -128,6 +130,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         self.visit_unary_operand(operator, operand)?;
         self.validate_unary_operator(operator, operand)?;
+        self.settle(unary);
         self.validate_unary_numbers(unary)
     }
 

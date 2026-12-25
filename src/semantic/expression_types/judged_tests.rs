@@ -373,3 +373,17 @@ fn the_gate_passes_the_records_that_the_analysis_made() {
     let judged = judged(PARTICIPANTS);
     judged.analysis.assert_records_agree();
 }
+
+/// The byte of `append` takes a number of every type, so a literal in it is an `Int`: a number
+/// that is no byte stops the program and is never cut.
+/// REQ-CG-0055, REQ-CG-0079
+#[test]
+fn a_literal_that_is_appended_is_an_int() {
+    let judged = judged(
+        "verb main() -> Int { erg b: Buffer = Buffer[4]; append(handle: ins b, byte: 300); \
+         append(handle: ins b, byte: if true { 256 } else { 1 }); return 0; }",
+    );
+    for literal in ["300", "256", "if true { 256 } else { 1 }"] {
+        assert_eq!(judged.handed("main", literal), owned("Int"), "{literal}");
+    }
+}

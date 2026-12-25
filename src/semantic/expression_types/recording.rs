@@ -240,7 +240,7 @@ impl Analyzer {
     /// is a part of that has no record yet. A place is the node that is read
     /// when the place is read, so it has the record of that read: a value
     /// taken out of a slot is held the way the slot holds it.
-    fn record_place(&self, place: &Place) {
+    pub(in crate::semantic) fn record_place(&self, place: &Place) {
         match place {
             Place::Binding { .. } => {}
             Place::Field { object, .. } => self.record_place(object),

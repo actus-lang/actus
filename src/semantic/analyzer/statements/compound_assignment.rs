@@ -6,7 +6,8 @@ use super::Analyzer;
 
 impl Analyzer {
     /// Visits `target op= value`. REQ-CG-0048: the target read as the left operand of the
-    /// operator is the place itself, so the operand has the identity of the place.
+    /// operator is the place itself, so the operand has the identity of the place. REQ-CG-0079: the place
+    /// has its record before the operator is judged with it.
     pub(super) fn visit_compound_assignment(
         &mut self,
         target: &Place,
@@ -22,6 +23,7 @@ impl Analyzer {
                 let binding = self.binding(name, span)?;
                 self.ensure_mutable(binding, name, span)?;
                 self.reject_write_to_pending_loan(binding, "", span)?;
+                self.record_place(target);
                 let left = Expr::Identifier { name: name.clone(), span, id: *id };
                 let expected = self.integer_place_type(&left);
                 self.visit_expression_with_expected(value, expected.as_ref())?;
@@ -39,6 +41,7 @@ impl Analyzer {
                 self.precheck_compound_operands(binary_operator, &left, value)?;
                 let placed = self.validate_field_assignment(&object_expression, field, value, span);
                 self.compound_place_result(placed, binary_operator, &left, value)?;
+                self.record_place(target);
                 self.validate_binary_operator(binary_operator, &left, value)
             }
             Place::Index { target, index, id, .. } => {
@@ -52,6 +55,7 @@ impl Analyzer {
                 self.precheck_compound_operands(binary_operator, &left, value)?;
                 let placed = self.visit_index_assignment(&target_expression, index, value, span);
                 self.compound_place_result(placed, binary_operator, &left, value)?;
+                self.record_place(target);
                 self.validate_binary_operator(binary_operator, &left, value)
             }
         }
