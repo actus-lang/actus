@@ -1,6 +1,6 @@
-//! A fresh owner written where an `abs` field or payload only observes (ADR-0046, `E1160`).
+//! A fresh owner written where an `abs` field, payload or element only observes (ADR-0046, `E1160`).
 
-/// REQ-VIEW-0098: the `abs` field or payload, and the value that makes a fresh owner there that
+/// REQ-VIEW-0098: the `abs` field, payload or element, and the value that makes a fresh owner there that
 /// no participant would own.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FreshViewOwner {

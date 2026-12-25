@@ -73,16 +73,11 @@ fn a_part_that_only_observes_is_read_and_observed_where_it_is() {
     }
 }
 
-/// A `Hold[abs Page]` that a caller can make: a second owner of its page was released twice.
+/// A `Hold[abs Page]` that a verb owns: a second owner of its page was released twice.
 /// REQ-OWN-0127
 #[test]
 fn the_holder_of_a_view_gives_its_page_to_no_owner() {
-    let program = |body: &str| {
-        format!(
-            "{PRELUDE} verb hold[T](dat v: T) -> Hold[T] {{ return Hold[T] {{ v: v, }}; }} \
-             verb main() -> Int {{ erg p = mk(); erg h = hold[abs Page](v: dat p); {body} }}"
-        )
-    };
+    let program = |body: &str| program("dat h: Hold[abs Page]", "Int", body);
     assert_eq!(outcome(&program("return h.v.n;")), "accepted");
     assert_eq!(outcome(&program("erg z: Page = h.v; return z.n;")), "E1027");
     assert_eq!(outcome(&program("erg z = mk(); z = h.v; return z.n;")), "E1027");
@@ -144,5 +139,118 @@ fn the_value_of_an_element_that_is_a_view_stays_with_its_owner() {
     ] {
         let source = program("dat given: Array[abs Page, 2]", result, body);
         assert_outcome(&source, &source, code);
+    }
+}
+
+/// A verb whose parameter `v` is a `ROLE v: T`, and one that infers `T` from another argument.
+const TAKERS: [(&str, &str); 3] = [
+    ("verb take[T](ROLE v: T) -> Int { return 1; }", "take[abs Page](v: GIVEN)"),
+    (
+        "verb take[T](abs a: Option[T], ROLE v: T) -> Int { return 1; }",
+        "take(a: abs held, v: GIVEN)",
+    ),
+    (
+        "verb take[T](ROLE v: T) -> Hold[T] { return Hold[T] { v: v, }; }",
+        "take[abs Page](v: GIVEN).v.n",
+    ),
+];
+
+/// Every form of an owner: the ways to write `p` and `k.v` with their role, and what nothing holds.
+const OWNERS_GIVEN: [&str; 6] =
+    ["ROLE p", "ROLE k.v", "mk()", "ROLE mk()", "(mk())", "Page { b: Buffer[2], n: 5, }"];
+
+fn call_program(verb: &str, call: &str, role: &str, given: &str) -> String {
+    let (verb, given) = (verb.replace("ROLE", role), given.replace("ROLE", role));
+    let call = call.replace("GIVEN", &given);
+    let body = format!(
+        "erg p = mk(); erg k = Hold[Page] {{ v: mk(), }}; erg r = mk(); \
+         erg held = Option[abs Page].Some(r); \
+         erg got = {call}; return case held {{ Option.Some(z) => z.n + got, Option.None => 0, }};"
+    );
+    format!("{PRELUDE} {verb} verb main() -> Int {{ {body} }}")
+}
+
+/// The slot only observes, so no participant would release the owner: it was lost, or leaked.
+///
+/// GitHub issue #361.
+/// REQ-OWN-0128
+#[test]
+fn an_owner_is_handed_to_no_parameter_that_only_observes() {
+    for (verb, call) in TAKERS {
+        for role in ["dat", "erg"] {
+            for given in OWNERS_GIVEN {
+                let source = call_program(verb, call, role, given);
+                assert_eq!(outcome(&source), "E1025", "{source}");
+            }
+        }
+    }
+}
+
+/// GitHub issue #361: the owner is found where the call is a part of something else, in a
+/// generic verb and in the value of a `return`.
+/// REQ-OWN-0128
+#[test]
+fn an_owner_for_a_parameter_that_only_observes_is_found_at_every_place() {
+    let same = "verb same[T](dat v: T) -> T { return v; }";
+    for verb in [
+        "verb act(dat p: Page) -> Int { return see(p: abs same[abs Page](v: dat p)); }",
+        "verb act(dat p: Page) -> Hold[abs Page] { return Hold[abs Page] { v: same[abs Page](v: dat p), }; }",
+        "verb act(dat p: Page) -> Result[abs Page, Fault] { return Ok(same[abs Page](v: dat p)); }",
+        "verb act(dat p: Page) -> Option[abs Page] { return Option[abs Page].Some(same[abs Page](v: dat p)); }",
+        "verb act[T](dat t: T) -> Int { drop(same[abs T](v: dat t)); return 0; }",
+        "verb act[T](dat t: Array[T, 2]) -> Int { drop(same[abs Array[T, 2]](v: dat t)); return 0; }",
+    ] {
+        let source = format!("{PRELUDE} {same} {verb} verb main() -> Int {{ return 0; }}");
+        assert_eq!(outcome(&source), "E1025", "{source}");
+    }
+}
+
+/// REQ-OWN-0128
+#[test]
+fn an_owner_is_handed_to_a_parameter_that_owns_it() {
+    for (verb, call) in [TAKERS[0], TAKERS[2]] {
+        for given in OWNERS_GIVEN {
+            let source = call_program(verb, &call.replace("abs Page", "Page"), "dat", given);
+            assert_eq!(outcome(&source), "accepted", "{source}");
+        }
+    }
+}
+
+/// REQ-OWN-0128
+#[test]
+fn a_participant_is_observed_by_a_parameter_of_a_type_written_with_abs() {
+    for given in ["abs p", "ref p", "abs mk()", "abs v"] {
+        let source = format!(
+            "{PRELUDE} verb look[T](abs v: T) -> Int {{ return 1; }} verb main() -> Int {{ \
+             erg p = mk(); abs v: Page = ref p; return look[abs Page](v: {given}) + p.n; }}"
+        );
+        assert_eq!(outcome(&source), "accepted", "{source}");
+    }
+}
+
+/// The element of an array that the verb owns takes no owner that nobody holds, as an `abs` field
+/// and an `abs` payload take none.
+///
+/// GitHub issue #361.
+/// REQ-VIEW-0098, REQ-VIEW-0121
+#[test]
+fn an_element_that_is_a_view_takes_no_fresh_owner() {
+    for (array, element) in [
+        ("Array[abs Page, 2]", "ys[1]"),
+        ("Array[Array[abs Page, 2], 2]", "ys[0][1]"),
+        ("Hold[Array[abs Page, 2]]", "ys.v[1]"),
+    ] {
+        for (value, code) in [
+            ("mk()", "E1160"),
+            ("ref mk()", "E1160"),
+            ("Page { b: Buffer[2], n: 1, }", "E1160"),
+            ("if c == 1 { n } else { mk() }", "E1160"),
+            ("if c == 1 { n } else { m }", "accepted"),
+        ] {
+            let body =
+                format!("erg n = mk(); erg m = mk(); erg ys = xs; {element} = {value}; return 0;");
+            let source = program(&format!("dat xs: {array}"), "Int", &body);
+            assert_outcome(&source, &source, code);
+        }
     }
 }

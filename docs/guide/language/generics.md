@@ -77,6 +77,12 @@ generic function cannot hide a move, a view, or a loan behind the type
 parameter. Nested generic calls are checked after their concrete arguments are
 known and before native code is emitted.
 
+When `T` is a view, as in `consume[abs Page]`, the parameter takes a view and no
+owner: the callee would not release a page that it only observes. An owner given
+to it, `consume[abs Page](value: dat page)`, is rejected with `E1025`. Hand the
+page over with `consume[Page]`, or let a verb observe it through a parameter
+`abs value: T`.
+
 The same applies to generic fields. If `T` is a `Buffer`, a `Box[T]` contains
 an owned resource and follows normal cleanup. If `T` is a scalar, cleanup has
 no resource to release.

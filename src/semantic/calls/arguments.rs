@@ -1,10 +1,11 @@
-use crate::ast::{Argument, DispatchMode, Expr, Role};
+use crate::ast::{Argument, DispatchMode, Expr, Holding, Role, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::VerbSignature;
 use super::paths::paths_overlap;
 use super::shapes::{argument_span, argument_type_matches, expression_span};
-use crate::semantic::analyzer::Analyzer;
+use crate::semantic::NodeYield;
+use crate::semantic::analyzer::{Analyzer, canonical_type_name};
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 use crate::semantic::state::{AccessState, OwnershipState};
 
@@ -232,6 +233,38 @@ impl Analyzer {
             },
             span: argument_span(argument),
         })
+    }
+
+    /// An owner is not handed over to a parameter whose type is written with `abs`, such as the
+    /// `dat v: T` of `id[abs Page]`: the callee only observes what the parameter holds, so no
+    /// participant would release the owner. An argument that observes is judged by its move, and a
+    /// scalar is a value, which no participant observes (`E1147`).
+    /// REQ-OWN-0128
+    pub(super) fn reject_owner_for_observing_parameter(
+        &self,
+        callee: &str,
+        (parameter, _, observed): &(String, Role, TypeName),
+        argument: &Argument,
+    ) -> Result<(), SemanticError> {
+        if observed.reference_role != Some(Role::Abs) || self.type_name_is_scalar(&observed.name) {
+            return Ok(());
+        }
+        let given = argument.expression.ungrouped();
+        match self.recorded(given.id()) {
+            Some(NodeYield::Value(held)) if held.holding == Holding::Owned => {
+                let found = held.type_name(expression_span(given));
+                Err(SemanticError {
+                    kind: SemanticErrorKind::TypeMismatch {
+                        callee: callee.to_owned(),
+                        parameter: parameter.clone(),
+                        expected: canonical_type_name(observed),
+                        found: canonical_type_name(&found),
+                    },
+                    span: argument_span(argument),
+                })
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Whether the expression is a binding, or a field path of one, whose type

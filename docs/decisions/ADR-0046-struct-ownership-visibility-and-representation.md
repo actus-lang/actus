@@ -425,8 +425,9 @@ scope, so the binding's scope owns a fresh value the binding observes and
 releases it at every exit. A field has no scope of its own.
 
 [REQ-VIEW-0098] A value that makes a fresh owner of a type that owns a resource
-is rejected as the value of an `abs` field of a struct literal or of an `abs`
-enum payload, with `E1160`. Such values are:
+is rejected as the value of an `abs` field of a struct literal, of an `abs`
+enum payload or of an element whose slot is written with `abs`, with `E1160`.
+Such values are:
 
 - a buffer literal;
 - the owned result of a verb or a role method, and the value of a placement;
@@ -1043,4 +1044,38 @@ t.row.cells[1].n = 3;             row is an `abs` field            E1095
 t.row.cells[1].n += 3;                                             E1095
 append(handle: ins h.p, byte: 7); p is an `abs` field              E1095
 h.v.n = 3;                        h is a Hold[abs Page]            E1095
+```
+
+### 2026-12-25: an owner for a slot that only observes (GitHub issue #361)
+
+The parameter `dat v: T` of a generic verb is a participant that takes over what
+it is handed. In `id[abs Page]` the slot is `dat v: abs Page`, and what it takes
+over is a view: the callee observes a page that another owner keeps, so it
+releases nothing. An owner that was handed to it left its place, was `Moved`, and
+no participant released it. The same is true of an element of an
+`Array[abs Page, 2]` that was given a page which nobody holds.
+
+- [REQ-OWN-0128] An owner is not handed over to a parameter that is declared
+  `erg` or `dat` and whose type is written with `abs`, whether the call writes that
+  type or infers it from another argument (`E1025`). The rule holds for every form
+  of the owner: a name, a field, the result of a call, a literal. A scalar has no
+  owner and its type is not written with `abs` (`E1147`). A participant that the
+  callee only observes takes part with `abs`: `id(v: abs p)` for a parameter
+  `abs v: T`.
+
+REQ-VIEW-0098 covers the element: a fresh owner that is stored in an element
+whose slot is written with `abs` is `E1160`, as in an `abs` field and an `abs`
+payload. A value that has a name stays with its owner (REQ-VIEW-0121).
+
+The code of the call is `E1025`, because its sentence is the fault: the parameter
+is of the type `abs Page` and the argument is of the type `Page`.
+
+Newly rejected. The first four never released the page:
+
+```text
+id[abs Page](v: dat p);           id takes `dat v: T`              E1025
+id[abs Page](v: mk());                                             E1025
+pair(a: abs held, b: dat p);      T is `abs Page` by `held`        E1025
+id[abs T](v: dat t);              in a generic verb                E1025
+xs[1] = mk();                     xs is a `dat` Array[abs Page, 2] E1160
 ```

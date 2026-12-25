@@ -195,3 +195,34 @@ verb main() -> Int {
     let parts = "-12 12 11 65 -21 22 21 65 -11 31 12 11 65 12 11 22 21 2211 22 21 65";
     assert_prints("parts", source, &format!("{parts} 200 12 11 0 1 31 12 11"));
 }
+
+/// A page is handed to the parameter `dat v: T` of the instance that owns it and observed by the
+/// one that is of the type `abs Page`, and it is released once in every form.
+///
+/// GitHub issue #361.
+/// REQ-OWN-0128, REQ-CLEAN-0040
+#[test]
+fn a_page_is_released_by_the_parameter_that_owns_it() {
+    let source = r#"
+struct Page { b: Buffer, n: Int, }
+struct Hold[T] { erg v: T, }
+perform Drop for Page { verb drop(ins self: Page) { println(int: 0 - self.n); } }
+verb mk(erg n: Int) -> Page { return Page { b: Buffer[4], n: n, }; }
+verb take[T](dat v: T) -> Int { return 1; }
+verb own[T](erg v: T) -> Int { return 2; }
+verb look[T](abs v: T) -> Int { return 3; }
+verb beside[T](abs a: Option[T], abs v: T) -> Int { return 4; }
+verb main() -> Int {
+    erg p = mk(n: 1);
+    println(int: look[abs Page](v: abs p));
+    println(int: look[abs Page](v: abs mk(n: 2)));
+    println(int: beside(a: abs Option[abs Page].Some(p), v: abs p));
+    println(int: take[Page](v: dat p));
+    println(int: own[Page](v: erg mk(n: 3)));
+    erg k = Hold[Page] { v: mk(n: 4), };
+    println(int: take[Page](v: dat k.v));
+    return 0;
+}
+"#;
+    assert_prints("owners", source, "3 -2 3 4 -1 1 -3 2 -4 1");
+}

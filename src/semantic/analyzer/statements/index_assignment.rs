@@ -1,6 +1,7 @@
-use crate::ast::Expr;
+use crate::ast::{Expr, Role};
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
+use crate::semantic::views::path_prefix;
 
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::Analyzer;
@@ -11,7 +12,7 @@ impl Analyzer {
     /// (ADR-0046 2.3), and moves a struct, enum or resource into the element
     /// (ADR-0124).
     /// REQ-OWN-0123: the array is judged when the assignment acts. REQ-VIEW-0121: an element that
-    /// is a view takes nothing from the owner of the value.
+    /// is a view takes nothing from the owner of the value. REQ-VIEW-0098: so it takes no fresh owner.
     pub(super) fn visit_index_assignment(
         &mut self,
         target: &Expr,
@@ -35,6 +36,10 @@ impl Analyzer {
         self.replace_element_arena(target, &element, value, span)?;
         self.reject_move_out_of_view(value, super::super::validation::expression_span(value))?;
         self.record_place_views((target, None), &element, (value, mark))?;
+        if element.reference_role == Some(Role::Abs) {
+            let holder = format!("an element of `{}`", path_prefix(target));
+            self.reject_fresh_owner_in_view(&element, value, holder)?;
+        }
         // A struct, enum or resource stored in an element moves (ADR-0124). An element that is a
         // view observes it, so it stays with its owner.
         if element.reference_role.is_none() && self.argument_moves_source(value, &element) {
@@ -75,7 +80,7 @@ impl Analyzer {
                     let Some(pack_field) = self.pack_field(&pack_name, field) else {
                         return Ok(());
                     };
-                    if matches!(pack_field.role, crate::ast::Role::Abs) {
+                    if matches!(pack_field.role, Role::Abs) {
                         return Err(SemanticError {
                             kind: SemanticErrorKind::InvalidFieldAssignmentTarget {
                                 field: field.clone(),
