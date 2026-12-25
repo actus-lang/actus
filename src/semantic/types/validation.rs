@@ -71,80 +71,8 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let Some(expected_type) = declared_type else { return Ok(()) };
-        let normalized_type = expected_type.clone();
-        let expected_type = &normalized_type;
-        let expected_name = crate::semantic::analyzer::canonical_type_name(expected_type);
-        if self.struct_types.contains_key(&expected_type.name)
-            || self.pack_types.contains_key(&expected_type.name)
-        {
-            return self.validate_aggregate_initializer(name, &expected_name, initializer, span);
-        }
-        if self.enum_types.contains_key(&expected_type.name) {
-            return self.validate_enum_initializer(name, &expected_name, initializer, span);
-        }
-        self.validate_scalar_initializer(name, expected_type, &expected_name, initializer, span)
-    }
-
-    fn validate_aggregate_initializer(
-        &self,
-        name: &str,
-        expected: &str,
-        initializer: &Expr,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let found = self
-            .expression_struct_type(initializer)
-            .or_else(|| self.expression_pack_type(initializer))
-            .or_else(|| self.expression_type_name(initializer))
-            .unwrap_or_else(|| "unknown".to_owned());
-        self.ensure_named_binding_type(name, expected, found, span)
-    }
-
-    fn validate_enum_initializer(
-        &self,
-        name: &str,
-        expected: &str,
-        initializer: &Expr,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let found = self.expression_type_name(initializer).unwrap_or_else(|| "unknown".to_owned());
-        self.ensure_named_binding_type(name, expected, found, span)
-    }
-
-    fn validate_scalar_initializer(
-        &self,
-        name: &str,
-        expected_type: &TypeName,
-        expected: &str,
-        initializer: &Expr,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
         self.validate_expected_literal(initializer, expected_type)?;
-        if primitive_type(&expected_type.name).is_some() {
-            return self.validate_named_value_type(name, expected_type, initializer, span);
-        }
-        let found = self.expression_type_name(initializer).unwrap_or_else(|| "unknown".to_owned());
-        self.ensure_named_binding_type(name, expected, found, span)
-    }
-
-    fn ensure_named_binding_type(
-        &self,
-        name: &str,
-        expected: &str,
-        found: String,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        if type_names_match(expected, &found) {
-            return Ok(());
-        }
-        Err(SemanticError {
-            kind: SemanticErrorKind::BindingTypeMismatch {
-                binding: name.to_owned(),
-                expected: expected.to_owned(),
-                found,
-            },
-            span,
-        })
+        self.validate_named_value_type(name, expected_type, initializer, span)
     }
 
     pub(crate) fn validate_binding_assignment(
@@ -201,26 +129,15 @@ impl Analyzer {
         if literal_takes_type(&expected.name, value) || self.value_has_type(expected, value) {
             return Ok(());
         }
-        let expected_name = super::super::analyzer::canonical_type_name(expected);
-        let found = self.expression_type_name(value).unwrap_or_else(|| "unknown".to_owned());
+        let (expected, found) = self.mismatched_type_names(expected, value);
         Err(SemanticError {
             kind: SemanticErrorKind::BindingTypeMismatch {
                 binding: binding.to_owned(),
-                expected: expected_name,
+                expected,
                 found,
             },
             span,
         })
-    }
-
-    /// Whether `value` has the type `expected`: both have one name, or name one declaration.
-    pub(in crate::semantic) fn value_has_type(&self, expected: &TypeName, value: &Expr) -> bool {
-        let expected_name = super::super::analyzer::canonical_type_name(expected);
-        self.expression_type_name(value)
-            .is_some_and(|found| type_names_match(&expected_name, &found))
-            || self
-                .resolved_type_name(value)
-                .is_some_and(|found| same_declarations(expected, &found))
     }
 
     /// Rejects `value`, a part that only observes, as what the owner `binding` holds from now on.
@@ -262,30 +179,4 @@ impl Analyzer {
             span,
         })
     }
-}
-
-/// Both types name the same declarations (ADR-0108), whatever spelling
-/// (`Metrics` or `shapes::Metrics`) each side was written with.
-fn same_declarations(expected: &TypeName, found: &TypeName) -> bool {
-    expected.resolved.is_some()
-        && expected.resolved == found.resolved
-        && expected.arguments.len() == found.arguments.len()
-        && expected
-            .arguments
-            .iter()
-            .zip(&found.arguments)
-            .all(|(expected, found)| same_declarations(expected, found))
-}
-
-fn type_names_match(expected: &str, found: &str) -> bool {
-    strip_reference_role(expected) == strip_reference_role(found)
-}
-
-fn strip_reference_role(type_name: &str) -> &str {
-    type_name
-        .strip_prefix("abs ")
-        .or_else(|| type_name.strip_prefix("ins "))
-        .or_else(|| type_name.strip_prefix("erg "))
-        .or_else(|| type_name.strip_prefix("dat "))
-        .unwrap_or(type_name)
 }

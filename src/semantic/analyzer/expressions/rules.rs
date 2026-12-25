@@ -140,16 +140,3 @@ pub(crate) fn parse_integer_magnitude(literal: &str) -> Option<u128> {
         .or_else(|| literal.strip_prefix("0X"))
         .map_or_else(|| literal.parse().ok(), |digits| u128::from_str_radix(digits, 16).ok())
 }
-
-pub(in crate::semantic::analyzer) fn type_names_match(expected: &str, found: &str) -> bool {
-    strip_reference_role(expected) == strip_reference_role(found)
-}
-
-fn strip_reference_role(type_name: &str) -> &str {
-    type_name
-        .strip_prefix("abs ")
-        .or_else(|| type_name.strip_prefix("ins "))
-        .or_else(|| type_name.strip_prefix("erg "))
-        .or_else(|| type_name.strip_prefix("dat "))
-        .unwrap_or(type_name)
-}

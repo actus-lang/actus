@@ -1,6 +1,7 @@
 use crate::ast::{Expr, Role, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
+use crate::semantic::calls::shapes::literal_takes_type;
 
 use super::super::analyzer::Analyzer;
 use super::super::errors::{SemanticError, SemanticErrorKind};
@@ -145,6 +146,7 @@ impl Analyzer {
             .unwrap_or_else(|| struct_field.ty.clone());
         self.visit_expression_with_expected(value, Some(&expected))?;
         self.validate_field_value_type(struct_name, &struct_field, &expected, value, span)?;
+        self.validate_assigned_type((struct_name, field), &expected, value, span)?;
         // A struct, an enum or a resource moves out of its source exactly as
         // in a struct literal (ADR-0046 2.2, 3, ADR-0124); an `abs` field only
         // views it.
@@ -170,6 +172,26 @@ impl Analyzer {
         }
         self.replace_owned_field(object, field, &expected, span);
         Ok(expected)
+    }
+
+    /// Whether the assigned `value` has the type `expected` of the field, or is a literal that
+    /// takes it.
+    /// REQ-TYPE-0081
+    fn validate_assigned_type(
+        &self,
+        (struct_name, field): (&str, &str),
+        expected: &TypeName,
+        value: &Expr,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        if literal_takes_type(&expected.name, value) || self.value_has_type(expected, value) {
+            return Ok(());
+        }
+        let (expected, found) = self.mismatched_type_names(expected, value);
+        let (struct_name, field) = (struct_name.to_owned(), field.to_owned());
+        let kind =
+            SemanticErrorKind::StructFieldTypeMismatch { struct_name, field, expected, found };
+        Err(SemanticError { kind, span })
     }
 
     fn validate_pack_field_assignment(

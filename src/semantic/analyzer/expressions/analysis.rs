@@ -7,7 +7,7 @@ use super::Analyzer;
 use super::rules::{
     equality_types_match, expected_unary_type, integer_literal, is_integer_primitive,
     is_integer_type_name, is_unsigned_integer_type_name, parse_integer_magnitude,
-    relational_types_match, type_names_match, unary_operator_name,
+    relational_types_match, unary_operator_name,
 };
 use super::{canonical_type_name, expression_span, try_type_mismatch};
 use crate::semantic::calls::shapes::integer_literal_takes_type;
@@ -192,6 +192,7 @@ impl Analyzer {
     /// Checks that `value` has the type of the element at `target[index]`, or is a literal that
     /// names no type and is settled by the element.
     /// REQ-TYPE-0069: a cast, a computed value and a literal with a suffix have a type of their own.
+    /// REQ-TYPE-0081
     pub(crate) fn validate_index_value(
         &self,
         target: &Expr,
@@ -199,11 +200,11 @@ impl Analyzer {
         value: &Expr,
     ) -> Result<(), SemanticError> {
         let element = self.validate_index_access(target, index)?;
-        let found = self.expression_type_name(value).unwrap_or_else(|| "unknown".to_owned());
-        let expected = canonical_type_name(&element);
-        if type_names_match(&expected, &found) || integer_literal_takes_type(&element.name, value) {
+        if self.value_has_type(&element, value) || integer_literal_takes_type(&element.name, value)
+        {
             return self.validate_expected_literal(value, &element);
         }
+        let (expected, found) = self.mismatched_type_names(&element, value);
         Err(SemanticError {
             kind: SemanticErrorKind::IndexedElementTypeMismatch { expected, found },
             span: expression_span(value),

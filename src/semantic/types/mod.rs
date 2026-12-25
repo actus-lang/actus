@@ -1,3 +1,4 @@
+mod declarations;
 mod expressions;
 mod literals;
 mod registry;

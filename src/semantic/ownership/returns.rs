@@ -156,7 +156,6 @@ impl Analyzer {
         }
         if let Some(expected) = &expected {
             self.validate_return_type(expected, expression)?;
-            self.reject_observed_result(expected, expression)?;
         }
         self.reject_arena_escape(expression)?;
         if self.current_return_access != Some(crate::ast::ReturnAccess::Abs) {
@@ -196,119 +195,43 @@ impl Analyzer {
         })
     }
 
-    /// Rejects `returned`, a part that only observes, as the result of a verb that hands over an
-    /// owner of the type `declared`.
-    /// REQ-OWN-0127
-    fn reject_observed_result(
-        &self,
-        declared: &TypeName,
-        returned: &Expr,
-    ) -> Result<(), SemanticError> {
-        if self.current_return_access == Some(crate::ast::ReturnAccess::Abs)
-            || declared.reference_role.is_some()
-        {
-            return Ok(());
-        }
-        let Some((expected, found)) = self.observed_part_types(returned) else { return Ok(()) };
-        Err(SemanticError {
-            kind: SemanticErrorKind::ReturnTypeMismatch { expected, found },
-            span: expression_span(returned),
-        })
-    }
-
-    /// Checks the returned value against `expected`, the result that the verb declares.
-    /// REQ-STD-0020: an `abs` return may observe the contents of a box.
+    /// Checks the returned value against `declared`, the result that the verb declares: a value of
+    /// that type, or a literal that names no type and is settled by the result (REQ-OWN-0120,
+    /// REQ-TYPE-0081). The `?` of `return f()?;` takes the payload out of the `Result` that `f`
+    /// hands over, and the `return` hands it to the caller as the payload of the declared one, so
+    /// the two payloads have one type (REQ-OWN-0121). REQ-TYPE-0059: a returned `case` has the type
+    /// that its arms agree on. REQ-OWN-0127: a verb that hands over an owner makes none of a part
+    /// that only observes. REQ-STD-0020: an `abs` return may observe the contents of a box.
     fn validate_return_type(
         &mut self,
-        expected: &crate::ast::TypeName,
-        expression: &Expr,
-    ) -> Result<(), SemanticError> {
-        if self.current_return_access == Some(crate::ast::ReturnAccess::Abs)
-            && self.views_boxed_contents(expected, expression)
-        {
-            return Ok(());
-        }
-        if expected.name == "Result" {
-            return self.validate_result_return_type(expected, expression);
-        }
-        let expected_name = super::super::analyzer::canonical_type_name(expected);
-        let found = self.expression_type_name(expression).unwrap_or_else(|| "unknown".to_owned());
-        if return_value_matches(expected, &expected_name, &found, expression) {
-            return Ok(());
-        }
-        Err(SemanticError {
-            kind: SemanticErrorKind::ReturnTypeMismatch { expected: expected_name, found },
-            span: expression_span(expression),
-        })
-    }
-
-    /// Checks a returned value against a declared `Result`. The `?` of `return f()?;` takes the
-    /// payload out of the `Result` that `f` hands over, and the `return` hands it to the caller as
-    /// the payload of the declared one, so the two payloads have one type (REQ-OWN-0121).
-    /// REQ-TYPE-0059: a returned `case` has the type that its arms agree on, and the `return` judges
-    /// that type as every place does.
-    fn validate_result_return_type(
-        &self,
-        expected: &crate::ast::TypeName,
-        expression: &Expr,
-    ) -> Result<(), SemanticError> {
-        if matches!(expression, Expr::Try { .. })
-            && let Some(payload) = expected.arguments.first()
-        {
-            return self.validate_returned_payload(payload, expression);
-        }
-        let expected = super::super::analyzer::canonical_type_name(expected);
-        let found = self.expression_type_name(expression).unwrap_or_else(|| "unknown".to_owned());
-        if found == expected || found == "Result" {
-            return Ok(());
-        }
-        Err(SemanticError {
-            kind: SemanticErrorKind::ReturnTypeMismatch { expected, found },
-            span: expression_span(expression),
-        })
-    }
-
-    /// The payload that `?` hands to a `return` is a value of the type that the signature declares
-    /// for the payload, whatever that type is. REQ-OWN-0121
-    fn validate_returned_payload(
-        &self,
         declared: &TypeName,
         returned: &Expr,
     ) -> Result<(), SemanticError> {
-        if self.value_has_type(declared, returned) {
+        if self.current_return_access == Some(crate::ast::ReturnAccess::Abs)
+            && self.views_boxed_contents(declared, returned)
+        {
             return Ok(());
         }
+        let payload = declared
+            .arguments
+            .first()
+            .filter(|_| declared.name == "Result" && matches!(returned, Expr::Try { .. }));
+        let expected = payload.unwrap_or(declared);
+        let takes =
+            self.value_has_type(expected, returned) || literal_takes_type(&expected.name, returned);
+        let owns = self.current_return_access != Some(crate::ast::ReturnAccess::Abs)
+            && expected.reference_role.is_none();
+        let observed = self.observed_part_types(returned).filter(|_| owns && takes);
+        let (expected, found) = match observed {
+            Some(types) => types,
+            None if takes => return Ok(()),
+            None => self.mismatched_type_names(expected, returned),
+        };
         Err(SemanticError {
-            kind: SemanticErrorKind::ReturnTypeMismatch {
-                expected: super::super::analyzer::canonical_type_name(declared),
-                found: self.expression_type_name(returned).unwrap_or_else(|| "unknown".to_owned()),
-            },
+            kind: SemanticErrorKind::ReturnTypeMismatch { expected, found },
             span: expression_span(returned),
         })
     }
-}
-
-/// Whether the value `expression` of the type `found` is what a verb that declares `expected` hands
-/// over: a value of that type, or a literal that names no type and is settled by the result.
-/// REQ-OWN-0120: a value of another numeric type is not, and neither is a literal whose suffix
-/// names one.
-fn return_value_matches(
-    expected: &crate::ast::TypeName,
-    expected_name: &str,
-    found: &str,
-    expression: &Expr,
-) -> bool {
-    strip_reference_role(expected_name) == strip_reference_role(found)
-        || literal_takes_type(&expected.name, expression)
-}
-
-fn strip_reference_role(type_name: &str) -> &str {
-    type_name
-        .strip_prefix("abs ")
-        .or_else(|| type_name.strip_prefix("ins "))
-        .or_else(|| type_name.strip_prefix("erg "))
-        .or_else(|| type_name.strip_prefix("dat "))
-        .unwrap_or(type_name)
 }
 
 fn contains_returned_borrow(expression: &Expr) -> bool {

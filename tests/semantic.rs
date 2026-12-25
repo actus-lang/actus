@@ -216,6 +216,8 @@ mod scalar_view_values;
 mod stack_limit;
 #[path = "semantic/state.rs"]
 mod state;
+#[path = "semantic/stored_slot_roles.rs"]
+mod stored_slot_roles;
 #[path = "semantic/stored_value_types.rs"]
 mod stored_value_types;
 #[path = "semantic/structs.rs"]

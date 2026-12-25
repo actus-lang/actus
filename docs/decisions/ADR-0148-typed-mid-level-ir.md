@@ -646,6 +646,16 @@ no control at all, when every path leaves. A record says which.
   Before, the type of the outer place reached the arms of every operand:
   `erg x: u32 = ((case n { 0 => p, _ => 2, }) as u16) as u32;` with
   `p: Int` was `E1025`.
+- [REQ-TYPE-0081] A place that has a type receives a value of that type: the
+  same declaration and, for each slot of it, the same type held the same way.
+  `Option[Page]` holds a page and `Option[abs Page]` observes one, so a place of
+  the one receives no value of the other, at any depth: the holder would release
+  a page that another participant owns, or nobody would release it. A type
+  parameter is a declaration of its own, whatever its name is: `Page` in `verb
+  store[Page](dat x: Page)` is no struct `Page`. How the value itself is held is
+  no part of its type, and the role of the place judges it (REQ-OWN-0127 in
+  ADR-0046). Before, an assignment to a name and the payload of `return f()?;`
+  compared the declarations alone (GitHub issue #323).
 - [REQ-TYPE-0077] A condition, and the operand of `!`, `-`, `-%` and `~`, whose
   every arm leaves hands nothing over (REQ-OWN-0097). No participant and no value
   arrives at the position, so there is nothing whose type could be wrong, and the

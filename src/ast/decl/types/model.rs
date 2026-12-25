@@ -40,6 +40,14 @@ impl DeclarationIdentity {
         matches!(self, Self::GenericParameter { .. })
     }
 
+    /// The name of the declaration that has this type parameter; `None` for any other name.
+    pub fn parameter_owner(&self) -> Option<&str> {
+        match self {
+            Self::GenericParameter { owner, .. } => owner.rsplit("::").next(),
+            _ => None,
+        }
+    }
+
     pub fn key(&self) -> String {
         match self {
             Self::Declaration(path) => {
