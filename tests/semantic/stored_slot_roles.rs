@@ -161,6 +161,23 @@ fn a_capacity_is_compared_by_its_number() {
     }
 }
 
+/// A capacity is a number however its digits are written, so `016` and `16` are one type.
+/// REQ-TYPE-0081
+#[test]
+fn a_capacity_with_a_leading_zero_is_the_same_number() {
+    for (declared, made, expected) in [
+        ("016", "16", "accepted"),
+        ("16", "016", "accepted"),
+        ("016", "016", "accepted"),
+        ("016", "14", "E1027"),
+    ] {
+        let source = format!(
+            "verb main() -> Int {{ erg a: Array[Int, {declared}] = Array[Int, {made}](); return a[13]; }}"
+        );
+        assert_outcome(&source, &source, expected);
+    }
+}
+
 /// An element takes an unsuffixed floating literal of its type, as a field and a binding do.
 /// REQ-CG-0058
 #[test]
