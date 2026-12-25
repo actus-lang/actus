@@ -14,7 +14,6 @@ use crate::ast::{
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::errors::SemanticError;
 
-use super::faults::arm_values;
 use super::table::{BodyTypes, NodeYield, ProgramTypes};
 
 /// The records that an analysis makes: those of the owner it is judging, and
@@ -46,13 +45,22 @@ impl Analyzer {
         owner: &Owner<'_>,
         judge: impl FnOnce(&mut Self) -> Result<(), SemanticError>,
     ) -> Result<(), SemanticError> {
-        *self.recording.open.get_mut() = Some(BodyTypes::default());
-        let judged = judge(self);
-        let body = self.recording.open.get_mut().take().unwrap_or_default();
-        judged?;
+        let body = self.record_nodes(judge)?;
         self.keep_parameter_values(owner, &body);
         self.recording.kept.keep(owner, body);
         Ok(())
+    }
+
+    /// Judges nodes with `judge` and gives back the records that the judgement makes of them. A
+    /// rule reads them while it judges (REQ-CG-0079); who judges an owner of REQ-CG-0050 keeps them.
+    pub(in crate::semantic) fn record_nodes(
+        &mut self,
+        judge: impl FnOnce(&mut Self) -> Result<(), SemanticError>,
+    ) -> Result<BodyTypes, SemanticError> {
+        *self.recording.open.get_mut() = Some(BodyTypes::default());
+        let judged = judge(self);
+        let body = self.recording.open.get_mut().take().unwrap_or_default();
+        judged.map(|()| body)
     }
 
     /// REQ-CG-0054: keeps, for the instances of the generic verb `owner` that was judged with
@@ -170,36 +178,16 @@ impl Analyzer {
             return Some(NodeYield::Nothing);
         }
         let span = conditional.span();
-        let declared = match conditional {
-            Expr::If { .. } => self.if_result_types.get(&self.expression_cache_key(span)).cloned(),
-            _ => None,
-        };
-        let resolved = declared.or_else(|| self.resolved_type_name(conditional));
-        if let Some(found) = resolved {
-            return handed_value(&found);
-        }
-        // The arms have their records: a value whose type names no declaration that the
-        // conditional could be asked for, like the number of an intrinsic, is what an arm holds.
-        let arm =
-            arm_values(conditional).into_iter().find_map(|arm| match self.recorded(arm.id()) {
-                Some(NodeYield::Value(held)) => Some(held.ty),
-                _ => None,
-            });
-        if let Some(ty) = arm {
-            return Some(NodeYield::Value(HeldType { ty, holding: Holding::Owned }));
-        }
-        match self.builtin_type_name(conditional, span) {
-            Some(found) => handed_value(&found),
-            None if self.valued_if_tails.contains(&(span.start, span.end)) => None,
-            None => Some(NodeYield::Nothing),
-        }
+        let joined = self.joined_arms(conditional);
+        let waits = joined.is_none() && self.valued_if_tails.contains(&(span.start, span.end));
+        (!waits).then(|| joined.unwrap_or(NodeYield::Nothing))
     }
 
     /// Whether a place receives the value of `conditional`, as the analysis
     /// judged it: it is an operand, or the value of the arm it ends
     /// (REQ-TYPE-0019, REQ-OWN-0111); an `if` is also received by a place
     /// with a declared type.
-    fn conditional_is_received(&self, conditional: &Expr) -> bool {
+    pub(super) fn conditional_is_received(&self, conditional: &Expr) -> bool {
         let span = (conditional.span().start, conditional.span().end);
         let typed_place =
             matches!(conditional, Expr::If { .. }) && self.expected_expression_type.is_some();

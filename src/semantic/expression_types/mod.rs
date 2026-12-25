@@ -10,6 +10,7 @@ mod answers;
 mod answers_tests;
 mod faults;
 mod forms;
+mod joined_arms;
 #[cfg(test)]
 mod judged_tests;
 mod literals;
@@ -21,7 +22,7 @@ mod table;
 mod tests;
 
 pub use faults::{Agreement, TypeFault, TypeFaultKind};
-pub(in crate::semantic) use faults::{Arms, body_ends, staying_arm_ends};
+pub(in crate::semantic) use faults::{Arms, body_ends};
 pub(in crate::semantic) use forms::Handed;
 pub(in crate::semantic) use literals::write_literal_types;
 pub(crate) use recording::Recording;

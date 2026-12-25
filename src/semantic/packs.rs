@@ -23,7 +23,7 @@ impl Analyzer {
             let mut resolved_pack = pack.clone();
             resolve_pack_offsets(&mut resolved_pack, &self.constant_initializers)?;
             let contract = validate_pack(&resolved_pack)?;
-            self.validate_pack_defaults(&resolved_pack)?;
+            self.record_nodes(|analyzer| analyzer.validate_pack_defaults(&resolved_pack))?;
             if self.pack_types.insert(resolved_pack.name.clone(), resolved_pack).is_some() {
                 return Err(SemanticError {
                     kind: SemanticErrorKind::DuplicatePackName { name: pack.name.clone() },
@@ -80,7 +80,7 @@ impl Analyzer {
 
     /// Judges the default that the declaration of a field writes as a value that the field
     /// receives. The verbs and the structs of the program are not known here, so a default that uses
-    /// one is only told from what is no number. The default hands nothing over, so its nodes get no records.
+    /// one is only told from what is no number. The records of its nodes serve this judgement alone.
     /// REQ-TYPE-0076
     fn validate_pack_defaults(&mut self, pack: &PackDecl) -> Result<(), SemanticError> {
         for field in &pack.fields {

@@ -12,6 +12,8 @@ mod arena_holders;
 mod arenas;
 #[path = "semantic/arm_escapes.rs"]
 mod arm_escapes;
+#[path = "semantic/arm_joins.rs"]
+mod arm_joins;
 #[path = "semantic/array_copy.rs"]
 mod array_copy;
 #[path = "semantic/arrays.rs"]

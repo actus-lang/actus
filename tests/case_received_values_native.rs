@@ -346,3 +346,24 @@ verb main() -> Int {
 fn an_owner_of_a_type_that_a_pattern_gave_takes_a_new_ok() {
     assert_prints("case-reassigned", REASSIGNED, "7 8 109");
 }
+
+/// The arms of a `case` whose value nobody receives: a verb that is written with `-> Void` hands
+/// nothing over, as a verb without a result does.
+const UNRECEIVED: &str = r#"
+struct Page { b: Buffer, }
+verb page() -> Page { return Page { b: Buffer[4], }; }
+verb unit(erg n: Int) -> Void { println(int: n); }
+verb note(erg n: Int) { println(int: n + 1); }
+verb act(erg c: Int) -> Int {
+    case c { 0 => unit(n: 10), 1 => note(n: 10), 2 => page(), _ => page(), };
+    case c { 0 => 6, _ => unit(n: 20), };
+    return 0;
+}
+verb main() -> Int { return act(c: 0) + act(c: 1) + act(c: 2); }
+"#;
+
+/// REQ-TYPE-0060, REQ-CLEAN-0098
+#[test]
+fn an_arm_that_hands_nothing_over_runs_beside_an_arm_that_makes_an_owner() {
+    assert_prints("case-unreceived", UNRECEIVED, "10 11 20 20");
+}

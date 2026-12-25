@@ -6,6 +6,7 @@ mod guard_watch;
 mod moves;
 mod validation;
 
+pub(in crate::semantic) use coverage::case_body_tail;
 pub(crate) use guard_watch::GuardWatch;
 
 use crate::semantic::{analyzer, errors, state};

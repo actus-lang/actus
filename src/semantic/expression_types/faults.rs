@@ -258,20 +258,16 @@ pub(super) fn arm_ends(conditional: &Expr, arms: Arms) -> Vec<&Expr> {
     }
 }
 
-/// The expressions that end the arm `body` of a `case` as its values.
+/// The expressions that end the arm `body` of a `case` as its values: the arm itself, the
+/// expression that ends its block, or the values of the arms of the `if` statement that ends it
+/// (REQ-OWN-0111 in ADR-0153).
+/// REQ-CG-0054
 pub(in crate::semantic) fn body_ends(body: &CaseBody, arms: Arms) -> Vec<&Expr> {
     match body {
         CaseBody::Expression(value) if arms == Arms::Staying && value.always_leaves() => Vec::new(),
         CaseBody::Expression(value) => vec![value.as_ref()],
         CaseBody::Block(block) => block_ends(block, arms),
     }
-}
-
-/// REQ-CG-0054: the expressions through which the arm `body` of a `case` hands over its value
-/// when it stays: the arm itself, the expression that ends its block, or the values of the
-/// arms of the `if` statement that ends it (REQ-OWN-0111 in ADR-0153).
-pub(in crate::semantic) fn staying_arm_ends(body: &CaseBody) -> Vec<&Expr> {
-    body_ends(body, Arms::Staying)
 }
 
 /// The expressions that end the arms of an `if` as their values; an

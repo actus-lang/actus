@@ -3,7 +3,7 @@
 //! through its contents, as it is by an `abs` parameter. The view freezes the
 //! box, which is the owner of the contents.
 
-use crate::ast::{Block, Expr, TypeName};
+use crate::ast::{Block, Expr, HeldType, TypeName};
 
 use super::values::branch_arms;
 use crate::semantic::analyzer::Analyzer;
@@ -24,8 +24,8 @@ impl Analyzer {
         branch_arms(value, None, &mut branches);
         let names_box = |(branch, _): &(&Expr, _)| {
             let found = match value {
-                Expr::If { .. } | Expr::Case { .. } => self.arm_value(branch).ty.clone(),
-                _ => self.resolved_type_name(unborrowed(branch)),
+                Expr::If { .. } | Expr::Case { .. } => self.arm_value(branch).ty,
+                _ => self.type_of(unborrowed(branch)),
             };
             self.names_box_of(expected, branch, found)
         };
@@ -50,7 +50,7 @@ impl Analyzer {
 
     /// Whether `value` names a place that holds a box of `expected`. A value
     /// that no place holds is no one's to observe: its box would end with it.
-    fn names_box_of(&self, expected: &TypeName, value: &Expr, found: Option<TypeName>) -> bool {
+    fn names_box_of(&self, expected: &TypeName, value: &Expr, found: Option<HeldType>) -> bool {
         let place = unborrowed(value);
         let mut root = place;
         while let Expr::FieldAccess { object, .. } | Expr::Index { target: object, .. } = root {
@@ -58,7 +58,7 @@ impl Analyzer {
         }
         let named =
             matches!(root, Expr::Identifier { .. }) || self.abs_view_result(place).is_some();
-        named && found.as_ref().is_some_and(|found| holds_contents(found, expected))
+        named && found.is_some_and(|found| self.holds_contents(found, expected))
     }
 
     /// The type of the box that an arm of the conditional value with `arms` makes, where a view
@@ -70,15 +70,20 @@ impl Analyzer {
         arms: &[(&Expr, Option<&Block>)],
     ) -> Option<TypeName> {
         let made = arms.iter().filter(|(arm, _)| self.arm_makes_fresh_owner(arm));
-        let mut types = made.filter_map(|(arm, _)| self.arm_value(arm).ty.as_ref());
-        types.find(|made| holds_contents(made, observed)).cloned()
+        let mut types = made.filter_map(|(arm, _)| self.arm_value(arm).ty);
+        let made = types.find(|made| self.holds_contents(*made, observed))?;
+        Some(self.spelled(made, observed.span))
     }
-}
 
-/// Whether `found` is a box of the contents `expected`.
-fn holds_contents(found: &TypeName, expected: &TypeName) -> bool {
-    let expected = TypeName { reference_role: None, ..expected.clone() };
-    found.boxed_contents() == Some(&expected)
+    /// Whether `found` is a box of the contents `expected`.
+    fn holds_contents(&self, found: HeldType, expected: &TypeName) -> bool {
+        let contents = found.type_name(expected.span);
+        contents.boxed_contents().and_then(|contents| HeldType::of(contents).ok()).is_some_and(
+            |contents| {
+                self.compared_type(expected).is_some_and(|expected| expected.same_type(contents))
+            },
+        )
+    }
 }
 
 /// `value` without `ref` and the parentheses around it.

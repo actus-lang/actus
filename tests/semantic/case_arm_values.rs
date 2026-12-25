@@ -238,6 +238,20 @@ fn an_arm_that_is_a_conditional_without_a_value_hands_nothing_over() {
     }
 }
 
+/// Where no arm hands a value over, the message names the type of the place, and without one the
+/// type that an arm is written with.
+/// REQ-TYPE-0054
+#[test]
+fn a_case_without_a_value_names_the_type_that_it_should_have() {
+    let arm = "{ if c { 1; } else if n == 4 { println(int: 0); } else { 2; } }";
+    for (place, name) in [("erg x", "Int"), ("erg x: Result[Int, Bool]", "Result[Int,Bool]")] {
+        let body = format!("{place} = case n {{ 1 => {arm}, _ => {{ return 0; }}, }}; return 0;");
+        let (code, message) = analyze_source(&choosing(&body)).expect(&body);
+        assert_eq!(code, "E1025", "{body}");
+        assert_eq!(message, MISMATCH.replace("Int", name), "{body}");
+    }
+}
+
 /// GitHub issue #362
 /// REQ-TYPE-0054, REQ-OWN-0097
 #[test]

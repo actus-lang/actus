@@ -94,16 +94,28 @@ impl Analyzer {
         expected: &TypeName,
         value: &Expr,
     ) -> (String, String) {
-        let found = self.expression_type_name(value).unwrap_or_else(|| "unknown".to_owned());
-        let spelled = canonical_type_name(expected);
-        match self.recorded(value.id()) {
-            Some(NodeYield::Value(other)) if found == spelled => (
-                canonical_type_name(&with_parameter_owners(expected)),
-                canonical_type_name(&with_parameter_owners(&self.spelled(other, expected.span))),
-            ),
-            _ => (spelled, found),
+        match self.type_of(value) {
+            Some(found) => differing_names(expected, &self.spelled(found, expected.span)),
+            None => {
+                let found = self.expression_type_name(value);
+                (canonical_type_name(expected), found.unwrap_or_else(|| "unknown".to_owned()))
+            }
         }
     }
+}
+
+/// How a message names the types `first` and `other`, which differ: as the program spells them,
+/// or with the declarations of their type parameters where the program spells them alike.
+/// REQ-TYPE-0081
+pub(in crate::semantic) fn differing_names(first: &TypeName, other: &TypeName) -> (String, String) {
+    let names = (canonical_type_name(first), canonical_type_name(other));
+    if names.0 != names.1 {
+        return names;
+    }
+    (
+        canonical_type_name(&with_parameter_owners(first)),
+        canonical_type_name(&with_parameter_owners(other)),
+    )
 }
 
 /// `written` with every type parameter in it named with the declaration that has it: the

@@ -1,6 +1,6 @@
 use crate::ast::{Expr, IfBranch, PrimitiveType, Stmt, primitive_type};
-use crate::semantic::OwnershipCause;
 use crate::semantic::history::{OwnershipEventKind, Transition, end_of, start_of};
+use crate::semantic::{NodeYield, OwnershipCause};
 
 use super::super::errors::{
     BranchConstruct, Conditional, SemanticError, SemanticErrorKind, describe_ownership,
@@ -10,7 +10,6 @@ use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::analyzer::validation::expression_span;
 use crate::semantic::calls::shapes::literal_takes_type;
-use crate::semantic::types::BlockValue;
 use crate::semantic::views::ConditionalOrigin;
 
 use crate::semantic::analyzer::arm_joins::{ArmEnd, BranchState};
@@ -48,10 +47,9 @@ impl Analyzer {
             span: expression_span(expression),
             condition_span: expression_span(condition),
             condition_type,
-            then_type: block_tail_type(self, then_branch),
-            else_type: else_branch.as_ref().and_then(|branch| match branch {
-                IfBranch::Block(block) => block_tail_type(self, block),
-                IfBranch::ElseIf(expression) => self.expression_type_name(expression),
+            then_type: self.arm_type_name(self.block_yield(then_branch), then_branch.span),
+            else_type: else_branch.as_ref().and_then(|branch| {
+                self.arm_type_name(self.else_yield(branch), expression_span(expression))
             }),
         });
         Ok(())
@@ -340,38 +338,25 @@ impl Analyzer {
             return self.validate_arm_value_if(then_branch, else_branch, expression);
         }
         let Some(else_branch) = else_branch else {
-            if used {
-                return Err(self.if_type_mismatch("value", "Void", expression));
-            }
-            return Ok(());
+            return if used { Err(missing_value(expression)) } else { Ok(()) };
         };
-        let then_type = block_tail_type(self, then_branch);
-        let else_type = match else_branch {
-            IfBranch::Block(block) => block_tail_type(self, block),
-            IfBranch::ElseIf(nested) => self.expression_type_name(nested),
-        };
+        let (then_yield, else_yield) =
+            (self.block_yield(then_branch), self.else_yield(else_branch));
         // A branch that leaves yields nothing.
         let missing = match (then_branch.always_leaves(), else_branch.always_leaves()) {
             (true, true) => return Ok(()),
-            (true, false) => else_type.is_none(),
-            (false, true) => then_type.is_none(),
+            (true, false) => else_yield.is_none(),
+            (false, true) => then_yield.is_none(),
             // A typed position reports at the use site that no branch yields a value.
-            (false, false) if then_type.is_none() && else_type.is_none() => {
+            (false, false) if then_yield.is_none() && else_yield.is_none() => {
                 self.expected_expression_type.is_none()
             }
-            (false, false) if then_type == else_type => return Ok(()),
+            (false, false) if then_yield == else_yield => return Ok(()),
             (false, false) => {
-                return Err(self.if_type_mismatch(
-                    then_type.as_deref().unwrap_or("Void"),
-                    else_type.as_deref().unwrap_or("Void"),
-                    expression,
-                ));
+                return Err(self.if_type_mismatch(then_yield, else_yield, expression));
             }
         };
-        match missing && used {
-            true => Err(self.if_type_mismatch("value", "Void", expression)),
-            false => Ok(()),
-        }
+        if missing && used { Err(missing_value(expression)) } else { Ok(()) }
     }
 
     /// REQ-TYPE-0055: the arms that stay of an `if` statement that ends an arm as the value
@@ -388,29 +373,12 @@ impl Analyzer {
         if then_branch.always_leaves() || else_branch.always_leaves() {
             return Ok(());
         }
-        let then_type = block_tail_type(self, then_branch);
-        let else_type = match else_branch {
-            IfBranch::Block(block) => block_tail_type(self, block),
-            IfBranch::ElseIf(nested) => self.expression_type_name(nested),
-        };
-        match (then_type, else_type) {
-            (Some(then_type), Some(else_type)) if then_type != else_type => {
-                Err(self.if_type_mismatch(&then_type, &else_type, expression))
+        match (self.block_yield(then_branch), self.else_yield(else_branch)) {
+            (Some(then_yield), Some(else_yield)) if then_yield != else_yield => {
+                Err(self.if_type_mismatch(Some(then_yield), Some(else_yield), expression))
             }
             _ => Ok(()),
         }
-    }
-
-    /// The type of the tail of an `if` arm. An unsuffixed literal takes the integer or the
-    /// floating type that the `if` is declared to produce (ADR-0119, REQ-TYPE-0064).
-    fn arm_tail_type(&self, expression: &Expr) -> Option<String> {
-        if let Some(expected) = self.expected_expression_type.as_ref() {
-            let name = canonical_type_name(expected);
-            if literal_takes_type(&name, expression) {
-                return Some(name);
-            }
-        }
-        self.expression_type_name(expression)
     }
 
     /// Remembers the declared numeric type of an `if` value when one of its
@@ -446,38 +414,49 @@ impl Analyzer {
                 self.validate_expected_literal(tail, &expected)?;
             }
         }
-        let else_type = else_branch.and_then(|branch| match branch {
-            IfBranch::Block(block) => block_tail_type(self, block),
-            IfBranch::ElseIf(nested) => self.expression_type_name(nested),
-        });
-        if block_tail_type(self, then_branch).or(else_type).as_deref() == Some(name.as_str()) {
+        let handed = self.block_yield(then_branch);
+        let handed = handed.or_else(|| else_branch.and_then(|branch| self.else_yield(branch)));
+        if self.arm_type_name(handed, expected.span) == Some(name) {
             let key = self.expression_cache_key(expression_span(expression));
             self.if_result_types.insert(key, expected);
         }
         Ok(())
     }
 
-    fn if_type_mismatch(&self, expected: &str, found: &str, expression: &Expr) -> SemanticError {
-        SemanticError {
-            kind: SemanticErrorKind::TypeMismatch {
-                callee: "if".to_owned(),
-                parameter: "branches".to_owned(),
-                expected: expected.to_owned(),
-                found: found.to_owned(),
-            },
-            span: expression_span(expression),
-        }
+    /// How a message and the editor name the type that an arm hands over.
+    fn arm_type_name(&self, handed: Option<NodeYield>, span: SourceSpan) -> Option<String> {
+        handed.map(|handed| canonical_type_name(&self.yielded_type(handed, span)))
+    }
+
+    /// The arms of the `if` `expression` hand over values that differ; `None` is an arm without one.
+    /// REQ-TYPE-0059, REQ-TYPE-0081
+    fn if_type_mismatch(
+        &self,
+        first: Option<NodeYield>,
+        other: Option<NodeYield>,
+        expression: &Expr,
+    ) -> SemanticError {
+        let span = expression_span(expression);
+        let (expected, found) = self.differing_yields(first, other, span);
+        branch_mismatch(expected, found, span)
     }
 }
 
-/// The type of the value that ends `block`, an arm of an `if` ([`Analyzer::block_value`]).
-/// REQ-TYPE-0019, REQ-OWN-0111
-fn block_tail_type(analyzer: &Analyzer, block: &crate::ast::Block) -> Option<String> {
-    match analyzer.block_value(block)? {
-        BlockValue::Expression(expression) => analyzer.arm_tail_type(expression),
-        BlockValue::If { then_branch, else_branch, span } => {
-            analyzer.if_type_name(then_branch, else_branch, span)
-        }
+/// An arm of the `if` `expression`, whose value is used, has none.
+/// REQ-OWN-0097
+fn missing_value(expression: &Expr) -> SemanticError {
+    branch_mismatch("value".to_owned(), "Void".to_owned(), expression_span(expression))
+}
+
+fn branch_mismatch(expected: String, found: String, span: SourceSpan) -> SemanticError {
+    SemanticError {
+        kind: SemanticErrorKind::TypeMismatch {
+            callee: "if".to_owned(),
+            parameter: "branches".to_owned(),
+            expected,
+            found,
+        },
+        span,
     }
 }
 

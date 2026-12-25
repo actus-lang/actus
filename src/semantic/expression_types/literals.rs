@@ -109,9 +109,7 @@ impl Analyzer {
     /// of the type that its own arms have, or nothing.
     /// REQ-CG-0050
     fn unreached_yield(&self, unreached: &Expr) -> NodeYield {
-        self.judged_type(unreached)
-            .and_then(|found| handed_value(&found))
-            .unwrap_or(NodeYield::Nothing)
+        self.joined_arms(unreached).unwrap_or(NodeYield::Nothing)
     }
 }
 

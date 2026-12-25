@@ -1,17 +1,19 @@
 use crate::semantic::OwnershipCause;
 use std::collections::BTreeSet;
 
-use crate::ast::{Block, CaseBody, CaseBranch, Expr, IfBranch, Stmt, primitive_type};
+use crate::ast::{CaseBody, CaseBranch, Expr, Stmt, primitive_type};
 use crate::lexer::SourceSpan;
 
-use super::analyzer::Analyzer;
 use super::analyzer::arm_joins::ArmEnd;
-use super::arm_values::ArmValue;
+use super::analyzer::{Analyzer, canonical_type_name};
+use super::arm_values::{ArmValue, arm_mismatch};
 use super::diagnostics::{
     duplicate_pattern, is_wildcard, pattern_key, pattern_name, pattern_span, unreachable_pattern,
 };
-use super::errors::{BranchConstruct, Conditional, SemanticError, SemanticErrorKind};
+use super::errors::{BranchConstruct, Conditional, SemanticError};
 use super::state::{AccessState, OwnershipState};
+use crate::semantic::NodeYield;
+use crate::semantic::expression_types::handed_value;
 use crate::semantic::history::{OwnershipEventKind, Transition, end_of, start_of};
 use crate::semantic::ownership::ArenaBranches;
 use crate::semantic::views::ConditionalOrigin;
@@ -103,47 +105,36 @@ impl Analyzer {
             let leaves = leaves || branch.body.always_leaves();
             self.end_held_views(&mut views, leaves, &yields.arenas, branch.span);
             origin = origin.with(yields);
-            self.merge_arm_type(&mut value, branch, value_used || value_tail, case_span)?;
-            self.note_arm_value(&mut value, &branch.body, case_span);
-            valueless_arm |=
-                !branch.body.always_leaves() && !case_branch_has_value(self, &branch.body);
+            let handed = self.join_arm(&mut value, branch, value_used || value_tail)?;
+            valueless_arm |= !branch.body.always_leaves() && handed.is_none();
             self.leave_scope();
             branch_results.extend((!leaves).then(|| self.arm_end(arm, branch_count)));
         }
         let arenas = self.join_held_views(views);
         // A `case` that ends a valued arm is that value.
         if (value_used || value_tail) && valueless_arm {
-            self.reject_valueless_arm(value.name.as_deref(), case_span)?;
+            return Err(self.valueless_arm(&value, case_span));
         }
         self.record_conditional_origin(case_span, origin);
-        let yielded = value.yielded(self.expected_expression_type.as_ref(), value_used);
-        if let Some(type_name) = yielded {
+        let expected = self.expected_expression_type.as_ref().and_then(handed_value);
+        if let Some(yielded) = value.yielded(expected, value_used) {
+            let type_name = self.yielded_type(yielded, case_span);
             self.case_result_types.insert(self.expression_cache_key(case_span), type_name);
         }
         Ok((branch_results, arenas))
     }
 
-    /// REQ-TYPE-0054: rejects a `case` whose value is used while an arm yields none, the
-    /// way an `if` does (E1025). `arm_type` is the type of the valued arms;
-    /// without one the declared type of the position is the expected type.
-    fn reject_valueless_arm(
-        &self,
-        arm_type: Option<&str>,
-        case_span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let expected = arm_type.map(str::to_owned).or_else(|| {
-            self.expected_expression_type.as_ref().map(super::analyzer::canonical_type_name)
-        });
-        let expected = expected.unwrap_or_else(|| "value".to_owned());
-        Err(SemanticError {
-            kind: SemanticErrorKind::TypeMismatch {
-                callee: "case".to_owned(),
-                parameter: "branches".to_owned(),
-                expected,
-                found: "Void".to_owned(),
-            },
-            span: case_span,
-        })
+    /// REQ-TYPE-0054: a `case` whose value is used has an arm that yields none, which is rejected
+    /// the way an `if` is (E1025). The expected type is what the valued arms of `value` hand over;
+    /// without one it is the declared type of the position, and without that what an arm is
+    /// written with.
+    fn valueless_arm(&self, value: &ArmValue, case_span: SourceSpan) -> SemanticError {
+        let named = |handed: Option<NodeYield>| Some(self.yielded_type(handed?, case_span));
+        let expected = named(value.agreed)
+            .or_else(|| self.expected_expression_type.clone())
+            .or_else(|| named(value.first));
+        let expected = expected.as_ref().map_or_else(|| "value".to_owned(), canonical_type_name);
+        arm_mismatch(expected, "Void".to_owned(), case_span)
     }
 
     /// Opens the scope of one arm of a `case`, binds the variables of its
@@ -324,7 +315,7 @@ fn if_tail_span(body: &CaseBody) -> Option<SourceSpan> {
 
 /// The expression whose value an arm produces: an expression arm itself, or
 /// the unterminated tail of a block arm.
-pub(super) fn case_body_tail(body: &CaseBody) -> Option<(&Expr, SourceSpan)> {
+pub(in crate::semantic) fn case_body_tail(body: &CaseBody) -> Option<(&Expr, SourceSpan)> {
     match body {
         CaseBody::Expression(expression) => {
             Some((expression.as_ref(), crate::parser::expression_span(expression)))
@@ -334,59 +325,6 @@ pub(super) fn case_body_tail(body: &CaseBody) -> Option<(&Expr, SourceSpan)> {
             _ => None,
         },
     }
-}
-
-/// Whether an arm produces a value: an expression that hands one over, or a
-/// block that ends in an expression or `if` that does. The value of the arm may be
-/// written with a trailing `;` (`Err(e);`, a nested `case`), which is why
-/// the type of the tail decides, not the `;`.
-/// REQ-TYPE-0054: an arm that is a conditional without a value hands nothing over, as the arm of
-/// an `if` does.
-fn case_branch_has_value(analyzer: &Analyzer, body: &CaseBody) -> bool {
-    let block = match body {
-        CaseBody::Expression(value) => return analyzer.handed_type_name(value).is_some(),
-        CaseBody::Block(block) => block,
-    };
-    match block.statements.last() {
-        Some(Stmt::If { then_branch, else_branch, .. }) => {
-            if_yields_value(analyzer, then_branch, else_branch.as_ref())
-        }
-        Some(Stmt::Expression { expression, .. }) => {
-            analyzer.handed_type_name(expression).is_some()
-        }
-        _ => false,
-    }
-}
-
-/// Whether an `if` at the end of an arm yields a value: it needs an `else`
-/// and every branch, through `else if` chains, must yield one or leave.
-/// REQ-TYPE-0054, REQ-OWN-0097
-fn if_yields_value(
-    analyzer: &Analyzer,
-    then_branch: &Block,
-    else_branch: Option<&IfBranch>,
-) -> bool {
-    let block_yields = |block: &Block| match block.statements.last() {
-        _ if block.always_leaves() => true,
-        Some(Stmt::If { then_branch, else_branch, .. }) => {
-            if_yields_value(analyzer, then_branch, else_branch.as_ref())
-        }
-        Some(Stmt::Expression { expression, .. }) => {
-            analyzer.handed_type_name(expression).is_some()
-        }
-        _ => false,
-    };
-    block_yields(then_branch)
-        && match else_branch {
-            Some(IfBranch::Block(block)) => block_yields(block),
-            Some(IfBranch::ElseIf(expression)) => match expression.as_ref() {
-                Expr::If { then_branch, else_branch, .. } => {
-                    if_yields_value(analyzer, then_branch, else_branch.as_ref())
-                }
-                _ => false,
-            },
-            None => false,
-        }
 }
 
 fn is_plain_case_type(type_name: &str) -> bool {

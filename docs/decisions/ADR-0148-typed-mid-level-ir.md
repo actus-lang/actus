@@ -406,6 +406,19 @@ no control at all, when every path leaves. A record says which.
   result that the verb declares, with the types of the call, the value that an
   action of the language makes, or nothing. The record of the call is that
   answer.
+- [REQ-CG-0081] The arms of a conditional are the participants that hand its
+  value over, so what the conditional hands over is what its arms that stay do,
+  and an `if` and a `case` ask by one rule. The type is the one of the first
+  arm, held as that arm hands it over: a view stays a view, and the place that
+  receives the conditional judges the type and never changes it. An arm that is
+  a conditional hands over what its own arms do. A literal without a suffix
+  that ends an arm takes the type of the place, when it can (REQ-CG-0055). A
+  conditional whose value no place receives, and one with an arm that stays and
+  hands nothing over, hands over nothing. Two arms agree when they hand over
+  one type (REQ-TYPE-0081), held in the same way, not when their types are
+  spelled alike: a type parameter `Page` beside the declared `Page` is `E1025`,
+  and the message names the verb that declares the parameter. Before, the
+  spellings were compared, and the program failed after the check.
 - [REQ-CG-0055] An unsuffixed integer literal takes the type of the place that
   receives it (ADR-0119) and is `Int` when that place gives none; the action
   that receives the literal makes its record. A place gives the literal a type
@@ -609,8 +622,13 @@ no control at all, when every path leaves. A record says which.
 - [REQ-TYPE-0060] The expression that ends a block arm of a `case` that a
   place receives is the value of that arm also when it is written with a `;`
   (REQ-TYPE-0019 in ADR-0090), so its type is compared with the other arms
-  like the value of an arm that is one expression: `E1025` at the `case`. A
-  `case` whose value nobody takes is not compared. Before, only the `if` that
+  like the value of an arm that is one expression: `E1025` at the `case`.
+  Where nobody takes the value of the `case`, an expression with a `;` is a
+  statement of its arm and is not compared. An arm that is one expression is
+  compared there too when it hands a value over; the call of a verb that hands
+  nothing over, written with `-> Void` or without a result (ADR-0154), is an
+  action beside any other arm. Until 2026-12-25 the one written with `-> Void`
+  was `E1025` beside a value. Before, only the `if` that
   ends an arm was compared (REQ-TYPE-0055): `erg n: Int = case c { 0 => {
   "t"; }, _ => 3, };` passed the check.
 - [REQ-TYPE-0061] The type that an arm hands over is the type of the first
@@ -717,7 +735,8 @@ no control at all, when every path leaves. A record says which.
   };` passed the check and did not build.
 
 The default value of a pack field is judged as a value of the field
-(REQ-TYPE-0076 in ADR-0042), but it hands nothing over and has no record;
+(REQ-TYPE-0076 in ADR-0042), but it hands nothing over: the records of its
+nodes serve its own judgement (REQ-CG-0079) and the program keeps none.
 REQ-CG-0050 is extended to packs when GitHub issue #218 is done.
 
 A builtin of a name that the list of builtin types does not have names no
