@@ -1,10 +1,8 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{Argument, EnumPayload, Expr, Role, StructField, StructFieldRole, TypeName};
-use crate::lexer::SourceSpan;
 
 use super::observed::{Origin, OriginRoot};
-use super::reads::path_prefix;
 use crate::semantic::TypeSubstitution;
 use crate::semantic::analyzer::{Analyzer, WaitingCheck, expression_span};
 use crate::semantic::errors::SemanticError;
@@ -244,7 +242,11 @@ impl Analyzer {
 
     /// The part of the check of `origin` that depends on a loop waits for the end of it.
     /// REQ-VIEW-0110
-    fn wait_for_carried(&mut self, origin: &Origin, check: impl FnOnce() -> WaitingCheck) {
+    pub(super) fn wait_for_carried(
+        &mut self,
+        origin: &Origin,
+        check: impl FnOnce() -> WaitingCheck,
+    ) {
         let carried = origin.carried();
         if !carried.is_none() {
             self.wait_for_loop(carried, check());
@@ -256,15 +258,16 @@ impl Analyzer {
     /// of the action, neither of one that it observes nor of one that it owns, and of no value
     /// that nothing holds. An instance of a generic verb stores what it was handed for a value of
     /// a type parameter; its caller knows what such a value holds (REQ-VIEW-0115).
-    fn reject_views_left_in(
+    pub(super) fn reject_views_left_in(
         &mut self,
         participant: usize,
-        value: &Expr,
+        origin: Origin,
+        (value, stored): (&Expr, Option<&TypeName>),
     ) -> Result<(), SemanticError> {
-        let origin = self.views_in(value);
-        let check = || WaitingCheck::Lent { participant, value: value.clone() };
+        let check =
+            || WaitingCheck::Lent { participant, value: value.clone(), stored: stored.cloned() };
         self.wait_for_carried(&origin, check);
-        self.reject_origin_left_in(participant, &origin, value)
+        self.reject_origin_left_in(participant, &origin, (value, stored))
     }
 
     /// [`Analyzer::reject_views_left_in`] of `value`, whose views observe `origin`.
@@ -272,12 +275,12 @@ impl Analyzer {
         &self,
         participant: usize,
         origin: &Origin,
-        value: &Expr,
+        (value, stored): (&Expr, Option<&TypeName>),
     ) -> Result<(), SemanticError> {
-        let types = (self.resolved_type_name(value), self.binding_type_names.get(&participant));
+        let types = (stored, self.binding_type_names.get(&participant));
         let views_it = match types {
-            (Some(value), Some(participant)) => {
-                origin.is_any_place() || self.may_view(&value, participant)
+            (Some(stored), Some(participant)) => {
+                origin.is_any_place() || self.may_view(stored, participant)
             }
             _ => true,
         };
@@ -320,7 +323,12 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         self.record_binding_arena_provenance(index, value);
         if self.model.bindings[index].role == Role::Ins {
-            return self.reject_views_left_in(index, value);
+            let stored = self.resolved_type_name(value);
+            return self.reject_views_left_in(
+                index,
+                self.views_in(value),
+                (value, stored.as_ref()),
+            );
         }
         let origin = self.views_in(value);
         let name = &self.model.bindings[index].name;
@@ -335,153 +343,6 @@ impl Analyzer {
         self.hold_views_in_binding(index, &origin, value)?;
         self.binding_held_views.insert(index, origin);
         Ok(())
-    }
-
-    /// Whether `value` names the participant `participant` only where it names a place beside the
-    /// one that is reached through `fields`, so a view in it observes no part of that one. A
-    /// scalar is not observed.
-    fn names_beside(&self, value: &Expr, participant: &str, fields: &[&str]) -> bool {
-        if let Some(root) = value.place_root() {
-            let beside = || fields_of(value).iter().zip(fields).any(|(one, other)| one != other);
-            return root == participant && beside();
-        }
-        let parts = value.evaluated_parts().into_iter();
-        let parts = parts.filter(|part| self.may_name(part, participant)).collect::<Vec<_>>();
-        !chooses(value)
-            && !parts.is_empty()
-            && parts.into_iter().all(|part| self.names_beside(part, participant, fields))
-    }
-
-    /// Whether the place `value`, or a part of it, may be one of `participant` that a view
-    /// observes. A scalar is none.
-    fn may_name(&self, value: &Expr, participant: &str) -> bool {
-        if self.is_scalar_argument(value) {
-            return false;
-        }
-        match value.place_root() {
-            Some(root) => root == participant,
-            None => {
-                let mut parts = value.evaluated_parts().into_iter();
-                chooses(value) || parts.any(|part| self.may_name(part, participant))
-            }
-        }
-    }
-
-    /// Records the views that `value` adds to the binding that `target` starts from: it is stored
-    /// in the field of it, or else in an element, which is of the type `part`.
-    pub(in crate::semantic) fn record_place_views(
-        &mut self,
-        (target, field): (&Expr, Option<&str>),
-        part: &TypeName,
-        (value, mark): (&Expr, usize),
-    ) -> Result<(), SemanticError> {
-        let Some(index) = self.root_binding_index(target) else { return Ok(()) };
-        let span = expression_span(value);
-        let mut fields = fields_of(target);
-        fields.extend(field.filter(|_| !target.is_element_place()));
-        let renewal = (index, value, fields.as_slice());
-        if self.model.bindings[index].role == Role::Ins {
-            self.reject_views_left_in(index, value)?;
-            self.end_views_of_other_places(renewal, mark, span);
-            return Ok(());
-        }
-        let origin = self.views_in(value);
-        if !self.names_beside(value, &self.model.bindings[index].name, &fields) {
-            let target = path_prefix(target);
-            let place = field.map_or(format!("{target}[..]"), |field| format!("{target}.{field}"));
-            let (place, span) = ((place.as_str(), Some(part)), expression_span(value));
-            self.reject_view_of_replaced(index, place, &origin, span)?;
-        }
-        self.wait_for_carried(&origin, || WaitingCheck::Held {
-            binding: index,
-            value: value.clone(),
-        });
-        let origin = match self.renews_part(renewal, &origin) {
-            false => origin,
-            true => origin.without(OriginRoot::Binding(index)),
-        };
-        self.hold_own_place(index, &origin, value)?;
-        self.hold_views_in_binding(index, &origin, value)?;
-        let held = self.binding_held_views.remove(&index).unwrap_or_default();
-        self.binding_held_views.insert(index, held.with(origin));
-        self.end_views_of_other_places(renewal, mark, span);
-        Ok(())
-    }
-
-    /// Whether `value`, stored in the part `fields` of the binding `index`, is a renewal of that
-    /// part: it names the binding only at the part or inside it, and by their types no view in it
-    /// can be of another place of the binding. A view that a C function gives may be of any place
-    /// of what its call observes (REQ-VIEW-0116), so of a participant that is only the part it can
-    /// observe only the part, which the check of the replaced part covers. An element is no such
-    /// part: which one an index names only a run tells.
-    /// REQ-VIEW-0114, REQ-VIEW-0116
-    fn renews_part(
-        &self,
-        (index, value, fields): (usize, &Expr, &[&str]),
-        origin: &Origin,
-    ) -> bool {
-        let name = &self.model.bindings[index].name;
-        !fields.is_empty()
-            && self.names_within(value, name, fields)
-            && !self.may_view_binding(index, value, origin)
-    }
-
-    /// Whether `value` names `participant`, and only at the place reached through `fields` or
-    /// inside it.
-    fn names_within(&self, value: &Expr, participant: &str, fields: &[&str]) -> bool {
-        if let Some(root) = value.place_root() {
-            let path = fields_of(value);
-            return root == participant && path.len() >= fields.len() && path.starts_with(fields);
-        }
-        let parts = value.evaluated_parts().into_iter();
-        let parts = parts.filter(|part| self.may_name(part, participant)).collect::<Vec<_>>();
-        !chooses(value)
-            && !parts.is_empty()
-            && parts.into_iter().all(|part| self.names_within(part, participant, fields))
-    }
-
-    /// Whether a view in `value`, whose views observe `origin`, may be of a place of the binding
-    /// `index`: its type tells, or it is a foreign view.
-    /// REQ-VIEW-0114
-    fn may_view_binding(&self, index: usize, value: &Expr, origin: &Origin) -> bool {
-        let types = (self.resolved_type_name(value), self.binding_type_names.get(&index));
-        origin.is_any_place()
-            || types.0.zip(types.1).is_none_or(|(value, binding)| self.may_view(&value, binding))
-    }
-
-    /// Ends the views of the binding `index` that `value`, given to a part of it, took since
-    /// `mark`, when no view in it can be of a place of the binding: the part is renewed from
-    /// itself, as `w.q = next(q: abs w.q);` does.
-    /// REQ-VIEW-0114
-    fn end_views_of_other_places(
-        &mut self,
-        renewal: (usize, &Expr, &[&str]),
-        mark: usize,
-        span: SourceSpan,
-    ) {
-        if self.renews_part(renewal, &self.views_in(renewal.1)) {
-            self.end_views_of_replaced(renewal.0, mark, span);
-        }
-    }
-}
-
-/// Whether `value` is one of an arm, which the evaluated parts do not tell.
-fn chooses(value: &Expr) -> bool {
-    matches!(value, Expr::If { .. } | Expr::Case { .. })
-}
-
-/// The fields that `place` is reached through, up to the first element.
-fn fields_of(place: &Expr) -> Vec<&str> {
-    match place {
-        Expr::FieldAccess { object, field, .. } => {
-            let mut fields = fields_of(object);
-            fields.extend((!object.is_element_place()).then_some(field.as_str()));
-            fields
-        }
-        Expr::Grouping { expression: place, .. } | Expr::Index { target: place, .. } => {
-            fields_of(place)
-        }
-        _ => Vec::new(),
     }
 }
 

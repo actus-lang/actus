@@ -1,7 +1,9 @@
-use crate::ast::{Expr, Role, StructFieldRole};
+use crate::ast::{Expr, Holding, Role, StructFieldRole, TypeName};
 use crate::lexer::SourceSpan;
 
-use crate::semantic::analyzer::Analyzer;
+use super::values::branch_arms;
+use crate::semantic::NodeYield;
+use crate::semantic::analyzer::{Analyzer, canonical_type_name, expression_span};
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 
 impl Analyzer {
@@ -110,6 +112,31 @@ impl Analyzer {
             .resolved_type_name(expression)
             .is_some_and(|type_name| self.type_is_copy(&type_name));
         Err(SemanticError { kind: SemanticErrorKind::MoveOutOfElement(path, copyable), span })
+    }
+
+    /// How a message names the type of a place that owns what it holds and the type of `value`,
+    /// when `value` is an element or a field that only observes: its slot is written with `abs`,
+    /// as in `Array[abs Page, 2]`, or it is one of the arms of a conditional that is. The value
+    /// stays with the participant that owns it, so no owner is made of it. `None` for every other
+    /// value.
+    /// REQ-OWN-0127
+    pub(in crate::semantic) fn observed_part_types(
+        &self,
+        value: &Expr,
+    ) -> Option<(String, String)> {
+        let mut arms = Vec::new();
+        branch_arms(value, None, &mut arms);
+        let parts = arms.into_iter().map(|(arm, _)| arm);
+        let mut parts =
+            parts.filter(|arm| matches!(arm, Expr::FieldAccess { .. } | Expr::Index { .. }));
+        let found = parts.find_map(|part| match self.recorded(part.id()) {
+            Some(NodeYield::Value(held)) if held.holding == Holding::Observed => {
+                Some(held.type_name(expression_span(part)))
+            }
+            _ => None,
+        })?;
+        let owned = TypeName { reference_role: None, ..found.clone() };
+        Some((canonical_type_name(&owned), canonical_type_name(&found)))
     }
 }
 

@@ -993,3 +993,34 @@ the same.
   message says what both are. Two modules may each have a type of the name,
   because they are two types (REQ-MOD-0011). A role is no type: it names what a
   participant can do, so it may have the name of the type that performs it.
+
+### 2026-12-25: a part that only observes (GitHub issue #357)
+
+A slot that is written with `abs` holds a view: the field `v` of a
+`Hold[abs Page]`, an element of an `Array[abs Page, 2]`. Two actions reach such a
+slot. One stores a value in it, and the slot observes the value from then on, as
+an `abs` field and an `abs` payload do. The other reads it, and what it reads is
+a participant that another owner keeps, so it is still observed after the read.
+
+- [REQ-VIEW-0121] An element whose type is written with `abs` is a view. Storing a
+  value in it moves nothing: the element observes the value, which stays with its
+  owner and is frozen while the array lives. The value outlives the array, and an
+  array that was lent with `ins` takes a view of no participant of the action
+  (REQ-VIEW-0104), so any other value is `E1018`, as in an element of the type
+  `Option[abs Page]`.
+- [REQ-OWN-0127] A place that owns takes no participant that is only observed. An
+  element or a field whose slot is written with `abs`, and a conditional with
+  such an arm, makes no owner: not by a declaration (`E1027`), an assignment to a
+  name (`E1027`) or to an element (`E1087`), nor as the result of a verb that hands
+  over an owner (`E1026`). The participant stays with the owner that keeps it, and
+  the reader observes it with `abs` or hands it on in a slot that observes.
+
+Newly rejected. Each made a second owner of one participant, which was then
+released twice, or stored a view that no back end builds:
+
+```text
+erg z: Page = h.v;        h is a Hold[abs Page]                    E1027
+z = xs[0];                xs is an Array[abs Page, 2]              E1027
+return xs[0];             in a verb `-> Page`                      E1026
+xs[1] = n;                n is an owner of the verb, xs is lent    E1018
+```

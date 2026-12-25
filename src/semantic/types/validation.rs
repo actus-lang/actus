@@ -223,6 +223,26 @@ impl Analyzer {
                 .is_some_and(|found| same_declarations(expected, &found))
     }
 
+    /// Rejects `value`, a part that only observes, as what the owner `binding` holds from now on.
+    /// `declared` is the type of the binding; the instance of a generic verb may give one that is a
+    /// view.
+    /// REQ-OWN-0127
+    pub(in crate::semantic) fn reject_observed_part(
+        &self,
+        binding: &str,
+        declared: Option<&TypeName>,
+        value: &Expr,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        if declared.is_some_and(|declared| declared.reference_role.is_some()) {
+            return Ok(());
+        }
+        let Some((expected, found)) = self.observed_part_types(value) else { return Ok(()) };
+        let binding = binding.to_owned();
+        let kind = SemanticErrorKind::BindingTypeMismatch { binding, expected, found };
+        Err(SemanticError { kind, span })
+    }
+
     fn ensure_binding_type(
         &self,
         name: &str,

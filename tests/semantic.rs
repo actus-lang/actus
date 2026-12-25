@@ -154,6 +154,8 @@ mod move_only_fields;
 mod move_out_of_view;
 #[path = "semantic/numeric_parameters.rs"]
 mod numeric_parameters;
+#[path = "semantic/observed_parts.rs"]
+mod observed_parts;
 #[path = "semantic/operand_conditionals.rs"]
 mod operand_conditionals;
 #[path = "semantic/operator_paths.rs"]

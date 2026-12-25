@@ -11,6 +11,7 @@ mod observed;
 mod origins;
 mod reads;
 mod returned;
+mod stored;
 mod values;
 
 pub(crate) use arm_values::ArmValue;

@@ -155,6 +155,7 @@ impl Analyzer {
         self.visit_expression_with_expected(value, expected.as_ref())?;
         self.validate_binding_assignment(index, name, value, span)?;
         self.move_aggregate_assignment_source(name, value, span)?;
+        self.reject_observed_part(name, expected.as_ref(), value, span)?;
         self.validate_arena_provenance_target(index, name, value, span)?;
         self.check_local_arena_assignment(index, name, value, span)?;
         let replaced_arena = self.binding_arena_provenance.get(&index).copied();

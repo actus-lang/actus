@@ -156,6 +156,7 @@ impl Analyzer {
         }
         if let Some(expected) = &expected {
             self.validate_return_type(expected, expression)?;
+            self.reject_observed_result(expected, expression)?;
         }
         self.reject_arena_escape(expression)?;
         if self.current_return_access != Some(crate::ast::ReturnAccess::Abs) {
@@ -192,6 +193,26 @@ impl Analyzer {
         Err(SemanticError {
             kind: SemanticErrorKind::ArenaReferenceEscape { name },
             span: expression_span(expression),
+        })
+    }
+
+    /// Rejects `returned`, a part that only observes, as the result of a verb that hands over an
+    /// owner of the type `declared`.
+    /// REQ-OWN-0127
+    fn reject_observed_result(
+        &self,
+        declared: &TypeName,
+        returned: &Expr,
+    ) -> Result<(), SemanticError> {
+        if self.current_return_access == Some(crate::ast::ReturnAccess::Abs)
+            || declared.reference_role.is_some()
+        {
+            return Ok(());
+        }
+        let Some((expected, found)) = self.observed_part_types(returned) else { return Ok(()) };
+        Err(SemanticError {
+            kind: SemanticErrorKind::ReturnTypeMismatch { expected, found },
+            span: expression_span(returned),
         })
     }
 

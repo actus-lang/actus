@@ -63,6 +63,9 @@ impl Analyzer {
             self.resolve_binding_type(declared_type_name.as_ref(), initializer, span)?;
         self.validate_owner_binding(role, name, declared_type_name.as_ref(), initializer, span)?;
         self.initialize_owner_binding((origin, role), initializer, span)?;
+        if *role == Role::Erg && origin != BindingOrigin::Read {
+            self.reject_observed_part(name, declared_type_name.as_ref(), initializer, span)?;
+        }
         let binding_index = self.bind_owner_binding(role, name, binding_type, span)?;
         self.model.bindings[binding_index].origin = origin;
         if generated {

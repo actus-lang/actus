@@ -9,7 +9,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::ast::{Block, Expr, Role};
+use crate::ast::{Block, Expr, Role, TypeName};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
@@ -41,8 +41,8 @@ pub(in crate::semantic) enum WaitingCheck {
     Held { binding: usize, value: Expr },
     /// The value leaves the verb.
     Escaping { value: Expr },
-    /// The value is stored in the participant, which the caller lent.
-    Lent { participant: usize, value: Expr },
+    /// The value is stored in the participant, which the caller lent, as one of the type `stored`.
+    Lent { participant: usize, value: Expr, stored: Option<TypeName> },
     /// The value is the view that the verb returns.
     Returned { value: Expr },
     /// The binding `holder`, which was declared outside the loop, holds the value while `ended`
@@ -240,8 +240,8 @@ impl Analyzer {
                 self.hold_views_in_binding(binding, origin, &value)
             }
             WaitingCheck::Escaping { value } => self.reject_escaping_origin(origin, &value),
-            WaitingCheck::Lent { participant, value } => {
-                self.reject_origin_left_in(participant, origin, &value)
+            WaitingCheck::Lent { participant, value, stored } => {
+                self.reject_origin_left_in(participant, origin, (&value, stored.as_ref()))
             }
             WaitingCheck::Returned { value } => self.validate_returned_origin(origin, &value),
             WaitingCheck::Observed { holder, ended, span } => {
