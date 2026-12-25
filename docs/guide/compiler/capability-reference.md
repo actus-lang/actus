@@ -45,9 +45,9 @@ verb main() -> Int {
 }
 ```
 
-The const argument must be a positive compile-time `Usize` literal or a
-declared const parameter. Runtime expressions, zero capacities, reference
-roles, and nested arguments remain invalid. `Buffer` is a compiler-owned
+The const argument is a compile-time `Usize` literal, 0 included, or a
+declared const parameter. An argument of 0 for the capacity of an array, runtime
+expressions, reference roles, and nested arguments are invalid. `Buffer` is a compiler-owned
 builtin type name; use a domain-specific name such as `Storage` for a user
 defined generic aggregate.
 

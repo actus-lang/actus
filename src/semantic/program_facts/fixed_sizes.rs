@@ -17,9 +17,9 @@ impl ProgramFacts<'_> {
     /// that gives them.
     /// REQ-TYPE-0048
     pub(super) fn reject_unsized_elements(&self) -> Result<(), SemanticError> {
-        self.check_types(&mut |type_name, span, verb| match self.unsized_element(type_name) {
+        self.check_types(&mut |type_name, span, maker| match self.unsized_element(type_name) {
             Some(element) => {
-                let span = if verb.is_some() { span } else { element.span };
+                let span = if maker.is_some() { span } else { element.span };
                 let element = canonical_type_name(element);
                 let kind = SemanticErrorKind::InvalidRegionElementType { element };
                 Err(SemanticError { kind, span })

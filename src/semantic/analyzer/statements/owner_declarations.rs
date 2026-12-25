@@ -103,7 +103,7 @@ impl Analyzer {
         let mut type_name = declared.clone();
         self.normalize_array_capacities(&mut type_name)?;
         if !generated {
-            self.reject_void_elements(&type_name)?;
+            self.validate_written_elements(&type_name)?;
         }
         Ok(type_name)
     }

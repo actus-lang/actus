@@ -11,8 +11,8 @@ use crate::semantic::errors::SemanticError;
 use super::unit_facts::{Body, BodyId, Call, Callee, TypeShape, UnitFacts, identity_key};
 
 /// Runs the checks that read the `units` of a program together.
-/// REQ-TYPE-0037, REQ-TYPE-0038, REQ-TYPE-0048, REQ-VIEW-0016, REQ-VIEW-0116,
-/// REQ-CLEAN-0086, REQ-EFF-0006
+/// REQ-TYPE-0037, REQ-TYPE-0038, REQ-TYPE-0048, REQ-TYPE-0083, REQ-VIEW-0016,
+/// REQ-VIEW-0116, REQ-CLEAN-0086, REQ-EFF-0006
 pub(crate) fn check_program<'a>(
     units: impl IntoIterator<Item = &'a UnitFacts>,
 ) -> Result<(), SemanticError> {
@@ -20,6 +20,7 @@ pub(crate) fn check_program<'a>(
     let program = ProgramFacts::of(&units);
     program.reject_endless_instances()?;
     program.reject_scalar_views()?;
+    program.reject_empty_arrays()?;
     program.reject_unsized_elements()?;
     program.reject_oversized_values()?;
     program.reject_reentered_drop_contracts()?;
@@ -48,29 +49,37 @@ pub(super) struct ProgramFacts<'a> {
     pub(super) types: BTreeMap<&'a str, &'a TypeShape>,
 }
 
-/// A body the search enters, and for a generic verb the type arguments of the
-/// call that entered it and their substitution.
+/// A body the search enters, and for a generic verb the instance that the call which entered it
+/// makes.
 pub(super) struct Frame {
     pub(super) place: BodyPlace,
+    instance: Option<Instance>,
+}
+
+/// A generic verb, as its caller spells it, with the type arguments of a call and their
+/// substitution.
+struct Instance {
+    verb: String,
     arguments: Vec<TypeName>,
-    substitution: Option<TypeSubstitution>,
+    substitution: TypeSubstitution,
 }
 
 impl Frame {
     pub(super) fn plain(place: BodyPlace) -> Self {
-        Self { place, arguments: Vec::new(), substitution: None }
+        Self { place, instance: None }
     }
 
     /// The body with its type arguments: a generic verb entered with other
     /// arguments is another body to search.
     pub(super) fn key(&self) -> (BodyPlace, String) {
-        let arguments = self.arguments.iter().map(identity_key).collect::<Vec<_>>();
+        let arguments = self.instance.iter().flat_map(|instance| &instance.arguments);
+        let arguments = arguments.map(identity_key).collect::<Vec<_>>();
         (self.place, arguments.join(","))
     }
 
     pub(super) fn read(&self, type_name: &TypeName) -> TypeName {
-        match &self.substitution {
-            Some(substitution) => substitution.apply(type_name),
+        match &self.instance {
+            Some(instance) => instance.substitution.apply(type_name),
             None => type_name.clone(),
         }
     }
@@ -86,9 +95,29 @@ pub(super) struct Step {
 /// The bodies that a search has entered, each with its type arguments.
 pub(super) type Entered = BTreeSet<(BodyPlace, String)>;
 
-/// A check of a type of the program, at a place, which a generic verb makes when it has a name.
+/// A generic verb that makes a type of its type parameters.
+#[derive(Clone, Copy)]
+pub(super) struct Maker<'a> {
+    /// The verb whose call leads to the type, as a message names it.
+    pub(super) name: &'a str,
+    /// The verb that writes the type, as a message names it: `name` or one that it leads to.
+    pub(super) writer: &'a str,
+    /// The type as `writer` writes it.
+    pub(super) written: &'a TypeName,
+}
+
+impl Maker<'_> {
+    /// The verb as the maker of the type argument at `place`; `None` for a part of a type that
+    /// the call gives the verb.
+    pub(super) fn argument(self, place: usize) -> Option<Self> {
+        let written = self.written.arguments.get(place)?;
+        Some(Self { written, ..self })
+    }
+}
+
+/// A check of a type of the program, at a place, with the generic verb that makes it, if one does.
 pub(super) type TypeCheck<'a> =
-    dyn FnMut(&TypeName, SourceSpan, Option<&str>) -> Result<(), SemanticError> + 'a;
+    dyn FnMut(&TypeName, SourceSpan, Option<Maker<'_>>) -> Result<(), SemanticError> + 'a;
 
 /// What a search sees in a body.
 pub(super) enum Seen<T> {
@@ -157,7 +186,7 @@ impl<'a> ProgramFacts<'a> {
 
     /// Runs `check` for every type that a unit declares or writes, at its place, and for every
     /// type that a generic verb makes of its type parameters, at the call that gives them, with
-    /// the name of the verb.
+    /// the verb.
     pub(super) fn check_types(&self, check: &mut TypeCheck<'_>) -> Result<(), SemanticError> {
         for unit in self.units {
             for (declared, span) in &unit.declared {
@@ -183,8 +212,12 @@ impl<'a> ProgramFacts<'a> {
             let (name, span) = (step.name.clone(), step.span);
             let mut look = |frame: &Frame| {
                 let body = self.body(frame.place);
-                let mut made = body.held.iter().map(|held| frame.read(held));
-                match made.find_map(|made| check(&made, span, Some(&name)).err()) {
+                let writer = frame.instance.as_ref().map_or(&name, |instance| &instance.verb);
+                let mut rejected = body.held.iter().filter_map(|written| {
+                    let maker = Maker { name: &name, writer, written };
+                    check(&frame.read(written), span, Some(maker)).err()
+                });
+                match rejected.next() {
                     Some(error) => Seen::Found(error),
                     None if body.parameters.is_empty() => Seen::Next(Vec::new()),
                     None => Seen::Next(self.calls(frame)),
@@ -284,7 +317,8 @@ impl<'a> ProgramFacts<'a> {
         let substitution =
             TypeSubstitution::for_type(&call.spelling, parameters, &arguments, call.span)
                 .expect("a call that was accepted gives every type parameter its argument");
-        Frame { place, arguments, substitution: Some(substitution) }
+        let verb = format!("`{}`", call.spelling);
+        Frame { place, instance: Some(Instance { verb, arguments, substitution }) }
     }
 }
 

@@ -28,12 +28,13 @@ impl Analyzer {
         type_name: &TypeName,
     ) -> Result<(), SemanticError> {
         self.validate_derived_type(type_name)?;
-        self.reject_void_elements(type_name)
+        self.validate_written_elements(type_name)
     }
 
     /// Checks a type that the analysis makes from the types that a program writes: the type of
     /// a parameter or of a result in one call of a generic verb, or of a payload that a pattern
-    /// binds.
+    /// binds. What such a type gives an array is asked of the whole program, which knows the
+    /// place that gives it (REQ-TYPE-0083).
     pub(in crate::semantic) fn validate_derived_type(
         &mut self,
         type_name: &TypeName,
@@ -43,18 +44,21 @@ impl Analyzer {
         self.record_held_type(type_name)
     }
 
-    /// REQ-OWN-0122: no array that a program writes, at any depth of the written type, has
-    /// elements of the type `Void`: each element of an array is a place.
-    pub(in crate::semantic) fn reject_void_elements(
+    /// REQ-OWN-0122, REQ-TYPE-0083: an array that a program writes, at any depth of the written
+    /// type, has an element or more, and each element is a place, so its type is not `Void`.
+    pub(in crate::semantic) fn validate_written_elements(
         &self,
         written: &TypeName,
     ) -> Result<(), SemanticError> {
         if written.is_language_type("Array")
-            && let Some(element) = written.arguments.first()
+            && let [element, capacity] = written.arguments.as_slice()
         {
+            if self.capacity_value(capacity) == Some(0) {
+                return Err(array_capacity_error(capacity));
+            }
             self.reject_void_declaration(element, || DeclaredPlace::Elements)?;
         }
-        written.arguments.iter().try_for_each(|argument| self.reject_void_elements(argument))
+        written.arguments.iter().try_for_each(|argument| self.validate_written_elements(argument))
     }
 
     /// REQ-TYPE-0052: a written type is checked as a type, whole, before the size of any
@@ -144,41 +148,39 @@ impl Analyzer {
         }
         let element = &type_name.arguments[0];
         let capacity = &type_name.arguments[1];
-        let parsed_capacity = capacity.name.parse::<u32>().ok();
+        let value = self.capacity_value(capacity);
         let const_parameter = self.is_const_generic_parameter(&capacity.name);
-        let named_const_capacity = if parsed_capacity.is_none() && !const_parameter {
-            self.constant_type(&capacity.name)
-                .filter(|ty| canonical_type_name(ty) == "Usize")
-                .and_then(|_| {
-                    super::packs::evaluate_constant_name(
-                        &capacity.name,
-                        &self.constant_initializers,
-                        &mut Vec::new(),
-                    )
-                })
-                .and_then(|value| u32::try_from(value).ok())
-        } else {
-            None
-        };
         if capacity.reference_role.is_some()
             || !capacity.arguments.is_empty()
-            || (!const_parameter && parsed_capacity.is_none() && named_const_capacity.is_none())
-            || parsed_capacity == Some(0)
-            || named_const_capacity == Some(0)
+            || (!const_parameter && value.is_none())
         {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::InvalidArrayCapacity { capacity: capacity.name.clone() },
-                span: capacity.span,
-            });
+            return Err(array_capacity_error(capacity));
         }
         let resolved_element = self.resolve_written_type(element, sizes)?;
-        let resolved_capacity = named_const_capacity
-            .map(|value| value.to_string())
-            .unwrap_or_else(|| capacity.name.clone());
+        let resolved_capacity =
+            value.map_or_else(|| capacity.name.clone(), |value| value.to_string());
         Ok(ResolvedType::Applied {
             name: "Array".to_owned(),
             arguments: vec![resolved_element, ResolvedType::Concrete(resolved_capacity)],
         })
+    }
+
+    /// The number that the capacity of an array is: a literal or a constant of the type `Usize`.
+    /// `None` for a const parameter, and for what is no capacity.
+    fn capacity_value(&self, capacity: &TypeName) -> Option<u32> {
+        if let Ok(value) = capacity.name.parse() {
+            return Some(value);
+        }
+        if self.is_const_generic_parameter(&capacity.name) {
+            return None;
+        }
+        self.constant_type(&capacity.name).filter(|ty| canonical_type_name(ty) == "Usize")?;
+        let value = super::packs::evaluate_constant_name(
+            &capacity.name,
+            &self.constant_initializers,
+            &mut Vec::new(),
+        )?;
+        u32::try_from(value).ok()
     }
 
     /// REQ-TYPE-0052: the element is checked as a type first, and it is asked whether its size
@@ -313,6 +315,13 @@ impl Analyzer {
             verb: None,
             caller_verb: None,
         });
+    }
+}
+
+fn array_capacity_error(capacity: &TypeName) -> SemanticError {
+    SemanticError {
+        kind: SemanticErrorKind::InvalidArrayCapacity { capacity: capacity.name.clone() },
+        span: capacity.span,
     }
 }
 

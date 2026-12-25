@@ -24,7 +24,9 @@ impl ProgramFacts<'_> {
     /// parameters, at the call that gives them.
     pub(super) fn reject_oversized_values(&self) -> Result<(), SemanticError> {
         let mut sizes = Sizes { program: self, known: BTreeMap::new() };
-        self.check_types(&mut |type_name, span, verb| sizes.check(type_name, span, verb))
+        self.check_types(&mut |type_name, span, maker| {
+            sizes.check(type_name, span, maker.map(|maker| maker.name))
+        })
     }
 }
 

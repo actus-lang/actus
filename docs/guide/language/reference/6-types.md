@@ -92,8 +92,8 @@ verb make_fabric() -> Fabric[8] {
 }
 ```
 
-The currently supported and tested domain is `Usize`, with positive,
-representable integer literal arguments used as `Array[T, N]` capacities. The
+The supported domain is `Usize`: the argument is an integer literal that it
+holds, 0 included, or another const parameter. The
 compiler preserves the const argument in generic identity, layout identity,
 specialized native symbols, and deterministic cache/build decisions.
 
@@ -103,8 +103,8 @@ The following are required compiler behaviors:
   or an ordinary type bound;
 - the argument is resolved before semantic layout and native lowering;
 - runtime expressions are rejected in const-generic positions;
-- negative, zero, overflowing, or otherwise unrepresentable capacities are
-  rejected before code generation;
+- negative, overflowing, or otherwise unrepresentable arguments are rejected
+  before code generation, and so is 0 for the capacity of an array;
 - the const value is not silently allocated as mutable runtime state;
 - missing arguments, wrong domains, duplicate parameters, and unresolved
   const references receive deterministic diagnostics.
@@ -131,8 +131,8 @@ The compiler specializes `N` to the concrete literal before native lowering.
 This works through casts, binary expressions, conditions, indexing, and
 nested expression arguments. Explicit generic verb calls use the same square
 bracket syntax as generic type applications. A const argument must still be
-a positive compile-time `Usize` literal or an already-declared const
-parameter; runtime expressions, zero, nested type applications, and
+a compile-time `Usize` literal or an already-declared const
+parameter; runtime expressions, nested type applications, and
 reference-role-qualified arguments are rejected.
 
 Do not assume that arbitrary constant arithmetic is accepted as a generic

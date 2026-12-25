@@ -81,10 +81,8 @@ open verb volatile_write_u64[T, OFFSET: Usize](
 ) -> Result[Void, VolatileError];
 ```
 
-`OFFSET` counts bytes from the start of `T` and is known at compile time. It is
-a const parameter, and the argument of a const parameter is positive
-([`E1054`](../../../language/diagnostics/E1054.md)), so these verbs do not reach
-the field at offset 0 of `T`. A caller declares the effect `volatile`, and the capability `volatile.write` for a
+`OFFSET` counts bytes from the start of `T` and is known at compile time. The
+first field of `T` is at offset 0. A caller declares the effect `volatile`, and the capability `volatile.write` for a
 write. A verb with `meta deterministic` or `meta realtime` cannot call these
 verbs.
 

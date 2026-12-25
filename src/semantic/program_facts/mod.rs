@@ -3,9 +3,11 @@
 //! analysed, those checks run once over the units together.
 
 mod drop_reentry;
+mod empty_arrays;
 mod endless_instances;
 mod fixed_sizes;
 mod foreign_views;
+mod parameter_uses;
 mod program;
 mod recursive_paths;
 mod scalar_views;

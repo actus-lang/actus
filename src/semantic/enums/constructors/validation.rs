@@ -83,7 +83,7 @@ impl Analyzer {
             self.validate_derived_type(enum_type)?;
             // The type of a contextual `Ok` or `Err` is the one of its place and is written there.
             if span.start <= enum_type.span.start && enum_type.span.end <= span.end {
-                self.reject_void_elements(enum_type)?;
+                self.validate_written_elements(enum_type)?;
             }
         }
         TypeSubstitution::for_type(

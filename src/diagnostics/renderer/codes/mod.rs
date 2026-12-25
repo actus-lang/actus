@@ -1,4 +1,5 @@
 mod arenas;
+mod arrays;
 mod branch_release;
 mod console_form;
 mod constants;

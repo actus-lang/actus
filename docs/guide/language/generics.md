@@ -137,7 +137,7 @@ verb main() -> Int {
 
 The concrete value is part of the type identity and layout. `Fabric[2]` and
 `Fabric[256]` are different specialized types. The compiler resolves the
-positive representable argument before semantic layout and native lowering.
+argument before semantic layout and native lowering.
 
 A const parameter can also be used inside a generic verb as a compile-time
 expression value:
@@ -159,8 +159,10 @@ The value may participate in supported casts, comparisons, arithmetic,
 conditions, indexing, and nested generic calls after specialization. It does
 not become mutable runtime storage.
 
-The current const-generic contract accepts a positive compile-time `Usize`
-literal or an already-declared const parameter. It rejects zero, negative or
+The argument of a const parameter is a literal that a `Usize` holds, 0
+included, or an already-declared const parameter. A parameter that is the
+capacity of an array does not take 0, because an array has an element or more
+([`E1083`](../../language/diagnostics/E1083.md)). The compiler rejects negative or
 overflowing values, runtime expressions, type applications, and
 role-qualified arguments in the const position. Do not assume arbitrary
 constant arithmetic or every compile-time context is supported just because
@@ -231,7 +233,7 @@ contract.
 | --- | --- | --- |
 | Generic arity mismatch | The number of supplied arguments is wrong. | Supply exactly the declared arguments. |
 | Unknown type parameter | A parameter is used outside its declaration. | Declare it on the current type or verb. |
-| Const constraint mismatch | The const argument is not a valid positive `Usize`. | Use a supported compile-time argument. |
+| Const constraint mismatch | The const argument is not a number that a `Usize` holds. | Use a supported compile-time argument. |
 | Role constraint mismatch | The concrete type has no required `perform`. | Add the matching implementation or use another type. |
 | Type mismatch | Two concrete applications are distinct types. | Use the exact specialization required by the callee. |
 | Invalid fixed layout | A specialization contains an unsupported or unsized value. | Use a fixed-size element or change the API boundary. |

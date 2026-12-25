@@ -64,7 +64,7 @@ impl Analyzer {
             .filter(|(parameter, _)| !matches!(parameter.kind, GenericParamKind::Const { .. }))
             .try_for_each(|(_, argument)| {
                 self.resolve_type_reference(argument)?;
-                self.reject_void_elements(argument)
+                self.validate_written_elements(argument)
             })
     }
 

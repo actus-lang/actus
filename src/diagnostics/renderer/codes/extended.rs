@@ -4,7 +4,8 @@ use crate::semantic::{
 };
 
 use super::{
-    arenas, console_form, constants, dotted_call, duplicate_performance, packing, scalar_view,
+    arenas, arrays, console_form, constants, dotted_call, duplicate_performance, packing,
+    scalar_view,
 };
 
 pub(super) fn extended_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
@@ -21,7 +22,7 @@ pub(super) fn extended_semantic_message(kind: &SemanticErrorKind) -> Option<Stri
         .or_else(|| duplicate_performance::message(kind))
         .or_else(|| serialization_message(kind))
         .or_else(|| arenas::message(kind))
-        .or_else(|| array_semantic_message(kind))
+        .or_else(|| arrays::message(kind))
         .or_else(|| operator_semantic_message(kind))
         .or_else(|| type_semantic_message(kind))
 }
@@ -76,31 +77,6 @@ fn operator_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
             "`{callee}` returns nothing, so its call has no value to bind or use; call it as a statement on its own"
         ),
         SemanticErrorKind::VoidPlace(fault) => void_place_message(fault),
-        _ => return None,
-    };
-    Some(message)
-}
-
-fn array_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
-    let message = match kind {
-        SemanticErrorKind::InvalidArrayCapacity { capacity } => {
-            format!("array capacity `{capacity}` must be a positive compile-time integer")
-        }
-        SemanticErrorKind::InvalidRegionElementType { element } => {
-            format!("type `{element}` has no fixed size, which `Region` and `size_of` need")
-        }
-        SemanticErrorKind::InvalidIndexType { found } => {
-            format!("array index must be an integer, found `{found}`")
-        }
-        SemanticErrorKind::IndexOutOfBounds { index, capacity } => {
-            format!("array index `{index}` is outside capacity `{capacity}`")
-        }
-        SemanticErrorKind::NonIndexableTarget { found } => {
-            format!("cannot index value of type `{found}`")
-        }
-        SemanticErrorKind::IndexedElementTypeMismatch { expected, found } => {
-            format!("indexed element type mismatch: expected `{expected}`, found `{found}`")
-        }
         _ => return None,
     };
     Some(message)

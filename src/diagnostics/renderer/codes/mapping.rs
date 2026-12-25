@@ -336,7 +336,9 @@ fn type_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
             DiagnosticCode::GENERIC_CONSTRAINT_MISMATCH
         }
         SemanticErrorKind::InvalidMutation { .. } => DiagnosticCode::INVALID_MUTATION,
-        SemanticErrorKind::InvalidArrayCapacity { .. } => DiagnosticCode::INVALID_ARRAY_CAPACITY,
+        SemanticErrorKind::InvalidArrayCapacity { .. } | SemanticErrorKind::EmptyArray(_) => {
+            DiagnosticCode::INVALID_ARRAY_CAPACITY
+        }
         SemanticErrorKind::InvalidRegionElementType { .. } => {
             DiagnosticCode::INVALID_REGION_ELEMENT_TYPE
         }

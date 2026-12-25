@@ -88,9 +88,9 @@ fn accepts_usize_const_generic_arguments_and_rejects_invalid_values() {
     analyze_source(
         "struct Table[N: Usize] { cells: Array[Int, N], } verb main(erg table: Table[4]) { }",
     )
-    .expect("positive Usize const arguments should resolve");
+    .expect("Usize const arguments should resolve");
 
-    for argument in ["0", "runtime_size"] {
+    for argument in ["Int", "runtime_size"] {
         let source = format!(
             "struct Table[N: Usize] {{ cells: Array[Int, N], }} verb main(erg table: Table[{argument}]) {{ }}"
         );
@@ -105,7 +105,7 @@ fn accepts_usize_const_generic_arguments_and_rejects_invalid_values() {
 
 #[test]
 fn rejects_invalid_const_generic_aggregate_parameters() {
-    for argument in ["0", "runtime_size"] {
+    for argument in ["Int", "runtime_size"] {
         let source = format!(
             "struct Fabric[N: Usize] {{ cells: Array[Int, N], }} verb main(abs fabric: Fabric[{argument}]) {{ }}"
         );
@@ -128,7 +128,7 @@ fn resolves_const_generic_identifiers_in_generic_verb_expressions() {
 
 #[test]
 fn rejects_invalid_explicit_const_generic_verb_arguments() {
-    for argument in ["0", "runtime_size"] {
+    for argument in ["Int", "runtime_size"] {
         let source = format!(
             "verb capacity[N: Usize]() -> u32 {{ return N as u32; }} verb main() -> Int {{ return capacity[{argument}]() as Int; }}"
         );

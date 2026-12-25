@@ -58,7 +58,7 @@ The typed `VolatileAddress[T]` read surface and separate
 A trusted native provider returns the opaque descriptor; the Actus caller can
 only observe a read descriptor with `abs`, or lend a writable descriptor with
 `ins`, and select a fixed-width operation at an explicit compile-time byte
-offset, which must be positive. The runtime validates the descriptor marker, write permission, target
+offset, which is 0 for the first field. The runtime validates the descriptor marker, write permission, target
 size, target alignment, offset arithmetic, bounds, and access alignment before
 performing one volatile load or store. Supported widths are `u8`, `u16`,
 `u32`, and `u64`. Integer-to-address conversion and unchecked pointer

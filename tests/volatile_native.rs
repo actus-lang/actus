@@ -223,3 +223,83 @@ verb main() -> Int {
     }
     fs::remove_dir_all(root).expect("remove volatile write fixture");
 }
+
+/// GitHub issue #359: the first field of a register block is at offset 0. The program reads it,
+/// writes it and reads it again, and the field after it keeps its value.
+/// REQ-TYPE-0082
+#[cfg(target_os = "linux")]
+#[test]
+fn the_first_field_of_a_register_block_is_read_and_written_at_offset_0() {
+    let source = r#"
+import { open std::volatile };
+
+meta repr(C)
+meta volatile
+struct Registers {
+    status: u32,
+    data: u32,
+}
+
+unsafe extern "C" verb readable_registers() -> VolatileAddress[Registers];
+unsafe extern "C" verb writable_registers() -> VolatileWriteAddress[Registers];
+
+meta effect("volatile")
+meta capability("volatile.write")
+verb exchange() -> Result[u32, VolatileError] {
+    erg readable = readable_registers();
+    erg writable = writable_registers();
+    erg before = volatile_read_u32[Registers, 0](address: abs readable)?;
+    volatile_write_u32[Registers, 0](address: ins writable, value: 5u32)?;
+    erg after = volatile_read_u32[Registers, 0](address: abs readable)?;
+    erg data = volatile_read_u32[Registers, 4](address: abs readable)?;
+    return Ok(before * 100u32 + after * 10u32 + data);
+}
+
+meta effect("volatile")
+meta capability("volatile.write")
+verb main() -> Int {
+    erg exchanged = exchange();
+    return case dat exchanged {
+        Result.Ok(seen) => if seen == 790u32 { 42 } else { 1 },
+        Result.Err(_) => 2,
+    };
+}
+"#;
+    for backend in NATIVE_BACKENDS {
+        assert_eq!(run_with_registers(source, backend), Some(42), "{backend}");
+    }
+}
+
+/// Runs `source` with the register block of `tests/fixtures/ffi/volatile_registers.c`.
+#[cfg(target_os = "linux")]
+fn run_with_registers(source: &str, backend: &str) -> Option<i32> {
+    let root = std::env::temp_dir().join(format!("actus-volatile-run-{}", unique_suffix()));
+    fs::create_dir_all(root.join("src")).expect("create fixture source directory");
+    fs::write(root.join("src/main.act"), source).expect("write fixture source");
+    let object = root.join("registers.o");
+    let fixture = "tests/fixtures/ffi/volatile_registers.c";
+    run_tool(Command::new("cc").args(["-c", fixture, "-o"]).arg(&object));
+    run_tool(Command::new("ar").arg("crs").arg(root.join("libregisters.a")).arg(object));
+    let manifest = root.join("Actus.toml");
+    fs::write(
+        &manifest,
+        format!(
+            "[package]\nname = \"volatile_run_fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nbackend = \"{backend}\"\nlibrary_paths = [\".\"]\n\n[[build.libraries]]\nname = \"registers\"\nkind = \"static\"\n"
+        ),
+    )
+    .expect("write fixture manifest");
+    let _ = actus::configuration::ActusLock::sync(&manifest);
+    let executable = root.join("main");
+    let mut build = Command::new(compiler());
+    build.current_dir(&root).args(["build", "--emit", "exe", "-o"]).arg(&executable);
+    run_tool(&mut build);
+    let status = Command::new(&executable).status().expect("run the linked fixture");
+    fs::remove_dir_all(root).expect("remove volatile run fixture");
+    status.code()
+}
+
+#[cfg(target_os = "linux")]
+fn run_tool(command: &mut Command) {
+    let status = command.status().expect("start the native tool");
+    assert!(status.success(), "{command:?}");
+}

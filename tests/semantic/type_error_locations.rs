@@ -38,9 +38,9 @@ fn type_arguments_on_a_verb_without_parameters_point_at_the_arguments() {
 }
 
 #[test]
-fn a_const_argument_that_is_not_positive_points_at_the_argument() {
+fn a_const_argument_that_is_not_a_number_points_at_the_argument() {
     let message = rendered_error(
-        "struct Box[N: Usize] {\n    erg item: Int,\n}\n\nverb main() {\n    erg b: Box[0] = Box[0] { item: 1 };\n}\n",
+        "struct Box[N: Usize] {\n    erg item: Int,\n}\n\nverb main() {\n    erg b: Box[Int] = Box[Int] { item: 1 };\n}\n",
     );
     assert!(message.starts_with("error[E1054] at 6:16:"), "{message}");
 }
