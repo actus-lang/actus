@@ -143,8 +143,12 @@ or not.
 
 The forms that REQ-VIEW-0008 rejects where they are written as the guard or
 as an operand of its operators stay rejected there whatever they do: a call of
-a verb with a parameter that is not `abs`, a struct literal, a constructor
-with a payload, an index, an `if` and a `case`.
+a verb that takes a participant with `erg`, `dat` or `ins`, a struct literal, a
+constructor with a payload, an index, an `if` and a `case`. A number and a
+`Bool` are values and no participants (ADR-0126): a call may hand them over by
+value, wherever in the guard it is written. A parameter whose type is a type
+parameter is judged by the type of its argument. A number that is lent with
+`ins` may be changed by the call, so that stays rejected.
 
 [REQ-OWN-0126] A guard answers with a `Bool`. A guard with a part that leaves
 the verb or the loop on every path gives no answer and is `E1062` at that part.
@@ -484,3 +488,26 @@ Newly rejected:
   parameter or a field of one (`E1082`), and of an array element (`E1010`).
 
 No program of the repository used one of these forms.
+
+## 2026-12-25: a guard that hands over a number (GitHub issue #360)
+
+`K.V(x) if s(b: x) > 0`, with `verb s(erg b: Int) -> Int`, was rejected with
+`E1062`, and the same call one level deeper, `(P { a: s(b: x), }).a > 0`, was
+accepted. The call that is written as an operand of the guard was judged by the
+roles in the signature of the verb and nothing else, so a number counted as a
+participant there.
+
+The argument from the model. A guard observes the participants that the verb
+holds. A number or a `Bool` takes no part in an action: it is a value, the call
+receives it and nobody holds less afterwards (ADR-0126). So the call asks
+nothing of the guard that REQ-OWN-0011 forbids, and both places have one
+answer. A participant that owns something is handed over by `erg` and `dat`
+and stays rejected, and so does `ins`, which lends a place that the call may
+change, a place of a number included.
+
+Newly accepted: a call written as the guard or as an operand of it that hands
+over numbers and `Bool` values by value, alone or beside participants that it
+takes with `abs`. A call that writes its type arguments, `gen[Int](v: x)`, is
+judged by the same rule; its roles were not read before, so `actus check`
+accepted `gen[Own](v: make())` as a guard and the build rejected it with
+`E1062`.

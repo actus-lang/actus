@@ -162,8 +162,8 @@ selected `case` branch, an unreachable `if` branch, and a selected `else if`
 branch. Its acceptance test verifies strict build, executable output, empty
 stderr, and deterministic exit status. Do not replace text output with a
 Buffer workaround when a `String` is the intended API value. A guard of a
-`case` arm may read bindings and call verbs whose parameters are all `abs`; any
-other call is `E1062`.
+`case` arm may read bindings and call verbs that take each participant with `abs`
+and a number or a `Bool` by value; any other call is `E1062`.
 
 ### 4.5 String views and owned UTF-8 storage
 

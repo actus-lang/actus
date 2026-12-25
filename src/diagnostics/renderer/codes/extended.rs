@@ -170,7 +170,7 @@ fn enum_pattern_message(kind: &SemanticErrorKind) -> Option<String> {
 fn guard_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
     let message = match kind {
         SemanticErrorKind::InvalidGuardAccess { name } => format!(
-            "case guard `{name}` must be read-only: a guard may read bindings and call verbs whose parameters are all `abs`; bind anything else before the `case`"
+            "case guard `{name}` must be read-only: a guard may read bindings and call verbs that take each participant with `abs` and a number or a `Bool` by value; bind anything else before the `case`"
         ),
         SemanticErrorKind::Guard(fault) => format!(
             "this guard {}, which is held outside it; a guard only observes: do it before the \

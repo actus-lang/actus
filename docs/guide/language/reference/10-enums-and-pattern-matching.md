@@ -102,9 +102,11 @@ may fail, so every participant that the verb holds is the same after the guard
 as before it. A guard that hands a participant over, releases it, assigns to
 it or lends it with `ins` is rejected with `E1062`, wherever in the guard that
 is written: a `dat` or an `ins` argument, a field of a value the guard
-constructs, a `drop` or an assignment in a block of a conditional value. The
-message says what the guard does to which participant. What the guard makes
-itself is its own and is released when the guard has been evaluated:
+constructs, a `drop` or an assignment in a block of a conditional value. A
+number and a `Bool` are values and not participants, so a guard may hand them to
+a verb, as in `Option.Some(number) if even(n: number) => number`. The message
+says what the guard does to which participant. What the guard makes itself is
+its own and is released when the guard has been evaluated:
 
 ```actus compiles
 struct Holder {

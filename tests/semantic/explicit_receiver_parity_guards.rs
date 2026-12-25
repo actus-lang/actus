@@ -15,9 +15,14 @@ fn guarded(guard: &str, parameter: &str) -> String {
 
 /// REQ-VIEW-0008, REQ-OWN-0011, BUG-0164
 #[test]
-fn a_guard_cannot_call_a_role_method_with_a_non_abs_parameter() {
-    assert_outcome("erg argument", &guarded("add(self: abs f, n: 1) > 0", "abs f: F"), "E1062");
+fn a_guard_cannot_call_a_role_method_that_takes_ins() {
     assert_outcome("ins self", &guarded("bump(self: ins f) > 0", "ins f: F"), "E1062");
+}
+
+/// REQ-VIEW-0008, REQ-OWN-0011
+#[test]
+fn a_guard_can_call_a_role_method_with_a_number_by_value() {
+    assert_outcome("number", &guarded("add(self: abs f, n: 1) > 0", "abs f: F"), "accepted");
 }
 
 /// REQ-VIEW-0008, REQ-OWN-0011, BUG-0164

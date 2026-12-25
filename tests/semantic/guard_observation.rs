@@ -362,7 +362,8 @@ fn a_form_rejected_as_an_operand_of_the_guard_keeps_its_wording() {
             diagnostic.message(),
             format!(
                 "case guard `{verb}` must be read-only: a guard may read bindings and call verbs \
-                 whose parameters are all `abs`; bind anything else before the `case`"
+                 that take each participant with `abs` and a number or a `Bool` by value; bind \
+                 anything else before the `case`"
             )
         );
     }

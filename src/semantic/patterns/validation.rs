@@ -1,10 +1,14 @@
 use std::collections::BTreeSet;
 
-use crate::ast::{CaseBranch, EnumPayload, Expr, LiteralPattern, Pattern, VariantPayload};
+use crate::ast::{
+    Argument, CaseBranch, EnumPayload, Expr, LiteralPattern, Pattern, Role, TypeName,
+    VariantPayload,
+};
 use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
 use super::super::analyzer::cast_literal_fits;
+use super::super::calls::VerbSignature;
 use super::super::enums::payload_slots;
 use super::super::errors::{SemanticError, SemanticErrorKind, SilentGuard};
 use super::super::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
@@ -162,29 +166,53 @@ impl Analyzer {
         }
     }
 
-    /// Accepts a guard call only when the callee takes nothing but `abs`
-    /// parameters, so the call reads values and cannot move or change one.
+    /// Accepts a guard call only when the callee takes every participant with `abs`, so the call
+    /// reads and cannot move or change one. A number or a `Bool` that is handed over by value is
+    /// no participant.
     /// A call `name(self: ROLE x, ...)` that resolves to a role method is
     /// checked against that method's parameters, as the plain verb is.
     /// REQ-OWN-0011 (a guard call cannot transfer ownership), REQ-VIEW-0008.
     fn validate_guard_call(
         &self,
         callee: &str,
-        arguments: &[crate::ast::Argument],
+        arguments: &[Argument],
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let lookup = self.qualified_call_lookup_name(callee, span)?;
+        let verb = self.call_signature_name(callee).and_then(|name| self.signatures.get(&name));
         let method = self.receiver_method_signature(callee, arguments, span);
-        let Some(signature) = method.as_ref().or_else(|| self.signatures.get(&lookup)) else {
+        let Some(signature) = method.as_ref().or(verb) else {
             return Ok(());
         };
-        if signature.params.iter().any(|(_, role, _)| *role != crate::ast::Role::Abs) {
+        if !self.guard_call_observes(signature, arguments) {
             return Err(self.invalid_guard_access(callee, span));
         }
         for argument in arguments {
             self.validate_guard_access(&argument.expression)?;
         }
         Ok(())
+    }
+
+    /// Whether the verb takes each of `arguments` with `abs`, or by value when it is a number or a
+    /// `Bool`. A type parameter is the type of its argument.
+    fn guard_call_observes(&self, signature: &VerbSignature, arguments: &[Argument]) -> bool {
+        let by_value = |(name, _, declared): &(String, Role, TypeName)| {
+            let is_type_parameter =
+                signature.generic_parameters.iter().any(|known| known.name == declared.name);
+            if !is_type_parameter {
+                return self.type_is_scalar(declared);
+            }
+            let given = arguments.iter().enumerate().find(|(place, argument)| {
+                signature.parameter_of(*place, argument).is_some_and(|taken| taken.0 == *name)
+            });
+            given
+                .and_then(|(_, argument)| self.expression_type_name(&argument.expression))
+                .is_some_and(|given| self.type_name_is_scalar(&given))
+        };
+        signature.params.iter().all(|parameter| match parameter.1 {
+            Role::Abs => true,
+            Role::Ins => false,
+            Role::Erg | Role::Dat => by_value(parameter),
+        })
     }
 
     fn validate_binary_guard_access(&self, left: &Expr, right: &Expr) -> Result<(), SemanticError> {

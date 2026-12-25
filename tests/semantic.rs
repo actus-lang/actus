@@ -118,6 +118,8 @@ mod fresh_view_fields;
 mod generics;
 #[path = "semantic/guard_observation.rs"]
 mod guard_observation;
+#[path = "semantic/guard_values.rs"]
+mod guard_values;
 #[path = "semantic/held_fresh_owners.rs"]
 mod held_fresh_owners;
 #[path = "semantic/held_views.rs"]
