@@ -5,6 +5,7 @@ use super::errors::{SemanticError, SemanticErrorKind};
 use super::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
 use super::model::ExclusiveLoan;
 use super::state::AccessState;
+use super::views::path_prefix;
 use crate::ast::{Argument, Expr, Role};
 
 type PendingExclusiveLoan = (usize, usize, String, usize, crate::lexer::SourceSpan);
@@ -199,7 +200,7 @@ impl Analyzer {
             return Ok(None);
         }
         let Some(root) = self.root_binding_index(&argument.expression) else { return Ok(None) };
-        self.reject_loan_through_abs_field(&argument.expression, argument_span(argument))?;
+        self.reject_change_through_view(&argument.expression, argument_span(argument))?;
         // Another field of the binding may be lent by the same call; the fields are disjoint
         // (`validate_exclusive_aliases`).
         if !self.can_be_lent(&argument.expression, root) {
@@ -231,22 +232,42 @@ impl Analyzer {
 }
 
 impl Analyzer {
-    /// REQ-VIEW-0014: an `abs` field only observes its source, so an exclusive loan of a place
-    /// whose path goes through an `abs` field would change what the holder may only read. The
-    /// loan is rejected with `E1095`, as an assignment through that field is.
-    fn reject_loan_through_abs_field(
+    /// Rejects a change of `place`: an assignment to a part of it, an exclusive loan of it, or an
+    /// action of the language that takes it with `ins`. A field or an element on the way that only
+    /// observes leads to a participant that another owner keeps, and the holder may only read it.
+    /// REQ-VIEW-0014, REQ-VIEW-0122
+    pub(in crate::semantic) fn reject_change_through_view(
         &self,
         place: &Expr,
         span: crate::lexer::SourceSpan,
     ) -> Result<(), SemanticError> {
-        match place {
+        if let Expr::FieldAccess { object: from, .. } | Expr::Index { target: from, .. } = place {
+            self.reject_change_through_view(from, span)?;
+        }
+        self.reject_change_of_observed_part(place, span)
+    }
+
+    /// Rejects a change of `part` when it is a field or an element that only observes: the field
+    /// is declared `abs`, or the slot of the type is, as in `Hold[abs Page]` and in
+    /// `Array[abs Page, 2]`.
+    /// REQ-VIEW-0014, REQ-VIEW-0122
+    pub(in crate::semantic) fn reject_change_of_observed_part(
+        &self,
+        part: &Expr,
+        span: crate::lexer::SourceSpan,
+    ) -> Result<(), SemanticError> {
+        let kind = match part {
             Expr::FieldAccess { object, field, .. } => {
-                self.reject_loan_through_abs_field(object, span)?;
                 let Some(struct_name) = self.place_struct_type(object) else { return Ok(()) };
-                self.ensure_struct_field_mutable(&struct_name, field, span)
+                self.ensure_struct_field_mutable(&struct_name, field, span)?;
+                SemanticErrorKind::FrozenStructField { struct_name, field: field.clone() }
             }
-            Expr::Index { target, .. } => self.reject_loan_through_abs_field(target, span),
-            _ => Ok(()),
+            Expr::Index { target, .. } => SemanticErrorKind::ObservedElement(path_prefix(target)),
+            _ => return Ok(()),
+        };
+        match self.is_view_value(part) {
+            true => Err(SemanticError { kind, span }),
+            false => Ok(()),
         }
     }
 }

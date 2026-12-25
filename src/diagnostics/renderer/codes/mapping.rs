@@ -107,7 +107,9 @@ fn declaration_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode>
         SemanticErrorKind::InvalidBindingRole { .. } => DiagnosticCode::INVALID_BINDING_ROLE,
         SemanticErrorKind::DottedCallForm { .. } => DiagnosticCode::METHOD_CALL_FORM,
         SemanticErrorKind::AmbiguousReceiverCall { .. } => DiagnosticCode::AMBIGUOUS_RECEIVER_CALL,
-        SemanticErrorKind::FrozenStructField { .. } => DiagnosticCode::FROZEN_STRUCT_FIELD,
+        SemanticErrorKind::FrozenStructField { .. } | SemanticErrorKind::ObservedElement(_) => {
+            DiagnosticCode::FROZEN_STRUCT_FIELD
+        }
         SemanticErrorKind::SelfAssignment { .. } => DiagnosticCode::SELF_ASSIGNMENT,
         SemanticErrorKind::InvalidReprC { .. } => DiagnosticCode::INVALID_REPR_C,
         SemanticErrorKind::InvalidCopyType { .. } => DiagnosticCode::INVALID_COPY_TYPE,
@@ -184,7 +186,6 @@ fn expression_value_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
 
 fn expression_pattern_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
     Some(match kind {
-        SemanticErrorKind::UnknownMethod { .. } => DiagnosticCode::UNKNOWN_VERB,
         SemanticErrorKind::InvalidReceiver { .. } => DiagnosticCode::INVALID_RECEIVER,
         SemanticErrorKind::ReceiverTypeMismatch { .. } => DiagnosticCode::TYPE_MISMATCH,
         SemanticErrorKind::UnknownEnumVariant { .. } => DiagnosticCode::UNKNOWN_ENUM_VARIANT,

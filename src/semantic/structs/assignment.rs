@@ -51,7 +51,7 @@ impl Analyzer {
             self.ensure_mutable(binding_index, name, object_span)?;
         }
         if !matches!(object, Expr::Identifier { .. }) {
-            self.validate_mutable_field_path(object, span)?;
+            self.reject_change_through_view(object, span)?;
             if !restores {
                 self.visit_expression(object)?;
             }
@@ -65,19 +65,6 @@ impl Analyzer {
             });
         };
         Ok(struct_name)
-    }
-
-    fn validate_mutable_field_path(
-        &self,
-        object: &Expr,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let Expr::FieldAccess { object: parent, field, .. } = object else {
-            return Ok(());
-        };
-        self.validate_mutable_field_path(parent, span)?;
-        let Some(parent_type) = self.place_struct_type(parent) else { return Ok(()) };
-        self.ensure_struct_field_mutable(&parent_type, field, span)
     }
 
     pub(crate) fn ensure_struct_field_mutable(

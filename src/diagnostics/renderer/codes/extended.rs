@@ -284,6 +284,9 @@ fn struct_field_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::FrozenStructField { struct_name, field } => {
             format!("cannot mutate read-only `abs` field `{field}` on struct `{struct_name}`")
         }
+        SemanticErrorKind::ObservedElement(array) => {
+            format!("cannot change what an element of `{array}` only observes")
+        }
         SemanticErrorKind::SelfAssignment { name } => {
             format!("cannot move aggregate `{name}` onto itself")
         }
@@ -365,7 +368,6 @@ fn type_signature_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::BindingTypeMismatch { binding, expected, found } => {
             format!("type mismatch for `{binding}`: expected `{expected}`, found `{found}`")
         }
-        SemanticErrorKind::UnknownMethod { method } => format!("unknown method `{method}`"),
         SemanticErrorKind::InvalidReceiver { method } => {
             format!("invalid receiver for method `{method}`")
         }

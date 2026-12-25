@@ -295,6 +295,8 @@ pub enum SemanticErrorKind {
         struct_name: String,
         field: String,
     },
+    /// REQ-VIEW-0122: a change through an element that observes its value, of this written array.
+    ObservedElement(String),
     SelfAssignment {
         name: String,
     },
@@ -390,9 +392,6 @@ pub enum SemanticErrorKind {
         owner: String,
         field: String,
         borrow_ids: Vec<usize>,
-    },
-    UnknownMethod {
-        method: String,
     },
     InvalidReceiver {
         method: String,

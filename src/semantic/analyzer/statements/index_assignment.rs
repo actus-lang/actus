@@ -59,6 +59,9 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Checks the array `target` of an assignment to one of its elements: it starts from an owner
+    /// that can be changed, and no part on the way to it only observes.
+    /// REQ-VIEW-0014, REQ-VIEW-0122
     fn validate_index_assignment_owner(&self, target: &Expr) -> Result<(), SemanticError> {
         match target {
             Expr::Identifier { name, span, .. } => {
@@ -80,12 +83,13 @@ impl Analyzer {
                             span: *span,
                         });
                     }
-                } else if let Some(struct_name) = self.place_struct_type(object) {
-                    self.ensure_struct_field_mutable(&struct_name, field, *span)?;
                 }
-                Ok(())
+                self.reject_change_of_observed_part(target, *span)
             }
-            Expr::Index { target, .. } => self.validate_index_assignment_owner(target),
+            Expr::Index { target: array, span, .. } => {
+                self.validate_index_assignment_owner(array)?;
+                self.reject_change_of_observed_part(target, *span)
+            }
             _ => Ok(()),
         }
     }

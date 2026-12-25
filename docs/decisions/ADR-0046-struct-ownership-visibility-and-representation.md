@@ -1024,3 +1024,23 @@ z = xs[0];                xs is an Array[abs Page, 2]              E1027
 return xs[0];             in a verb `-> Page`                      E1026
 xs[1] = n;                n is an owner of the verb, xs is lent    E1018
 ```
+
+### 2026-12-25: a change through a part that observes (GitHub issue #324)
+
+- [REQ-VIEW-0122] A part that only observes leads to a participant that another
+  owner keeps. No action changes the participant on that way: no assignment and
+  no compound assignment to a part of it, no exclusive loan with `ins` and no
+  `append` (`E1095`). The part is a field that is declared `abs`, or a field or an
+  element whose slot is written with `abs`, as in `Hold[abs Page]` and in
+  `Array[abs Page, 2]`, and it is found at every depth of the path. The owner
+  changes the participant where it holds it.
+
+Newly rejected. The first two changed a page that the holder only observed, and
+the third gave its buffer new storage, so the owner read storage that was gone:
+
+```text
+t.row.cells[1].n = 3;             row is an `abs` field            E1095
+t.row.cells[1].n += 3;                                             E1095
+append(handle: ins h.p, byte: 7); p is an `abs` field              E1095
+h.v.n = 3;                        h is a Hold[abs Page]            E1095
+```
