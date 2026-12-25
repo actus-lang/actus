@@ -519,6 +519,9 @@ no control at all, when every path leaves. A record says which.
   takes: `return case c { true => { case c { true => { note(); }, false => {
   note(); }, }; }, false => { return 2u32; }, };` passed the check, and the
   caller owned a value that no arm handed over (BUG-0286, GitHub issue #223).
+  An arm of a `case` that is written as such a conditional without a block,
+  `1 => if c { } else { }`, hands nothing over either; it passed the check too
+  (GitHub issue #362).
 - [REQ-TYPE-0055] An `if` statement that ends an arm as the value of that arm
   (REQ-TYPE-0019 in ADR-0090, REQ-OWN-0111 in ADR-0153) hands one value to
   the place that receives the conditional it ends, so its arms that stay hand

@@ -201,6 +201,61 @@ false => { return 3u32; }, }; }, false => { return 2u32; }, };";
     assert_rejected("one arm stays", &nested("u32", one_arm), "case", "u32");
 }
 
+fn choosing(body: &str) -> String {
+    format!(
+        "verb f(erg n: Int, erg c: Bool) -> Int {{ {body} }} verb main() -> Int {{ return 0; }}"
+    )
+}
+
+/// An arm that is written as a conditional without a value hands nothing over, as the same
+/// conditional does in an arm of an `if`.
+/// GitHub issue #362
+/// REQ-TYPE-0054
+#[test]
+fn an_arm_that_is_a_conditional_without_a_value_hands_nothing_over() {
+    for empty in [
+        "if c { } else { }",
+        "if c { erg y = 1; drop(y); } else { }",
+        "if c { } else if n == 2 { } else { }",
+        "if c { if c { } else { } } else { if c { } else { } }",
+        "case c { true => { }, false => { }, }",
+    ] {
+        let conditionals = [
+            ("case", format!("case n {{ 1 => {empty}, _ => 3, }}")),
+            ("case", format!("case n {{ 1 => 3, _ => {empty}, }}")),
+            ("if", format!("if n == 1 {{ {empty} }} else {{ 3 }}")),
+        ];
+        for place in ["return VALUE;", "erg x: Int = VALUE; return x;", "return 1 + (VALUE);"] {
+            for (construct, conditional) in &conditionals {
+                let body = place.replace("VALUE", conditional);
+                let source = choosing(&body);
+                let (code, message) = analyze_source(&source).expect(&source);
+                assert_eq!(code, "E1025", "{source}");
+                let construct = if empty.starts_with("case") { "case" } else { construct };
+                assert!(message.contains(&format!("in `{construct}`")), "{source}: {message}");
+            }
+        }
+    }
+}
+
+/// GitHub issue #362
+/// REQ-TYPE-0054, REQ-OWN-0097
+#[test]
+fn an_arm_that_is_a_conditional_leaves_or_hands_its_value_over() {
+    for arm in [
+        "if c { 1 } else { 2 }",
+        "if c { 1; } else { 2; }",
+        "if c { return 1; } else { return 2; }",
+        "if c { return 1; } else { 5 }",
+        "case c { true => 1, false => { return 2; }, }",
+    ] {
+        let returned = format!("return case n {{ 1 => {arm}, _ => 3, }};");
+        assert_eq!(analyze_source(&choosing(&returned)), None, "{arm}");
+    }
+    let statement = "case n { 1 => if c { } else { }, _ => { }, }; return 0;";
+    assert_eq!(analyze_source(&choosing(statement)), None);
+}
+
 /// REQ-TYPE-0054, REQ-TYPE-0019
 #[test]
 fn a_case_that_ends_an_arm_and_hands_the_value_over_in_each_arm_is_accepted() {

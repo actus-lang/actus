@@ -336,12 +336,17 @@ pub(super) fn case_body_tail(body: &CaseBody) -> Option<(&Expr, SourceSpan)> {
     }
 }
 
-/// Whether an arm produces a value: an expression arm, or a block that ends
-/// in an expression or `if` that has a type. The value of the arm may be
+/// Whether an arm produces a value: an expression that hands one over, or a
+/// block that ends in an expression or `if` that does. The value of the arm may be
 /// written with a trailing `;` (`Err(e);`, a nested `case`), which is why
 /// the type of the tail decides, not the `;`.
+/// REQ-TYPE-0054: an arm that is a conditional without a value hands nothing over, as the arm of
+/// an `if` does.
 fn case_branch_has_value(analyzer: &Analyzer, body: &CaseBody) -> bool {
-    let CaseBody::Block(block) = body else { return true };
+    let block = match body {
+        CaseBody::Expression(value) => return analyzer.handed_type_name(value).is_some(),
+        CaseBody::Block(block) => block,
+    };
     match block.statements.last() {
         Some(Stmt::If { then_branch, else_branch, .. }) => {
             if_yields_value(analyzer, then_branch, else_branch.as_ref())
