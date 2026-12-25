@@ -209,6 +209,49 @@ verb main() -> Int { run(k: 1); run(k: 2); others(k: 1); others(k: 2); return 0;
     );
 }
 
+/// GitHub issue #356: an element keeps the copy of a placed value after the arena of a turn, of a
+/// verb or of either arm has ended and was filled again. Each `Buffer` is released once, that of the
+/// last element first.
+///
+/// REQ-OWN-0103, REQ-CLEAN-0033
+#[test]
+fn an_element_keeps_the_copy_after_its_arena_ended() {
+    let source = r#"
+struct Node { erg id: Int, erg bytes: Buffer, }
+struct Slot { erg held: Option[Node], number: Int, }
+struct Table { erg slots: Array[Slot, 2], }
+perform Drop for Node { verb drop(ins self: Node) { println(int: self.id + 100); } }
+verb slot(erg id: Int) -> Slot { return Slot { held: Option[Node].Some(Node { id: id, bytes: Buffer[3], }), number: id, }; }
+verb refill(ins a: Arena[128]) { erg q = place(arena: ins a, value: dat slot(id: 90)); drop(q); }
+verb lent(ins slots: Array[Slot, 2]) { erg a = Arena[128](); erg x = place(arena: ins a, value: dat slot(id: 5)); slots[0] = x; }
+verb show(abs slot: Slot) { println(int: slot.number); println(int: case abs slot.held { Option.Some(n) => n.id, Option.None => 0, }); }
+verb run(erg k: Int) {
+    erg table = Table { slots: Array[Slot, 2](), };
+    for erg i in 0..2 {
+        erg a = Arena[128]();
+        erg x = place(arena: ins a, value: dat slot(id: i + 1));
+        table.slots[i] = x;
+        a = Arena[128](); refill(a: ins a);
+    }
+    show(slot: abs table.slots[0]); show(slot: abs table.slots[1]);
+    lent(slots: ins table.slots);
+    show(slot: abs table.slots[0]);
+    erg a = Arena[128](); erg b = Arena[128]();
+    erg x = place(arena: ins a, value: dat slot(id: 7)); erg y = place(arena: ins b, value: dat slot(id: 8));
+    table.slots[1] = if k == 1 { drop(y); x } else { drop(x); y };
+    a = Arena[128](); b = Arena[128](); refill(a: ins a); refill(a: ins b);
+    show(slot: abs table.slots[1]);
+}
+verb main() -> Int { run(k: 1); run(k: 2); return 0; }
+"#;
+    let shared = "190 190 1 1 2 2 101 5 5";
+    assert_prints(
+        "kept-by-an-element",
+        source,
+        &format!("{shared} 108 102 190 190 7 7 107 105 {shared} 107 102 190 190 8 8 108 105"),
+    );
+}
+
 /// An owner that got its arena on one path of a branch places into it after the branch, on both
 /// paths, and what the arenas hold is released once.
 ///

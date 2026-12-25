@@ -132,7 +132,10 @@ impl Analyzer {
         Ok(())
     }
 
-    /// Gives an element of `target`, of the type `element`, the value `value`.
+    /// Gives an element of `target`, of the type `element`, the value `value`. A placed value is
+    /// copied into the element, which may outlive the arena; an element that is a view observes the
+    /// value where it lies.
+    /// REQ-OWN-0103
     pub(in crate::semantic) fn replace_element_arena(
         &mut self,
         target: &Expr,
@@ -143,10 +146,10 @@ impl Analyzer {
         let Some(index) = self.root_binding_index(target) else { return Ok(()) };
         let name = self.model.bindings[index].name.clone();
         if !self.type_holds_arena(element) {
+            let observes = element.reference_role.is_some();
             if let Some(arena) = self.binding_arena_provenance.get(&index)
                 && self.binding_holds_arena(index)
             {
-                let observes = element.reference_role.is_some();
                 self.reject_own_arena(
                     (index, *arena),
                     &loan_place_path(target),
@@ -154,7 +157,10 @@ impl Analyzer {
                     span,
                 )?;
             }
-            return self.validate_arena_provenance_target(index, &name, value, span);
+            return match observes {
+                true => self.validate_arena_provenance_target(index, &name, value, span),
+                false => Ok(()),
+            };
         }
         self.reject_replaced_loan(index, element, span)?;
         self.ensure_arena_references_inactive(index, &name, span)?;

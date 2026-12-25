@@ -119,6 +119,52 @@ fn a_value_copied_out_of_its_arena_outlives_it() {
     assert_eq!(error_of(&format!("{PRELUDE}{returned} verb main() {{}}")), None);
 }
 
+/// GitHub issue #356: an element that is given a placed value holds a copy, also when the array
+/// outlives the arena or the arms of the value lie in two arenas. An element that is a view, or
+/// that holds one, observes the value where it lies and does not outlive its arena.
+///
+/// REQ-OWN-0103
+#[test]
+fn an_element_takes_the_copy_of_a_placed_value() {
+    accepts(&[
+        "erg y = Array[Node, 2](); if c == 1 { erg a = Arena[64](); \
+         erg x = place(arena: ins a, value: dat node(n: 1)); y[1] = x; } println(int: y[1].value);",
+        "erg y = Array[Array[Node, 2], 2](); for erg i in 0..2 { erg a = Arena[64](); \
+         y[i][1] = place(arena: ins a, value: dat node(n: i)); } println(int: y[1][1].value);",
+        "erg y = Array[Node, 2](); erg a = Arena[64](); erg b = Arena[64](); \
+         erg x = place(arena: ins a, value: dat node(n: 1)); erg z = place(arena: ins b, value: dat node(n: 2)); \
+         y[1] = if c == 1 { x } else { z }; drop(a); drop(b); println(int: y[1].value);",
+    ]);
+    let lent = "verb f(ins y: Array[Node, 2]) { erg a = Arena[64](); \
+        erg x = place(arena: ins a, value: dat node(n: 1)); y[1] = x; }";
+    assert_eq!(error_of(&format!("{PRELUDE}{lent} verb main() {{}}")), None);
+    rejects(&[
+        (
+            "erg y = Array[Node, 2](); if c == 1 { erg a = Arena[64](); \
+             erg x = place(arena: ins a, value: dat node(n: 1)); y[1] = x; println(int: x.value); }",
+            "E1005",
+        ),
+        (
+            "erg y = Array[Option[Seen], 2](); if c == 1 { erg a = Arena[64](); \
+             erg x = place(arena: ins a, value: dat node(n: 1)); \
+             y[1] = Option[Seen].Some(Seen { node: x, }); }",
+            "E1018",
+        ),
+    ]);
+    rejects_verbs(&[
+        (
+            "verb f(ins y: Array[abs Node, 2]) { erg a = Arena[64](); \
+             erg x = place(arena: ins a, value: dat node(n: 1)); y[1] = x; }",
+            "E1077",
+        ),
+        (
+            "verb f(ins y: Array[Seen, 2]) { erg a = Arena[64](); \
+             erg x = place(arena: ins a, value: dat node(n: 1)); y[1] = Seen { node: x, }; }",
+            "E1018",
+        ),
+    ]);
+}
+
 /// REQ-CLEAN-0068, REQ-OWN-0015
 #[test]
 fn a_turn_of_a_loop_ends_the_arena_for_the_next_one() {
