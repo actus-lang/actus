@@ -128,7 +128,7 @@ impl Analyzer {
         type_name: &crate::ast::TypeName,
         subject: &Expr,
     ) -> Result<crate::ast::TypeName, SemanticError> {
-        let Some(application) = self.resolved_type_name(subject) else {
+        let Some(application) = self.offered_type(subject) else {
             return Ok(type_name.clone());
         };
         let parameters = &self.enum_types[enum_name].generic_parameters;

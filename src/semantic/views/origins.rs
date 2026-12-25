@@ -7,17 +7,17 @@
 //! what a longer-lived place may hold reads them from here.
 
 use crate::ast::{
-    Argument, Expr, Param, ReturnAccess, Role, StructFieldInit, StructFieldRole, TypeName,
+    Argument, Expr, Holding, Param, ReturnAccess, Role, StructFieldInit, StructFieldRole, TypeName,
 };
 use crate::lexer::SourceSpan;
 
 use super::observed::{Origin, OriginRoot};
 use super::returned::is_view_source;
-use crate::semantic::TypeSubstitution;
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::calls::VerbSignature;
 use crate::semantic::enums::payload_slots;
 use crate::semantic::loans::loan_place_path;
+use crate::semantic::{NodeYield, TypeSubstitution};
 
 impl Analyzer {
     /// REQ-VIEW-0102: what a view of `value` observes. A place, and a part of it, is the
@@ -302,7 +302,8 @@ impl Analyzer {
     /// Whether `value` is a view by its type, as the payload of an `Option[abs T]` is.
     /// REQ-VIEW-0112
     pub(in crate::semantic) fn is_view_value(&self, value: &Expr) -> bool {
-        self.resolved_type_name(value).is_some_and(|ty| ty.reference_role.is_some())
+        let held = self.offered(value).and_then(NodeYield::named_type);
+        held.is_some_and(|held| held.holding != Holding::Owned)
     }
 
     pub(in crate::semantic) fn is_scalar_value(&self, value: &Expr) -> bool {

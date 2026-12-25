@@ -63,9 +63,11 @@ impl Analyzer {
     }
 
     /// REQ-STD-0020: the type of the value that a field or an element of
-    /// `object` is read from or written to.
+    /// `object` is read from or written to. It is asked before the place is judged, and it judges
+    /// neither the state of its root nor an index in it.
+    /// REQ-TYPE-0084
     pub(in crate::semantic) fn place_type(&self, object: &Expr) -> Option<TypeName> {
-        self.resolved_type_name(object).map(|type_name| self.contents_type(type_name))
+        self.offered_type(object).map(|type_name| self.contents_type(type_name))
     }
 
     /// REQ-STD-0020: the struct whose fields the place `object` has.

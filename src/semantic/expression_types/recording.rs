@@ -7,11 +7,13 @@
 //! moment; nothing works it out again afterwards.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 
-use crate::ast::{Expr, HeldType, Holding, NodeId, Owner, Place, Role, Stmt, TypeName};
+use crate::ast::{Expr, HeldType, Holding, NodeId, Owner, Place, Role, Stmt, TypeId, TypeName};
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::errors::SemanticError;
 
+use super::forms::Handed;
 use super::table::{BodyTypes, NodeYield, ProgramTypes};
 
 /// The records that an analysis makes: those of the owner it is judging, and
@@ -23,6 +25,8 @@ pub(crate) struct Recording {
     /// check that only reads the analysis makes records too, so the table is
     /// reached through a shared reference.
     open: RefCell<Option<BodyTypes>>,
+    /// The types that nodes offered before they were judged, in a build with debug assertions.
+    offers: RefCell<BTreeMap<NodeId, TypeId>>,
     /// The records of the owners that were judged (REQ-CG-0053).
     kept: ProgramTypes,
 }
@@ -56,6 +60,7 @@ impl Analyzer {
         judge: impl FnOnce(&mut Self) -> Result<(), SemanticError>,
     ) -> Result<BodyTypes, SemanticError> {
         *self.recording.open.get_mut() = Some(BodyTypes::default());
+        self.recording.offers.get_mut().clear();
         let judged = judge(self);
         let body = self.recording.open.get_mut().take().unwrap_or_default();
         judged.map(|()| body)
@@ -99,9 +104,31 @@ impl Analyzer {
         }
         self.settle_received_literals(expression);
         if let Some(handed) = self.handed_over(expression) {
+            self.assert_offer_agrees(expression, handed);
             self.record(expression.id(), handed);
         }
         self.settle_arm_values(expression);
+    }
+
+    /// Keeps, in a build with debug assertions, the type of what `expression`, which is not judged
+    /// yet, offers.
+    /// REQ-TYPE-0084
+    pub(in crate::semantic) fn note_offer(&self, expression: &Expr, offered: Handed) {
+        if let (true, Some(NodeYield::Value(held))) = (cfg!(debug_assertions), offered) {
+            self.recording.offers.borrow_mut().insert(expression.id(), held.ty);
+        }
+    }
+
+    /// The record of `expression`, which was judged, agrees with what it offered before. A
+    /// conditional that offered a literal hands over the type of its place (REQ-CG-0055).
+    /// REQ-TYPE-0084
+    fn assert_offer_agrees(&self, expression: &Expr, handed: NodeYield) {
+        let offered = self.recording.offers.borrow_mut().remove(&expression.id());
+        let (Some(offered), NodeYield::Value(held)) = (offered, handed) else { return };
+        assert!(
+            offered == held.ty || self.takes_the_type_of_its_place(expression, held),
+            "{expression:?} offered {offered:?} and hands over {held:?}"
+        );
     }
 
     /// REQ-CG-0051: what `expression` hands to the place it stands in, or, where control leaves

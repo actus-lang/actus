@@ -41,7 +41,7 @@ impl Analyzer {
     /// element of one, a literal, an operator expression or a call that
     /// returns a scalar.
     pub(in crate::semantic) fn is_scalar_argument(&self, expression: &Expr) -> bool {
-        self.expression_type_name(expression).is_some_and(|name| self.type_name_is_scalar(&name))
+        self.offered_type_name(expression).is_some_and(|name| self.type_name_is_scalar(&name))
     }
 
     /// REQ-COPY-0028, REQ-COPY-0029: whether a scalar argument reads its value for the parameter: the

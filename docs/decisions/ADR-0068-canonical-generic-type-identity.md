@@ -321,3 +321,36 @@ meaning, and its identity is its path.
 a name already belongs to the language. The names that are keywords (`u8`, `f32`,
 `Void`) were rejected before with `E0003`, "expected generic parameter name";
 they have the same fault and now have the same code.
+
+## 2026-12-25: what a participant offers before it is judged
+
+A verb declares its participants. What a participant is, its declaration says
+before the action begins; what happens to it, only the action says. A call
+needs the first of the two before it judges anything: the type arguments that a
+call leaves open and the method that a receiver selects depend on the types of
+the participants, and the participants are judged with the roles and types that
+the chosen signature declares.
+
+- [REQ-TYPE-0084] What an argument offers to a type parameter, and a receiver to
+  the search of its method, is the type that its declarations name before the
+  action begins. The same holds for the part of a place that a field or an
+  element is looked up in. The offer reads no owner, moves nothing and judges no
+  index. The participant is judged afterwards, and its record agrees with the
+  offer.
+
+An offer comes from declarations: a name offers the type of its binding, a call
+the declared result of its verb, a field and an element what the type before
+them holds, a payload binding the slot of its variant, and a conditional what
+its first arm that hands a value over offers. So `f(self: dat none())`, where
+`none[T]` takes `T` from the parameter, and `eat(q: dat t.q)`, which hands over
+one part and leaves the other, need no judgement of a participant before its
+turn. An offer is a typing before the judgement, and it stays one: it says which
+signature an action has and nothing else. It shares the rule of each form with
+the records (REQ-CG-0082), and a build with debug assertions compares every
+offer with the record of the node.
+
+A participant without an offer gives no type: a generic call whose own type
+arguments are open, and an action of the language. A type parameter that only
+such participants fill is then open (`E1052`), unless the place gives its type. A
+receiver without an offer selects no method: the fault of the receiver itself is
+reported when it has one, and `E1069` when it has none.

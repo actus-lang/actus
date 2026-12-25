@@ -2,6 +2,9 @@ mod bounds;
 mod cache;
 mod calls;
 mod errors;
+mod offers;
+#[cfg(test)]
+mod offers_tests;
 mod parameters;
 mod scalar_views;
 pub(super) mod substitution;

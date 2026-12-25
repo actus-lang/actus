@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{
-    Argument, Expr, Role, StructDef, StructField, StructFieldInit, StructFieldRole, TypeName,
+    Argument, Expr, StructDef, StructField, StructFieldInit, StructFieldRole, TypeName,
 };
 use crate::lexer::SourceSpan;
 
@@ -129,29 +129,6 @@ impl Analyzer {
         self.binding_arena_provenance.get(&index).copied()
     }
 
-    /// Rejects `place` through the arena field of a view: an `abs` holder only
-    /// reads, so placing is a mutation through a view (E1051).
-    /// REQ-VIEW-0044: placing through an `abs` holder is a mutation through a view.
-    pub(in crate::semantic) fn reject_place_through_view(
-        &self,
-        receiver: &Expr,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let Expr::FieldAccess { object, field, .. } = receiver else { return Ok(()) };
-        let Some(index) = self.root_binding_index(object) else { return Ok(()) };
-        if self.arena_field_type(object, field).is_none()
-            || self.model.bindings[index].role != Role::Abs
-        {
-            return Ok(());
-        }
-        Err(SemanticError {
-            kind: SemanticErrorKind::InvalidMutation {
-                name: self.model.bindings[index].name.clone(),
-            },
-            span,
-        })
-    }
-
     /// The arenas that the values lie in that a place of a holder observes once it is given
     /// `value`: those that the views in `value` observe, and for a place that `observes`, `value`
     /// itself. A placed value that is handed over is copied, and lies in no arena then.
@@ -212,7 +189,7 @@ impl Analyzer {
             Expr::Try { expression, .. } => expression.ungrouped(),
             place => place,
         };
-        self.root_binding_index(place).is_some() && self.resolved_type_name(place).is_some()
+        self.root_binding_index(place).is_some() && self.offered(place).is_some()
     }
 
     /// Checks an assignment to a field of a holder. A field that holds an

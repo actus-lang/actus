@@ -86,8 +86,8 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let Err(error) = placed else { return Ok(()) };
         if matches!(value, Expr::If { .. } | Expr::Case { .. })
-            && self.expression_type_name(place).is_some()
-            && self.expression_type_name(value).is_some()
+            && self.offered(place).is_some()
+            && self.offered(value).is_some()
         {
             self.validate_binary_operator(operator, place, value)?;
         }
@@ -107,8 +107,8 @@ impl Analyzer {
         // The value of a conditional is typed once the place has analysed it
         // (`compound_place_result`).
         if !matches!(value, Expr::If { .. } | Expr::Case { .. })
-            && self.expression_type_name(place).is_some()
-            && self.expression_type_name(value).is_some()
+            && self.offered_type_name(place).is_some()
+            && self.offered_type_name(value).is_some()
         {
             return self.validate_binary_operator(operator, place, value);
         }

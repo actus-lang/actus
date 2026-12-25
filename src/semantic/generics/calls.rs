@@ -105,8 +105,9 @@ impl Analyzer {
     }
 
     /// The types that the arguments, each matched to the parameter that its label names, and the
-    /// expected type give the type parameters of `signature`.
-    /// REQ-CG-0037
+    /// expected type give the type parameters of `signature`. The arguments are not judged yet, so
+    /// each one says what it offers.
+    /// REQ-CG-0037, REQ-TYPE-0084
     fn infer_generic_bindings(
         &self,
         signature: &VerbSignature,
@@ -119,7 +120,7 @@ impl Analyzer {
                 continue;
             };
             let argument = &argument.expression;
-            let Some(found) = self.resolved_type_name(argument) else { continue };
+            let Some(found) = self.offered_type(argument) else { continue };
             let found = self.inferred_participant(role, parameter_type, found, signature);
             // The role of the argument belongs to the participant, and the parameter names its own.
             let found = TypeName { reference_role: None, ..found };

@@ -404,6 +404,8 @@ no control at all, when every path leaves. A record says which.
   operator before its number is judged, and the place of an assignment before
   the operator that is applied to it. A numeric literal that no action has given
   a type has no record yet; it answers by its form, an owned `Int` or `f64`.
+  The one question that comes before the record is what a participant offers to
+  the choice of a signature or to the look-up of a part (REQ-TYPE-0084).
 - [REQ-CG-0080] The action that a call names says what the call hands over: the
   result that the verb declares, with the types of the call, the value that an
   action of the language makes, or nothing. The record of the call is that

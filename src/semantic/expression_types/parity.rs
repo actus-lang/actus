@@ -7,13 +7,9 @@
 //! the record of the node, so a rule that reads the record instead judges as it did before.
 
 use crate::ast::{
-    BuiltinType, Expr, HeldType, PrimitiveType, TypeName, is_type_constructor_callee,
-    lookup_builtin_type, primitive_type,
+    BuiltinType, Expr, HeldType, TypeName, is_type_constructor_callee, lookup_builtin_type,
 };
 use crate::semantic::analyzer::{Analyzer, canonical_type_name, is_integer_type_name};
-use crate::semantic::views::borrowed_value;
-
-use super::faults::arm_values;
 
 impl Analyzer {
     /// Compares `answer`, the type that was worked out for `expression`, with its record.
@@ -60,19 +56,6 @@ impl Analyzer {
     fn compared_record(&self, expression: &Expr) -> Option<HeldType> {
         let recorded = self.recorded(expression.id());
         recorded.filter(|_| !expression.is_plain_numeric_literal())?.named_type()
-    }
-
-    /// Whether `expression` is, or observes, a conditional whose arm, or an arm of that arm, hands
-    /// over a literal that takes the type `held` of the place that receives it (REQ-CG-0055): the
-    /// arms alone do not say that type.
-    fn takes_the_type_of_its_place(&self, expression: &Expr, held: HeldType) -> bool {
-        let name = held.type_name(expression.span()).name;
-        let number = is_integer_type_name(&name)
-            || matches!(primitive_type(&name), Some(PrimitiveType::Float { .. }));
-        number
-            && arm_values(borrowed_value(expression)).into_iter().any(|arm| {
-                arm.is_plain_numeric_literal() || self.takes_the_type_of_its_place(arm, held)
-            })
     }
 }
 

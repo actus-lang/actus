@@ -298,8 +298,8 @@ impl Analyzer {
         left: &Expr,
         right: &Expr,
     ) -> Result<(), SemanticError> {
-        let left_type = self.expression_type_name(left).unwrap_or_else(|| "unknown".to_owned());
-        let right_type = self.expression_type_name(right).unwrap_or_else(|| "unknown".to_owned());
+        let left_type = self.offered_type_name(left).unwrap_or_else(|| "unknown".to_owned());
+        let right_type = self.offered_type_name(right).unwrap_or_else(|| "unknown".to_owned());
         let integer_operands =
             is_integer_type_name(&left_type) && is_integer_type_name(&right_type);
         // Comparisons of two integers follow the arithmetic rule (ADR-0120).

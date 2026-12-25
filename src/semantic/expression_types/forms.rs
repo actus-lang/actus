@@ -43,19 +43,30 @@ impl Analyzer {
     }
 
     /// What `expression` hands over, or, where control leaves a part of it, what its form names:
-    /// the parts have their records. A view hands over what the expression inside it does
-    /// (REQ-CG-0054): `ref (if a { 3 } else { 4 })` in a place of the type `u8` observes the `u8`
-    /// that the `if` is. `None` when the type names no declaration.
+    /// the parts have their records. `None` when the type names no declaration.
     /// REQ-CG-0082
     pub(super) fn handed_by_form(&self, expression: &Expr) -> Handed {
-        let span = expression.span();
         match expression {
             Expr::If { .. } | Expr::Case { .. } => self.conditional_yield(expression),
             Expr::Call { .. } => self.recorded(expression.id()),
+            _ => self.yield_of_form(expression, &|part| Some(self.yield_of(part))),
+        }
+    }
+
+    /// What `expression`, which is no conditional and no call, hands over when `part` says what
+    /// each part of it does. A view hands over what the expression inside it does
+    /// (REQ-CG-0054): `ref (if a { 3 } else { 4 })` in a place of the type `u8` observes the `u8`
+    /// that the `if` is.
+    /// REQ-CG-0082
+    pub(in crate::semantic) fn yield_of_form(
+        &self,
+        expression: &Expr,
+        part: &dyn Fn(&Expr) -> Handed,
+    ) -> Handed {
+        let span = expression.span();
+        match expression {
             Expr::Identifier { name, .. } => self.named_yield(name, span),
-            Expr::Borrow { expression, .. } | Expr::Grouping { expression, .. } => {
-                Some(self.yield_of(expression))
-            }
+            Expr::Borrow { expression, .. } | Expr::Grouping { expression, .. } => part(expression),
             Expr::BoolLiteral { .. } => language_value("Bool", span),
             Expr::StringLiteral { .. } => language_value("String", span),
             Expr::BufferLiteral { .. } => language_value("Buffer", span),
@@ -66,21 +77,21 @@ impl Analyzer {
                 language_value(suffix.as_deref().unwrap_or("f64"), span)
             }
             Expr::Unary { .. } | Expr::Binary { .. } => match number_operand(expression) {
-                Some(operand) => Some(owned(self.yield_of(operand))),
+                Some(operand) => part(operand).map(owned),
                 None => language_value("Bool", span),
             },
             Expr::Cast { target, .. } => handed_value(target),
             Expr::Try { expression: result, .. } => {
-                let carrier = self.type_of(result)?;
+                let carrier = part(result)?.named_type()?;
                 handed_value(&carrier.ty.arguments().first()?.type_name(span))
             }
             Expr::StructLit { resolved_type, .. } => handed_value(resolved_type.as_ref()?),
             Expr::Constructor { enum_type, .. } => handed_value(enum_type),
-            Expr::FieldAccess { object, field, .. } => {
-                self.field_yield(self.yield_of(object), field, span)
+            Expr::FieldAccess { object, field, .. } => self.field_yield(part(object)?, field, span),
+            Expr::Index { target, .. } => self.element_yield(part(target)?, span),
+            Expr::If { .. } | Expr::Case { .. } | Expr::Call { .. } | Expr::DottedCall { .. } => {
+                None
             }
-            Expr::Index { target, .. } => self.element_yield(self.yield_of(target), span),
-            Expr::DottedCall { .. } => None,
         }
     }
 

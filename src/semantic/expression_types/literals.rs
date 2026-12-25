@@ -9,9 +9,11 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{
-    DeclarationIdentity, Expr, HeldType, Holding, NodeIds, Program, Rewriting, TypeName,
+    DeclarationIdentity, Expr, HeldType, Holding, NodeIds, PrimitiveType, Program, Rewriting,
+    TypeName, primitive_type,
 };
-use crate::semantic::analyzer::Analyzer;
+use crate::semantic::analyzer::{Analyzer, is_integer_type_name};
+use crate::semantic::views::borrowed_value;
 
 use super::faults::{Arms, arm_ends, arm_values};
 use super::recording::handed_value;
@@ -110,6 +112,20 @@ impl Analyzer {
     /// REQ-CG-0050
     fn unreached_yield(&self, unreached: &Expr) -> NodeYield {
         self.joined_arms(unreached).unwrap_or(NodeYield::Nothing)
+    }
+
+    /// Whether `expression` is, or observes, a conditional whose arm, or an arm of that arm, hands
+    /// over a literal that takes the type `held` of the place that receives it: the arms alone do
+    /// not say that type.
+    /// REQ-CG-0055
+    pub(super) fn takes_the_type_of_its_place(&self, expression: &Expr, held: HeldType) -> bool {
+        let name = held.type_name(expression.span()).name;
+        let number = is_integer_type_name(&name)
+            || matches!(primitive_type(&name), Some(PrimitiveType::Float { .. }));
+        number
+            && arm_values(borrowed_value(expression)).into_iter().any(|arm| {
+                arm.is_plain_numeric_literal() || self.takes_the_type_of_its_place(arm, held)
+            })
     }
 }
 

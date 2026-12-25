@@ -177,7 +177,7 @@ impl Analyzer {
         Err(SemanticError { kind: SemanticErrorKind::UnknownVerb { name }, span })
     }
 
-    /// The type of the value that `call`, a call of a verb that was not analysed, gives.
+    /// The type of the value that `call`, a call of a verb that is not judged yet, gives.
     /// REQ-TYPE-0047
     pub(in crate::semantic) fn called_type(&self, call: &Expr) -> Option<TypeName> {
         let Expr::Call { callee, resolved_type, generic_arguments, arguments, span, .. } = call

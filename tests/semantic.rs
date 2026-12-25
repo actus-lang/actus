@@ -166,6 +166,8 @@ mod numeric_parameters;
 mod observed_part_changes;
 #[path = "semantic/observed_parts.rs"]
 mod observed_parts;
+#[path = "semantic/offered_types.rs"]
+mod offered_types;
 #[path = "semantic/operand_conditionals.rs"]
 mod operand_conditionals;
 #[path = "semantic/operator_paths.rs"]

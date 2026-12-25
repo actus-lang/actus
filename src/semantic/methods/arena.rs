@@ -13,6 +13,7 @@ impl Analyzer {
     /// REQ-OWN-0081: `place(arena: ins a, value: dat v)` places `v` in the arena `a`. The arena is
     /// lent with `ins` because placing changes it, and the role is written like that of every
     /// argument (`E1016` for another role or none).
+    /// REQ-VIEW-0044: an `abs` holder is no owner, so its arena cannot be lent (`E1016`).
     /// REQ-OWN-0092, BUG-0280: the value is handed over to the arena.
     pub(in crate::semantic) fn visit_explicit_arena_place(
         &mut self,
@@ -22,7 +23,6 @@ impl Analyzer {
         let bound = self.bind_explicit_arguments("place", &["arena", "value"], arguments, span)?;
         let (arena, value) = (bound[0], bound[1]);
         self.require_written_role("place", "arena", arena, Role::Ins)?;
-        self.reject_place_through_view(&arena.expression, span)?;
         let Some(arena_id) = self.arena_provenance(&arena.expression) else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidIntrinsicArgument {

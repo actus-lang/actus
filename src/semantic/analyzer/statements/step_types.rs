@@ -55,7 +55,7 @@ impl Analyzer {
     }
 
     fn assigned_place_type(&self, target: &Place) -> Option<TypeName> {
-        self.resolved_type_name(&target.to_expr())
+        self.offered_type(&target.to_expr())
     }
 
     /// The type expected where `value`, which a place of the type `place` receives, reads `step`.
