@@ -4,6 +4,7 @@ use crate::lexer::SourceSpan;
 use super::super::analyzer::{Analyzer, canonical_type_name};
 use super::super::calls::VerbSignature;
 use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::expression_types::Handed;
 use super::super::model::{ReceiverCallFact, ReceiverCallTarget, VerbBody, VerbReceiverCall};
 
 /// The kind of role method a call `name(self: ROLE x, ...)` resolved to.
@@ -43,7 +44,7 @@ impl Analyzer {
         callee: &str,
         arguments: &[Argument],
         span: SourceSpan,
-    ) -> Option<Result<(), SemanticError>> {
+    ) -> Option<Result<Handed, SemanticError>> {
         let method = match self.resolve_receiver_method(callee, arguments, span) {
             Ok(Some(method)) => method,
             Ok(None) => {

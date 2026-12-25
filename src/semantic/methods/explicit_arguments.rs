@@ -3,6 +3,7 @@ use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
 use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::expression_types::Handed;
 use super::dispatch::expression_span;
 
 impl Analyzer {
@@ -15,7 +16,7 @@ impl Analyzer {
         callee: &str,
         arguments: &[Argument],
         span: SourceSpan,
-    ) -> Option<Result<(), SemanticError>> {
+    ) -> Option<Result<Handed, SemanticError>> {
         if self.signatures.contains_key(callee) {
             return None;
         }

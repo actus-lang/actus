@@ -7,6 +7,7 @@ use super::errors::{SemanticError, SemanticErrorKind};
 use super::model::{ArgumentRoleFact, ArgumentRoleSource, ReceiverCallTarget};
 use super::shapes::{argument_span, integer_literal_takes_type};
 use super::state::OwnershipState;
+use crate::semantic::expression_types::{Handed, NodeYield};
 
 use super::paths::{format_field_path, paths_overlap, root_binding};
 
@@ -47,21 +48,19 @@ impl Analyzer {
         resolved_type: Option<&crate::ast::TypeName>,
         generic_arguments: &[crate::ast::TypeName],
         span: SourceSpan,
-    ) -> Result<Option<Result<(), SemanticError>>, SemanticError> {
+    ) -> Result<Option<Handed>, SemanticError> {
         if is_arena_constructor(callee) {
             let type_name = resolved_type.expect(
                 "internal compiler error: arena constructor reached semantic analysis unresolved",
             );
             self.validate_type_reference(type_name)?;
             if !arguments.is_empty() {
-                return Ok(Some(Err(SemanticError {
+                return Err(SemanticError {
                     kind: SemanticErrorKind::WrongArgumentCount { callee: callee.to_owned() },
                     span,
-                })));
+                });
             }
-            self.inferred_expression_types
-                .insert(self.expression_cache_key(span), type_name.clone());
-            return Ok(Some(Ok(())));
+            return Ok(Some(self.call_makes(span, type_name.clone())));
         }
         if is_array_constructor(callee) {
             let mut normalized_type_name = resolved_type.cloned().expect(
@@ -72,24 +71,20 @@ impl Analyzer {
             self.validate_zeroed_elements(&normalized_type_name, span)?;
             self.record_held_type(&normalized_type_name)?;
             if !arguments.is_empty() {
-                return Ok(Some(Err(SemanticError {
+                return Err(SemanticError {
                     kind: SemanticErrorKind::WrongArgumentCount { callee: callee.to_owned() },
                     span,
-                })));
+                });
             }
-            self.inferred_expression_types
-                .insert(self.expression_cache_key(span), normalized_type_name);
-            return Ok(Some(Ok(())));
+            return Ok(Some(self.call_makes(span, normalized_type_name)));
         }
         if matches!(callee, "Ok" | "Err") && !self.signatures.contains_key(callee) {
-            return Ok(Some(self.visit_result_constructor(callee, arguments, span)));
+            return self.visit_result_constructor(callee, arguments, span).map(Some);
         }
-        if !self.signatures.contains_key(callee)
-            && self.visit_intrinsic_call_with_types(callee, arguments, span, generic_arguments)?
-        {
-            return Ok(Some(Ok(())));
+        if self.signatures.contains_key(callee) {
+            return Ok(None);
         }
-        Ok(None)
+        self.visit_intrinsic_call_with_types(callee, arguments, span, generic_arguments)
     }
 
     /// Analyses a contextual `Ok` or `Err`, built at the `Result` type that its place expects.
@@ -100,7 +95,7 @@ impl Analyzer {
         constructor: &str,
         arguments: &[Argument],
         span: SourceSpan,
-    ) -> Result<(), SemanticError> {
+    ) -> Result<Handed, SemanticError> {
         let Some(result_type) = self
             .expected_expression_type
             .clone()
@@ -125,18 +120,17 @@ impl Analyzer {
             ([argument], [Some(_)]) => {
                 self.visit_expression(&argument.expression)?;
                 // The instance of a generic verb: see `validate_variant_argument`.
-                if self.instance_gives_void {
-                    return Ok(());
+                if !self.instance_gives_void {
+                    return Err(SemanticError {
+                        kind: SemanticErrorKind::VoidPlace(
+                            crate::semantic::VoidPlaceFault::SlotArgument {
+                                constructor: format!("Result.{constructor}"),
+                                slot: "0".to_owned(),
+                            },
+                        ),
+                        span: argument_span(argument),
+                    });
                 }
-                return Err(SemanticError {
-                    kind: SemanticErrorKind::VoidPlace(
-                        crate::semantic::VoidPlaceFault::SlotArgument {
-                            constructor: format!("Result.{constructor}"),
-                            slot: "0".to_owned(),
-                        },
-                    ),
-                    span: argument_span(argument),
-                });
             }
             _ => {
                 return Err(SemanticError {
@@ -145,8 +139,7 @@ impl Analyzer {
                 });
             }
         }
-        self.inferred_expression_types.insert(self.expression_cache_key(span), result_type);
-        Ok(())
+        Ok(self.call_makes(span, result_type))
     }
 
     fn validate_result_payload(
@@ -207,7 +200,7 @@ impl Analyzer {
         span: SourceSpan,
         signature: &VerbSignature,
         role_method: Option<&ReceiverCallTarget>,
-    ) -> Result<(), SemanticError> {
+    ) -> Result<Handed, SemanticError> {
         self.call_signatures.insert(self.expression_cache_key(span), signature.clone());
         self.reject_void_call_value(callee, signature, span)?;
         self.validate_effects(callee, signature, role_method, span)?;
@@ -246,12 +239,13 @@ impl Analyzer {
             signature,
             span,
         )?;
-        if let Some(return_type) = &signature.return_type_name {
-            self.inferred_expression_types
-                .insert(self.expression_cache_key(span), return_type.clone());
-        }
+        let handed = match &signature.return_type_name {
+            Some(result) => self.call_makes(span, result.clone()),
+            None => Some(NodeYield::Nothing),
+        };
         self.discarded_expression = discarded;
-        self.reject_discarded_result(callee, signature, span)
+        self.reject_discarded_result(callee, signature, span)?;
+        Ok(handed)
     }
 
     /// A statement does not discard the result of a verb that says it must be used.

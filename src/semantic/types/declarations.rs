@@ -78,7 +78,7 @@ impl Analyzer {
     }
 
     /// `written` as it is compared: a capacity that a constant names is its number.
-    fn compared_type(&self, written: &TypeName) -> Option<HeldType> {
+    pub(in crate::semantic) fn compared_type(&self, written: &TypeName) -> Option<HeldType> {
         let mut written = written.clone();
         self.normalize_array_capacities(&mut written).ok()?;
         HeldType::of(&written).ok()

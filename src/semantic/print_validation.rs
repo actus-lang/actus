@@ -14,7 +14,7 @@ impl Analyzer {
         callee: &str,
         arguments: &[Argument],
         span: SourceSpan,
-    ) -> Result<bool, SemanticError> {
+    ) -> Result<(), SemanticError> {
         self.reject_output_call_value(callee, span)?;
         if arguments.len() == 2 {
             return self.validate_print_format(callee, arguments, span);
@@ -46,13 +46,13 @@ impl Analyzer {
         self.check_written_output_role(callee, argument)?;
         if label.is_some() && argument.expression.ungrouped().arms_always_leave() {
             // Every arm leaves, so the call is never made.
-            return Ok(true);
+            return Ok(());
         }
         if label == Some("byte") {
             let written = matches!(argument.expression, Expr::Integer { suffix: None, .. });
             let is_u8 = self.expression_type_name(&argument.expression).as_deref() == Some("u8");
             return match written || is_u8 {
-                true => Ok(true),
+                true => Ok(()),
                 false => Err(invalid_print_argument(callee, "byte", &argument.expression)),
             };
         }
@@ -70,7 +70,7 @@ impl Analyzer {
         label: Option<&str>,
         expression: &Expr,
         span: SourceSpan,
-    ) -> Result<bool, SemanticError> {
+    ) -> Result<(), SemanticError> {
         let value_type = self
             .expression_type(expression)
             .ok_or_else(|| invalid_print_argument(callee, label.unwrap_or("value"), expression))?;
@@ -78,15 +78,11 @@ impl Analyzer {
         if label.is_none() {
             self.reject_unlabelled_print(callee, expression, span)?;
         }
-        Ok(true)
+        Ok(())
     }
 
     /// `int:` takes a value of any integer type up to 64 bits wide.
-    fn validate_print_integer(
-        &self,
-        callee: &str,
-        expression: &Expr,
-    ) -> Result<bool, SemanticError> {
+    fn validate_print_integer(&self, callee: &str, expression: &Expr) -> Result<(), SemanticError> {
         let type_name = self.expression_type_name(expression);
         let width = match type_name.as_deref() {
             Some("Int") => Some(32),
@@ -104,8 +100,8 @@ impl Analyzer {
                 },
                 span: expression_span(expression),
             }),
-            Some(_) => Ok(true),
-            None if self.expression_type(expression) == Some(BuiltinType::Int) => Ok(true),
+            Some(_) => Ok(()),
+            None if self.expression_type(expression) == Some(BuiltinType::Int) => Ok(()),
             None => Err(invalid_print_argument(callee, "int", expression)),
         }
     }
@@ -115,7 +111,7 @@ impl Analyzer {
         callee: &str,
         arguments: &[Argument],
         span: SourceSpan,
-    ) -> Result<bool, SemanticError> {
+    ) -> Result<(), SemanticError> {
         let format = &arguments[0];
         let value = &arguments[1];
         if format.name.as_deref() != Some("format")
@@ -185,7 +181,7 @@ fn validate_print_type(
     label: Option<&str>,
     value_type: BuiltinType,
     expression: &Expr,
-) -> Result<bool, SemanticError> {
+) -> Result<(), SemanticError> {
     if label == Some("int") && value_type != BuiltinType::Int {
         return Err(invalid_print_argument(callee, "int", expression));
     }
@@ -211,7 +207,7 @@ fn validate_print_type(
     ) {
         return Err(invalid_print_argument(callee, label.unwrap_or("value"), expression));
     }
-    Ok(true)
+    Ok(())
 }
 
 fn invalid_print_argument(callee: &str, parameter: &str, expression: &Expr) -> SemanticError {

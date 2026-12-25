@@ -10,6 +10,14 @@ impl Analyzer {
     /// literal: they have the type of what they hold, with the identity it has there. An
     /// operator has the type that it computes, with the identity of its operand (REQ-TYPE-0047).
     pub(crate) fn resolved_type_name(&self, expression: &Expr) -> Option<TypeName> {
+        let answer = self.resolved_type_of_form(expression);
+        if cfg!(debug_assertions) {
+            answer.iter().for_each(|answer| self.assert_type_parity(expression, answer));
+        }
+        answer
+    }
+
+    fn resolved_type_of_form(&self, expression: &Expr) -> Option<TypeName> {
         if let Some(tail) = self.branch_tail(expression) {
             return tail.resolved.clone();
         }

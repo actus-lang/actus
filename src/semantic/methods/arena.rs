@@ -6,6 +6,7 @@ use crate::lexer::SourceSpan;
 use super::super::analyzer::Analyzer;
 use super::super::calls::VerbSignature;
 use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::expression_types::Handed;
 use super::dispatch::expression_span;
 
 impl Analyzer {
@@ -17,7 +18,7 @@ impl Analyzer {
         &mut self,
         arguments: &[Argument],
         span: SourceSpan,
-    ) -> Result<(), SemanticError> {
+    ) -> Result<Handed, SemanticError> {
         let bound = self.bind_explicit_arguments("place", &["arena", "value"], arguments, span)?;
         let (arena, value) = (bound[0], bound[1]);
         self.require_written_role("place", "arena", arena, Role::Ins)?;
@@ -37,7 +38,8 @@ impl Analyzer {
             parameter("arena", Role::Ins),
             parameter("value", Role::Dat),
         ]);
-        self.hand_over_argument("place", &[arena.clone(), value.clone()], 1, &signature)
+        self.hand_over_argument("place", &[arena.clone(), value.clone()], 1, &signature)?;
+        Ok(self.call_makes(span, placed))
     }
 
     /// Analyses the arena and the value of a placement and returns the type of the value.
@@ -69,7 +71,6 @@ impl Analyzer {
                 span: expression_span(argument),
             });
         };
-        self.inferred_expression_types.insert(self.expression_cache_key(span), type_name.clone());
         self.expression_arena_provenance.insert(self.expression_cache_key(span), arena_id);
         Ok(type_name)
     }

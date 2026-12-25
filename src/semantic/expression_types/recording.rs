@@ -9,8 +9,7 @@
 use std::cell::RefCell;
 
 use crate::ast::{
-    BinaryOp, Expr, HeldType, Holding, IntrinsicKind, NodeId, Owner, Place, Role, Stmt, TypeName,
-    UnaryOp, lookup_call_intrinsic,
+    BinaryOp, Expr, HeldType, Holding, NodeId, Owner, Place, Role, Stmt, TypeName, UnaryOp,
 };
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::errors::SemanticError;
@@ -132,11 +131,12 @@ impl Analyzer {
     /// stands in, as the analysis has just judged it; `None` when the
     /// analysis has no type with an identity for it. A view hands over what the
     /// expression inside it does (REQ-CG-0054): `ref (if a { 3 } else { 4 })` in a place of the
-    /// type `u8` observes the `u8` that the `if` is.
+    /// type `u8` observes the `u8` that the `if` is. A call has the record that its action made
+    /// (`record_call`).
     fn handed_by_form(&self, expression: &Expr) -> Option<NodeYield> {
         match expression {
             Expr::If { .. } | Expr::Case { .. } => self.conditional_yield(expression),
-            Expr::Call { .. } => self.call_yield(expression),
+            Expr::Call { .. } => self.recorded(expression.id()),
             Expr::Borrow { expression: inner, .. } if self.recorded(inner.id()).is_some() => {
                 self.recorded(inner.id())
             }
@@ -157,33 +157,6 @@ impl Analyzer {
     pub(in crate::semantic) fn judged_type(&self, expression: &Expr) -> Option<TypeName> {
         self.resolved_type_name(expression)
             .or_else(|| self.builtin_type_name(expression, expression.span()))
-    }
-
-    /// REQ-CG-0051: what the call `call` hands over: a value of the type the
-    /// analysis found for it, or nothing when the verb it took declares no
-    /// result or the action of the language it names has none.
-    fn call_yield(&self, call: &Expr) -> Option<NodeYield> {
-        let Expr::Call { callee, arguments, span, .. } = call else { return None };
-        if let Some(found) = self.judged_type(call) {
-            return handed_value(&found);
-        }
-        let no_result = match self.call_signature(*span) {
-            Some(signature) => !crate::ast::returns_value(signature.return_type_name.as_ref()),
-            None => {
-                crate::ast::is_flush_call(callee, arguments)
-                    || matches!(
-                        lookup_call_intrinsic(callee),
-                        Some(
-                            IntrinsicKind::Print
-                                | IntrinsicKind::Eprint
-                                | IntrinsicKind::Println
-                                | IntrinsicKind::Eprintln
-                                | IntrinsicKind::Drop
-                        )
-                    )
-            }
-        };
-        no_result.then_some(NodeYield::Nothing)
     }
 
     /// REQ-CG-0051: what the `if` or `case` `conditional` hands over. No
@@ -362,7 +335,7 @@ fn participant_type(role: &Role, type_name: &TypeName) -> Option<HeldType> {
 /// REQ-CG-0050, REQ-CG-0051: a value of `type_name`, held the way the type
 /// says; nothing when the type is `Void`; `None` when the type has no
 /// identity (REQ-CG-0049).
-pub(super) fn handed_value(type_name: &TypeName) -> Option<NodeYield> {
+pub(in crate::semantic) fn handed_value(type_name: &TypeName) -> Option<NodeYield> {
     if !crate::ast::returns_value(Some(type_name)) {
         return Some(NodeYield::Nothing);
     }

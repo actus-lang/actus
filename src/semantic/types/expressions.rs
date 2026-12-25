@@ -24,6 +24,14 @@ impl Analyzer {
     /// The builtin type of `expression`, if it has one. REQ-TYPE-0078: the name of a constant has the
     /// type that the constant declares.
     pub(crate) fn expression_type(&self, expression: &Expr) -> Option<BuiltinType> {
+        let answer = self.builtin_type_of_form(expression);
+        if cfg!(debug_assertions) {
+            answer.into_iter().for_each(|answer| self.assert_builtin_parity(expression, answer));
+        }
+        answer
+    }
+
+    fn builtin_type_of_form(&self, expression: &Expr) -> Option<BuiltinType> {
         if let Some(tail) = self.branch_tail(expression) {
             return tail.builtin;
         }
@@ -236,6 +244,14 @@ impl Analyzer {
     }
 
     pub(crate) fn expression_type_name(&self, expression: &Expr) -> Option<String> {
+        let answer = self.type_name_of_form(expression);
+        if cfg!(debug_assertions) {
+            answer.iter().for_each(|answer| self.assert_text_parity(expression, answer));
+        }
+        answer
+    }
+
+    fn type_name_of_form(&self, expression: &Expr) -> Option<String> {
         if let Some(tail) = self.branch_tail(expression) {
             return tail.name.clone();
         }

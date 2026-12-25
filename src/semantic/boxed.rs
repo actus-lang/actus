@@ -20,6 +20,7 @@ use super::calls::shapes::expression_span;
 use super::cleanup::{BoxCall, TemporaryRelease};
 use super::enums::payload_slots;
 use super::errors::{BoxedFormError, SemanticError, SemanticErrorKind};
+use super::expression_types::Handed;
 use super::generics::{ElementSizes, ResolvedType, arity_error};
 
 impl Analyzer {
@@ -145,14 +146,14 @@ impl Analyzer {
         arguments: &[Argument],
         span: SourceSpan,
         signature: &VerbSignature,
-    ) -> Result<(), SemanticError> {
+    ) -> Result<Handed, SemanticError> {
         self.validate_box_argument(arguments)?;
-        self.visit_call_with_signature(callee, arguments, span, signature, None)?;
+        let handed = self.visit_call_with_signature(callee, arguments, span, signature, None)?;
         let ([argument], [(_, _, contents)]) = (arguments, signature.params.as_slice()) else {
             unreachable!("a call of `box` that was accepted has the one argument of its signature")
         };
         self.record_box_call(&argument.expression, contents, span);
-        Ok(())
+        Ok(handed)
     }
 
     /// REQ-STD-0019: the value of `box` is written directly into the block, so

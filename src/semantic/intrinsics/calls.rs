@@ -6,6 +6,7 @@ use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::errors::{ArrayCopyError, SemanticError, SemanticErrorKind};
+use crate::semantic::expression_types::{Handed, NodeYield, handed_value};
 
 /// REQ-TYPE-0014, REQ-TYPE-0017: the intrinsic names `place`, `raw_slice` and `copy` and the
 /// console names `print`, `eprint`, `println`, `eprintln` and `flush` are reserved for every
@@ -20,7 +21,7 @@ impl Analyzer {
         callee: &str,
         arguments: &[Argument],
         span: SourceSpan,
-    ) -> Result<bool, SemanticError> {
+    ) -> Result<Option<Handed>, SemanticError> {
         self.visit_intrinsic_call_with_types(callee, arguments, span, &[])
     }
 
@@ -30,9 +31,9 @@ impl Analyzer {
         arguments: &[Argument],
         span: SourceSpan,
         generic_arguments: &[TypeName],
-    ) -> Result<bool, SemanticError> {
-        let Some(kind) = lookup_call_intrinsic(callee) else { return Ok(false) };
-        self.dispatch_intrinsic(kind, callee, arguments, span, generic_arguments)
+    ) -> Result<Option<Handed>, SemanticError> {
+        let Some(kind) = lookup_call_intrinsic(callee) else { return Ok(None) };
+        self.dispatch_intrinsic(kind, callee, arguments, span, generic_arguments).map(Some)
     }
 
     fn dispatch_intrinsic(
@@ -42,18 +43,30 @@ impl Analyzer {
         arguments: &[Argument],
         span: SourceSpan,
         generic_arguments: &[TypeName],
-    ) -> Result<bool, SemanticError> {
+    ) -> Result<Handed, SemanticError> {
         match kind {
-            IntrinsicKind::Append => self.validate_append(arguments, callee, span),
-            IntrinsicKind::BufferLength => self.validate_buffer_length(arguments, callee, span),
-            IntrinsicKind::Crc32 => self.validate_crc32(arguments, callee, span),
-            IntrinsicKind::Crc32Matches => self.validate_crc32_matches(arguments, callee, span),
-            IntrinsicKind::ValidateFixedFrame => self.validate_fixed_frame(arguments, callee, span),
+            IntrinsicKind::Append => {
+                self.validate_append(arguments, callee, span).map(|()| made("Int", span))
+            }
+            IntrinsicKind::BufferLength => {
+                self.validate_buffer_length(arguments, callee, span).map(|()| made("Int", span))
+            }
+            IntrinsicKind::Crc32 => {
+                self.validate_crc32(arguments, callee, span).map(|()| made("Int", span))
+            }
+            IntrinsicKind::Crc32Matches => {
+                self.validate_crc32_matches(arguments, callee, span).map(|()| made("Int", span))
+            }
+            IntrinsicKind::ValidateFixedFrame => {
+                self.validate_fixed_frame(arguments, callee, span).map(|()| made("Int", span))
+            }
             IntrinsicKind::Copy => self.validate_copy(arguments, callee, span),
             IntrinsicKind::Print
             | IntrinsicKind::Eprint
             | IntrinsicKind::Println
-            | IntrinsicKind::Eprintln => self.validate_print(callee, arguments, span),
+            | IntrinsicKind::Eprintln => {
+                self.validate_print(callee, arguments, span).map(|()| Some(NodeYield::Nothing))
+            }
             IntrinsicKind::Drop | IntrinsicKind::Flush => {
                 unreachable!("call lookup excludes statement intrinsics and `flush`")
             }
@@ -73,7 +86,7 @@ impl Analyzer {
         arguments: &[Argument],
         callee: &str,
         span: SourceSpan,
-    ) -> Result<bool, SemanticError> {
+    ) -> Result<(), SemanticError> {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
         let handle = &arguments[0].expression;
         let parameters = IntrinsicKind::Append.spec().parameters;
@@ -92,7 +105,7 @@ impl Analyzer {
         self.reject_write_to_pending_place(handle, "", expression_span(handle))?;
         self.note_guard_intrinsic_loan(handle, expression_span(handle));
         self.require_append_byte_type(callee, parameters[1], &arguments[1].expression)?;
-        Ok(true)
+        Ok(())
     }
 
     fn validate_buffer_length(
@@ -100,7 +113,7 @@ impl Analyzer {
         arguments: &[Argument],
         callee: &str,
         span: SourceSpan,
-    ) -> Result<bool, SemanticError> {
+    ) -> Result<(), SemanticError> {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
         let buffer = &arguments[0].expression;
         if self.expression_type(buffer) != Some(crate::ast::BuiltinType::Buffer)
@@ -114,7 +127,7 @@ impl Analyzer {
                 span: expression_span(buffer),
             });
         }
-        Ok(true)
+        Ok(())
     }
 
     fn validate_size_of(
@@ -123,7 +136,7 @@ impl Analyzer {
         arguments: &[Argument],
         generic_arguments: &[TypeName],
         span: SourceSpan,
-    ) -> Result<bool, SemanticError> {
+    ) -> Result<Handed, SemanticError> {
         if !arguments.is_empty() {
             return Err(SemanticError {
                 kind: SemanticErrorKind::WrongArgumentCount { callee: callee.to_owned() },
@@ -140,11 +153,8 @@ impl Analyzer {
             });
         };
         self.validate_type_reference(&region_of(type_name, span))?;
-        self.inferred_expression_types.insert(
-            self.expression_cache_key(span),
-            TypeName::builtin("u64", Vec::new(), None, span),
-        );
-        Ok(true)
+        let size = TypeName::builtin("u64", Vec::new(), None, span);
+        Ok(self.call_makes(span, size))
     }
 
     fn validate_align_of(
@@ -153,7 +163,7 @@ impl Analyzer {
         arguments: &[Argument],
         generic_arguments: &[TypeName],
         span: SourceSpan,
-    ) -> Result<bool, SemanticError> {
+    ) -> Result<Handed, SemanticError> {
         if !arguments.is_empty() {
             return Err(SemanticError {
                 kind: SemanticErrorKind::WrongArgumentCount { callee: callee.to_owned() },
@@ -170,11 +180,8 @@ impl Analyzer {
             });
         };
         self.validate_type_reference(&region_of(type_name, span))?;
-        self.inferred_expression_types.insert(
-            self.expression_cache_key(span),
-            TypeName::builtin("u64", Vec::new(), None, span),
-        );
-        Ok(true)
+        let size = TypeName::builtin("u64", Vec::new(), None, span);
+        Ok(self.call_makes(span, size))
     }
 
     fn validate_crc32(
@@ -182,7 +189,7 @@ impl Analyzer {
         arguments: &[Argument],
         callee: &str,
         span: SourceSpan,
-    ) -> Result<bool, SemanticError> {
+    ) -> Result<(), SemanticError> {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
         let buffer = &arguments[0].expression;
         if self.expression_type(buffer) != Some(crate::ast::BuiltinType::Buffer)
@@ -207,7 +214,7 @@ impl Analyzer {
                 });
             }
         }
-        Ok(true)
+        Ok(())
     }
 
     fn validate_crc32_matches(
@@ -215,7 +222,7 @@ impl Analyzer {
         arguments: &[Argument],
         callee: &str,
         span: SourceSpan,
-    ) -> Result<bool, SemanticError> {
+    ) -> Result<(), SemanticError> {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
         let buffer = &arguments[0].expression;
         if self.expression_type(buffer) != Some(crate::ast::BuiltinType::Buffer)
@@ -238,7 +245,7 @@ impl Analyzer {
                 span,
             });
         }
-        Ok(true)
+        Ok(())
     }
 
     fn validate_fixed_frame(
@@ -246,7 +253,7 @@ impl Analyzer {
         arguments: &[Argument],
         callee: &str,
         span: SourceSpan,
-    ) -> Result<bool, SemanticError> {
+    ) -> Result<(), SemanticError> {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
         let buffer = &arguments[0].expression;
         if self.expression_type(buffer) != Some(crate::ast::BuiltinType::Buffer)
@@ -263,7 +270,7 @@ impl Analyzer {
                 span,
             });
         }
-        Ok(true)
+        Ok(())
     }
 
     fn is_integer_expression(&self, expression: &Expr) -> bool {
@@ -288,7 +295,7 @@ impl Analyzer {
         arguments: &[Argument],
         callee: &str,
         span: SourceSpan,
-    ) -> Result<bool, SemanticError> {
+    ) -> Result<Handed, SemanticError> {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
         let argument = arguments[0];
         let scalar_value = self.scalar_value_fits(Some(&Role::Abs), argument);
@@ -328,10 +335,7 @@ impl Analyzer {
             return Err(SemanticError { kind, span: expression_span(&argument.expression) });
         }
         let copied = self.copied_type(&argument.expression, type_name.as_deref(), array_type, span);
-        if let Some(copied) = copied {
-            self.inferred_expression_types.insert(self.expression_cache_key(span), copied);
-        }
-        Ok(true)
+        Ok(copied.and_then(|copied| self.call_makes(span, copied)))
     }
 
     /// The type of the copy of `operand`, whose type is spelled `name` and is `array` when it is
@@ -416,6 +420,11 @@ fn expression_span(expression: &Expr) -> SourceSpan {
         | Expr::Case { span, .. }
         | Expr::If { span, .. } => *span,
     }
+}
+
+/// The value of the type `name` of the language that the call at `span` makes.
+fn made(name: &str, span: SourceSpan) -> Handed {
+    handed_value(&TypeName::builtin(name, Vec::new(), None, span))
 }
 
 /// A type that needs the size of `element`, like the intrinsics that ask for it (REQ-TYPE-0048).

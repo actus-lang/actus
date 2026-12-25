@@ -4,6 +4,7 @@ use crate::lexer::SourceSpan;
 use super::analyzer::Analyzer;
 use super::errors::{SemanticError, SemanticErrorKind};
 use super::signatures;
+use crate::semantic::expression_types::{Handed, NodeYield};
 
 impl Analyzer {
     /// Analyses the call `expression`, then ends the views of the temporaries
@@ -19,23 +20,21 @@ impl Analyzer {
             unreachable!("the call visitor received an expression that is not a call")
         };
         let mark = self.next_borrow_id;
-        self.visit_call(callee, arguments, resolved_type.as_ref(), generic_arguments, *span)?;
-        self.settle(expression);
+        let handed = self.visit_call_form(
+            callee,
+            arguments,
+            resolved_type.as_ref(),
+            generic_arguments,
+            *span,
+        )?;
+        self.record_call(expression, handed);
         self.end_views_of_consumed_temporaries(expression, mark);
         Ok(())
     }
 
-    pub(in crate::semantic) fn visit_call(
-        &mut self,
-        callee: &str,
-        arguments: &[Argument],
-        resolved_type: Option<&TypeName>,
-        generic_arguments: &[TypeName],
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        self.visit_call_form(callee, arguments, resolved_type, generic_arguments, span)
-    }
-
+    /// Judges the call of `callee` by the action that its form names and gives what that action
+    /// hands over.
+    /// REQ-CG-0080
     fn visit_call_form(
         &mut self,
         callee: &str,
@@ -43,17 +42,19 @@ impl Analyzer {
         resolved_type: Option<&TypeName>,
         generic_arguments: &[TypeName],
         span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        if self.visit_scalar_copy_call(callee, arguments, span)? {
-            return Ok(());
+    ) -> Result<Handed, SemanticError> {
+        if self.should_use_scalar_copy_intrinsic(callee, arguments)
+            && let Some(copied) = self.visit_intrinsic_call("copy", arguments, span)?
+        {
+            return Ok(copied);
         }
         if self.is_built_in_console_call(callee, arguments) {
-            return self.with_used_values(|analyzer| {
-                analyzer.visit_intrinsic_call(callee, arguments, span).map(|_| ())
-            });
+            self.with_used_values(|analyzer| analyzer.validate_print(callee, arguments, span))?;
+            return Ok(Some(NodeYield::Nothing));
         }
         if crate::ast::is_flush_call(callee, arguments) {
-            return self.reject_output_call_value(callee, span);
+            self.reject_output_call_value(callee, span)?;
+            return Ok(Some(NodeYield::Nothing));
         }
         if resolved_type.is_none()
             && generic_arguments.is_empty()
@@ -63,7 +64,7 @@ impl Analyzer {
         }
         let intrinsic = self.with_used_values(|analyzer| {
             match analyzer.visit_explicit_intrinsic_form(callee, arguments, span) {
-                Some(result) => Ok(Some(result)),
+                Some(result) => result.map(Some),
                 None => analyzer.visit_special_call(
                     callee,
                     arguments,
@@ -73,10 +74,12 @@ impl Analyzer {
                 ),
             }
         })?;
-        if let Some(result) = intrinsic {
-            return result;
+        match intrinsic {
+            Some(handed) => Ok(handed),
+            None => {
+                self.visit_regular_call(callee, arguments, resolved_type, generic_arguments, span)
+            }
         }
-        self.visit_regular_call(callee, arguments, resolved_type, generic_arguments, span)
     }
 
     /// Runs `visit`, the visit of an action of the language, whose arguments are used also when a
@@ -112,19 +115,13 @@ impl Analyzer {
         resolved_type: Option<&TypeName>,
         generic_arguments: &[TypeName],
         span: SourceSpan,
-    ) -> Result<(), SemanticError> {
+    ) -> Result<Handed, SemanticError> {
         let mut explicit_type_application =
             written_type_application(callee, resolved_type, generic_arguments, span);
         let written_name = explicit_type_application.as_ref().map(|type_name| &*type_name.name);
         let lookup_name = self.qualified_call_lookup_name(written_name.unwrap_or(callee), span)?;
         let Some(mut signature) = self.signatures.get(&lookup_name).cloned() else {
-            for argument in arguments {
-                self.visit_expression(&argument.expression)?;
-            }
-            return Err(SemanticError {
-                kind: SemanticErrorKind::UnknownVerb { name: lookup_name.clone() },
-                span,
-            });
+            return self.visit_unknown_call(lookup_name, arguments, span);
         };
         let declared = signature.clone();
         if !signature.generic_parameters.is_empty() {
@@ -150,14 +147,34 @@ impl Analyzer {
         }
         match signature.intrinsic {
             None => {
-                self.visit_call_with_signature(&lookup_name, arguments, span, &signature, None)?;
+                let handed = self.visit_call_with_signature(
+                    &lookup_name,
+                    arguments,
+                    span,
+                    &signature,
+                    None,
+                )?;
                 self.reject_generic_arena_loan(&lookup_name, &declared, arguments)?;
-                self.record_views_left_by(&declared, arguments)
+                self.record_views_left_by(&declared, arguments)?;
+                Ok(handed)
             }
             Some(IntrinsicVerb::Box) => {
                 self.visit_box_call(&lookup_name, arguments, span, &signature)
             }
         }
+    }
+
+    /// Judges the arguments of a call of `name`, which no verb has, before it is rejected.
+    fn visit_unknown_call(
+        &mut self,
+        name: String,
+        arguments: &[Argument],
+        span: SourceSpan,
+    ) -> Result<Handed, SemanticError> {
+        for argument in arguments {
+            self.visit_expression(&argument.expression)?;
+        }
+        Err(SemanticError { kind: SemanticErrorKind::UnknownVerb { name }, span })
     }
 
     /// The type of the value that `call`, a call of a verb that was not analysed, gives.
@@ -177,19 +194,6 @@ impl Analyzer {
         }
         let written = written.as_ref().map(|type_name| type_name.arguments.as_slice());
         self.returned_type(signature, written, arguments)
-    }
-
-    fn visit_scalar_copy_call(
-        &mut self,
-        callee: &str,
-        arguments: &[Argument],
-        span: SourceSpan,
-    ) -> Result<bool, SemanticError> {
-        let intrinsic = self.should_use_scalar_copy_intrinsic(callee, arguments);
-        if intrinsic {
-            self.visit_intrinsic_call("copy", arguments, span)?;
-        }
-        Ok(intrinsic)
     }
 
     /// REQ-TYPE-0008: a local `copy` declaration keeps precedence. REQ-TYPE-0009: a one-argument

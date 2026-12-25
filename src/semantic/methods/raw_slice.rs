@@ -3,6 +3,7 @@ use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
 use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::expression_types::Handed;
 use super::dispatch::expression_span;
 
 impl Analyzer {
@@ -13,7 +14,7 @@ impl Analyzer {
         &mut self,
         arguments: &[Argument],
         span: SourceSpan,
-    ) -> Result<(), SemanticError> {
+    ) -> Result<Handed, SemanticError> {
         let bound = self.bind_explicit_arguments(
             "raw_slice",
             &["buffer", "start", "length"],
@@ -23,11 +24,8 @@ impl Analyzer {
         self.require_written_role("raw_slice", "buffer", bound[0], Role::Abs)?;
         let bounds = [&bound[1].expression, &bound[2].expression];
         self.visit_raw_slice_operands(&bound[0].expression, &bounds, span)?;
-        self.inferred_expression_types.insert(
-            self.expression_cache_key(span),
-            TypeName::builtin("Buffer", Vec::new(), None, span),
-        );
-        Ok(())
+        let buffer = TypeName::builtin("Buffer", Vec::new(), None, span);
+        Ok(self.call_makes(span, buffer))
     }
 
     /// REQ-VIEW-0119: the buffer is observed after the bounds were evaluated.

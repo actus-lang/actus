@@ -387,3 +387,83 @@ fn a_literal_that_is_appended_is_an_int() {
         assert_eq!(judged.handed("main", literal), owned("Int"), "{literal}");
     }
 }
+
+/// A conditional that ends an arm hands over what the place receives, as a literal there does.
+/// REQ-CG-0055, REQ-CG-0050
+#[test]
+fn a_conditional_in_an_arm_takes_the_type_of_the_place() {
+    let judged = judged(
+        "verb act(erg c: Bool, erg p: u8) -> Int { erg x: u8 = if c { if c { 1 } else { 2 } } \
+         else { p }; erg y: u8 = case c { true => if c { 3 } else { 4 }, false => p, }; return 0; } \
+         verb main() -> Int { return 0; }",
+    );
+    for conditional in [
+        "if c { 1 } else { 2 }",
+        "if c { if c { 1 } else { 2 } } else { p }",
+        "case c { true => if c { 3 } else { 4 }, false => p, }",
+    ] {
+        assert_eq!(judged.handed("act", conditional), owned("u8"), "{conditional}");
+    }
+}
+
+const CALLS: &str = "struct Cell { n: Int, }
+role Sized { verb size(abs self: Self) -> u16; }
+perform Sized for Cell { verb size(abs self: Cell) -> u16 { return 2u16; } }
+verb same[T](dat v: T) -> T { return v; }
+verb quiet() { }
+verb narrow(erg n: Int) -> Result[u8, Bool] { if n > 9 { return Err(false); } return Ok(3u8); }
+verb act() -> Int {
+    quiet();
+    print(int: 1);
+    flush();
+    erg room = Arena[64]();
+    erg cells = Array[Cell, 2]();
+    erg held = place(arena: ins room, value: Cell { n: 4, });
+    erg b = Buffer[4];
+    append(handle: ins b, byte: 1);
+    abs part = ref raw_slice(buffer: abs b, start: 0, length: 1);
+    erg length = buffer_length(buffer: abs b);
+    erg check = crc32(buffer: abs b, start: 0, end: 1);
+    erg right = crc32_matches(buffer: abs b, start: 0, end: 1, expected: 0);
+    erg one = 7u8;
+    erg copied = copy(value: abs one);
+    erg wide = same[u32](v: 5);
+    erg cell = Cell { n: 1, };
+    erg size = size(self: abs cell);
+    erg bytes = size_of[Cell]();
+    erg r = narrow(n: 1);
+    case dat r { Result.Ok(_) => { }, Result.Err(_) => { }, };
+    return 0;
+}
+verb main() -> Int { return 0; }";
+
+/// The action of a call says what the call hands over: the result of the verb with the types of
+/// the call, the value that an action of the language makes, or nothing.
+/// REQ-CG-0080, REQ-CG-0051
+#[test]
+fn a_call_hands_over_what_its_action_says() {
+    let judged = judged(CALLS);
+    for quiet in ["quiet()", "print(int: 1)", "flush()"] {
+        assert_eq!(judged.handed("act", quiet), NodeYield::Nothing, "{quiet}");
+    }
+    for (call, name) in [
+        ("append(handle: ins b, byte: 1)", "Int"),
+        ("raw_slice(buffer: abs b, start: 0, length: 1)", "Buffer"),
+        ("buffer_length(buffer: abs b)", "Int"),
+        ("crc32(buffer: abs b, start: 0, end: 1)", "Int"),
+        ("crc32_matches(buffer: abs b, start: 0, end: 1, expected: 0)", "Int"),
+        ("copy(value: abs one)", "u8"),
+        ("same[u32](v: 5)", "u32"),
+        ("size(self: abs cell)", "u16"),
+        ("size_of[Cell]()", "u64"),
+    ] {
+        assert_eq!(judged.handed("act", call), owned(name), "{call}");
+    }
+    let placed = judged.handed("act", "Cell { n: 4, }");
+    assert_eq!(judged.handed("act", "place(arena: ins room, value: Cell { n: 4, })"), placed);
+    assert_eq!(judged.participant("act", "room"), judged.handed("act", "Arena[64]()"));
+    assert_eq!(judged.participant("act", "cells"), judged.handed("act", "Array[Cell, 2]()"));
+    let result = judged.handed("act", "narrow(n: 1)");
+    assert_eq!(judged.handed("narrow", "Err(false)"), result);
+    assert_eq!(judged.handed("narrow", "Ok(3u8)"), result);
+}

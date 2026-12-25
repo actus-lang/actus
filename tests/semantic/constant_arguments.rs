@@ -43,6 +43,27 @@ fn a_type_with_the_argument_0_is_not_the_one_with_the_argument_1() {
     }
 }
 
+/// A const argument is a number however its digits are written, so `00` and `0` are one, and so are
+/// `016` and `16`.
+/// REQ-TYPE-0081
+#[test]
+fn a_const_argument_with_leading_zeros_is_the_same_number() {
+    for (made, declared, expected) in [
+        ("00", "0", "accepted"),
+        ("0", "000", "accepted"),
+        ("016", "16", "accepted"),
+        ("16", "016", "accepted"),
+        ("00", "1", "E1027"),
+        ("10", "1", "E1027"),
+    ] {
+        let source = format!(
+            "struct Box[N: Usize] {{ n: Int, }} verb main() -> Int {{ \
+                 erg a = Box[{made}] {{ n: 1, }}; erg b: Box[{declared}] = a; return b.n; }}"
+        );
+        assert_outcome(&source, &source, expected);
+    }
+}
+
 /// GitHub issue #359: a capacity of 0 is rejected however it is written, and also when a const
 /// parameter gives it.
 /// REQ-TYPE-0083
