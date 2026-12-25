@@ -1,11 +1,15 @@
-//! The check of ADR-0123, "Every Actus block of the guide is checked"
-//! (REQ-DIAG-0024). Every ```` ```actus ```` (or ```` ```act ````) fence in
-//! `docs/guide/**/*.md` is one of:
+//! The check of ADR-0123, "Every Actus block of the documentation says how it
+//! is checked" (REQ-DIAG-0024). It reads the places of [`DIRECTORIES`],
+//! [`LANGUAGE_PAGES`] and [`ROOT_PAGES`]. Every ```` ```actus ```` fence there
+//! is one of:
 //!
 //! 1. marked `compiles` or `fails=E####`: verified like a catalog block, with
-//!    the same markers (`file=`, `strict`, `llvm`, `,build`, `,test`);
-//! 2. marked `fragment`: a piece of a program that is shown, not checked;
-//! 3. unmarked: it must parse, as a source file or else as the body of a verb.
+//!    the same markers (`file=`, `strict`, `llvm`, `,build`, `,test`), and with
+//!    the `toml file=` blocks beside it as files of its project;
+//! 2. marked `fragment`: a piece of a program that is shown, not checked.
+//!
+//! A fence without a word, an indented fence, and the spelling ```` ```act ````
+//! are problems of the page.
 
 // The guide reads blocks and builds projects with the catalog's code; the
 // entry checks of the catalog are not used here.
@@ -23,53 +27,66 @@ use std::path::{Path, PathBuf};
 use entry::{Block, parse_info};
 use project::{TempProject, first_error, groups, is_expected};
 
-/// What the check does with one fence.
+/// The directories whose pages are read, with their subdirectories.
+const DIRECTORIES: [&str; 4] =
+    ["docs/guide", "docs/library", "docs/libraries", "docs/manuscript/en"];
+
+/// The directory of which only the pages directly inside are read: the entries
+/// of `docs/language/diagnostics` have the check of the catalog.
+const LANGUAGE_PAGES: &str = "docs/language";
+
+/// The pages at the root of the repository.
+const ROOT_PAGES: [&str; 2] = ["README.md", "MANIFESTO.md"];
+
+/// One fence, by what the check does with it.
 #[derive(Debug)]
-enum Kind {
+enum Fence {
     Fragment,
-    Parse(String),
     Checked(Block),
 }
 
-#[derive(Debug)]
-struct Fence {
-    line: usize,
-    kind: Kind,
-}
-
-/// The Actus fences of one guide page.
+/// The Actus fences of one page.
 struct Page {
     path: String,
     fences: Vec<Fence>,
 }
 
-fn guide_directory() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("docs/guide")
-}
-
-fn collect_pages(directory: &Path, files: &mut Vec<PathBuf>) {
-    for item in fs::read_dir(directory).expect("guide directory should be readable") {
+/// Adds the pages of `directory`, and those of its subdirectories when
+/// `nested`.
+fn collect_pages(directory: &Path, nested: bool, files: &mut Vec<PathBuf>) {
+    for item in fs::read_dir(directory).expect("documentation directory should be readable") {
         let path = item.expect("directory entry").path();
         if path.is_dir() {
-            collect_pages(&path, files);
+            if nested {
+                collect_pages(&path, nested, files);
+            }
         } else if path.extension().is_some_and(|extension| extension == "md") {
             files.push(path);
         }
     }
 }
 
-/// Every guide page with its fences; a page whose markers are wrong is a
-/// problem.
-fn load_pages() -> (Vec<Page>, Vec<String>) {
-    let mut files = Vec::new();
-    collect_pages(&guide_directory(), &mut files);
+/// The pages that REQ-DIAG-0024 names, sorted by path.
+fn documentation_files() -> Vec<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files: Vec<PathBuf> = ROOT_PAGES.iter().map(|page| root.join(page)).collect();
+    collect_pages(&root.join(LANGUAGE_PAGES), false, &mut files);
+    for directory in DIRECTORIES {
+        collect_pages(&root.join(directory), true, &mut files);
+    }
     files.sort();
+    files
+}
+
+/// Every page with its fences; a page whose markers are wrong is a problem.
+fn load_pages() -> (Vec<Page>, Vec<String>) {
+    let files = documentation_files();
     let mut pages = Vec::new();
     let mut problems = Vec::new();
     for file in files {
         let path = file.strip_prefix(env!("CARGO_MANIFEST_DIR")).unwrap_or(&file);
         let path = path.display().to_string();
-        let text = fs::read_to_string(&file).expect("guide page should be readable");
+        let text = fs::read_to_string(&file).expect("page should be readable");
         match read_fences(&text) {
             Ok(fences) => pages.push(Page { path, fences }),
             Err(problem) => problems.push(format!("{path}: {problem}")),
@@ -97,10 +114,13 @@ fn read_fences(text: &str) -> Result<Vec<Fence>, String> {
             }
             Some(None) => {}
             None if line.starts_with('#') => section = line.trim().to_owned(),
+            None if line.starts_with(' ') && line.trim_start().starts_with("```act") => {
+                return Err(format!("line {}: an Actus fence starts the line", index + 1));
+            }
             None => {
                 if let Some(info) = line.strip_prefix("```") {
-                    let kind = classify(info, &section, index + 1)?;
-                    open = Some(kind.map(|kind| (Fence { line: index + 1, kind }, String::new())));
+                    let fence = classify(info, &section, index + 1)?;
+                    open = Some(fence.map(|fence| (fence, String::new())));
                 }
             }
         }
@@ -112,90 +132,60 @@ fn read_fences(text: &str) -> Result<Vec<Fence>, String> {
 }
 
 fn with_body(mut fence: Fence, body: String) -> Fence {
-    match &mut fence.kind {
-        Kind::Fragment => {}
-        Kind::Parse(text) => *text = body,
-        Kind::Checked(block) => block.body = body,
+    match &mut fence {
+        Fence::Fragment => {}
+        Fence::Checked(block) => block.body = body,
     }
     fence
 }
 
 /// Reads the info string of an opening fence; `None` for a fence that is not
-/// Actus. `act` is read as `actus`.
-fn classify(info: &str, section: &str, line: usize) -> Result<Option<Kind>, String> {
+/// Actus (REQ-DIAG-0024). A `toml` fence with `file=` is a file of the project
+/// that the blocks beside it form, such as the manifest that names a target.
+fn classify(info: &str, section: &str, line: usize) -> Result<Option<Fence>, String> {
     let mut words = info.split_whitespace();
-    if !matches!(words.next(), Some("actus" | "act")) {
-        return Ok(None);
+    match words.next() {
+        Some("actus") => {}
+        Some("toml") if info.contains(" file=") => {
+            return Ok(parse_info(info, section, line)?.map(Fence::Checked));
+        }
+        Some("act") => return Err(format!("line {line}: write `actus`, not `act`")),
+        _ => return Ok(None),
     }
     let markers: Vec<&str> = words.collect();
     match markers.as_slice() {
-        [] => Ok(Some(Kind::Parse(String::new()))),
-        ["fragment"] => Ok(Some(Kind::Fragment)),
+        [] => Err(format!(
+            "line {line}: the fence has no word; write `compiles`, `fails=E####` or `fragment`"
+        )),
+        ["fragment"] => Ok(Some(Fence::Fragment)),
         _ if markers.contains(&"fragment") => {
             Err(format!("line {line}: `fragment` takes no other marker"))
         }
         _ => {
             let block = parse_info(&format!("actus {}", markers.join(" ")), section, line)?;
-            Ok(block.map(Kind::Checked))
+            Ok(block.map(Fence::Checked))
         }
     }
-}
-
-/// Whether `body` parses as a source file or, failing that, as the body of a
-/// verb: one that returns nothing or, for statements that hold a `return`
-/// (REQ-OWN-0107), one that returns a value. The error is the one of the
-/// source-file reading.
-fn parses(body: &str) -> Result<(), String> {
-    let as_file = parse_source(body);
-    let as_body = |result: &str| parse_source(&format!("verb main(){result} {{\n{body}}}\n"));
-    if as_file.is_ok() || as_body("").is_ok() || as_body(" -> Int").is_ok() {
-        return Ok(());
-    }
-    as_file
-}
-
-fn parse_source(source: &str) -> Result<(), String> {
-    let (tokens, errors) = actus::lexer::scan(source);
-    if let Some(error) = errors.first() {
-        return Err(format!("lexical error: {error:?}"));
-    }
-    actus::parser::parse(tokens).map(|_| ()).map_err(|error| format!("{error:?}"))
 }
 
 fn checked(page: &Page) -> Vec<&Block> {
     page.fences
         .iter()
-        .filter_map(|fence| match &fence.kind {
-            Kind::Checked(block) => Some(block),
+        .filter_map(|fence| match fence {
+            Fence::Checked(block) => Some(block),
             _ => None,
         })
         .collect()
 }
 
 fn assert_no_problems(problems: &[String]) {
-    assert!(problems.is_empty(), "guide problems:\n{}", problems.join("\n"));
+    assert!(problems.is_empty(), "documentation problems:\n{}", problems.join("\n"));
 }
 
 /// REQ-DIAG-0024
 #[test]
 fn every_guide_fence_has_known_markers() {
     assert_no_problems(&load_pages().1);
-}
-
-/// REQ-DIAG-0024
-#[test]
-fn every_unmarked_guide_block_parses() {
-    let mut problems = Vec::new();
-    for page in load_pages().0 {
-        for fence in &page.fences {
-            if let Kind::Parse(body) = &fence.kind
-                && let Err(error) = parses(body)
-            {
-                problems.push(format!("{}:{}: {error}", page.path, fence.line));
-            }
-        }
-    }
-    assert_no_problems(&problems);
 }
 
 /// REQ-DIAG-0024
@@ -255,27 +245,44 @@ fn every_failing_guide_block_reports_its_code_first() {
 /// REQ-DIAG-0024
 #[test]
 fn the_fence_markers_select_how_a_block_is_checked() {
-    let text = "# Page\n\n```actus\nverb main() {}\n```\n\n```act fragment\n...\n```\n\n```actus compiles\nverb main() {}\n```\n\n```text\nignored\n```\n";
+    let text = "# Page\n\n```actus fragment\n...\n```\n\n```actus compiles\nverb main() {}\n```\n\n```toml file=Actus.toml\n[package]\n```\n\n```toml\nignored = 1\n```\n\n```text\nignored\n```\n";
     let fences = read_fences(text).expect("the page should be read");
     assert_eq!(fences.len(), 3);
-    assert!(matches!(&fences[0].kind, Kind::Parse(body) if body == "verb main() {}\n"));
-    assert!(matches!(fences[1].kind, Kind::Fragment));
-    assert!(matches!(&fences[2].kind, Kind::Checked(block) if block.compiles));
+    assert!(matches!(fences[0], Fence::Fragment));
+    assert!(matches!(&fences[1], Fence::Checked(block) if block.compiles));
+    assert!(matches!(&fences[2], Fence::Checked(block) if block.target() == "Actus.toml"));
+}
+
+/// The entries of the diagnostic catalog are left to their own check.
+/// REQ-DIAG-0024
+#[test]
+fn every_place_of_the_documentation_is_read() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let files = documentation_files();
+    for page in [
+        "README.md",
+        "MANIFESTO.md",
+        "docs/guide/README.md",
+        "docs/guide/library/io/api.md",
+        "docs/language/operators.md",
+        "docs/library/std-api-index.md",
+        "docs/libraries/actor_pattern.md",
+        "docs/manuscript/en/01-foundations-and-mental-model.md",
+    ] {
+        assert!(files.contains(&root.join(page)), "{page}");
+    }
+    assert!(!files.contains(&root.join("docs/language/diagnostics/E1140.md")));
 }
 
 /// REQ-DIAG-0024
 #[test]
 fn a_wrong_marker_is_a_problem_of_the_page() {
-    for info in ["actus typo", "actus fragment compiles", "actus fails=E12"] {
+    for info in
+        ["actus typo", "actus fragment compiles", "actus fails=E12", "actus", "act compiles"]
+    {
         let text = format!("```{info}\nverb main() {{}}\n```\n");
         assert!(read_fences(&text).is_err(), "{info}");
     }
-}
-
-/// REQ-DIAG-0024
-#[test]
-fn a_statement_sequence_parses_as_the_body_of_a_verb() {
-    assert!(parses("erg count: Int = 1;\ncount = count + 1;\n").is_ok());
-    assert!(parses("verb main() -> Int {\n    return 0;\n}\n").is_ok());
-    assert!(parses("verb main() {\n    // not an Actus comment\n}\n").is_err());
+    let indented = "- Step\n\n  ```actus compiles\n  verb main() {}\n  ```\n";
+    assert!(read_fences(indented).is_err());
 }
