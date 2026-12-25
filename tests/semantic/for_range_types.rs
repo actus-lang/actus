@@ -245,3 +245,23 @@ fn the_type_of_the_index_of_a_loop_over_an_array_holds_every_index() {
     assert_eq!(fault_and_place(&generic("Usize")), None);
     assert_eq!(fault_and_place(&generic("u8")), fault("u8", "2147483646"));
 }
+
+/// The start of a range hands an owner over, and the loop does so once: the owner is moved after
+/// it, and no start hands it over again.
+/// REQ-TYPE-0053
+#[test]
+fn an_owner_that_the_start_of_a_range_took_is_moved() {
+    let fault = |binding: &str, body: &str| {
+        let source = format!(
+            "struct Ticket {{ n: Int, }} verb take(dat t: Ticket) -> Int {{ return t.n; }} \
+             verb main() -> Int {{ erg t = Ticket {{ n: 1, }}; \
+             for {binding} in take(t: dat t)..4 {{ }} {body} return 0; }}"
+        );
+        fault_and_place(&source).map(|(fault, place)| (fault[..5].to_owned(), place))
+    };
+    for binding in ["erg i", "erg i: Int"] {
+        assert_eq!(fault(binding, ""), None, "{binding}");
+        let again = Some(("E1005".to_owned(), "t".to_owned()));
+        assert_eq!(fault(binding, "take(t: dat t);"), again, "{binding}");
+    }
+}

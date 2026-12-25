@@ -29,8 +29,7 @@ impl Analyzer {
                 span: binding.span,
             });
         }
-        let type_name = self.for_range_type(binding, start)?;
-        self.visit_range_bound(start, "range start", &type_name)?;
+        let type_name = self.visit_range_start(binding, start)?;
         self.visit_range_bound(end, "range end", &type_name)?;
         self.enter_scope(body.span);
         self.loop_boundaries.push(self.scopes.len() - 1);
@@ -75,8 +74,10 @@ impl Analyzer {
         })
     }
 
-    /// The integer type that a range binding counts with: the type that the binding declares,
-    /// or without one the type of the range's start, which is `Int` for a plain literal.
+    /// Visits the start of a range, once, because it can hand an owner over, and gives the integer
+    /// type that the range binding counts with: the type that the binding declares, which is
+    /// expected of the start, or without one the type of the start, which is `Int` for a literal
+    /// without a suffix.
     /// REQ-TYPE-0053: the type is taken with the identity of what its name names, and it is an
     /// integer type of the language. A type that the program declares and a type parameter are
     /// rejected, also when they have the name of an integer type; the message then names the
@@ -84,33 +85,26 @@ impl Analyzer {
     /// has no value, because every arm of it leaves, counts with `Int`: the loop never runs.
     /// REQ-TYPE-0063: the start is received by the loop, so the type that the place around the
     /// loop expects does not reach it.
-    fn for_range_type(
+    fn visit_range_start(
         &mut self,
         binding: &ForBinding,
         start: &Expr,
     ) -> Result<TypeName, SemanticError> {
-        let counted = match &binding.written_type {
-            Some(written) => written.clone(),
-            None => {
-                self.visit_consumed_expression(start)?;
-                self.resolved_type_name(start)
-                    .or_else(|| self.builtin_type_name(start, binding.span))
-                    .unwrap_or_else(|| TypeName::builtin("Int", Vec::new(), None, binding.span))
-            }
-        };
-        if is_language_integer(&counted) {
-            return Ok(TypeName { span: binding.span, ..counted });
+        // A literal without a suffix is visited with the type that it takes, and every other start
+        // of a binding that declares no type is visited first, for the type that it has.
+        let takes_type = binding.written_type.is_some() || start.is_plain_numeric_literal();
+        if !takes_type {
+            self.visit_consumed_expression(start)?;
         }
-        let found = found_type_text(&counted);
-        Err(SemanticError {
-            kind: SemanticErrorKind::TypeMismatch {
-                callee: "for".to_owned(),
-                parameter: "range binding".to_owned(),
-                expected: "integer".to_owned(),
-                found,
-            },
-            span: binding.span,
-        })
+        let counted = binding.written_type.clone();
+        let counted = counted.or_else(|| self.resolved_type_name(start));
+        let counted = counted.or_else(|| self.builtin_type_name(start, binding.span));
+        let int = || TypeName::builtin("Int", Vec::new(), None, binding.span);
+        let counted = counted_type(binding, counted.unwrap_or_else(int))?;
+        if takes_type {
+            self.visit_range_bound(start, "range start", &counted)?;
+        }
+        Ok(counted)
     }
 
     /// A loop over an array counts its elements from zero. REQ-CG-0048: the zero that the loop
@@ -176,6 +170,23 @@ impl Analyzer {
             span: binding.span,
         })
     }
+}
+
+/// `counted` as the type that `binding` counts with, when it is an integer type of the language.
+/// REQ-TYPE-0053
+fn counted_type(binding: &ForBinding, counted: TypeName) -> Result<TypeName, SemanticError> {
+    if is_language_integer(&counted) {
+        return Ok(TypeName { span: binding.span, ..counted });
+    }
+    Err(SemanticError {
+        kind: SemanticErrorKind::TypeMismatch {
+            callee: "for".to_owned(),
+            parameter: "range binding".to_owned(),
+            expected: "integer".to_owned(),
+            found: found_type_text(&counted),
+        },
+        span: binding.span,
+    })
 }
 
 /// REQ-TYPE-0053: whether `type_name` is an integer type of the language by the identity of
