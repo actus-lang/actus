@@ -4,21 +4,30 @@ Chapter 01 established the central Actus model: a `verb` describes an action,
 and `erg`, `abs`, `dat`, and `ins` describe how values participate in it. This chapter
 turns that model into a working project.
 
-You will build the reference compiler, create an Actus project, inspect the
-files that the project contains, compile a native executable, run it, and read
-a compiler diagnostic when the source is invalid. The examples use the
-current command-line interface exactly as it exists today. The compiler binary
-is named `actus`; Actus is the project, manifest, dependency, and build
-workflow managed by that binary.
+You will install the compiler, create an Actus project, inspect the files that
+the project contains, compile a native executable, run it, and read a compiler
+diagnostic when the source is invalid. The examples use the current
+command-line interface exactly as it exists today. One program, `actus`, is the
+compiler, the project tool and the package manager.
 
 ## 1. Toolchain and Installation
 
-The Actus reference compiler is currently distributed as source code. There is
-no separate installer or prebuilt release command assumed by this chapter.
-The reference bootstrap compiler is written in Rust and uses Cranelift for
-native code generation.
+Install a release with the command of
+[Installing a release](../../guide/workflow/project-setup.md#installing-a-release)
+for your system, then check that it answers:
 
-Install a current Rust toolchain with Cargo, then verify it:
+```sh
+actus --version
+```
+
+The first line of the answer is the version of the compiler, and the last one
+names the back ends: `llvm`, which is the default, and `cranelift`. A hosted
+executable also needs a system C linker, commonly `cc` or `clang`, on Linux and
+macOS. On Windows the linker comes with `actus`, and the libraries come with the
+"Build Tools for Visual Studio".
+
+To work on the compiler itself, build it from source. This needs a current Rust
+toolchain with Cargo:
 
 ```text
 $ rustc --version
@@ -29,9 +38,7 @@ cargo 1.XX.X (...)
 
 The exact version numbers depend on the machine. `rustc` compiles the
 compiler; `cargo` resolves its dependencies, builds its binaries, and runs
-its tests. A hosted executable build also needs a system C linker. On Unix
-systems this is commonly `cc` or `clang`; on Windows it is supplied by the
-selected MSVC or GNU toolchain.
+its tests.
 
 From the Actus repository, build the compiler in release mode:
 
@@ -51,7 +58,7 @@ You can run it through Cargo while developing the compiler:
 cargo run --bin actus -- --help
 ```
 
-Or place `target/release` on your `PATH` and invoke the installed binary:
+Or place `target/release` on your `PATH` and call the program by its name:
 
 ```sh
 actus --help
@@ -63,9 +70,8 @@ compiler and passes `build` and its arguments to it.
 
 ## 2. Actus Project Anatomy
 
-Actus is Actus's project and package workflow. A project has a manifest that
-describes its package identity and build contract, and a source root containing
-Actus modules.
+A project is a directory with a manifest, `Actus.toml`, that describes the
+package and how it is built, and a source root that holds the Actus modules.
 
 Create a project in a new directory:
 
@@ -97,6 +103,7 @@ The generated project has this shape:
 
 ```text
 hello/
+├── Actus.lock
 ├── Actus.toml
 ├── .gitignore
 └── src/
@@ -145,9 +152,11 @@ files and binary outputs are local products of compilation, not source files.
 `Actus.lock` is not ignored: it is the configuration baseline of the project
 and is committed with the manifest.
 
-The `src/main.act` file is the initial source module:
+The `src/main.act` file is the initial source module. The text between the
+triple quotes documents the verb:
 
-```actus
+```actus compiles
+"""Entry point of the new program: print a greeting to standard output."""
 verb main() {
     println(string: "Hello, world!");
 }
@@ -160,9 +169,10 @@ rules are described in Chapter 08.
 
 ## 3. The First Action
 
-The first program contains one action:
+The smallest program contains one action. Write it in `src/main.act` in place
+of the greeting:
 
-```actus
+```actus compiles
 verb main() -> Int {
     return 0;
 }
@@ -206,26 +216,26 @@ native entry code has completed.
 
 The same source file can make a temporary mutation explicit at the call site:
 
-```actus
+```actus compiles
 verb append_marker(ins buffer: Buffer) -> Int {
-    append(ins buffer, 41);
+    append(handle: ins buffer, byte: 41u8);
     return 0;
 }
 
 verb main() -> Int {
     erg buffer = Buffer[4];
     append_marker(buffer: ins buffer);
-    append(ins buffer, 1);
+    append(handle: ins buffer, byte: 1u8);
     return 0;
 }
 ```
 
-`Buffer[4]` creates the owned buffer binding. The `ins` marker after the
+`Buffer[4]` creates a buffer of four zero bytes and makes the binding its owner. The `ins` marker after the
 argument label is required because the callee requests an exclusive call-scope
-loan. During `append_marker`, the caller cannot read, move, drop, or create
-another borrow of `buffer`. The call returns the loan and restores the same
+loan. During `append_marker`, the caller cannot read, move, drop, show or lend
+`buffer`. The call returns the loan and restores the same
 owner, so the following `append` is checked against the restored mutable state.
-No heap wrapper or lifetime annotation is added to the call.
+The call adds no wrapper and no annotation to the program.
 
 ## 4. Compilation and Execution
 
@@ -252,15 +262,16 @@ platform-dependent. Beside it lie two files with its whole name, `main.bin.symbo
 with the symbols it defines and `main.bin.actmeta` with the target and the
 configuration it was built for. The files are put in place when all of them are
 complete, so a build that fails or is stopped leaves the earlier program. The compiler prints the successful build message to
-standard output. The program itself prints nothing, so the terminal is empty
+standard output. The program of section 3 itself prints nothing, so the terminal is empty
 between the launch and `echo $?`. The shell expands `$?` to the previous
 process's exit status.
 
-The same program can be compiled and run without retaining the executable:
+`run` compiles and runs a program without retaining the executable. With the
+greeting that `actus new` writes, it prints:
 
 ```text
 $ actus run
-42
+Hello, world!
 process exited with status 0
 $ echo $?
 0
@@ -311,31 +322,28 @@ $ actus test --strict
 Strict mode is release evidence; the default non-strict workflow remains
 available for interactive development and exploration only.
 
-Use `conformance` to inspect the repository-wide source structure and size
-rules. It scans compiler sources, standard-library sources, and test sources,
-then prints every `E1850`–`E1855` diagnostic in deterministic order:
+Strict mode also holds every file and every verb to a size. A file should have
+at most 500 code lines and a verb at most 50; a verb with 60 or more must be
+split. The report names the place and the limit:
 
 ```text
-$ actus conformance --strict
-.../src/example.rs: error[E1854] at 20:1: function `large_function` has 42 lines; split is required at 40
-conformance: scanned N source files; N diagnostics (strict)
+$ actus check --strict
+.../src/main.act: error[E1854] at 2:1: function `long` has 67 code lines; split is required at 60
 ```
 
-Without `--strict`, the command still prints the complete inventory and exits
-successfully. With `--strict`, any reported source-limit diagnostic produces a
-non-zero exit status, making the command suitable for CI and release gates.
+Blank lines, comments and documentation do not count.
 
-For a package that selects another source root or entry in `Actus.toml`, the
-same commands follow that manifest contract automatically:
+For a package that selects another source root in `Actus.toml`, the same
+commands follow the manifest:
 
 ```toml
 [package]
 source_root = "app"
-entry = "start"
 ```
 
-From the package root, `actus check`, `actus build`, and `actus run` resolve
-`app/main.act` as the source entry and use the configured entry contract. A
+From the package root, `actus check`, `actus build`, and `actus run` then take
+`app/main.act` as the source entry. A hosted program always starts in the verb
+`main`; only a freestanding target accepts another name for `entry`. A
 profile affects native code generation only; checking, formatting, and test
 discovery remain semantic operations.
 
@@ -371,7 +379,7 @@ export boundary.
 Semantic analysis receives the resulting program. It registers types and
 verbs, resolves names and imports, checks parameter and return types, and
 validates `erg`, `abs`, `dat`, and `ins` transitions. It rejects
-use-after-move, invalid borrows, aliased exclusive loans, unknown types,
+use after a move, invalid views, two loans of one owner in one call, unknown types,
 incompatible returns, and invalid entry contracts before the backend is
 invoked. For an `ins` call, the caller's owner becomes `Suspended` only for
 the call and returns to `Active + Mutable` when the call completes.
@@ -381,11 +389,11 @@ declared with `-> abs Type` returns a non-owning view, not a new owner. The
 semantic analyzer requires one unambiguous `abs` origin and records the view in
 the caller's scope so the source remains frozen until the view ends.
 
-The validated AST and semantic model are passed to the reference Rust
-bootstrap compiler's Cranelift backend. Cranelift lowers the program into
+The validated AST and semantic model are passed to a back end: LLVM, which is
+the default, or Cranelift (`--backend cranelift`). The program is lowered into
 target-aware SSA-style IR, including function calls, integer operations,
 layouts, ownership cleanup actions, and the selected entry symbol. The
-backend emits an object file. The system linker combines that object with
+back end emits an object file. The linker combines that object with
 startup code and required libraries.
 
 The final file format is target-dependent:
@@ -403,13 +411,13 @@ lexer → parser → AST
 semantic analysis and cleanup planning
     │
     ▼
-Rust bootstrap compiler → Cranelift IR
+native lowering (LLVM or Cranelift)
     │
     ▼
 native object file
     │
     ▼
-system linker
+linker
     │
     ├── ELF    (typical Linux target)
     ├── Mach-O (typical macOS target)
@@ -427,7 +435,7 @@ one target contract is not silently reused for another.
 A compiler error is a statement about a failed proof. Consider a return type
 mismatch:
 
-```actus
+```actus fails=E1026
 verb main() -> Int {
     return true;
 }
@@ -437,7 +445,7 @@ The declaration promises an `Int`, but `true` is a `Bool`. A typical
 diagnostic has this shape:
 
 ```text
-error[E1026] at 2:12: return type mismatch: expected Int, found Bool
+error[E1026] at 2:12: return type mismatch: expected `Int`, found `Bool`
 ```
 
 The stable code is the first thing to record when searching documentation or
@@ -452,7 +460,7 @@ the closing brace leaves the parser without the token required to finish the
 body:
 
 ```text
-error[E0004] at 3:1: expected `}`, found end of input
+error[E0004] at 3:1: expected `}`, found end of file
 ```
 
 The compiler does not continue to code generation after a lexical, parse, or

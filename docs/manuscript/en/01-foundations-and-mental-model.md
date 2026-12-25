@@ -90,7 +90,7 @@ Rust rejects many memory errors before execution. Its ownership and borrow
 checker make aliasing and lifetime relationships explicit without a tracing
 collector.
 
-Rust requires substantial reasoning at API boundaries:
+Rust asks for substantial reasoning at API boundaries:
 shared and mutable borrows, reborrowing, lifetime parameters such as `'a`,
 generic bounds, and relationships between several references. This vocabulary
 can obscure the simpler API question: “Am I reading this value, changing it,
@@ -133,10 +133,10 @@ transitions; they are not runtime objects and do not create wrapper values.
 ### `erg`: the exclusive owner and mutator
 
 `erg` identifies the active agent of an operation: the binding that owns a
-resource and has the authority to modify it. At a declaration boundary,
-`erg` means that the receiving operation gets exclusive access for the duration
-of that call. At a local binding, it means that the binding is responsible for
-the value while it remains live.
+resource and has the authority to modify it. A local `erg` binding is
+responsible for the value until it hands the value over or its scope ends. An
+`erg` parameter makes the called verb the owner: the caller's binding is
+`Moved`, as with `dat`.
 
 Consider a resource represented by a pointer and a length:
 
@@ -163,8 +163,9 @@ planned statically rather than discovered later by a collector.
 ### `abs`: the immutable inspector
 
 `abs` identifies read-only inspection. An `abs` argument may read the value but
-may not mutate it, take ownership of it, or destroy it. The owner remains
-active during inspection.
+may not mutate it, take ownership of it, or destroy it. The owner stays the
+owner. While the view lives, the owner is `Frozen`: it can be read, but not
+changed, moved or dropped.
 
 An inspection does not duplicate or transfer the resource:
 
@@ -196,20 +197,25 @@ owned value, or allowed to escape the call boundary.
 
 The parameter declares the requirement:
 
-```actus
+```actus compiles
 verb append_marker(ins buffer: Buffer) -> Int {
-    append(ins buffer, 41);
+    append(handle: ins buffer, byte: 41u8);
     return 0;
 }
 ```
 
 The call site makes the mutation visible:
 
-```actus
+```actus compiles
+verb append_marker(ins buffer: Buffer) -> Int {
+    append(handle: ins buffer, byte: 41u8);
+    return 0;
+}
+
 verb main() -> Int {
     erg buffer = Buffer[4];
     append_marker(buffer: ins buffer);
-    append(ins buffer, 1);
+    append(handle: ins buffer, byte: 1u8);
     return 0;
 }
 ```
@@ -278,15 +284,14 @@ invalidates the source binding.
 
 ### 4.1 The simplest valid entrypoint
 
-```actus
+```actus compiles
 verb main() -> Int {
     return 0;
 }
 ```
 
 Read the declaration from left to right. `verb` is Actus's keyword for an
-executable operation. It emphasizes that a declaration describes an action,
-rather than borrowing terminology from another language.
+executable operation. It says that a declaration describes an action.
 
 `main` is the declaration's identifier. The empty parentheses `()` say that
 the operation accepts no parameters. The arrow `->` separates the parameter
@@ -303,86 +308,88 @@ result in the target's return-value location.
 
 The next example contrasts inspection with consumption:
 
-```actus
-verb inspect(abs input: Int) -> Int {
-    return input;
+```actus compiles
+verb inspect(abs input: Buffer) -> Int {
+    return buffer_length(buffer: abs input);
 }
 
-verb consume(dat input: Int) -> Int {
-    return input;
+verb consume(dat input: Buffer) -> Int {
+    return buffer_length(buffer: abs input);
 }
 
 verb main() -> Int {
-    erg value = 42;
-    erg seen = inspect(input: value);
-    erg final = consume(input: value);
-    return final;
+    erg value = Buffer[4];
+    append(handle: ins value, byte: 41u8);
+    erg seen = inspect(input: abs value);
+    erg final = consume(input: dat value);
+    return final + seen;
 }
 ```
 
-In `verb inspect(abs input: Int) -> Int {`, `verb` begins an operation named
+In `verb inspect(abs input: Buffer) -> Int {`, `verb` begins an operation named
 `inspect`. The parameter name is `input`; the role `abs` says that this call
-borrows read-only access, and `Int` gives the parameter its type. The return
-arrow and `Int` require an integer result. The body returns `input`, which is
-legal because reading is allowed.
+only observes the buffer, and `Buffer` gives the parameter its type. The return
+arrow and `Int` require an integer result. `buffer_length` observes the buffer
+too, so `inspect` may call it with `abs input`.
 
-The `return input;` line evaluates the parameter and ends the callee. Because
-the parameter is `abs`, the caller's ownership is not consumed.
+The `return` line ends the callee. Because the parameter is `abs`, the caller
+is still the owner afterwards.
 
 The second declaration is similar, but `dat` changes the contract: `consume`
-receives ownership. Returning `input` transfers that value onward, so the
-callee has no remaining owned binding to clean up for it.
+receives ownership. It returns a number, not the buffer, so the buffer is
+released when `consume` ends.
 
 Now examine `main` line by line. `verb main() -> Int {` declares the entry
-operation. `erg value = 42;` creates an owned local: `value` is its name, `=`
-initializes it, and `42` is the integer. For this scalar, the stack may contain
-the value directly:
+operation. `erg value = Buffer[4];` creates an owned local: `value` is its name,
+`=` initializes it, and `Buffer[4]` is a new buffer of four zero bytes. The
+call of `append` lends the buffer with `ins`; `append` adds one byte, and
+`value` is active again:
 
 ```text
-main frame after initialization
+main frame after append
 ┌─────────────────────────┐
-│ value: 42  (Active)     │
+│ value: Buffer  (Active) │───> 00 00 00 00 29   length 5
 └─────────────────────────┘
 ```
 
-`erg seen = inspect(input: value);` creates another owned local named `seen`.
-The label `input:` selects `inspect`'s parameter, and `value` is passed as an
-`abs` view. During the call:
+`erg seen = inspect(input: abs value);` creates another owned local named
+`seen`. The label `input:` selects `inspect`'s parameter, and `abs value` shows
+the buffer to it. During the call:
 
 ```text
-caller frame                 callee frame
-┌──────────────────────┐     ┌──────────────────────┐
-│ value: 42  Active   │─────>│ input: 42  abs       │
-│ seen: uninitialized │      └──────────────────────┘
-└──────────────────────┘
+caller frame                       callee frame
+┌───────────────────────────┐      ┌──────────────────────┐
+│ value: Buffer  (Frozen)   │─────>│ input: abs           │
+│ seen: uninitialized       │      └──────────────────────┘
+└───────────────────────────┘
 ```
 
-When `inspect` returns, the view ends. `value` remains active and `seen`
-receives `42`.
+When `inspect` returns, the view ends. `value` is active again and `seen`
+receives `5`.
 
-`erg final = consume(input: value);` is the ownership boundary. The argument
-label again identifies `input`, but this time the parameter is `dat`. The
-compiler marks `value` as moved at this exact call:
+`erg final = consume(input: dat value);` is the ownership boundary. The argument
+label again identifies `input`, but this time the role is `dat`. The compiler
+marks `value` as moved at this exact call:
 
 ```text
 caller frame after the call
 ┌────────────────────────────┐
 │ value: Moved               │
-│ seen: 42                   │
-│ final: 42                  │
+│ seen: 5                    │
+│ final: 5                   │
 └────────────────────────────┘
 No further use of value is legal.
 ```
 
-The machine may copy an `Int` in a register because it has no resource
-destructor. That does not change the semantic rule: ownership moved to
-`consume` and then to `final`.
+Finally, `return final + seen;` returns `10` to the entry boundary. If we added
+`inspect(input: abs value);` after the `consume` call, the compiler would reject
+the program with `E1005`. `value` is already moved, so using it would be a use
+after a move. The rejection happens before native code generation; there is no
+runtime check and no opportunity for undefined behavior.
 
-Finally, `return final;` returns the result to the entry boundary. If we added
-`inspect(input: value);` after the `consume` call, the compiler would reject
-the program. `value` is already moved, so using it would be a use-after-move.
-The rejection happens before native code generation; there is no runtime check
-and no opportunity for undefined behavior.
+A number is a value, not a participant: it has no owner, so it can be read again
+after any call (ADR-0126). That is why `seen` and `final` need no role in the
+last line.
 
 ## 5. Under the Hood: What the Compiler Actually Does
 
@@ -397,18 +404,18 @@ a body, while a body contains statements and expressions. Source spans are
 retained so that later diagnostics can point back to the original characters.
 
 The **semantic analyzer** asks questions syntax alone cannot answer: does
-`inspect` exist, is `input` an `Int`, does the role correspond to the argument, and is
+`inspect` exist, is `input` a `Buffer`, does the role correspond to the argument, and is
 `value` still available? It tracks uninitialized, active, moved, partially
 moved, and dropped ownership states, while access state distinguishes mutable,
 frozen, and suspended access. It validates exits, origin-qualified views, and
 builds a deterministic cleanup plan.
 
-Only a semantically valid program reaches **Cranelift IR**. Cranelift uses an
-SSA-style intermediate representation: a computed value is assigned a stable
-definition, and control-flow joins make its inputs explicit. Actus lowers
-validated expressions, calls, layouts, and cleanup actions into that IR.
-Cranelift then emits native object code and the selected linker produces the
-target executable.
+Only a semantically valid program reaches a **back end**: LLVM, which is the
+default, or Cranelift. Both use an SSA-style intermediate representation (IR): a
+computed value is assigned a stable definition, and control-flow joins make its
+inputs explicit. Actus lowers validated expressions, calls, layouts, and cleanup
+actions into that IR. The back end then emits native object code and the
+selected linker produces the target executable.
 
 ```text
 Actus source
@@ -419,7 +426,7 @@ Lexer ── tokens ──▶ Parser ── AST ──▶ Semantic analysis
                          role and ownership invariants
                                       │
                                       ▼
-                              Cranelift SSA IR
+                              native lowering
                                       │
                                       ▼
                           native machine instructions
@@ -444,7 +451,8 @@ robotics controller can use bounded buffers and fixed layouts; an edge device
 can reserve predictable memory; firmware need not import desktop services for
 ordinary arithmetic.
 
-The reference bootstrap compiler is written in Rust and targets Cranelift.
+The compiler is written in Rust and generates code with LLVM (default) or
+Cranelift.
 Bare-metal work must define startup, runtime facilities, linker contracts,
 allocation policy, and device backends. The ownership model does not depend on
 tracing GC or an implicit heavyweight runtime.
@@ -456,7 +464,8 @@ When reading Actus, ask three questions:
 1. **What action is taking place?** The operation is a `verb`, and its
    signature describes the participants.
 2. **What authority does each value have?** `erg` owns and may mutate, `abs`
-   inspects without consuming, and `dat` receives ownership.
+   inspects without consuming, `ins` changes what it was lent and gives it back,
+   and `dat` receives ownership.
 3. **Who cleans up, and when?** The compiler proves the ownership path and
    plans deterministic cleanup before generating native code.
 
