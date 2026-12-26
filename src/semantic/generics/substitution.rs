@@ -5,12 +5,25 @@ use crate::lexer::SourceSpan;
 
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 
-/// What an instance puts in place of a const generic parameter: the number, and the type that the
-/// declaration gives the parameter.
+/// What an instance puts in place of a const generic parameter: the number or the parameter that
+/// stands for it, and the type that the declaration gives the parameter.
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct ConstArgument {
-    value: String,
+    given: TypeName,
     domain: String,
+}
+
+impl ConstArgument {
+    /// `written` as an argument of the type `domain`. A parameter of the verb around it stays that
+    /// parameter; an argument that names no declaration is the number that it spells.
+    /// REQ-TYPE-0082
+    fn new(written: &TypeName, domain: &TypeName) -> Self {
+        let mut given = written.clone();
+        given.resolved = given
+            .resolved
+            .or_else(|| TypeName::constant(&written.name, &written.name, written.span).resolved);
+        Self { given, domain: domain.name.clone() }
+    }
 }
 
 /// A deterministic mapping from declaration parameters to concrete type arguments.
@@ -50,8 +63,8 @@ impl TypeSubstitution {
                     bindings.insert(parameter.name.clone(), argument.clone());
                 }
                 GenericParamKind::Const { domain } => {
-                    let (value, domain) = (argument.name.clone(), domain.name.clone());
-                    const_bindings.insert(parameter.name.clone(), ConstArgument { value, domain });
+                    const_bindings
+                        .insert(parameter.name.clone(), ConstArgument::new(argument, domain));
                 }
             }
         }
@@ -87,7 +100,7 @@ impl TypeSubstitution {
     }
 
     pub(crate) fn apply_const(&self, name: &str) -> Option<&str> {
-        self.const_bindings.get(name).map(|argument| argument.value.as_str())
+        self.const_bindings.get(name).map(|argument| argument.given.name.as_str())
     }
 
     /// The expression that the read of the const generic parameter `name` is in the instance: the
@@ -95,8 +108,8 @@ impl TypeSubstitution {
     /// REQ-CG-0059: the instance reads a value of the type that its verb read (`N: Usize` gives a
     /// `Usize`), so the types of the written verb hold for every instance of it.
     pub(crate) fn const_value(&self, name: &str, span: SourceSpan, id: NodeId) -> Option<Expr> {
-        let ConstArgument { value, domain } = self.const_bindings.get(name)?;
-        Some(Expr::Integer { value: value.clone(), suffix: Some(domain.clone()), span, id })
+        let ConstArgument { given, domain } = self.const_bindings.get(name)?;
+        Some(Expr::Integer { value: given.name.clone(), suffix: Some(domain.clone()), span, id })
     }
 
     // Used by the forthcoming monomorphization pass after concrete instances
@@ -106,8 +119,8 @@ impl TypeSubstitution {
         if let Some(argument) = self.bindings.get(&type_name.name) {
             return Self::replace_root(argument, type_name);
         }
-        if let Some(value) = self.apply_const(&type_name.name) {
-            return TypeName::constant(value, value, type_name.span);
+        if let Some(argument) = self.const_bindings.get(&type_name.name) {
+            return Self::replace_root(&argument.given, type_name);
         }
         TypeName {
             name: type_name.name.clone(),

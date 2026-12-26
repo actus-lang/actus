@@ -43,8 +43,10 @@ pointer or dynamic allocation is introduced by this change.
 
 - [REQ-TYPE-0082] The argument of a const parameter is a number that is known
   when the program is compiled and that a `Usize` holds, 0 and 18446744073709551615
-  included: the number itself or another const parameter. A generic type takes the
-  same numbers as a generic verb. What the parameter is used for decides which
+  included: the number itself or another const parameter. The other parameter stays
+  that parameter in every field and payload of the type: in `verb f[M: Usize]`, the
+  field `erg k: Kept[N]` of an `Out[M]` is a `Kept[M]`, so it goes where a `Kept[M]`
+  goes (REQ-TYPE-0081). A generic type takes the same numbers as a generic verb. What the parameter is used for decides which
   number fits: the capacity of an array has its own limits (REQ-TYPE-0083), and a
   division by 0 is stopped by the check of the run, as for every other 0.
 - Specialized aggregate layout names retain their complete type identity.

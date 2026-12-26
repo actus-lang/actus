@@ -64,6 +64,44 @@ fn a_const_argument_with_leading_zeros_is_the_same_number() {
     }
 }
 
+/// The parameter `M` of a verb that is the argument of a type stays that parameter in the fields and
+/// the payloads of the type, so what they hold goes where a `Kept[M]` goes, and what a `Kept[M]`
+/// goes into takes no other one.
+/// REQ-TYPE-0081, REQ-TYPE-0082
+#[test]
+fn a_const_parameter_stays_the_parameter_of_its_verb_inside_a_type() {
+    const TYPES: &str = "struct Kept[N: Usize] { erg bytes: Buffer, n: Int, } \
+        struct Out[N: Usize] { erg k: Kept[N], } \
+        enum Slot[N: Usize] { Full(Kept[N]), Empty, } \
+        verb kept[N: Usize]() -> Kept[N] { return Kept[N] { bytes: Buffer[8], n: 1, }; } \
+        verb eat[N: Usize](dat k: Kept[N]) -> Int { return k.n; }";
+    for (parameters, result, body, expected) in [
+        ("dat o: Out[M]", "Kept[M]", "return o.k;", "accepted"),
+        ("dat o: Out[M]", "Kept[8]", "return o.k;", "E1026"),
+        ("dat o: Out[M]", "Int", "return eat[M](k: dat o.k);", "accepted"),
+        ("dat o: Out[M]", "Int", "return eat[8](k: dat o.k);", "E1025"),
+        ("dat k: Kept[M]", "Out[M]", "return Out[M] { k: k, };", "accepted"),
+        ("dat k: Kept[8]", "Out[M]", "return Out[M] { k: k, };", "E1033"),
+        ("dat k: Kept[M]", "Slot[M]", "return Slot[M].Full(k);", "accepted"),
+        ("dat k: Kept[8]", "Slot[M]", "return Slot[M].Full(k);", "E1043"),
+        (
+            "dat s: Slot[M]",
+            "Kept[M]",
+            "return case dat s { Slot.Full(k) => k, Slot.Empty => kept[M](), };",
+            "accepted",
+        ),
+        (
+            "dat s: Slot[M]",
+            "Int",
+            "return case dat s { Slot.Full(k) => eat[M](k: dat k), Slot.Empty => 0, };",
+            "accepted",
+        ),
+    ] {
+        let source = format!("{TYPES} verb f[M: Usize]({parameters}) -> {result} {{ {body} }}");
+        assert_outcome(&source, &source, expected);
+    }
+}
+
 /// GitHub issue #359: a capacity of 0 is rejected however it is written, and also when a const
 /// parameter gives it.
 /// REQ-TYPE-0083
