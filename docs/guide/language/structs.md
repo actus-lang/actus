@@ -226,8 +226,9 @@ verb main() {
 
 A holder that no binding, field or element receives is a temporary, and its
 views end with it: after the call that takes it with `dat` or `erg`, when that
-call returns nothing that can hold a view, or at the end of the statement that
-discards it. The source can change after that:
+call returns nothing that can hold a view, after the read of a number or a
+`Bool` through it, or at the end of the statement that discards it. The source
+can change after that:
 
 ```actus compiles
 struct Header {
@@ -242,6 +243,8 @@ verb main() {
     erg data: Buffer = Buffer[4];
     println(int: measure(header: dat Header { bytes: data, }));
     append(handle: ins data, byte: 1u8);
+    erg first = Header { bytes: data, }.bytes[0];
+    data[0] = first + 1;
 }
 ```
 

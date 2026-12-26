@@ -151,3 +151,21 @@ fn a_temporary_that_control_leaves_is_not_released() {
     );
     assert_clean_run("left-temporary", &source, "1\n2\n1\n2\n5\n");
 }
+
+/// The holder of a view that a number is read through ends after the read, before the next
+/// statement, so its source is changed and released while the number is kept.
+///
+/// REQ-VIEW-0099, REQ-CLEAN-0040
+/// GitHub issue #369
+#[test]
+fn a_source_changes_after_a_number_was_read_through_its_view() {
+    let source = format!(
+        "{TYPES}struct Seen {{ abs b: Buffer, erg c: C, }}\n\
+         verb see(abs b: Buffer) -> Seen {{ return Seen {{ b: b, c: C {{ value: 1, }}, }}; }}\n\
+         verb main() -> Int {{ erg data = Buffer[2]; data[0] = 4u8; \
+             erg n = see(b: abs data).b[0]; data[0] = 9u8; println(int: n); \
+             erg m = Seen {{ b: data, c: C {{ value: 2, }}, }}.b[0]; drop(data); println(int: m); \
+             return 0; }}\n"
+    );
+    assert_clean_run("viewed-number", &source, "1\n4\n2\n9\n");
+}

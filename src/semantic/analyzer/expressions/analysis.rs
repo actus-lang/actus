@@ -92,10 +92,11 @@ impl Analyzer {
         }
     }
 
-    /// Visits a field read or an element read, and records the release of the call the path starts
-    /// from when it is a temporary (bug #128). REQ-CG-0050, REQ-CG-0079: the read and the parts of
-    /// its path get their records here, before that value ends. REQ-OWN-0123: so does the base.
+    /// Visits a field read or an element read. REQ-CG-0050, REQ-CG-0079, REQ-OWN-0123: the read, the
+    /// parts of its path and the base get their records here. Then the temporary that the path starts
+    /// from ends (bug #128), and so do its views when a scalar is read, which holds none: REQ-VIEW-0099.
     fn visit_place_read(&mut self, expression: &Expr) -> Result<(), SemanticError> {
+        let mark = self.next_borrow_id;
         match expression {
             Expr::FieldAccess { object, field, span, .. } => {
                 self.visit_field_access(object, field, *span)?
@@ -114,6 +115,9 @@ impl Analyzer {
         }
         self.settle(expression);
         self.release_read_temporary(expression);
+        if self.is_scalar_argument(expression) {
+            self.end_temporary_view_borrows(mark, expression_span(expression));
+        }
         Ok(())
     }
 

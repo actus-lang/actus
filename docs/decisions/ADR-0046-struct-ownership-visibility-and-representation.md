@@ -746,7 +746,9 @@ constructor or a call result that no binding, field or element receives, ends
 when the temporary ends: after the call it is handed to with `dat` or `erg`,
 when that call's result cannot hold a view, or at the end of the statement
 that discards it. An action of the language is such a call: the number that
-`append` gives holds no view. A temporary whose views another value receives, a call
+`append` gives holds no view. A read that gives a scalar ends the temporary it
+reads from, and its views with it: `erg n = wrap(b: abs a).b[0];` gives `n` a
+number, which observes nothing, and `a` is mutable again after the read. A temporary whose views another value receives, a call
 result that can hold them, a binding, a field or an element, keeps its
 sources frozen as long as that holder lives (REQ-VIEW-0020, REQ-VIEW-0023).
 
@@ -769,6 +771,7 @@ Newly accepted:
 - the first of these in the body of a loop;
 - `if len(v: dat V { b: a, }) > 0 { append(ins a, 1u8); }`
 - `println(int: len(v: dat V { b: a, }) + grow(b: ins a));`
+- `erg n = wrap(b: abs a).b[0]; a[0] = 1u8;` (GitHub issue #369).
 
 Still rejected: a holder bound to a binding (`erg h = V { b: a, };`), stored
 in a field (`o.v = Option[V].Some(V { b: a, });`) or received from a call

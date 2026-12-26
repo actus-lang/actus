@@ -104,3 +104,25 @@ fn the_number_that_an_action_of_the_language_gives_keeps_no_view() {
         assert_eq!(outcome(&format!("erg d = Buffer[1]; {body}")), expected, "{body}");
     }
 }
+
+/// A number that is read through a view is a value: once it is read, the temporary that held the
+/// view has ended, and nothing observes the source. A part that is no scalar is still observed.
+///
+/// REQ-VIEW-0099
+/// GitHub issue #369
+#[test]
+fn a_number_read_through_a_view_holds_no_view() {
+    for (body, expected) in [
+        ("erg n = wrap(b: abs a).b[0]; a[0] = 1u8;", "accepted"),
+        ("erg n = V { b: a, }.b[0]; append(ins a, n);", "accepted"),
+        ("erg n = 0u8; n = wrap(b: abs a).b[0]; a[0] = n;", "accepted"),
+        ("erg k = Buffer[wrap(b: abs a).b[0] as Int]; drop(a);", "accepted"),
+        ("if wrap(b: abs a).b[0] == 0u8 { a[0] = 1u8; }", "accepted"),
+        ("erg n = wrap(b: abs a).b[grow(b: ins a)];", "E1016"),
+        ("erg h = wrap(b: abs a); erg n = h.b[0]; a[0] = 1u8;", "E1011"),
+        ("abs s = ref wrap(b: abs a).b; erg n = s[0]; a[0] = 1u8;", "E1011"),
+        ("erg h = V2 { b: a, c: Buffer[wrap(b: abs a).b[0] as Int], }; a[0] = 1u8;", "E1011"),
+    ] {
+        assert_eq!(outcome(body), expected, "{body}");
+    }
+}
