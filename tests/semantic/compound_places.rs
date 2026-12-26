@@ -140,3 +140,48 @@ fn a_part_that_stays_is_written_beside_one_that_left() {
         }
     }
 }
+
+/// Where every arm leaves, no value arrives at a compound assignment, so it has one verdict for
+/// every number, in every place and for every operator. The operator still judges the place.
+/// An expression that names a type is judged by it, also where control leaves one of its parts.
+/// GitHub issue #368
+/// REQ-TYPE-0077, REQ-CG-0051
+#[test]
+fn a_value_that_leaves_is_no_operand_of_a_compound_assignment() {
+    let leaves = "if q { return 5; } else { return 6; }";
+    let partly = "if q { return 5; } else { true }";
+    for (number, one) in
+        [("Int", "1"), ("u8", "1"), ("i64", "1"), ("Usize", "1"), ("f64", "1.5"), ("Bool", "true")]
+    {
+        for (value, expected) in [
+            (leaves.to_owned(), "accepted"),
+            ("case q { true => { return 5; }, false => { return 6; }, }".to_owned(), "accepted"),
+            (partly.to_owned(), "E1025"),
+        ] {
+            let expected = if matches!(number, "f64" | "Bool") { "E1025" } else { expected };
+            for operator in ["+=", "|=", "<<=", "%="] {
+                for place in ["n", "cell.n", "xs[0]"] {
+                    let source = format!(
+                        "struct Cell {{ n: {number}, }} verb act(erg q: Bool) -> Int {{ \
+                         erg n: {number} = {one}; erg cell = Cell {{ n: {one}, }}; \
+                         erg xs = Array[{number}, 1](); {place} {operator} {value}; return 1; }} \
+                         verb main() -> Int {{ return 0; }}"
+                    );
+                    assert_outcome(
+                        &format!("{number} {place} {operator} {value}"),
+                        &source,
+                        expected,
+                    );
+                }
+            }
+        }
+    }
+    for (number, expected) in [("Int", "accepted"), ("u8", "E1140"), ("i64", "E1140")] {
+        let source = format!(
+            "verb same(erg n: Int) -> Int {{ return n; }} verb act(erg q: Bool) -> Int {{ \
+             erg n: {number} = 1; n += same(n: {leaves}); return 1; }} \
+             verb main() -> Int {{ return 0; }}"
+        );
+        assert_outcome(&format!("{number}, a call"), &source, expected);
+    }
+}

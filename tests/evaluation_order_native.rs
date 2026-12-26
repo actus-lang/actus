@@ -644,3 +644,34 @@ verb main() -> Int {
 ";
     assert_prints("elements-beside-a-moved-field", source, "2 33 9 8 6");
 }
+
+/// The arms of the value of a compound assignment leave: the place keeps what it holds, and what
+/// it owns is released on the way out.
+/// GitHub issue #368
+/// REQ-TYPE-0077
+#[test]
+fn a_compound_assignment_that_control_leaves_writes_nothing() {
+    for number in ["Int", "u8", "i64"] {
+        let source = format!(
+            "struct Line {{ n: {number}, erg note: Buffer, }}
+verb act(ins line: Line, erg k: Int) -> Int {{
+    erg own = Line {{ n: 1, note: Buffer[4], }};
+    if k == 1 {{ own.n += if k == 1 {{ return 5; }} else {{ return 6; }}; }}
+    line.n <<= case k {{ 2 => {{ return 7; }}, _ => {{ return 8; }}, }};
+    return own.n as Int;
+}}
+verb main() -> Int {{
+    erg line = Line {{ n: 3, note: Buffer[2], }};
+    erg n: {number} = 4;
+    println(int: act(line: ins line, k: 1));
+    println(int: act(line: ins line, k: 2));
+    println(int: act(line: ins line, k: 3));
+    println(int: line.n);
+    n += if line.n == 3 {{ return 0; }} else {{ return 1; }};
+    return n as Int;
+}}
+"
+        );
+        assert_prints(&format!("compound-leaves-{number}"), &source, "5 7 8 3");
+    }
+}

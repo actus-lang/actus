@@ -1,4 +1,4 @@
-use crate::ast::{BinaryOp, Expr, Role, TypeName};
+use crate::ast::{BinaryOp, Expr, HeldType, Role, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
 use crate::semantic::calls::shapes::literal_takes_type;
@@ -138,7 +138,7 @@ impl Analyzer {
             .unwrap_or_else(|| struct_field.ty.clone());
         self.visit_expression_with_expected(value, Some(&expected))?;
         if let Some(operator) = operator {
-            self.judge_assigned_operator(operator, &expected, value, span)?;
+            self.judge_assigned_operator(operator, HeldType::of(&expected).ok(), value, span)?;
         } else {
             self.validate_field_value_type(struct_name, &struct_field, &expected, value, span)?;
             self.validate_assigned_type((struct_name, field), &expected, value, span)?;
@@ -214,9 +214,12 @@ impl Analyzer {
         }
         self.visit_expression_with_expected(value, Some(&field_definition.ty))?;
         match operator {
-            Some(operator) => {
-                self.judge_assigned_operator(operator, &field_definition.ty, value, span)?
-            }
+            Some(operator) => self.judge_assigned_operator(
+                operator,
+                HeldType::of(&field_definition.ty).ok(),
+                value,
+                span,
+            )?,
             None => self.validate_pack_value((pack, field), &field_definition.ty, value, span)?,
         }
         self.ensure_container_held(object)?;

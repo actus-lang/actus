@@ -772,12 +772,15 @@ no control at all, when every path leaves. A record says which.
   element that receives it (REQ-CG-0055, REQ-CG-0058): before, `Option[f32].Some(1.5)`
   was `E1043` and `Ratio { x: 1.5, }` was `E1033`, while the same literal in an arm
   of an `if` in that place was an `f32`.
-- [REQ-TYPE-0077] A condition, and the operand of `!`, `-`, `-%` and `~`, whose
+- [REQ-TYPE-0077] A condition, the operand of `!`, `-`, `-%` and `~`, and the
+  value that a compound assignment writes after its operator, whose
   every arm leaves hands nothing over (REQ-OWN-0097). No participant and no value
   arrives at the position, so there is nothing whose type could be wrong, and the
   position judges none. Before, such a condition was `E1063` and such an operand of
   `!`, `-%` and `~` was `E1025`, with the type of the place around the expression or
-  with none (GitHub issues #339 and #341). An arm that stays hands its value over,
+  with none (GitHub issues #339 and #341). A compound assignment of an `Int`
+  binding was `E1025` too, and the same one of a `u8` was accepted (GitHub issue
+  #368). An arm that stays hands its value over,
   and the position judges its type.
 - [REQ-TYPE-0079] A value that is written before a `?` or before an arm that
   leaves, and a conditional with a `?` in an arm, is a step of its own

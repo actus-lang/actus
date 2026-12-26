@@ -1,4 +1,4 @@
-use crate::ast::{BinaryOp, Expr, Role};
+use crate::ast::{BinaryOp, Expr, HeldType, Role};
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
 use crate::semantic::structs::root_binding;
@@ -34,7 +34,9 @@ impl Analyzer {
         // unsuffixed literals takes it (ADR-0119).
         self.visit_expression_with_expected(value, Some(&element))?;
         match operator {
-            Some(operator) => self.judge_assigned_operator(operator, &element, value, span)?,
+            Some(operator) => {
+                self.judge_assigned_operator(operator, HeldType::of(&element).ok(), value, span)?
+            }
             None => self.validate_element_value(&element, value)?,
         }
         self.reject_local_arena_in_parameter_place(target, "[..]", value, span)?;
