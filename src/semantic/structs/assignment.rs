@@ -1,4 +1,4 @@
-use crate::ast::{BinaryOp, Expr, HeldType, Role, TypeName};
+use crate::ast::{BinaryOp, Expr, HeldType, Role, StructFieldRole, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
 use crate::semantic::calls::shapes::literal_takes_type;
@@ -114,7 +114,8 @@ impl Analyzer {
     /// REQ-TYPE-0002: the value must have the declared field type. REQ-CLEAN-0017: the owned
     /// payload the field held is replaced by `replace_owned_field`. REQ-CLEAN-0088, BUG-0273: the exit
     /// list of a `?` is planned while the field still holds its old value. REQ-OWN-0123: the object
-    /// is judged when the assignment acts. Gives the type of the field, with its role.
+    /// is judged when the assignment acts. REQ-OWN-0129: a field that is written with `erg` owns what
+    /// it takes. Gives the type of the field, with its role.
     fn validate_struct_field_assignment(
         &mut self,
         (object, holder): (&Expr, &TypeName),
@@ -147,11 +148,14 @@ impl Analyzer {
         // A struct, an enum or a resource moves out of its source exactly as
         // in a struct literal (ADR-0046 2.2, 3, ADR-0124); an `abs` field only
         // views it.
-        if struct_field.role != crate::ast::StructFieldRole::Abs {
+        if struct_field.role != StructFieldRole::Abs {
             self.reject_move_out_of_view(value, span)?;
         }
-        let owning = struct_field.role != crate::ast::StructFieldRole::Abs
+        let owning = struct_field.role != StructFieldRole::Abs
             && self.argument_moves_source(value, &expected);
+        if struct_field.role == StructFieldRole::Erg {
+            self.record_owned_value(value);
+        }
         if owning {
             self.consume_owned_source(
                 value,
@@ -161,10 +165,7 @@ impl Analyzer {
         }
         self.ensure_container_held(object)?;
         self.plan_try_unwind(value);
-        if matches!(
-            struct_field.role,
-            crate::ast::StructFieldRole::Abs | crate::ast::StructFieldRole::Ins
-        ) {
+        if matches!(struct_field.role, StructFieldRole::Abs | StructFieldRole::Ins) {
             return Ok(TypeName { reference_role: Some(Role::Abs), ..expected });
         }
         self.replace_owned_field(object, field, &expected, span);

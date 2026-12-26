@@ -1,4 +1,4 @@
-use crate::ast::{Expr, Role};
+use crate::ast::{Expr, HeldType, Role};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
@@ -378,6 +378,7 @@ impl Analyzer {
     /// REQ-CLEAN-0034: `drop(x)` ends the ownership of `x` and plans its cleanup where it is
     /// written.
     /// REQ-VIEW-0069: a source owner cannot be dropped while a view of it is live.
+    /// REQ-OWN-0129: only an owner is dropped.
     pub(in crate::semantic) fn drop_binding(
         &mut self,
         name: &str,
@@ -422,6 +423,10 @@ impl Analyzer {
                 });
             }
         };
+        if let Some(held) = self.binding_type_names.get(&index).and_then(|ty| HeldType::of(ty).ok())
+        {
+            self.record_owned_type(held);
+        }
         self.apply_explicit_drop(index, span, moved_fields);
         Ok(())
     }

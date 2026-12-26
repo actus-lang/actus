@@ -75,7 +75,9 @@ impl Analyzer {
                 let parameter = &signature.params[*parameter_index];
                 self.reject_unwritten_hand_over(callee, &parameter.0, argument)?;
                 self.reject_owner_for_observing_parameter(callee, parameter, argument)?;
-                self.record_handed_parameter(argument);
+                self.record_owned_value(&argument.expression);
+            } else if parameter_role == Role::Ins {
+                self.record_lent_value(&argument.expression);
             }
         }
         Ok(())

@@ -101,9 +101,11 @@ verb unpack[T](dat held: Option[T]) -> Int {
 
 `unpack[Page]` is right. With `unpack[abs Page]` the option holds a view, and
 `unpack` has no page that it could hand over, so the call is rejected with
-`E1025`. This is also found when `unpack` hands the option to another generic
-verb that does it. A verb that only observes, `look(value: abs value)`, takes
-both.
+`E1025`. So it is when `unpack` binds the value, `erg page = value;`, assigns it,
+drops it, returns it, lends it with `ins` or stores it in a field that is written
+with `erg`: each of these needs an owner. This is also found when `unpack` hands
+the option to another generic verb that does it. A verb that only observes,
+`look(value: abs value)`, takes both.
 
 The same applies to generic fields. If `T` is a `Buffer`, a `Box[T]` contains
 an owned resource and follows normal cleanup. If `T` is a scalar, cleanup has

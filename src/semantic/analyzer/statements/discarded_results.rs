@@ -73,6 +73,7 @@ impl Analyzer {
     /// REQ-VIEW-0091, REQ-VIEW-0059, REQ-CLEAN-0063: an `abs` view (a `raw_slice` result, a verb's
     /// `abs` result) owns nothing, so it is rejected with the `E1008` of the drop of an `abs`
     /// binding.
+    /// REQ-OWN-0129: only an owner is dropped.
     pub(super) fn visit_explicit_discard(&mut self, operand: &Expr) -> Result<(), SemanticError> {
         let previous = std::mem::replace(&mut self.expression_value_consumed, true);
         let result = self.visit_expression(operand);
@@ -84,6 +85,7 @@ impl Analyzer {
                 span: expression_span(operand),
             });
         }
+        self.record_owned_value(operand);
         self.release_dropped_value(operand);
         Ok(())
     }

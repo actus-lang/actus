@@ -1132,9 +1132,10 @@ check and did not build, or changed a participant that they only observed.
   with `erg n = 5u8;` is `E1021`, as it was with `erg n: u8 = 5;`.
 - A constant is a value of its declared type (REQ-CG-0062). `return K;` with
   `const K: u8 = 200;` in a verb `-> Int` is `E1026`.
-- A call that gives `abs Page` to a type parameter whose values the verb hands on
-  (REQ-OWN-0129 in ADR-0046, GitHub issue #371) is `E1025` at the call. It passed
-  the check and did not build.
+- A call that gives `abs Page` to a type parameter whose values the verb hands on,
+  binds, assigns, drops, returns, lends with `ins` or stores in a field that is
+  written with `erg` (REQ-OWN-0129 in ADR-0046, GitHub issues #371 and #377) is
+  `E1025` at the call. It passed the check and did not build.
 
 **Rejected before and after, with another diagnostic.**
 

@@ -133,6 +133,7 @@ impl Analyzer {
     /// release of the old value (`replace_owned_value`).
     /// REQ-OWN-0049, REQ-CLEAN-0055: assignment revives a moved or dropped binding.
     /// REQ-OWN-0050: the join of branches is still checked by the branch analysis, not here.
+    /// REQ-OWN-0129: the binding owns what it is given.
     fn visit_assignment(
         &mut self,
         (target, name): (&Place, &str),
@@ -154,6 +155,7 @@ impl Analyzer {
         self.validate_named_value_type(name, &expected, value, span)?;
         self.move_aggregate_assignment_source(name, value, span)?;
         self.reject_observed_part(name, Some(&expected), value, span)?;
+        self.record_owned_value(value);
         self.validate_arena_provenance_target(index, name, value, span)?;
         self.check_local_arena_assignment(index, name, value, span)?;
         let replaced_arena = self.binding_arena_provenance.get(&index).copied();

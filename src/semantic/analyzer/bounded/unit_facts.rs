@@ -129,7 +129,7 @@ impl Analyzer {
             spelling: None,
             path_contracts: path_contracts(&verb.metadata),
             parameters: verb.generic_parameters.clone(),
-            handed: self.handed_places(verb),
+            owned: self.owned_places(verb),
             releases: self.releases_of(&verb.name, verb.span),
             calls: self.calls_of(&verb.name, verb, owner, calls),
             held: self.held_by(owner).into_iter().chain(view).collect(),
@@ -138,14 +138,14 @@ impl Analyzer {
         }
     }
 
-    /// The places of the type parameters of `verb` whose participant it hands to a new owner.
+    /// The places of the type parameters of `verb` whose participant it owns or lends with `ins`.
     /// REQ-OWN-0129
-    fn handed_places(&self, verb: &VerbDecl) -> Vec<usize> {
-        let is_handed = |parameter: &GenericParam| {
-            self.handed_parameters.contains(&(verb.name.clone(), parameter.name.clone()))
+    fn owned_places(&self, verb: &VerbDecl) -> Vec<usize> {
+        let is_owned = |parameter: &GenericParam| {
+            self.owned_parameters.contains(&(verb.name.clone(), parameter.name.clone()))
         };
         let parameters = verb.generic_parameters.iter().enumerate();
-        parameters.filter(|(_, one)| is_handed(one)).map(|(place, _)| place).collect()
+        parameters.filter(|(_, one)| is_owned(one)).map(|(place, _)| place).collect()
     }
 
     fn performed_body(&self, perform: &PerformDecl, method: &VerbDecl, calls: &UnitCalls) -> Body {
@@ -157,7 +157,7 @@ impl Analyzer {
             spelling: Some(format!("`{target}`'s `{role}::{}`", method.name)),
             path_contracts: path_contracts(&method.metadata),
             parameters: Vec::new(),
-            handed: Vec::new(),
+            owned: Vec::new(),
             releases: self.releases_of(&method.name, method.span),
             calls: self.calls_of(&node, method, None, calls),
             held: Vec::new(),

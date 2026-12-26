@@ -78,6 +78,8 @@ impl Analyzer {
     /// implicitly. REQ-VIEW-0098: an `abs` field never holds a fresh owner (`E1160`).
     /// REQ-OWN-0037, BUG-0238: a plain field that receives a value of a type parameter's type
     /// moves it.
+    /// REQ-OWN-0129: a field that is written with `erg` owns what it takes; one without a role takes
+    /// it as the type argument says.
     fn validate_struct_initializer(
         &mut self,
         name: &str,
@@ -117,6 +119,9 @@ impl Analyzer {
                 field: initializer.name.clone(),
             };
             self.take_part(&initializer.value, initializer.span, cause)?;
+            if field.role == StructFieldRole::Erg {
+                self.record_owned_value(&initializer.value);
+            }
         } else if field.role == StructFieldRole::Abs {
             let holder = format!("the `abs` field `{}` of `{name}`", initializer.name);
             self.reject_fresh_owner_in_view(&expected, &initializer.value, holder)?;

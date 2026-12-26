@@ -7,7 +7,7 @@ mod checked_runs;
 #[path = "codegen/cli_objects.rs"]
 mod cli_objects;
 
-use checked_runs::{assert_prints, check_error};
+use checked_runs::{assert_prints, assert_project_prints, check_error};
 
 /// REQ-OWN-0105, REQ-CLEAN-0040
 #[test]
@@ -288,5 +288,51 @@ open verb second[U](dat g: Option[U]) -> Int { return first(g: dat g); }
         let expected = format!("`{parameter}` in `{verb}`: expected `Page`, found `abs Page`");
         assert!(error.contains("src/main.act: error[E1025] at 4:"), "{main}{error}");
         assert!(error.contains(&expected), "{main}{error}");
+    }
+}
+
+/// GitHub issue #377: the verb that binds, drops, lends, returns or stores its participant is one
+/// of another module.
+/// REQ-OWN-0129
+#[test]
+fn a_view_is_not_given_to_a_verb_of_another_module_that_owns_or_lends_it() {
+    for used in [
+        "erg h = v; look(v: abs h);",
+        "drop(v); 1;",
+        "lend(v: ins v);",
+        "erg h = Own[T] { v: v, }; 1;",
+    ] {
+        let library = format!(
+            r#""""Verbs that take what an option holds."""
+"""An owner of a `T`."""
+open struct Own[T] {{ erg v: T, }}
+"""Observes `v`."""
+open verb look[T](abs v: T) -> Int {{ return 1; }}
+"""Is lent `v`."""
+open verb lend[T](ins v: T) -> Int {{ return 1; }}
+"""Takes what `g` holds."""
+open verb first[T](dat g: Option[T]) -> Int {{
+    return case dat g {{ Option.Some(v) => {{ {used} }}, Option.None => 0, }};
+}}
+"""Hands `g` to `first`."""
+open verb second[U](dat g: Option[U]) -> Int {{ return first(g: dat g); }}
+"#
+        );
+        let project = |call: &str, statement: &str| {
+            format!(
+                "import {{ open library }};\nstruct Page {{ b: Buffer, n: Int, }}\n\
+                 verb act(dat p: Page) -> Int {{\n return {call}; }}\n\
+                 verb main() -> Int {{ {statement} return 0; }}\n"
+            )
+        };
+        for verb in ["first", "second"] {
+            let main = project(&format!("{verb}(g: dat Option[abs Page].Some(p))"), "");
+            let error = check_error(&[("src/main.act", &main), ("src/library.act", &library)]);
+            assert!(error.contains("src/main.act: error[E1025] at 4:"), "{main}{error}");
+        }
+        let calls = "first(g: dat Option[Page].Some(p)) + second(g: dat Option[Page].None)";
+        let main = project(calls, "println(int: act(p: dat Page { b: Buffer[4], n: 1, }));");
+        let files = [("src/main.act", main.as_str()), ("src/library.act", library.as_str())];
+        assert_project_prints("owned-elsewhere", &files, "1");
     }
 }

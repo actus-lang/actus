@@ -47,6 +47,7 @@ impl Analyzer {
     /// Takes the returned value out of the verb: an owned result leaves its binding or its
     /// place, and a view or a loan that would leave with it is rejected. An `abs` result only
     /// observes, so nothing is taken.
+    /// REQ-OWN-0129: the caller becomes the owner of what the verb returns.
     fn take_returned_value(
         &mut self,
         expression: &Expr,
@@ -57,6 +58,7 @@ impl Analyzer {
         }
         let returned_expression = unwrap_grouping(expression);
         self.reject_owned_view_return(returned_expression)?;
+        self.record_owned_value(returned_expression);
         let Expr::Identifier { name, span, .. } = returned_expression else {
             // A returned field path (`return batch.index;`) leaves with the
             // value, so its owner releases only the fields it still holds.

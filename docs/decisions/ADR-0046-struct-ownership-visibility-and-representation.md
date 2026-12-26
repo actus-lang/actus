@@ -1094,11 +1094,14 @@ nothing that a new owner could take. The body of the verb is right for every typ
 that owns its value, so the fault is the call that chooses `abs Page`.
 
 - [REQ-OWN-0129] A call gives no type written with `abs` for a type parameter whose
-  participant the called verb hands on with `dat` or `erg`, itself or through another
-  generic verb (`E1025` at the call). It makes no difference whether the call writes
-  the type or infers it, and in which module the verbs are. A verb that only observes
-  the participant, or that stores it in an `Option` it hands on as a whole, takes the
-  type.
+  participant the called verb owns or lends, itself or through another generic verb
+  (`E1025` at the call). The verb owns the participant when it hands it on with `dat`
+  or `erg`, binds it to an `erg` binding, assigns it to a binding, stores it in a field
+  that is written with `erg`, drops it or returns it. It lends it with `ins`. It makes
+  no difference whether the call writes the type or infers it, and in which module the
+  verbs are. A verb that only observes the participant, or that stores it in a slot
+  that takes the type argument as it is given, such as the payload of an `Option` or
+  the field `v: T`, takes the type: with `abs Page` that slot observes.
 
 Newly rejected. `check` accepted all of them, and the build of the instance failed:
 
@@ -1109,3 +1112,18 @@ first(g: dat Option[abs Page].Some(p));    infers `abs Page`          E1025
 verb second[T](dat g: Option[T]) -> Int    calls first(g: dat g)
 second[abs Page](g: dat pages);                                       E1025
 ```
+
+The same holds for the other actions that need an owner (GitHub issue #377). With `v`
+the payload of a `dat g: Option[T]`, each of these verbs was accepted for `abs Page`
+and its instance was not built:
+
+```text
+erg h = v;            the binding owns what it takes
+o = v;                so does the binding `erg o` or `ins o: T`
+drop(v);              only an owner is dropped
+return v;             in a verb `-> T`, which hands the caller an owner
+lend(v: ins v);       an instrument is lent by the one that has it
+Own[T] { v: v, }      with `struct Own[T] { erg v: T, }`
+```
+
+A verb that was lent `ins v: T` may lend `v` on: the caller of the verb owns it.

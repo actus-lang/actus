@@ -266,6 +266,85 @@ fn a_verb_hands_no_view_to_a_new_owner() {
     }
 }
 
+/// What a generic verb does with the payload `v` of the type `T` that only an owner can do.
+const OWNING_USES: [&str; 12] = [
+    "{ erg h = v; look(v: abs h); }",
+    "{ erg h: T = v; 1; }",
+    "{ erg h = if true { v } else { v }; 1; }",
+    "{ loop { erg h = v; break; } 1; }",
+    "{ erg h = v; h = same(v: dat h); 1; }",
+    "{ drop(v); 1; }",
+    "{ drop(same(v: dat v)); 1; }",
+    "lend(v: ins v)",
+    "lend[T](v: ins v)",
+    "feed(self: ins v)",
+    "{ erg h = Hold[T] { v: v, }; 1; }",
+    "{ println(int: whole(g: dat Option[Hold[T]].Some(Hold[T] { v: v, }))); 1; }",
+];
+
+/// What the verbs of [`OWNING_USES`] need beside the ones of [`handing_program`].
+const OWNING_VERBS: &str = "verb lend[T](ins v: T) -> Int { return 1; }
+    role Feed { verb feed(ins self: Self) -> Int; }
+    perform Feed for Page { verb feed(ins self: Page) -> Int { return self.n; } } ";
+
+fn owning_program(used: &str, body: &str) -> String {
+    let program = handing_program(used, body).replace("[T: Eat]", "[T: Eat + Feed]");
+    program.replace("B: Eat]", "B: Eat + Feed]").replacen(
+        "role Eat",
+        &format!("{OWNING_VERBS} role Eat"),
+        1,
+    )
+}
+
+/// The verb has a view, which it can neither own nor lend: it is another participant's.
+///
+/// GitHub issue #377.
+/// REQ-OWN-0129
+#[test]
+fn a_verb_owns_drops_and_lends_no_view() {
+    for used in OWNING_USES {
+        for call in [
+            "return first[abs Page](g: dat Option[abs Page].Some(p));",
+            "return through(a: abs p, g: dat Option[abs Page].Some(p));",
+        ] {
+            let source = owning_program(used, call);
+            assert_eq!(outcome(&source), "E1025", "{source}");
+        }
+        let source = owning_program(used, "return first(g: dat Option[Page].Some(p));");
+        assert_eq!(outcome(&source), "accepted", "{source}");
+    }
+}
+
+/// A verb assigns, returns and lends on what it was given: a view is assigned to no owner and is
+/// returned as none, and what the caller lends can be lent on.
+///
+/// GitHub issue #377.
+/// REQ-OWN-0129
+#[test]
+fn a_verb_assigns_and_returns_no_view_as_an_owner() {
+    let verbs = "verb set[T](ins o: T, dat g: Option[T]) -> Int { case dat g { Option.Some(v) => { o = v; }, Option.None => { }, }; return 1; }
+        verb put[T](dat a: Option[T], dat b: Option[T]) -> Int { case dat a { Option.Some(o) => { case dat b { Option.Some(v) => { o = v; }, Option.None => { }, }; }, Option.None => { }, }; return 1; }
+        verb open_up[T](dat g: Option[T]) -> T { case dat g { Option.Some(v) => { return v; }, Option.None => { loop { } }, }; }
+        verb chosen[T](dat g: Option[T]) -> T { return case dat g { Option.Some(v) => v, Option.None => { loop { } }, }; }
+        verb lend[T](ins v: T) -> Int { return 1; }
+        verb lend_on[T](ins v: T) -> Int { return lend(v: ins v); }";
+    for (call, code) in [
+        ("return set[TYPE](o: ins q, g: dat Option[TYPE].Some(p));", "E1025"),
+        ("return put[TYPE](a: dat Option[TYPE].Some(q), b: dat Option[TYPE].Some(p));", "E1025"),
+        ("erg r = open_up[TYPE](g: dat Option[TYPE].Some(p)); return r.n;", "E1025"),
+        ("erg r = chosen(g: dat Option[TYPE].Some(p)); return r.n;", "E1025"),
+        ("return lend_on[TYPE](v: ins p);", "accepted"),
+    ] {
+        for (given, expected) in [("abs Page", code), ("Page", "accepted")] {
+            let body = call.replace("TYPE", given);
+            let source = format!(
+                "{PRELUDE} {verbs} verb main() -> Int {{ erg p = mk(); erg q = mk(); {body} }}"
+            );
+            assert_eq!(outcome(&source), expected, "{source}");
+        }
+    }
+}
+
 /// GitHub issue #371: the types that own their value, and a view for a type parameter that the
 /// verb does not hand on.
 /// REQ-OWN-0129

@@ -1,5 +1,5 @@
-//! REQ-OWN-0129: a participant that is only observed cannot be handed to a new owner. A generic verb
-//! hands on what its type parameters name, and a call in any unit gives them their types.
+//! REQ-OWN-0129: a participant that is only observed cannot be owned, dropped or lent. A generic verb
+//! does that with what its type parameters name, and a call in any unit gives them their types.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,19 +11,19 @@ use super::program::{BodyPlace, ProgramFacts};
 use super::unit_facts::{Call, Callee};
 use crate::semantic::types::canonical_type_name;
 
-/// The places of the type parameters whose participant each generic verb hands to a new owner,
+/// The places of the type parameters whose participant each generic verb owns or lends with `ins`,
 /// itself or through another generic verb.
-type HandedPlaces = BTreeMap<BodyPlace, BTreeSet<usize>>;
+type OwnedPlaces = BTreeMap<BodyPlace, BTreeSet<usize>>;
 
 impl ProgramFacts<'_> {
     /// Rejects, with `E1025`, a call that gives a view for a type parameter whose participant the
-    /// called verb hands to a new owner.
+    /// called verb owns or lends with `ins`.
     /// REQ-OWN-0129
     pub(super) fn reject_handed_views(&self) -> Result<(), SemanticError> {
-        let handed = self.handed_places();
+        let owned = self.owned_places();
         for place in self.places() {
             for call in &self.body(place).calls {
-                let views = self.handed_arguments(place, call, &handed);
+                let views = self.owned_arguments(place, call, &owned);
                 let is_view = |(_, given): &(usize, &TypeName)| is_view(given);
                 if let Some((parameter, given)) = views.into_iter().find(is_view) {
                     return Err(self.handed_view(place, call, parameter, given));
@@ -33,15 +33,15 @@ impl ProgramFacts<'_> {
         Ok(())
     }
 
-    fn handed_places(&self) -> HandedPlaces {
-        let own = |place| (place, self.body(place).handed.iter().copied().collect());
-        let mut handed = self.places().map(own).collect::<HandedPlaces>();
+    fn owned_places(&self) -> OwnedPlaces {
+        let own = |place| (place, self.body(place).owned.iter().copied().collect());
+        let mut owned = self.places().map(own).collect::<OwnedPlaces>();
         loop {
             let mut found = Vec::new();
             for place in self.places() {
                 let body = self.body(place);
                 for call in &body.calls {
-                    let given = self.handed_arguments(place, call, &handed).into_iter();
+                    let given = self.owned_arguments(place, call, &owned).into_iter();
                     let handed_on = given
                         .filter(|(_, given)| !is_view(given))
                         .filter_map(|(_, given)| parameter_place(given, &body.parameters));
@@ -50,23 +50,23 @@ impl ProgramFacts<'_> {
             }
             let mut grew = false;
             for (place, parameter) in found {
-                grew |= handed.entry(place).or_default().insert(parameter);
+                grew |= owned.entry(place).or_default().insert(parameter);
             }
             if !grew {
-                return handed;
+                return owned;
             }
         }
     }
 
-    /// The type arguments that `call` of the body at `caller` gives for what the called verb hands
-    /// to a new owner, each with its place.
-    fn handed_arguments<'c>(
+    /// The type arguments that `call` of the body at `caller` gives for what the called verb owns
+    /// or lends with `ins`, each with its place.
+    fn owned_arguments<'c>(
         &self,
         caller: BodyPlace,
         call: &'c Call,
-        handed: &HandedPlaces,
+        owned: &OwnedPlaces,
     ) -> Vec<(usize, &'c TypeName)> {
-        let Some(places) = self.called_verb(caller, call).and_then(|verb| handed.get(&verb)) else {
+        let Some(places) = self.called_verb(caller, call).and_then(|verb| owned.get(&verb)) else {
             return Vec::new();
         };
         let arguments = call.arguments.iter().enumerate();
@@ -89,12 +89,12 @@ impl ProgramFacts<'_> {
         given: &TypeName,
     ) -> SemanticError {
         let verb = self.called_verb(caller, call).expect("the call names a generic verb");
-        let owned = TypeName { reference_role: None, ..given.clone() };
+        let expected = TypeName { reference_role: None, ..given.clone() };
         SemanticError {
             kind: SemanticErrorKind::TypeMismatch {
                 callee: call.spelling.clone(),
                 parameter: self.body(verb).parameters[parameter].name.clone(),
-                expected: canonical_type_name(&owned),
+                expected: canonical_type_name(&expected),
                 found: canonical_type_name(given),
             },
             span: call.span,

@@ -5,6 +5,7 @@ mod errors;
 mod offers;
 #[cfg(test)]
 mod offers_tests;
+mod owned_parameters;
 mod parameters;
 mod scalar_views;
 pub(super) mod substitution;
