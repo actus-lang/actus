@@ -1119,6 +1119,10 @@ check and did not build, or changed a participant that they only observed.
 - A place compares the slots of a type with how they are held (REQ-TYPE-0081,
   GitHub issue #323). `o = Option[abs Page].Some(p);` for an `o` of the type
   `Option[Page]` is `E1027`. It was accepted, and the page had two owners.
+- A view that `?` hands over is assigned to no owner (REQ-VIEW-0112 in ADR-0046,
+  GitHub issue #374). `o = rb(b: abs a)?;` for an owner `o` and a verb `rb` that
+  gives `Result[abs Page, E]` is `E1019`, as `erg o = rb(b: abs a)?;` was. It was
+  accepted, and the program released the page of `a` twice.
 - A type parameter is no declared type of its name (REQ-TYPE-0081).
   `p.size` in `verb width[Page](abs p: Page)` is `E1031`, also when the program
   declares a `struct Page` with that field.

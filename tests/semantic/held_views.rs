@@ -279,6 +279,60 @@ fn the_payload_that_is_a_view_is_no_owner() {
     ]);
 }
 
+/// GitHub issue #374: a `?` that hands over a view is judged in every place that owns as the view
+/// that a verb hands over without it.
+/// REQ-VIEW-0112, REQ-VIEW-0059
+#[test]
+fn a_view_that_a_try_hands_over_is_assigned_to_no_owner() {
+    let rejected = |statements: &str| {
+        let verb = format!(
+            "struct W {{ t: T, n: Int, }}
+            verb lend[X](abs x: X) -> Result[abs X, Int] {{ return Result[abs X, Int].Ok(x); }}
+            verb f(abs a: T, abs c: W, ins l: T, ins w: W, erg q: Bool) -> Result[Int, Int] {{ \
+             erg o = mk(n: 2); erg p = W {{ t: mk(n: 3), n: 1, }}; {statements} return Ok(1); }}"
+        );
+        assert_eq!(outcome(&verb), "E1019", "{statements}");
+    };
+    for value in [
+        "find(t: abs a)?",
+        "(find(t: abs a)?)",
+        "lend[T](x: abs a)?",
+        "if q { find(t: abs a)? } else { mk(n: 4) }",
+        "if q { mk(n: 4) } else { if q { find(t: abs a)? } else { mk(n: 5) } }",
+    ] {
+        for place in ["o", "p.t", "l", "w.t"] {
+            rejected(&format!("{place} = {value};"));
+        }
+        rejected(&format!("erg k = o; o = {value};"));
+        rejected(&format!("drop(o); o = {value};"));
+        rejected(&format!("loop {{ o = {value}; break; }}"));
+        rejected(&format!("erg s = Array[W, 2](); s[0].t = {value};"));
+        rejected(&format!("erg s = Option[T].Some({value});"));
+    }
+    rejected("p = lend[W](x: abs c)?;");
+    let generic =
+        "verb lend[X](abs x: X) -> Result[abs X, Int] { return Result[abs X, Int].Ok(x); }
+        verb f[X](abs a: X, erg o: X) -> Result[X, Int] { o = lend[X](x: abs a)?; return Ok(o); }";
+    assert_eq!(outcome(generic), "E1019");
+}
+
+/// A `?` that hands over an owner or a number gives it to the place.
+/// REQ-VIEW-0112
+#[test]
+fn an_owner_that_a_try_hands_over_is_assigned() {
+    assert_outcomes(&[
+        (
+            "verb own(erg n: Int) -> Result[T, Int] { return Ok(mk(n: n)); }
+            verb f(ins l: T) -> Result[Int, Int] { erg o = mk(n: 2); o = own(n: 3)?; l = own(n: 4)?; return Ok(o.n); }",
+            "accepted",
+        ),
+        (
+            "verb f(abs a: T) -> Result[Int, Int] { erg n = 1; n = find(t: abs a)?.n; return Ok(n); }",
+            "accepted",
+        ),
+    ]);
+}
+
 /// REQ-VIEW-0094, REQ-VIEW-0113
 #[test]
 fn the_value_of_an_arm_is_judged_with_the_names_of_the_arm() {

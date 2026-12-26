@@ -916,7 +916,8 @@ by a drop contract.
   an enum of the program that is written with `abs` is a view wherever it is
   met. The variable of a pattern that binds it observes, in a `case dat` too,
   and so does the binding of what `?` takes out: `abs page = ref find(book: abs
-  b)?;`. It is never an owner: `erg page = find(book: abs b)?;` and `eat(page:
+  b)?;`. It is never an owner, in no place that owns: `erg page = find(book: abs
+  b)?;`, the assignment `page = find(book: abs b)?;` to an owner and `eat(page:
   dat found)` are rejected like any view (`E1019`, `E1010`).
 - [REQ-VIEW-0113] The value of an arm holds no view of a participant that the arm
   declares, which ends with the arm (`E1018`).

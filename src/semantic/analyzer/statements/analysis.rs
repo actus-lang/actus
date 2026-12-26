@@ -1,5 +1,6 @@
 use crate::ast::{Block, Expr, HeldType, Holding, Place, Stmt};
 use crate::lexer::SourceSpan;
+use crate::parser::expression_span;
 use crate::semantic::OwnershipCause;
 use crate::semantic::views::branch_arms;
 
@@ -180,11 +181,10 @@ impl Analyzer {
     ) -> Result<(), super::super::errors::SemanticError> {
         let mut arms = Vec::new();
         branch_arms(value, None, &mut arms);
-        let called = |arm: &Expr| {
-            matches!(arm, Expr::Call { .. })
-                && self.type_of(arm).is_some_and(|held| self.is_moved_type(held, span))
+        let moves = |arm: &Expr| {
+            self.type_of(arm).is_some_and(|held| self.is_moved_type(held, expression_span(arm)))
         };
-        if arms.iter().any(|(arm, _)| self.moves_as_owned_value(arm) || called(arm)) {
+        if arms.iter().any(|(arm, _)| moves(arm)) {
             self.reject_view_as_owner(value, span)?;
         }
         if !self.moves_as_owned_value(value) {
