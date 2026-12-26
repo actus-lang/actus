@@ -236,6 +236,9 @@ the form that computed it.
 | `int:` and `value:` of `print`, `println`, `eprint` and `eprintln` | an integer of up to 64 bits | `E1139` for a wider one |
 | `byte:` of `append` | every integer; the program stops at one that is no byte | `E1021` |
 | `start` and `end` of `crc32` | every integer, an `Int` among them; a range that the buffer does not have gives `-1`, and the program stops at a bound above the limit of `i64` (GitHub issue #365) | `E1021` |
+| `start` and `end` of `crc32_matches` | what `crc32` takes; the answer is `0`, no match, for a range that the buffer does not have (GitHub issue #381) | `E1021` |
+| `expected` of `crc32_matches` | every integer. A checksum is a number from 0 to 2^32 - 1, so a number outside of it matches nothing. `-1` matches nothing too, also when `crc32` gave it for a range that the buffer does not have: two missing ranges are no equal checksums (GitHub issue #381) | `E1021` |
+| the numbers of `validate_fixed_frame` | every integer; the answer is `0`, no valid frame, for a number below zero, a version above 65535 and a range that the buffer does not have (GitHub issue #381) | `E1021` |
 
 An unsuffixed literal is an `Int` there. Another integer is converted by the
 program: `Buffer[n as Int]`; the conversion stops the program at a number that is
@@ -245,4 +248,5 @@ no `Int`. The value of a constant parameter is a `Usize`, so `N` sizes a buffer 
 Newly rejected: a computed number, a literal with a suffix and `size_of` of another
 integer type than `Int` as a length or a bound, and `println(value: x)` with a
 computed number of 128 bits, which did not build. Newly accepted:
-`println(value: x)` with an integer of another type than `Int`.
+`println(value: x)` with an integer of another type than `Int`, and an `Int` that is
+no literal among the numbers of `crc32`, `crc32_matches` and `validate_fixed_frame`.

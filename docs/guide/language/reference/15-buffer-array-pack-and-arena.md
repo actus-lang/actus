@@ -98,10 +98,13 @@ read, write, validation, and migration operations must use caller-owned
 buffers and explicit ownership roles. The `crc32` intrinsic computes an IEEE
 CRC32 over a validated buffer range, whose bounds are numbers of any integer
 type, such as the `Int` of `buffer_length`, and gives `-1` for a range that the
-buffer does not have (a bound above the limit of `i64` stops the program), while `crc32_matches` compares that value
-with an expected integer. The `validate_fixed_frame` intrinsic exposes the
-fixed-frame runtime validator, which checks version,
-payload bounds, endianness, and stored CRC without allocation. These operations
+buffer does not have (a bound above the limit of `i64` stops the program), while
+`crc32_matches` compares the checksum of such a range with an expected number of
+any integer type and gives `1` or `0`. A range that the buffer does not have and an
+expected number below zero match nothing, so `expected: -1` is always `0`. The
+`validate_fixed_frame` intrinsic exposes the fixed-frame runtime validator, which
+checks version, payload bounds, endianness, and stored CRC without allocation. It
+takes numbers of the same types and gives `0` for one that no frame has. These operations
 do not allocate. Generated serialization operations use the compiler-provided
 `SerializationError` enum. The compiler currently generates
 `<contract>_validate`, which accepts a caller-owned `Buffer` and a read-only

@@ -68,6 +68,46 @@ fn a_bound_of_the_range_of_crc32_is_an_integer() {
     }
 }
 
+/// The numbers of `crc32_matches` and of `validate_fixed_frame` are judged as the range of `crc32`
+/// is, the number that is compared too.
+/// REQ-TYPE-0086
+/// GitHub issue #381
+#[test]
+fn a_number_of_a_checksum_or_a_frame_is_an_integer() {
+    let matches = |start: &str, end: &str, expected: &str| {
+        format!(
+            "erg r = crc32_matches(buffer: abs b, start: {start}, end: {end}, expected: {expected});"
+        )
+    };
+    let frame = |number: &str| {
+        format!(
+            "erg r = validate_fixed_frame(buffer: abs b, little: {number}, version_offset: {number}, \
+             expected_version: {number}, payload_offset: {number}, payload_length: {number}, \
+             checksum_start: {number}, checksum_end: {number}, checksum_offset: {number});"
+        )
+    };
+    for number in ["Int", "u8", "i32", "i64", "Usize"] {
+        for form in FORMS {
+            for statement in [
+                matches(form, "8", "0"),
+                matches("0", form, "0"),
+                matches("0", "8", form),
+                frame(form),
+            ] {
+                assert_statements(number, &statement, "accepted");
+            }
+        }
+    }
+    let checksum = "crc32(buffer: abs b, start: 0, end: 8)";
+    for (number, code) in [(checksum, "accepted"), ("-1", "accepted"), ("true", "E1021")]
+        .into_iter()
+        .chain([("1.5", "E1021"), ("b", "E1021"), ("missing", "E1003")])
+    {
+        assert_statements("Int", &matches("0", "8", number), code);
+        assert_statements("Int", &frame(number), code);
+    }
+}
+
 /// REQ-TYPE-0086
 #[test]
 fn a_constant_parameter_sizes_a_buffer_as_an_int() {

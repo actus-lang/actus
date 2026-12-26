@@ -1074,7 +1074,9 @@ whatever form the program gave it.
   such a field (REQ-CG-0062).
 - An action of the language takes a number by its type (REQ-TYPE-0086 in
   ADR-0119). `println(value: x)` with `erg x: u16 = 5;` was `E1021`, and so was
-  the range of `crc32` with an `Int` in it (GitHub issue #365).
+  the range of `crc32` with an `Int` in it (GitHub issue #365). So were
+  `crc32_matches(buffer: abs b, start: 0, end: n, expected: sum)` with an `Int` and
+  `expected: -1`, and the numbers of `validate_fixed_frame` (GitHub issue #381).
   `println(value: true)` passed the check and did not build (GitHub issue #366).
 - The count of a compound shift has a type of its own in every place
   (REQ-CG-0084, GitHub issue #364). `s.n <<= c;` with an `i64` field and a `u8`

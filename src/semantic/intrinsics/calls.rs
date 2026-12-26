@@ -52,11 +52,8 @@ impl Analyzer {
             IntrinsicKind::BufferLength => {
                 self.validate_buffer_length(arguments, callee, span).map(|()| made("Int", span))
             }
-            IntrinsicKind::Crc32 => {
+            IntrinsicKind::Crc32 | IntrinsicKind::Crc32Matches => {
                 self.validate_crc32(arguments, callee, span).map(|()| made("Int", span))
-            }
-            IntrinsicKind::Crc32Matches => {
-                self.validate_crc32_matches(arguments, callee, span).map(|()| made("Int", span))
             }
             IntrinsicKind::ValidateFixedFrame => {
                 self.validate_fixed_frame(arguments, callee, span).map(|()| made("Int", span))
@@ -182,7 +179,9 @@ impl Analyzer {
         Ok(handed_value(&size))
     }
 
-    /// REQ-TYPE-0086: a bound of the range is judged by its type, and every integer is one.
+    /// Judges the buffer and the numbers of `crc32` and of `crc32_matches`, which takes the number
+    /// that it compares too.
+    /// REQ-TYPE-0086: each number is judged by its type, and every integer is one.
     fn validate_crc32(
         &mut self,
         arguments: &[Argument],
@@ -201,7 +200,7 @@ impl Analyzer {
             });
         }
         for argument in &arguments[1..] {
-            if !self.type_of(&argument.expression).is_some_and(HeldType::is_integer) {
+            if !self.gives_integer(&argument.expression) {
                 return Err(SemanticError {
                     kind: SemanticErrorKind::InvalidIntrinsicArgument {
                         callee: callee.to_owned(),
@@ -214,35 +213,7 @@ impl Analyzer {
         Ok(())
     }
 
-    fn validate_crc32_matches(
-        &mut self,
-        arguments: &[Argument],
-        callee: &str,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
-        let buffer = &arguments[0].expression;
-        if !self.is_buffer(buffer) || !self.is_readable_owner(buffer) {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::InvalidIntrinsicArgument {
-                    callee: callee.to_owned(),
-                    parameter: "buffer".to_owned(),
-                },
-                span: expression_span(buffer),
-            });
-        }
-        if arguments[1..].iter().any(|argument| !self.is_frame_number(&argument.expression)) {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::InvalidIntrinsicArgument {
-                    callee: callee.to_owned(),
-                    parameter: "range".to_owned(),
-                },
-                span,
-            });
-        }
-        Ok(())
-    }
-
+    /// REQ-TYPE-0086: every number of the frame is judged by its type, as the range of `crc32` is.
     fn validate_fixed_frame(
         &mut self,
         arguments: &[Argument],
@@ -253,7 +224,7 @@ impl Analyzer {
         let buffer = &arguments[0].expression;
         if !self.is_buffer(buffer)
             || !self.is_readable_owner(buffer)
-            || arguments[1..].iter().any(|argument| !self.is_frame_number(&argument.expression))
+            || !arguments[1..].iter().all(|argument| self.gives_integer(&argument.expression))
         {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidIntrinsicArgument {
@@ -266,13 +237,9 @@ impl Analyzer {
         Ok(())
     }
 
-    /// Whether `expression` is a number that `crc32_matches` or `validate_fixed_frame` compares or
-    /// reads at: a literal, or a number of an integer type that names its width.
-    fn is_frame_number(&self, expression: &Expr) -> bool {
-        matches!(expression, Expr::Integer { .. })
-            || self
-                .type_of(expression)
-                .is_some_and(|held| held.is_integer() && !held.is_language_type("Int"))
+    /// Whether `expression` gives a number of an integer type, whatever form computed it.
+    fn gives_integer(&self, expression: &Expr) -> bool {
+        self.type_of(expression).is_some_and(HeldType::is_integer)
     }
 
     /// REQ-COPY-0003: the written copy duplicates a value of a copy type. REQ-COPY-0006: its
@@ -328,7 +295,7 @@ impl Analyzer {
         parameter: &str,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
-        if self.type_of(expression).is_some_and(HeldType::is_integer) {
+        if self.gives_integer(expression) {
             return Ok(());
         }
         Err(SemanticError {

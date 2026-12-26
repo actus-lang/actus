@@ -97,3 +97,47 @@ verb main() -> Int {
 ";
     assert_prints("checksum", source, "3984772369 3984772369 3265866552 -1 -1");
 }
+
+/// A checksum is compared with the number that `crc32` gave, whatever its type. A range that the
+/// buffer does not have matches nothing, and neither does a number below zero: not even the `-1`
+/// that `crc32` gives for such a range. A frame is judged by the same numbers.
+///
+/// REQ-TYPE-0086
+/// GitHub issue #381
+#[test]
+fn a_checksum_is_compared_with_a_number_of_any_type() {
+    let source = "
+verb same(abs b: Buffer, erg first: Int, erg end: Int, erg sum: i64) -> Int {
+    return crc32_matches(buffer: abs b, start: first, end: end, expected: sum);
+}
+verb frame(abs f: Buffer, erg little: Int, erg version: Int, erg first: Int, erg end: Int) -> Int {
+    return validate_fixed_frame(buffer: abs f, little: little, version_offset: 0,
+        expected_version: version, payload_offset: 2, payload_length: 1, checksum_start: first,
+        checksum_end: end, checksum_offset: buffer_length(buffer: abs f) - 4);
+}
+verb main() -> Int {
+    erg b = Buffer[9];
+    for erg i in 0..9 { b[i] = 49u8 + i as u8; }
+    erg n = buffer_length(buffer: abs b);
+    erg sum = crc32(buffer: abs b, start: 0, end: n);
+    erg none = crc32(buffer: abs b, start: 0, end: n + 1);
+    println(int: sum); println(int: none);
+    println(int: crc32_matches(buffer: abs b, start: 0, end: n, expected: sum));
+    println(int: crc32_matches(buffer: abs b, start: 0, end: n, expected: sum as u32));
+    println(int: crc32_matches(buffer: abs b, start: 1, end: n, expected: sum));
+    println(int: crc32_matches(buffer: abs b, start: 0, end: n + 1, expected: none));
+    println(int: crc32_matches(buffer: abs b, start: 0, end: n, expected: -1));
+    println(int: same(b: abs b, first: 0, end: 9, sum: 3421780262i64) * 10 + same(b: abs b, first: -1, end: 9, sum: -1i64));
+    erg f = Buffer[7]; f[0] = 1u8; f[2] = 5u8;
+    erg stored = crc32(buffer: abs f, start: 0, end: 3) as u32;
+    for erg i in 3..7 { f[i] = (stored % 256u32) as u8; stored = stored / 256u32; }
+    println(int: frame(f: abs f, little: 1, version: 1, first: 0, end: 3));
+    println(int: frame(f: abs f, little: 1, version: 2, first: 0, end: 3));
+    println(int: frame(f: abs f, little: 1, version: 1, first: -1, end: 3));
+    println(int: frame(f: abs f, little: 1, version: 1, first: 0, end: 8));
+    println(int: frame(f: abs f, little: 0, version: 1, first: 0, end: 3));
+    return 0;
+}
+";
+    assert_prints("matched", source, "3421780262 -1 1 1 0 0 0 10 1 0 0 0 0");
+}
