@@ -59,7 +59,10 @@ method named `name` whose `self` parameter takes the type of `x`: a verb with
 that first parameter, the method of a `perform` for the type of `x`, the
 method of the role that bounds a generic `x`, or the method of the role of a
 `dynamic` `x`. When more than one candidate takes that type, the call is
-rejected as ambiguous; when none does, it is an unknown verb (E1069).
+rejected as ambiguous; when none does, it is an unknown verb (E1069). How `x`
+is held takes no part in the search: inside `show[T: See](abs v: T)`, called as
+`show[abs Page](v: abs p)`, `v` is a `Page` that is observed, and it performs
+what `Page` performs (GitHub issue #372; the build refused this program).
 
 ### What the dot still means
 

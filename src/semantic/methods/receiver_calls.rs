@@ -209,9 +209,10 @@ impl Analyzer {
     /// The type a call `callee(self: ROLE receiver, ...)` is resolved by: the
     /// type of the receiver, or the type of its contents for a box that
     /// performs no role method of the name (REQ-STD-0020). No verb takes a box
-    /// as its `self` (`E1037`).
+    /// as its `self` (`E1037`). REQ-TYPE-0012: how the receiver is held takes no part in the search;
+    /// a `T` that is `abs Page` performs what `Page` performs.
     fn receiver_type(&self, callee: &str, receiver: &Expr) -> Option<TypeName> {
-        let type_name = self.offered_type(receiver)?;
+        let type_name = TypeName { reference_role: None, ..self.offered_type(receiver)? };
         if type_name.boxed_contents().is_none() {
             return Some(type_name);
         }
