@@ -316,7 +316,10 @@ impl ProgramLayouts<'_> {
             self.push_drop_contract(walk, type_name, offset, path)?;
         }
         for field in definition.fields.iter().rev() {
-            if matches!(field.role, StructFieldRole::Abs | StructFieldRole::Ins) {
+            let slot = self.field_for(type_name, &field.name);
+            let slot =
+                slot.ok_or_else(|| unknown(type_name, &format!("a field `{}`", field.name)))?;
+            if slot.indirect {
                 continue;
             }
             let field_path =
@@ -324,9 +327,6 @@ impl ProgramLayouts<'_> {
             if moved.contains(&field_path) {
                 continue;
             }
-            let slot = self.field_for(type_name, &field.name);
-            let slot =
-                slot.ok_or_else(|| unknown(type_name, &format!("a field `{}`", field.name)))?;
             let field_offset = offset + slot.offset;
             self.collect_release(walk, &slot.ty, field_offset, path, (moved, &field_path))?;
         }

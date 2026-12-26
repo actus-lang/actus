@@ -102,18 +102,23 @@ impl TypeName {
     /// `Option[abs Page]`.
     /// REQ-TYPE-0034
     pub fn spelling(&self) -> String {
-        let role = match &self.reference_role {
-            None => "",
-            Some(Role::Abs) => "abs ",
-            Some(Role::Ins) => "ins ",
-            Some(Role::Erg) => "erg ",
-            Some(Role::Dat) => "dat ",
-        };
+        let role = self.role_spelling();
         if self.arguments.is_empty() {
             return format!("{role}{}", self.name);
         }
         let arguments = self.arguments.iter().map(Self::spelling).collect::<Vec<_>>().join(", ");
         format!("{role}{}[{arguments}]", self.name)
+    }
+
+    /// The role of the type as a program writes it before the type, with its space.
+    fn role_spelling(&self) -> &'static str {
+        match &self.reference_role {
+            None => "",
+            Some(Role::Abs) => "abs ",
+            Some(Role::Ins) => "ins ",
+            Some(Role::Erg) => "erg ",
+            Some(Role::Dat) => "dat ",
+        }
     }
 
     pub fn unresolved(
@@ -291,6 +296,10 @@ fn write_canonical_key<T>(
 }
 
 impl TypeName {
+    /// The declaration of the type with its type arguments and what each of them holds, so
+    /// `Hold[Page]` and `Hold[abs Page]` have keys of their own. The role of the type itself is no
+    /// part of its key.
+    /// REQ-CLEAN-0102
     pub fn canonical_key(&self) -> String {
         let mut key = String::new();
         self.write_canonical_key(&mut key);
@@ -303,8 +312,13 @@ impl TypeName {
             &self.name,
             &self.arguments,
             output,
-            Self::write_canonical_key,
+            Self::write_argument_key,
         );
+    }
+
+    fn write_argument_key(&self, output: &mut String) {
+        output.push_str(self.role_spelling());
+        self.write_canonical_key(output);
     }
 
     pub fn spelling_key(&self) -> String {
@@ -326,50 +340,6 @@ impl TypeName {
             self.name
         );
         self.canonical_key()
-    }
-
-    /// The name of a type that two modules declare in a native symbol, built
-    /// from its identity; `None` for every other type, which a symbol names by
-    /// its bare declaration name. The spelling of a shared type carries the
-    /// module path its importer knows (`left::Header`), so a symbol is built
-    /// from the canonical package and module instead.
-    ///
-    /// REQ-CG-0020
-    pub fn shared_symbol_name(&self) -> Option<String> {
-        let DeclarationIdentity::Declaration(path) = self.resolved?.identity() else {
-            return None;
-        };
-        let spelled = self.name.len() == path.module_path().len() + 2 + path.name().len()
-            && self.name.starts_with(path.module_path())
-            && self.name.ends_with(path.name())
-            && self.name[path.module_path().len()..].starts_with("::");
-        spelled.then(|| path.symbol_name())
-    }
-
-    /// Stable declaration-based name for ABI and runtime symbol contracts.
-    /// REQ-CG-0012, REQ-CG-0020: a type that two modules declare is named by its
-    /// identity, never by the alias an importer gave its package.
-    pub fn stable_symbol_name(&self) -> String {
-        let identity = self.resolved.unwrap_or_else(|| {
-            panic!("unresolved type `{}` reached stable symbol naming", self.name)
-        });
-        let shared = self.shared_symbol_name();
-        let name = match (&shared, identity.identity()) {
-            (Some(shared), _) => shared.as_str(),
-            (None, DeclarationIdentity::Declaration(path)) => path.name(),
-            (None, DeclarationIdentity::Builtin { name })
-            | (None, DeclarationIdentity::GenericParameter { name, .. }) => name,
-            (None, DeclarationIdentity::Const { value }) => value,
-            (None, DeclarationIdentity::Unknown { spelling }) => spelling,
-        };
-        if self.arguments.is_empty() {
-            return name.to_owned();
-        }
-        format!(
-            "{}[{}]",
-            name,
-            self.arguments.iter().map(Self::stable_symbol_name).collect::<Vec<_>>().join(",")
-        )
     }
 
     pub fn identity(&self) -> TypeIdentity {

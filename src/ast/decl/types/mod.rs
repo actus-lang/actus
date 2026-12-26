@@ -2,6 +2,7 @@ mod equality;
 mod interning;
 mod keys;
 mod model;
+mod symbol_names;
 
 pub use interning::{HeldType, Holding, TypeId, UninternedType};
 pub(crate) use keys::{

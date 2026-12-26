@@ -140,11 +140,12 @@ impl BackendLayoutProvider for ProgramLayouts<'_> {
             let field_alignment = if packed { 1 } else { layout.alignment };
             offset = Self::align_up(offset, field_alignment)?;
             if field.name == field_name {
+                let declared = matches!(field.role, StructFieldRole::Abs | StructFieldRole::Ins);
                 return Some(BackendFieldLayout {
                     offset,
                     layout,
-                    ty: field_type,
-                    indirect: matches!(field.role, StructFieldRole::Abs | StructFieldRole::Ins),
+                    indirect: declared || field_type.reference_role.is_some(),
+                    ty: TypeName { reference_role: None, ..field_type },
                 });
             }
             offset = offset.checked_add(layout.size)?;

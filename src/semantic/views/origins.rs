@@ -7,8 +7,7 @@
 //! what a longer-lived place may hold reads them from here.
 
 use crate::ast::{
-    Argument, Expr, Holding, NodeId, Param, ReturnAccess, Role, StructFieldInit, StructFieldRole,
-    TypeName,
+    Argument, Expr, Holding, NodeId, Param, ReturnAccess, Role, StructFieldInit, TypeName,
 };
 use crate::lexer::SourceSpan;
 
@@ -230,19 +229,13 @@ impl Analyzer {
         resolved: Option<&TypeName>,
         fields: &[StructFieldInit],
     ) -> Origin {
-        let name = resolved.map_or(name, |ty| ty.name.as_str());
-        let role = |field: &StructFieldInit| match self.struct_field(name, &field.name) {
-            Some(declared) => declared.role.clone(),
-            None if self.pack_types.contains_key(name) => StructFieldRole::Value,
-            None => panic!("internal compiler error: `{name}` has no field `{}`", field.name),
+        let unresolved = || TypeName::unresolved(name, Vec::new(), None, SourceSpan::new(0, 0));
+        let holder = resolved.cloned().unwrap_or_else(unresolved);
+        let slot = |field: &StructFieldInit| match self.slot_role(&holder, &field.name) {
+            Some(_) => self.views_through(&field.value),
+            None => self.views_in(&field.value),
         };
-        fields
-            .iter()
-            .map(|field| match role(field) {
-                StructFieldRole::Abs | StructFieldRole::Ins => self.views_through(&field.value),
-                StructFieldRole::Erg | StructFieldRole::Value => self.views_in(&field.value),
-            })
-            .collect()
+        fields.iter().map(slot).collect()
     }
 
     /// The views that the payload `arguments` of `variant` puts into a value of `enum_type`.

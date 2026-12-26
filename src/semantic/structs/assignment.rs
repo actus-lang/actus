@@ -5,6 +5,7 @@ use crate::semantic::calls::shapes::literal_takes_type;
 
 use super::super::analyzer::Analyzer;
 use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::literals::field_observes;
 use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
@@ -72,14 +73,21 @@ impl Analyzer {
         Ok(holder)
     }
 
+    /// Rejects an assignment to a field that observes. REQ-VIEW-0014, REQ-VIEW-0124
     pub(crate) fn ensure_struct_field_mutable(
         &self,
         holder: &TypeName,
         field: &str,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let Some(definition) = self.struct_field(&holder.name, field) else { return Ok(()) };
-        super::roles::ensure_field_mutable(&canonical_type_name(holder), definition, span)
+        if self.slot_role(holder, field) != Some(Role::Abs) {
+            return Ok(());
+        }
+        let (struct_name, field) = (canonical_type_name(holder), field.to_owned());
+        Err(SemanticError {
+            kind: SemanticErrorKind::FrozenStructField { struct_name, field },
+            span,
+        })
     }
 
     /// REQ-OWN-0023: a frozen owner cannot be mutated through a field path.
@@ -114,8 +122,8 @@ impl Analyzer {
     /// REQ-TYPE-0002: the value must have the declared field type. REQ-CLEAN-0017: the owned
     /// payload the field held is replaced by `replace_owned_field`. REQ-CLEAN-0088, BUG-0273: the exit
     /// list of a `?` is planned while the field still holds its old value. REQ-OWN-0123: the object
-    /// is judged when the assignment acts. REQ-OWN-0129: a field that is written with `erg` owns what
-    /// it takes. Gives the type of the field, with its role.
+    /// is judged when the assignment acts. REQ-OWN-0129: a field that is assigned owns what it takes.
+    /// Gives the type of the field, with its role.
     fn validate_struct_field_assignment(
         &mut self,
         (object, holder): (&Expr, &TypeName),
@@ -142,7 +150,8 @@ impl Analyzer {
         if let Some(operator) = operator {
             self.judge_assigned_operator(operator, HeldType::of(&expected).ok(), value, span)?;
         } else {
-            self.validate_field_value_type(&struct_name, &struct_field, &expected, value, span)?;
+            let slot = (field, field_observes(&struct_field, &expected));
+            self.validate_field_value_type(&struct_name, slot, &expected, value, span)?;
             self.validate_assigned_type((&struct_name, field), &expected, value, span)?;
         }
         // A struct, an enum or a resource moves out of its source exactly as
@@ -153,7 +162,7 @@ impl Analyzer {
         }
         let owning = struct_field.role != StructFieldRole::Abs
             && self.argument_moves_source(value, &expected);
-        if struct_field.role == StructFieldRole::Erg {
+        if matches!(struct_field.role, StructFieldRole::Erg | StructFieldRole::Value) {
             self.record_owned_value(value);
         }
         if owning {

@@ -109,7 +109,28 @@ the option to another generic verb that does it. A verb that only observes,
 
 The same applies to generic fields. If `T` is a `Buffer`, a `Box[T]` contains
 an owned resource and follows normal cleanup. If `T` is a scalar, cleanup has
-no resource to release.
+no resource to release. If `T` is `abs Page`, the field observes, as a field that is
+written `abs value: Page` does. It takes an owner or a view, freezes the owner while
+the holder lives, and releases nothing:
+
+```actus compiles
+struct Page {
+    text: Buffer,
+}
+
+struct Cell[T] {
+    value: T,
+}
+
+verb main() {
+    erg page = Page { text: Buffer[4], };
+    if true {
+        erg cell = Cell[abs Page] { value: page, };
+        println(int: buffer_length(buffer: abs cell.value.text));
+    }
+    append(handle: ins page.text, byte: 7u8);
+}
+```
 
 ## Values of a type parameter
 

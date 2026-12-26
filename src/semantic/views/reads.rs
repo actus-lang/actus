@@ -74,11 +74,20 @@ impl Analyzer {
 
     /// The role of the field `field` of `object` when the field holds a view.
     pub(in crate::semantic) fn view_field_role(&self, object: &Expr, field: &str) -> Option<Role> {
-        let holder = self.place_struct_type(object)?;
+        self.slot_role(&self.place_struct_type(object)?, field)
+    }
+
+    /// The role in which the field `field` of a value of the type `holder` observes what it is
+    /// given: the one that its declaration writes, or the one of the type argument that it takes as
+    /// it is given. `None` for a field that owns or is a value.
+    /// REQ-OWN-0129, REQ-VIEW-0124
+    pub(in crate::semantic) fn slot_role(&self, holder: &TypeName, field: &str) -> Option<Role> {
         match self.struct_field(&holder.name, field)?.role {
             StructFieldRole::Abs => Some(Role::Abs),
             StructFieldRole::Ins => Some(Role::Ins),
-            StructFieldRole::Erg | StructFieldRole::Value => None,
+            StructFieldRole::Erg | StructFieldRole::Value => {
+                self.specialized_field_type(holder, field)?.reference_role
+            }
         }
     }
 

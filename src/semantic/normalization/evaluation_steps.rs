@@ -241,10 +241,9 @@ impl Steps<'_, '_> {
                 vec![PartUse::Compared; 2]
             }
             Expr::Index { .. } => vec![PartUse::Base, PartUse::Scalar],
-            Expr::StructLit { name, fields, .. } => fields
-                .iter()
-                .map(|field| self.context.declared.field_use(name, &field.name))
-                .collect(),
+            Expr::StructLit { name, type_arguments, fields, span, .. } => {
+                self.context.declared.field_uses((name, *span), type_arguments, fields)
+            }
             Expr::Constructor { enum_type, variant, arguments, .. } => {
                 self.context.declared.payload_uses(enum_type, variant, arguments)
             }

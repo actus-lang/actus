@@ -5,7 +5,7 @@
 //! (`pair().a.id`, `make()[0u32]`, `W { b: buf, n: 3, }.n`) are temporaries: nothing owns them, so the analyzer records their release right
 //! after the expression that last reads them, and code generation runs it.
 
-use crate::ast::{Expr, StructFieldRole};
+use crate::ast::Expr;
 use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
@@ -175,11 +175,7 @@ impl Analyzer {
     /// Whether the field path `expression` passes through a view that a struct holds.
     fn reads_view_field(&self, expression: &Expr) -> bool {
         let Expr::FieldAccess { object, field, .. } = expression.ungrouped() else { return false };
-        let role = self.place_struct_type(object).and_then(|holder| {
-            self.struct_field(&holder.name, field).map(|field| field.role.clone())
-        });
-        matches!(role, Some(StructFieldRole::Abs | StructFieldRole::Ins))
-            || self.reads_view_field(object)
+        self.view_field_role(object, field).is_some() || self.reads_view_field(object)
     }
 
     /// Whether `expression` reads a field or an element of a value that nothing holds.

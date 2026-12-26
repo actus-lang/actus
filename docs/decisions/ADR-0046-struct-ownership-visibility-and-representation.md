@@ -1131,12 +1131,13 @@ that owns its value, so the fault is the call that chooses `abs Page`.
 - [REQ-OWN-0129] A call gives no type written with `abs` for a type parameter whose
   participant the called verb owns or lends, itself or through another generic verb
   (`E1025` at the call). The verb owns the participant when it hands it on with `dat`
-  or `erg`, binds it to an `erg` binding, assigns it to a binding, stores it in a field
-  that is written with `erg`, drops it or returns it. It lends it with `ins`. It makes
-  no difference whether the call writes the type or infers it, and in which module the
-  verbs are. A verb that only observes the participant, or that stores it in a slot
-  that takes the type argument as it is given, such as the payload of an `Option` or
-  the field `v: T`, takes the type: with `abs Page` that slot observes.
+  or `erg`, binds it to an `erg` binding, assigns it to a binding or to a field, stores
+  it in a field that is written with `erg`, drops it or returns it. It lends it with
+  `ins`. It makes no difference whether the call writes the type or infers it, and in
+  which module the verbs are. A verb that only observes the participant, or that builds
+  a value with a slot that takes the type argument as it is given, such as the payload
+  of an `Option` or the field `v: T`, takes the type: with `abs Page` that slot observes
+  (REQ-VIEW-0124).
 
 Newly rejected. `check` accepted all of them, and the build of the instance failed:
 
@@ -1162,3 +1163,40 @@ Own[T] { v: v, }      with `struct Own[T] { erg v: T, }`
 ```
 
 A verb that was lent `ins v: T` may lend `v` on: the caller of the verb owns it.
+
+### 2026-12-26: a slot that a type argument makes observing (GitHub issue #382)
+
+A struct has a slot for every participant that it holds, and the slot has a role: it
+owns the participant or it only observes it. The role is written on the field,
+`abs v: Page`, or it comes with the type that the slot is given, as in
+`struct Cell[T] { v: T, }` with `Cell[abs Page]`. In both the holder observes a page
+that somebody else owns, so both take the same participants.
+
+- [REQ-VIEW-0124] A slot that observes takes every participant of its type that can
+  be observed: an owner, a field or an element of one, and a view of one. It makes no
+  difference whether the field is written with `abs` or its type is a type parameter
+  that is given `abs Page`. The slot freezes the owner (REQ-VIEW-0011), keeps no owner
+  that nobody holds (REQ-VIEW-0098), is assigned no other participant (REQ-VIEW-0122)
+  and releases nothing when the holder ends.
+
+States, for `erg c = Cell[abs Page] { v: page, };`:
+
+```text
+before the literal:       page = Active + Mutable
+while c lives:            page = Active + Frozen     c.v observes page
+after c has ended:        page = Active + Mutable    page was never moved
+```
+
+Newly accepted:
+
+```text
+erg c = Cell[abs Page] { v: page, };          the slot of a type parameter observes an owner
+erg s = Seen { v: pages[0], };                `abs v: Page` observes an element of an Array[abs Page, 2]
+erg n = Nest[abs Page] { c: Cell[abs Page] { v: page, }, };
+```
+
+Each was `E1033`: the slot took only a participant that was held as the type argument
+writes it, and the field written with `abs` took none that was observed as an element.
+Still rejected: `eat(p: dat page)` while `c` lives (`E1011`), `Cell[abs Page] { v: mk(), }`
+(`E1160`) and `c.v = other;` (`E1095`). A field written with `erg` owns what it
+takes, so `Own[abs Page] { v: page, }` stays `E1033`.

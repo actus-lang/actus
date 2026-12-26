@@ -367,15 +367,17 @@ impl<'program> ProgramLayouts<'program> {
         value.checked_add(alignment - 1).map(|rounded| rounded & !(alignment - 1))
     }
 
+    /// The storage of a field of role `role` and type `type_name`: a view when the field is
+    /// declared so or when the type that its instance is given is one, and the value otherwise.
+    /// REQ-VIEW-0124
     pub(in crate::codegen::shared_lowering::layout) fn field_storage_layout(
         &self,
         role: &StructFieldRole,
         type_name: &TypeName,
     ) -> Option<BackendLayout> {
-        if matches!(role, StructFieldRole::Abs | StructFieldRole::Ins) {
-            Some(self.view_layout(type_name))
-        } else {
-            self.type_layout(type_name, &mut Vec::new())
+        match role {
+            StructFieldRole::Abs | StructFieldRole::Ins => Some(self.view_layout(type_name)),
+            _ => self.payload_storage_layout(type_name, &mut Vec::new()),
         }
     }
 

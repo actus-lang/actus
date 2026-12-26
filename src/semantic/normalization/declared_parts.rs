@@ -6,8 +6,9 @@ use std::collections::BTreeMap;
 
 use crate::ast::{
     Argument, EnumPayload, Expr, GenericParam, Param, Program, ReturnAccess, ReturnType, Role,
-    StructFieldRole, TopLevelDecl, TypeName, lookup_call_intrinsic,
+    StructFieldInit, StructFieldRole, TopLevelDecl, TypeName, lookup_call_intrinsic,
 };
+use crate::lexer::SourceSpan;
 use crate::semantic::TypeSubstitution;
 use crate::semantic::enums::payload_slots;
 
@@ -30,6 +31,13 @@ struct DeclaredVerb {
     gives: Vec<Gives>,
 }
 
+/// The fields of a struct or a pack, by name: the type parameters that its literal gives, and what
+/// each field is declared as and takes.
+struct DeclaredFields {
+    parameters: Vec<GenericParam>,
+    slots: BTreeMap<String, (TypeName, PartUse)>,
+}
+
 /// The payload of a variant: the type parameters of its enum, and its slots in declaration
 /// order, each with its name (a field name, or its place), its declared type and what it takes.
 struct DeclaredPayload {
@@ -40,7 +48,7 @@ struct DeclaredPayload {
 /// The fields of the structs and packs, the payloads of the enums and the
 /// verbs of a program, by name.
 pub(super) struct DeclaredParts {
-    fields: BTreeMap<String, BTreeMap<String, PartUse>>,
+    fields: BTreeMap<String, DeclaredFields>,
     payloads: BTreeMap<(String, String), DeclaredPayload>,
     verbs: BTreeMap<String, DeclaredVerb>,
 }
@@ -58,16 +66,21 @@ impl DeclaredParts {
     fn add(&mut self, declaration: &TopLevelDecl) {
         match declaration {
             TopLevelDecl::Struct(structure) => {
-                let uses = structure.fields.iter().map(|field| {
+                let slots = structure.fields.iter().map(|field| {
                     let views = matches!(field.role, StructFieldRole::Abs | StructFieldRole::Ins);
-                    (field.name.clone(), part_use(&field.ty, views))
+                    (field.name.clone(), (field.ty.clone(), part_use(&field.ty, views)))
                 });
-                self.fields.insert(structure.name.clone(), uses.collect());
+                let parameters = structure.generic_parameters.clone();
+                let fields = DeclaredFields { parameters, slots: slots.collect() };
+                self.fields.insert(structure.name.clone(), fields);
             }
             TopLevelDecl::Pack(pack) => {
-                let fields = pack.fields.iter();
-                let uses = fields.map(|field| (field.name.clone(), PartUse::Scalar));
-                self.fields.insert(pack.name.clone(), uses.collect());
+                let slots = pack.fields.iter();
+                let slots = slots
+                    .map(|field| (field.name.clone(), (field.ty.clone(), PartUse::Scalar)))
+                    .collect();
+                let fields = DeclaredFields { parameters: Vec::new(), slots };
+                self.fields.insert(pack.name.clone(), fields);
             }
             TopLevelDecl::Enum(definition) => {
                 for variant in &definition.variants {
@@ -162,9 +175,28 @@ impl DeclaredParts {
         }
     }
 
-    pub(super) fn field_use(&self, type_name: &str, field: &str) -> PartUse {
-        let fields = self.fields.get(type_name);
-        fields.and_then(|fields| fields.get(field)).copied().unwrap_or(PartUse::Owned)
+    /// How the field that each of `initializers` of a literal of the type `name` fills takes its
+    /// value. A field whose type is a type parameter observes when `arguments` give it a view.
+    /// REQ-VIEW-0124
+    pub(super) fn field_uses(
+        &self,
+        (name, span): (&str, SourceSpan),
+        arguments: &[TypeName],
+        initializers: &[StructFieldInit],
+    ) -> Vec<PartUse> {
+        let Some(declared) = self.fields.get(name) else {
+            return vec![PartUse::Owned; initializers.len()];
+        };
+        let given = TypeSubstitution::for_type(name, &declared.parameters, arguments, span);
+        let observes = |slot: &TypeName| {
+            given.as_ref().is_ok_and(|given| given.apply(slot).reference_role.is_some())
+        };
+        let field_use = |field: &StructFieldInit| match declared.slots.get(&field.name) {
+            Some((slot, PartUse::Owned)) if observes(slot) => PartUse::Participant,
+            Some((_, declared_use)) => *declared_use,
+            None => PartUse::Owned,
+        };
+        initializers.iter().map(field_use).collect()
     }
 
     /// How the payload slot that each of `arguments` of a constructor fills takes its value.

@@ -133,9 +133,10 @@ pub(super) struct ObservedParts<'a> {
 impl Rewriting for ObservedParts<'_> {
     fn expression(&mut self, expression: &mut Expr, ids: &mut NodeIds) {
         match expression {
-            Expr::StructLit { name, fields, .. } => {
-                for field in fields {
-                    if matches!(self.declared.field_use(name, &field.name), PartUse::Participant) {
+            Expr::StructLit { name, type_arguments, fields, span, .. } => {
+                let uses = self.declared.field_uses((name, *span), type_arguments, fields);
+                for (field, part_use) in fields.iter_mut().zip(uses) {
+                    if matches!(part_use, PartUse::Participant) {
                         observe_chosen(&mut field.value, ids);
                     }
                 }

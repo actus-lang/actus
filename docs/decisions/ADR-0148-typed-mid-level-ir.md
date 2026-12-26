@@ -1160,6 +1160,11 @@ check and did not build, or changed a participant that they only observed.
   passed the check, and the program stopped where the shift was reached. For a `u8`
   the count was `E1068`.
 
+- An assignment to a slot that a type argument makes observing (REQ-VIEW-0124 in
+  ADR-0046, GitHub issue #382). `t.v = u.v;` with `erg t: Cell[abs Page]` is
+  `E1095`, as it is for a field that is written with `abs`. It passed the check in
+  a verb that nothing could call, because no such holder could be made.
+
 **Accepted now, by the one question about a drop contract.** A holder whose type
 has no contract, beside a contract for another instance (REQ-CLEAN-0102). With
 `perform Drop for Row[Int] { ... }` a `Row[Bool]` that observes `p` may be stored
@@ -1187,6 +1192,13 @@ frozen to the end of the block, so `a[0] = 1u8;` was `E1011`, `drop(a);` was
 a page alone and `p` is an `abs` parameter, was `E1018` for the buffer `local`. In a
 generic verb a part that is, or owns, a value of a type parameter keeps every view of
 the temporary, as before: the type that is given for it may hold one.
+
+**Accepted now, by the role of a slot.** A slot that observes takes an owner and a
+view of its type, however the slot is declared (REQ-VIEW-0124 in ADR-0046, GitHub
+issue #382). With `struct Cell[T] { v: T, }` the literal `Cell[abs Page] { v: page, }`
+was `E1033`, and so was `Seen { v: pages[0], }` for a field `abs v: Page` and an
+`Array[abs Page, 2]`. In a generic verb `Cell[T] { v: value, }` with `abs Page` for
+`T` passed the check and did not build.
 
 **Runs otherwise.** A replaced value ends with its contract, also where the
 contract is one of an instance (REQ-CLEAN-0102, GitHub issue #375). `o = y;`,

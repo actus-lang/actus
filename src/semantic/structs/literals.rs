@@ -60,9 +60,8 @@ impl Analyzer {
         self.take_parts(|analyzer| {
             let mut held = Origin::none();
             for initializer in fields {
-                let field = analyzer.struct_field(name, &initializer.name);
-                let observes = field.is_some_and(|field| field.role == StructFieldRole::Abs);
-                analyzer.validate_struct_initializer(name, substitution, initializer)?;
+                let observes =
+                    analyzer.validate_struct_initializer(name, substitution, initializer)?;
                 if let Some(holder) = &mut holder {
                     analyzer.judge_holder_field(name, initializer, observes, holder)?;
                 }
@@ -79,13 +78,14 @@ impl Analyzer {
     /// REQ-OWN-0037, BUG-0238: a plain field that receives a value of a type parameter's type
     /// moves it.
     /// REQ-OWN-0129: a field that is written with `erg` owns what it takes; one without a role takes
-    /// it as the type argument says.
+    /// it as the type argument says, so it observes where the argument is a view (REQ-VIEW-0124).
+    /// Gives whether the field observes.
     fn validate_struct_initializer(
         &mut self,
         name: &str,
         substitution: &TypeSubstitution,
         initializer: &StructFieldInit,
-    ) -> Result<(), SemanticError> {
+    ) -> Result<bool, SemanticError> {
         let Some(field) = self.struct_field(name, &initializer.name).cloned() else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::UnknownStructField {
@@ -97,13 +97,17 @@ impl Analyzer {
         };
         let mut expected = substitution.apply(&field.ty);
         self.normalize_array_capacities(&mut expected)?;
+        let observes = field_observes(&field, &expected);
+        if observes {
+            expected.reference_role = None;
+        }
         self.visit_consumed_expression_with_expected(&initializer.value, &expected)?;
         // An `abs` field may observe the contents of a box.
-        let views_box = field.role == StructFieldRole::Abs
-            && self.views_boxed_contents(&expected, &initializer.value);
+        let views_box = observes && self.views_boxed_contents(&expected, &initializer.value);
         if !views_box {
             let (value, span) = (&initializer.value, initializer.span);
-            self.validate_field_value_type(name, &field, &expected, value, span)?;
+            let slot = (initializer.name.as_str(), observes);
+            self.validate_field_value_type(name, slot, &expected, value, span)?;
         }
         // An `erg` field takes ownership of its source (ADR-0046 2.2). A plain
         // field has no ownership marker, but a move-only value placed in it is
@@ -112,6 +116,7 @@ impl Analyzer {
         // behind as a second owner of the same store (ADR-0030).
         let owning = field.role == StructFieldRole::Erg
             || (field.role == StructFieldRole::Value
+                && !observes
                 && self.moves_as_owned_value(&initializer.value));
         if owning {
             let cause = OwnershipCause::FieldInitializer {
@@ -122,12 +127,12 @@ impl Analyzer {
             if field.role == StructFieldRole::Erg {
                 self.record_owned_value(&initializer.value);
             }
-        } else if field.role == StructFieldRole::Abs {
+        } else if observes {
             let holder = format!("the `abs` field `{}` of `{name}`", initializer.name);
             self.reject_fresh_owner_in_view(&expected, &initializer.value, holder)?;
             self.register_view_borrow(&initializer.value, initializer.span)?;
         }
-        Ok(())
+        Ok(observes)
     }
 
     fn validate_missing_struct_fields(
@@ -154,18 +159,18 @@ impl Analyzer {
     /// Checks that `value` has the type of the field `field`, or is a literal that names no type
     /// and is settled by the field.
     /// REQ-TYPE-0069: a computed value and a literal with a suffix have a type of their own.
-    /// REQ-CG-0085: a field that observes takes the view that a call or an arm lends it, and one that
-    /// owns takes no view.
+    /// REQ-CG-0085, REQ-VIEW-0124: a field that observes takes an owner and every view of its type,
+    /// and one that owns takes no view.
     /// REQ-TYPE-0081
     pub(crate) fn validate_field_value_type(
         &self,
         struct_name: &str,
-        field: &StructField,
+        (field, observes): (&str, bool),
         expected_type: &TypeName,
         value: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        if field.role != StructFieldRole::Abs {
+        if !observes {
             self.reject_view_in_slot(expected_type, value, span)?;
         }
         // How a value of a type of the language without slots is held, its move judges.
@@ -173,7 +178,8 @@ impl Analyzer {
             && lookup_builtin_type(&expected_type.name).is_some();
         let expected = self.compared_type(expected_type).map(|held| held.holding);
         let held_alike = || self.lent_type(value).is_none_or(|held| expected == Some(held.holding));
-        let takes = self.value_has_type(expected_type, value) && (plain || held_alike());
+        let takes =
+            self.value_has_type(expected_type, value) && (observes || plain || held_alike());
         if takes || literal_takes_type(&expected_type.name, value) {
             return self.validate_expected_literal(value, expected_type);
         }
@@ -181,11 +187,20 @@ impl Analyzer {
         Err(SemanticError {
             kind: SemanticErrorKind::StructFieldTypeMismatch {
                 struct_name: struct_name.to_owned(),
-                field: field.name.clone(),
+                field: field.to_owned(),
                 expected,
                 found,
             },
             span,
         })
     }
+}
+
+/// Whether the field `field` observes what it is given, where the type arguments give it the type
+/// `given`: it is declared `abs`, or it takes a type argument that is a view as it is given. A
+/// field that is written with `erg` owns what it takes.
+/// REQ-OWN-0129, REQ-VIEW-0124
+pub(super) fn field_observes(field: &StructField, given: &TypeName) -> bool {
+    field.role == StructFieldRole::Abs
+        || field.role == StructFieldRole::Value && given.reference_role.is_some()
 }
