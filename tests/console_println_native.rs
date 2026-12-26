@@ -237,6 +237,34 @@ fn the_value_label_writes_the_number_of_every_integer_type() {
     }
 }
 
+/// `value:` names no kind: a truth is written as `bool:` writes it, whether a literal, a name, an
+/// operator, a field, an element or a call gives it.
+/// REQ-STD-0026
+/// GitHub issue #366
+#[cfg(unix)]
+#[test]
+fn the_value_label_writes_a_truth_by_its_name() {
+    let calls = |verb: &str| {
+        ["true", "known", "!known", "3 > 2", "lamp.lit", "states[1]", "same(flag: false)"]
+            .map(|truth| format!("{verb}(value: {truth}); "))
+            .concat()
+    };
+    let source = format!(
+        "struct Lamp {{ erg lit: Bool, }} verb same(erg flag: Bool) -> Bool {{ return flag; }} \
+         verb main() {{ erg known = true; erg lamp = Lamp {{ lit: true }}; erg states = Array[Bool, 2](); \
+         {}{}{}{} }}\n",
+        calls("println"),
+        calls("print"),
+        calls("eprintln"),
+        calls("eprint"),
+    );
+    let written = "true\ntrue\nfalse\ntrue\ntrue\nfalse\nfalse\ntruetruefalsetruetruefalsefalse";
+    for (backend, run) in build_and_run_on_each_backend("value-truths", &source) {
+        assert_eq!(String::from_utf8_lossy(&run.stdout), written, "{backend} stdout");
+        assert_eq!(String::from_utf8_lossy(&run.stderr), written, "{backend} stderr");
+    }
+}
+
 /// One call of `print` or `eprint` for each label, with the bytes it writes and no newline. The
 /// integers cover every width class the runtime has a symbol for.
 #[cfg(unix)]

@@ -258,3 +258,22 @@ fn a_labelled_println_is_not_rejected() {
     analyze_source("verb main() { println(int: 5); eprintln(bool: true); }")
         .expect("the labelled form is the one form");
 }
+
+/// REQ-STD-0026
+/// GitHub issue #366
+#[test]
+fn the_value_label_takes_the_types_that_have_a_label_of_their_own() {
+    let program = |value: &str| {
+        format!(
+            "struct Page {{ erg number: Int, }} enum Side {{ Left, Right, }} \
+             verb main() {{ erg text: String = \"s\"; erg bytes = Buffer[4]; \
+             erg page = Page {{ number: 1 }}; erg side = Side.Left; println(value: {value}); }}"
+        )
+    };
+    for accepted in ["true", "3 > 2", "7u8", "abs text", "abs bytes"] {
+        analyze_source(&program(accepted)).unwrap_or_else(|error| panic!("{accepted}: {error:?}"));
+    }
+    for refused in ["abs page", "page", "side", "Option[Int].Some(1)"] {
+        assert_eq!(code_of(&program(refused)), "E1021", "{refused}");
+    }
+}

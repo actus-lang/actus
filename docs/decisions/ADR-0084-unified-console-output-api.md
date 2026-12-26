@@ -223,6 +223,14 @@ The console names `print`, `eprint`, `println`, `eprintln` and `flush` are
 reserved for top-level verbs (REQ-TYPE-0017, ADR-0134), so no verb of a program
 can receive a console call.
 
+- [REQ-STD-0026] The label `value` names no kind, so the type of the value
+  chooses what is written: a `String` as `string:` does, a `Buffer` as
+  `buffer:` does, an integer as `int:` does and a `Bool` as `bool:` does,
+  `true` or `false`. It holds for `print`, `eprint`, `println` and `eprintln`.
+  A value of any other type is refused with `E1021`, and a participant writes
+  its role as with every other label. (GitHub issue #366: a `Bool` was
+  accepted and no back end could build the program.)
+
 `E1154` was retired in 0.5.0 (bug #197, REQ-STD-0007) with the forms it reported;
 its number stays in the registry's retired list (ADR-0123).
 

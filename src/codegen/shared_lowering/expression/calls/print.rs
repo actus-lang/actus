@@ -13,20 +13,9 @@ pub(super) fn lower_print_call(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let bool_index = if source_arguments.first().and_then(|argument| argument.name.as_deref())
-        == Some("format")
-    {
-        Some(1)
-    } else if source_arguments.first().and_then(|argument| argument.name.as_deref()) == Some("bool")
-    {
-        Some(0)
-    } else {
-        None
-    };
-    if let Some(index) = bool_index {
-        normalize_bool_argument(provider, &mut arguments, index, span, instructions)?;
-    }
-    if source_arguments.first().and_then(|argument| argument.name.as_deref()) == Some("format") {
+    let label = source_arguments.first().and_then(|argument| argument.name.as_deref());
+    if label == Some("format") {
+        normalize_bool_argument(provider, &mut arguments, 1, span, instructions)?;
         let [format, value] = arguments.as_slice() else {
             return Err(super::super::super::errors::unsupported(
                 span,
@@ -48,14 +37,15 @@ pub(super) fn lower_print_call(
         let value = arguments[1];
         return emit_print_call(provider, symbol, vec![format, value], span, instructions);
     }
-    let label = source_arguments.first().and_then(|argument| argument.name.as_deref());
-    lower_value_print(provider, callee, label, arguments, span, instructions)
+    lower_value_print(provider, callee, arguments, span, instructions)
 }
 
+/// Lowers a console call with one value. The type of the value chooses the runtime symbol: the label
+/// was compared with it, or it is `value:`, which names no kind.
+/// REQ-STD-0026
 fn lower_value_print(
     provider: &mut SharedExpressionProvider<'_>,
     callee: &str,
-    label: Option<&str>,
     mut arguments: Vec<BackendValueId>,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
@@ -63,13 +53,13 @@ fn lower_value_print(
     let [value] = arguments.as_slice() else {
         return Err(super::super::super::errors::unsupported(span, "print requires one value"));
     };
-    // A boolean was already normalized to the 32-bit parameter of the boolean symbols.
-    let integer = if label == Some("bool") {
-        None
-    } else {
-        integer_class(provider, *value, span)?.map(|class| class.for_call(callee))
-    };
-    let symbol = print_symbol(provider, callee, *value, label, integer, span)?;
+    if provider.value_type(*value) == Some(BackendValueType::Bool) {
+        normalize_bool_argument(provider, &mut arguments, 0, span, instructions)?;
+        let symbol = bool_symbol(is_stderr_call(callee), adds_newline(callee));
+        return emit_print_call(provider, symbol, arguments, span, instructions);
+    }
+    let integer = integer_class(provider, *value, span)?.map(|class| class.for_call(callee));
+    let symbol = print_symbol(provider, callee, *value, integer, span)?;
     if let Some(integer) = integer {
         extend_integer_argument(provider, &mut arguments, 0, integer, span, instructions);
     }
@@ -247,20 +237,11 @@ fn print_symbol(
     provider: &SharedExpressionProvider<'_>,
     callee: &str,
     value: BackendValueId,
-    label: Option<&str>,
     integer: Option<PrintInteger>,
     span: SourceSpan,
 ) -> Result<&'static str, BackendContractError> {
     use crate::runtime as rt;
     let (stderr, line) = (is_stderr_call(callee), adds_newline(callee));
-    if label == Some("bool") {
-        return Ok(match (stderr, line) {
-            (false, true) => rt::PRINT_BOOL_SYMBOL,
-            (true, true) => rt::PRINT_BOOL_STDERR_SYMBOL,
-            (false, false) => rt::WRITE_BOOL_SYMBOL,
-            (true, false) => rt::WRITE_BOOL_STDERR_SYMBOL,
-        });
-    }
     match provider.value_type(value) {
         Some(BackendValueType::Integer { .. }) => Ok(integer_symbol(integer, stderr, line)),
         Some(BackendValueType::Pointer)
@@ -280,6 +261,17 @@ fn print_symbol(
             (true, false) => rt::WRITE_STRING_STDERR_SYMBOL,
         }),
         _ => Err(super::super::super::errors::unsupported(span, "print value type")),
+    }
+}
+
+/// The runtime symbol that writes one `Bool`.
+fn bool_symbol(stderr: bool, line: bool) -> &'static str {
+    use crate::runtime as rt;
+    match (stderr, line) {
+        (false, true) => rt::PRINT_BOOL_SYMBOL,
+        (true, true) => rt::PRINT_BOOL_STDERR_SYMBOL,
+        (false, false) => rt::WRITE_BOOL_SYMBOL,
+        (true, false) => rt::WRITE_BOOL_STDERR_SYMBOL,
     }
 }
 

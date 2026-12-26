@@ -51,8 +51,9 @@ the kind of the value, and the role of the value is written at the call.
 | `print(bool: erg value)` | Writes `true` or `false`, with no newline. |
 | `print(buffer: abs bytes)` | Writes the live bytes of a buffer as they are, with no newline. |
 | `print(format: abs template, int: erg value)` and `print(format: abs template, bool: erg value)` | Replaces the one `{}` of the template with the integer (same types as `print(int:)`) or with `true` or `false`, and writes the result with no newline. |
-| `println(...)` | The same six forms, followed by a newline. `println(buffer:)` has delivered the line to the stream when the call returns. |
-| `eprint(...)` and `eprintln(...)` | The same six forms of `print` and `println` on standard error. |
+| `print(value: x)` | Names no kind: the type of `x` chooses. A `String`, a `Buffer`, an integer and a `Bool` are written as `string:`, `buffer:`, `int:` and `bool:` write them. |
+| `println(...)` | The same forms, followed by a newline. `println(buffer:)` has delivered the line to the stream when the call returns. |
+| `eprint(...)` and `eprintln(...)` | The same forms of `print` and `println` on standard error. |
 | `flush()` | Writes the pending standard output. It takes no argument. |
 
 `print` and `eprint` write exactly the bytes of the value for every label, and
@@ -61,6 +62,18 @@ statement, a failed write is not reported, and a call whose value is used is
 rejected with `E1141`. `print(int:)`, `eprint(int:)` and the `format:` forms
 with `int:` reject integers wider than 64 bits (`u128`, `i128`, `u65` to
 `i127`) with `E1139`; cast them to a 64-bit type first.
+
+```actus compiles
+verb main() -> Int {
+    erg count = 3u8;
+    println(value: count);
+    println(value: count > 2);
+    return 0;
+}
+```
+
+This writes `3` and `true`. A value of any other type, such as an enum or a
+struct, has no written form and is rejected with `E1021`.
 
 Use `string` for the language's `String` value and `buffer` for raw bytes. A
 `Buffer` is not silently interpreted as text.
