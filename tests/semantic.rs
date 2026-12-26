@@ -10,6 +10,8 @@ mod arena_ends;
 mod arena_holders;
 #[path = "semantic/arenas.rs"]
 mod arenas;
+#[path = "semantic/argument_types.rs"]
+mod argument_types;
 #[path = "semantic/arm_escapes.rs"]
 mod arm_escapes;
 #[path = "semantic/arm_joins.rs"]

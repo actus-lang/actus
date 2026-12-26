@@ -3,7 +3,7 @@ use crate::lexer::SourceSpan;
 
 use super::VerbSignature;
 use super::paths::paths_overlap;
-use super::shapes::{argument_span, argument_type_matches, expression_span};
+use super::shapes::{argument_span, expression_span, literal_takes_type};
 use crate::semantic::NodeYield;
 use crate::semantic::analyzer::{Analyzer, canonical_type_name};
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
@@ -22,7 +22,6 @@ impl Analyzer {
         if *role == Role::Abs
             && argument.role == Some(Role::Abs)
             && (self.is_readable_owner(&argument.expression)
-                || self.is_readonly_scalar_expression(&argument.expression)
                 || self.observes_fresh_value(&argument.expression, signature))
         {
             return Ok(());
@@ -39,12 +38,12 @@ impl Analyzer {
         &self,
         callee: &str,
         parameter: &str,
-        expected: &str,
+        expected: &TypeName,
         dispatch: DispatchMode,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
         if dispatch == DispatchMode::Dynamic {
-            return self.validate_dynamic_argument(expected, expression);
+            return self.validate_dynamic_argument(&canonical_type_name(expected), expression);
         }
         self.validate_static_argument(callee, parameter, expected, expression)
     }
@@ -59,38 +58,43 @@ impl Analyzer {
         if self.dynamic_role_for_expression(expression).is_some_and(|role| role == expected) {
             return Ok(());
         }
-        let found = self.expression_type_name(expression).unwrap_or_else(|| "unknown".to_owned());
-        let Some(type_name) = self.resolved_type_name(expression) else {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::DynamicRoleMismatch { role: expected.to_owned(), found },
-                span: expression_span(expression),
-            });
-        };
-        if self.performs_role(expected, &type_name) {
-            return self.validate_dynamic_object(expected, type_name, expression_span(expression));
+        let span = expression_span(expression);
+        let given = self.type_of(expression).map(|held| self.spelled(held, span));
+        match given {
+            Some(given) if self.performs_role(expected, &given) => {
+                self.validate_dynamic_object(expected, given, span)
+            }
+            _ => Err(SemanticError {
+                kind: SemanticErrorKind::DynamicRoleMismatch {
+                    role: expected.to_owned(),
+                    found: self.found_name(expression),
+                },
+                span,
+            }),
         }
-        Err(SemanticError {
-            kind: SemanticErrorKind::DynamicRoleMismatch { role: expected.to_owned(), found },
-            span: expression_span(expression),
-        })
     }
 
+    /// The argument has the type of the parameter, or is a literal that takes it. How the argument
+    /// itself is held, its role decides.
+    /// REQ-TYPE-0081, REQ-CG-0079
     fn validate_static_argument(
         &self,
         callee: &str,
         parameter: &str,
-        expected: &str,
+        expected: &TypeName,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
-        let found = self.expression_type_name(expression).unwrap_or_else(|| "unknown".to_owned());
-        if argument_type_matches(expected, &found, expression) {
+        if self.value_has_type(expected, expression)
+            || literal_takes_type(&expected.name, expression)
+        {
             return Ok(());
         }
+        let (expected, found) = self.mismatched_type_names(expected, expression);
         Err(SemanticError {
             kind: SemanticErrorKind::TypeMismatch {
                 callee: callee.to_owned(),
                 parameter: parameter.to_owned(),
-                expected: expected.to_owned(),
+                expected,
                 found,
             },
             span: expression_span(expression),
@@ -222,7 +226,8 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         if argument.role.is_some()
             || argument.role_resolution != crate::ast::ArgumentRoleResolution::Unspecified
-            || !self.names_non_scalar_participant(&argument.expression)
+            || matches!(argument.expression.ungrouped(), Expr::Index { .. })
+            || !self.names_participant(&argument.expression)
         {
             return Ok(());
         }
@@ -267,22 +272,6 @@ impl Analyzer {
         }
     }
 
-    /// Whether the expression is a binding, or a field path of one, whose type
-    /// is not a scalar and which is not a fresh owned value.
-    fn names_non_scalar_participant(&self, expression: &Expr) -> bool {
-        match expression {
-            Expr::Grouping { expression, .. } => self.names_non_scalar_participant(expression),
-            Expr::Identifier { .. } | Expr::FieldAccess { .. } => {
-                self.root_binding_index(expression).is_some()
-                    && !self.is_fresh_owned_value(expression)
-                    && self
-                        .expression_type_name(expression)
-                        .is_some_and(|name| !self.type_name_is_scalar(&name))
-            }
-            _ => false,
-        }
-    }
-
     pub(in crate::semantic) fn is_owner_argument(&self, expression: &Expr) -> bool {
         let index = match expression {
             Expr::Identifier { name, span, .. } => self.binding(name, *span).ok(),
@@ -290,22 +279,16 @@ impl Analyzer {
             _ => None,
         };
         let Some(index) = index else { return false };
-        let owner = matches!(self.model.bindings[index].role, Role::Erg | Role::Dat | Role::Ins)
+        matches!(self.model.bindings[index].role, Role::Erg | Role::Dat | Role::Ins)
             && matches!(self.model.bindings[index].ownership, OwnershipState::Active)
-            && matches!(self.model.bindings[index].access, AccessState::Mutable);
-        owner
-            && (!matches!(expression, Expr::FieldAccess { .. })
-                || self.expression_type(expression).is_some())
+            && matches!(self.model.bindings[index].access, AccessState::Mutable)
     }
 
     /// Whether the expression is not a plain binding and has a scalar type: a
     /// literal, an operator expression, a call result, a field or an element.
     /// Reading it copies a machine word, so there is nothing to move.
     pub(in crate::semantic) fn is_scalar_value_expression(&self, expression: &Expr) -> bool {
-        !matches!(expression, Expr::Identifier { .. })
-            && self
-                .expression_type_name(expression)
-                .is_some_and(|name| self.type_name_is_scalar(&name))
+        !matches!(expression, Expr::Identifier { .. }) && self.is_scalar_argument(expression)
     }
 
     /// Whether the argument is an owner that an `erg` parameter can take over.
@@ -372,27 +355,6 @@ impl Analyzer {
                 OwnershipState::Active | OwnershipState::PartiallyMoved { .. }
             )
             && !self.model.bindings[index].access.is_suspended()
-    }
-
-    pub(in crate::semantic) fn is_readonly_scalar_expression(&self, expression: &Expr) -> bool {
-        if !self.expression_type_name(expression).is_some_and(|name| self.names_value_type(&name)) {
-            return false;
-        }
-        match expression {
-            Expr::Integer { .. } | Expr::BoolLiteral { .. } => true,
-            Expr::Binary { left, right, .. } => {
-                self.is_readonly_scalar_expression(left)
-                    && self.is_readonly_scalar_expression(right)
-            }
-            Expr::Cast { expression, .. } | Expr::Unary { expression, .. } => {
-                self.is_readonly_scalar_expression(expression)
-            }
-            Expr::Grouping { expression, .. } => self.is_readonly_scalar_expression(expression),
-            Expr::Identifier { .. } | Expr::FieldAccess { .. } | Expr::Index { .. } => {
-                self.is_readable_owner(expression)
-            }
-            _ => false,
-        }
     }
 
     pub(in crate::semantic) fn is_exclusive_owner(&self, expression: &Expr) -> bool {

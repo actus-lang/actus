@@ -352,7 +352,9 @@ impl Analyzer {
     fn infer_abs_argument(&self, argument: &Argument) -> bool {
         matches!(argument.expression, crate::ast::Expr::Identifier { .. })
             && self.is_borrow_argument(&argument.expression)
-            && self.is_scalar_argument(&argument.expression)
+            && self
+                .root_binding_index(&argument.expression)
+                .is_some_and(|index| self.binding_is_scalar(index))
     }
 
     /// REQ-VIEW-0084: an omitted `ins` role is inferred for an active, mutable `ins` binding only.
@@ -361,9 +363,11 @@ impl Analyzer {
         let Some(root) = self.root_binding_index(&argument.expression) else { return false };
         self.model.bindings[root].role == Role::Ins
             && matches!(argument.expression, crate::ast::Expr::Identifier { .. })
-            && self
-                .expression_type_name(&argument.expression)
-                .is_some_and(|name| self.names_value_type(&name))
+            && (self.binding_is_scalar(root)
+                || self
+                    .binding_type_names
+                    .get(&root)
+                    .is_some_and(|ty| ty.is_language_type("String")))
             && self.is_exclusive_owner(&argument.expression)
     }
 
@@ -401,7 +405,7 @@ impl Analyzer {
         self.validate_argument_type(
             callee,
             &signature.params[parameter_index].0,
-            &super::super::analyzer::canonical_type_name(ty),
+            ty,
             signature.dynamic_params[parameter_index],
             &argument.expression,
         )

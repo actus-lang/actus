@@ -175,3 +175,28 @@ verb main() -> Int {
 ";
     assert_prints("methods-named-like-actions", program, "kept 4 4");
 }
+
+/// A capacity written with a zero before it counts the same, so its box is an argument and a
+/// receiver where the other spelling is declared.
+///
+/// REQ-TYPE-0081
+#[test]
+fn a_box_is_one_type_however_its_capacity_is_written() {
+    let program = "
+struct Box[N: Usize] { n: Int, b: Buffer, }
+role Tell { verb tell(abs self: Self) -> Int; verb end(dat self: Self) -> Int; }
+perform Tell for Box[16] {
+    verb tell(abs self: Box[16]) -> Int { return self.n; }
+    verb end(dat self: Box[16]) -> Int { return self.n * 2; }
+}
+verb look(abs b: Box[16]) -> Int { return b.n + buffer_length(buffer: abs b.b); }
+verb any[N: Usize](abs b: Box[N]) -> Int { return N as Int; }
+verb main() -> Int {
+    erg b = Box[016] { n: 3, b: Buffer[4], };
+    println(int: look(b: abs b) + tell(self: abs b) * 10 + any(b: abs b) * 100);
+    println(int: end(self: dat b));
+    return 0;
+}
+";
+    assert_prints("capacity-spellings", program, "1637 6");
+}

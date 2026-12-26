@@ -5,7 +5,7 @@
 //! (ADR-0126): reading it copies a machine word, so it needs no role for a
 //! parameter that observes it, owns it or takes it over.
 
-use crate::ast::{Argument, ArgumentRoleResolution, Expr, Role};
+use crate::ast::{Argument, ArgumentRoleResolution, Expr, HeldType, Role, names_scalar_type};
 
 use super::shapes::argument_span;
 use crate::semantic::analyzer::Analyzer;
@@ -23,12 +23,17 @@ impl Analyzer {
             Expr::Identifier { .. } | Expr::FieldAccess { .. } | Expr::Index { .. } => {
                 self.root_binding_index(expression).is_some()
                     && !self.is_fresh_owned_value(expression)
-                    && self
-                        .expression_type_name(expression)
-                        .is_some_and(|name| !self.type_name_is_scalar(&name))
+                    && self.type_of(expression).is_some_and(|held| !self.is_scalar_type(held))
             }
             _ => false,
         }
+    }
+
+    /// Whether the type is a scalar of the language, or a type parameter that only a number can be
+    /// given for.
+    /// REQ-COPY-0032, REQ-TYPE-0081
+    pub(in crate::semantic) fn is_scalar_type(&self, held: HeldType) -> bool {
+        held.language_name().is_some_and(names_scalar_type) || self.is_numeric_parameter_type(held)
     }
 
     /// Whether the canonical type name is one that is read as a value where it is observed: a
@@ -41,7 +46,7 @@ impl Analyzer {
     /// element of one, a literal, an operator expression or a call that
     /// returns a scalar.
     pub(in crate::semantic) fn is_scalar_argument(&self, expression: &Expr) -> bool {
-        self.offered_type_name(expression).is_some_and(|name| self.type_name_is_scalar(&name))
+        self.type_of(expression).is_some_and(|held| self.is_scalar_type(held))
     }
 
     /// REQ-COPY-0028, REQ-COPY-0029: whether a scalar argument reads its value for the parameter: the

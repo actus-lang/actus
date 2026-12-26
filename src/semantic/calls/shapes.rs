@@ -1,15 +1,6 @@
 use crate::ast::{Argument, Expr, PrimitiveType, primitive_type};
 use crate::lexer::SourceSpan;
 
-pub(in crate::semantic) fn argument_type_matches(
-    expected: &str,
-    found: &str,
-    expression: &Expr,
-) -> bool {
-    let expected = strip_reference_role(expected);
-    strip_reference_role(found) == expected || literal_takes_type(expected, expression)
-}
-
 /// True when `expression` is an integer literal that takes the integer type
 /// `expected`: it has no suffix, or its suffix names that type (ADR-0119). The
 /// range check stays with `validate_expected_literal`.
@@ -34,15 +25,6 @@ fn float_literal_takes_type(expected: &str, expression: &Expr) -> bool {
 /// REQ-TYPE-0056, REQ-TYPE-0064
 pub(in crate::semantic) fn literal_takes_type(expected: &str, value: &Expr) -> bool {
     integer_literal_takes_type(expected, value) || float_literal_takes_type(expected, value)
-}
-
-fn strip_reference_role(type_name: &str) -> &str {
-    type_name
-        .strip_prefix("abs ")
-        .or_else(|| type_name.strip_prefix("ins "))
-        .or_else(|| type_name.strip_prefix("erg "))
-        .or_else(|| type_name.strip_prefix("dat "))
-        .unwrap_or(type_name)
 }
 
 pub(in crate::semantic) fn argument_span(argument: &Argument) -> SourceSpan {

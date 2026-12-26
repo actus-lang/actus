@@ -733,7 +733,8 @@ no control at all, when every path leaves. A record says which.
   a page that another participant owns, or nobody would release it. A type
   parameter is a declaration of its own, whatever its name is: `Page` in `verb
   store[Page](dat x: Page)` is no struct `Page`, and `x.n` reads no field of one
-  (`E1031`). How the value itself is held is
+  (`E1031`). A capacity is the number that it counts, so `Box[016]` is `Box[16]`
+  for a declaration, an argument and a receiver. How the value itself is held is
   no part of its type, and the role of the place judges it (REQ-OWN-0127 in
   ADR-0046). Before, an assignment to a name and the payload of `return f()?;`
   compared the declarations alone (GitHub issue #323).
