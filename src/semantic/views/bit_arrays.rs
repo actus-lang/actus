@@ -59,10 +59,8 @@ impl Analyzer {
             Expr::If { .. } | Expr::Case { .. } => {
                 let mut arms = Vec::new();
                 branch_arms(value, None, &mut arms);
-                arms.into_iter().find_map(|(arm, _)| {
-                    let key = self.expression_cache_key(expression_span(arm));
-                    self.arm_values.get(&key)?.kept_bits.clone()
-                })
+                arms.into_iter()
+                    .find_map(|(arm, _)| self.nodes.arm_values.get(&arm.id())?.kept_bits.clone())
             }
             _ => None,
         }

@@ -1,5 +1,5 @@
 use crate::ast::{
-    Block, BoundedContract, Expr, IfBranch, Stmt, VerbDecl, evaluate_constant_expression,
+    Block, BoundedContract, Expr, IfBranch, NodeId, Stmt, VerbDecl, evaluate_constant_expression,
 };
 use crate::lexer::SourceSpan;
 use crate::semantic::NodeYield;
@@ -208,8 +208,8 @@ impl Analyzer {
             Expr::Call { callee, arguments, .. } if is_constructor(callee) => {
                 arguments_cost(self, arguments)?
             }
-            Expr::Call { callee, arguments, span, .. } => {
-                call_cost(self, (callee, *span), arguments_cost(self, arguments)?)
+            Expr::Call { callee, arguments, id, .. } => {
+                call_cost(self, (callee, *id), arguments_cost(self, arguments)?)
             }
             Expr::Constructor { arguments, .. } => arguments_cost(self, arguments)?,
             Expr::If { condition, then_branch, else_branch, .. } => {
@@ -334,9 +334,8 @@ fn is_constructor(callee: &str) -> bool {
 ///
 /// REQ-EFF-0011: the calls and the depth of a callee are those that its contract declares. One
 /// that it does not declare is not known, and the callee is noted for the message.
-fn call_cost(analyzer: &Analyzer, (callee, span): (&str, SourceSpan), arguments: Cost) -> Cost {
-    let key = analyzer.expression_cache_key(span);
-    let Some(signature) = analyzer.call_signatures.get(&key) else {
+fn call_cost(analyzer: &Analyzer, (callee, call): (&str, NodeId), arguments: Cost) -> Cost {
+    let Some(signature) = analyzer.call_signature(call) else {
         return Cost {
             calls: add_known(arguments.calls, Some(1)),
             call_depth: add_known(arguments.call_depth, Some(1)),

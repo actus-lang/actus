@@ -1,4 +1,4 @@
-use crate::ast::{Expr, Role, TypeName};
+use crate::ast::{Expr, NodeId, Role, TypeName};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
@@ -26,14 +26,14 @@ impl Analyzer {
             });
         }
         let returned = unwrap_grouping(expression);
-        self.note_returned_arms(returned_arms_span(returned));
+        self.note_returned_arms(returned_arms(returned));
         // An arm of a returned conditional may hold a `return` of its own.
         let outer = (
-            self.returned_expression.replace(expression_span(returned)),
+            std::mem::replace(&mut self.analyses_returned_value, true),
             self.deferred_fresh_view_field.take(),
         );
         let validated = self.validate_return_expression(expression);
-        self.returned_expression = outer.0;
+        self.analyses_returned_value = outer.0;
         let fresh_view_field = std::mem::replace(&mut self.deferred_fresh_view_field, outer.1);
         validated?;
         if let Some(error) = fresh_view_field {
@@ -303,24 +303,24 @@ impl Analyzer {
         crate::ast::returns_value(self.current_return_type_name.as_ref())
     }
 
-    /// Notes that the value of the conditional at `span`, if there is one, is returned: each of
+    /// Notes that the value of `conditional`, if there is one, is returned: each of
     /// its arms leaves the verb. Says whether there is one.
     /// REQ-CLEAN-0022
-    pub(crate) fn note_returned_arms(&mut self, span: Option<SourceSpan>) -> bool {
-        self.returned_conditionals.extend(span.map(|span| (span.start, span.end)));
-        span.is_some()
+    pub(crate) fn note_returned_arms(&mut self, conditional: Option<NodeId>) -> bool {
+        self.nodes.returned_conditionals.extend(conditional);
+        conditional.is_some()
     }
 
-    /// Whether the conditional at `span`, which is analysed now, is one whose value is returned.
-    pub(crate) fn takes_returned_arms(&mut self, span: SourceSpan) -> bool {
-        self.returned_conditionals.remove(&(span.start, span.end))
+    /// Whether `conditional`, which is analysed now, is one whose value is returned.
+    pub(crate) fn takes_returned_arms(&mut self, conditional: NodeId) -> bool {
+        self.nodes.returned_conditionals.remove(&conditional)
     }
 }
 
-pub(crate) fn returned_arms_span(expression: &Expr) -> Option<SourceSpan> {
+pub(crate) fn returned_arms(expression: &Expr) -> Option<NodeId> {
     match expression {
-        Expr::If { span, .. } => Some(*span),
-        Expr::Case { branches, span, .. } => branches
+        Expr::If { id, .. } => Some(*id),
+        Expr::Case { branches, id, .. } => branches
             .iter()
             .all(|branch| match &branch.body {
                 crate::ast::CaseBody::Expression(_) => true,
@@ -335,7 +335,7 @@ pub(crate) fn returned_arms_span(expression: &Expr) -> Option<SourceSpan> {
                     )
                 }),
             })
-            .then_some(*span),
+            .then_some(*id),
         _ => None,
     }
 }

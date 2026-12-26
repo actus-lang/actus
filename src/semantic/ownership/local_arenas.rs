@@ -244,9 +244,7 @@ impl Analyzer {
             Expr::Constructor { variant, arguments, .. } => self
                 .local_arena_in_arguments(arguments)
                 .map(|found| found.held_by(format!("{variant}(..)"))),
-            Expr::If { span, .. } | Expr::Case { span, .. } => {
-                self.conditional_origin(*span).local_arena
-            }
+            Expr::If { id, .. } | Expr::Case { id, .. } => self.conditional_origin(*id).local_arena,
             Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
         }
     }

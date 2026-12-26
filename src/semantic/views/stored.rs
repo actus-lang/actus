@@ -29,9 +29,7 @@ impl Analyzer {
             Expr::Borrow { expression, .. } | Expr::Grouping { expression, .. } => {
                 self.views_as_view(expression)
             }
-            Expr::If { span, .. } | Expr::Case { span, .. } => {
-                self.conditional_origin(*span).as_view
-            }
+            Expr::If { id, .. } | Expr::Case { id, .. } => self.conditional_origin(*id).as_view,
             Expr::Call { .. } => self.views_through(value),
             _ if self.is_observed(value) => self.views_in(value),
             _ => self.views_through(value),

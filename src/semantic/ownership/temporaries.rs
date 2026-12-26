@@ -48,8 +48,7 @@ impl Analyzer {
 
     /// Whether `tail` ends an arm of a conditional whose value nothing receives (REQ-CLEAN-0098).
     pub(in crate::semantic) fn is_unreceived(&self, tail: &Expr) -> bool {
-        let span = expression_span(tail);
-        self.unreceived_values.contains(&(span.start, span.end))
+        self.nodes.unreceived_values.contains(&tail.id())
     }
 
     /// REQ-CLEAN-0098: records the release of `tail`, the value that an arm of a conditional has

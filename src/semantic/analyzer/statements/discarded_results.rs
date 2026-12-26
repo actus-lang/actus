@@ -19,7 +19,7 @@ impl Analyzer {
         expression: &Expr,
     ) -> Result<(), SemanticError> {
         if matches!(expression, Expr::Case { .. } | Expr::If { .. })
-            || self.value_tail_spans.contains(&span_key(expression))
+            || self.nodes.value_tails.contains(&expression.id())
         {
             return Ok(());
         }
@@ -55,7 +55,7 @@ impl Analyzer {
 
     /// Records that the expression `tail` is the value of its block (REQ-TYPE-0019).
     pub(in crate::semantic) fn mark_value_tail(&mut self, tail: &Expr) {
-        self.value_tail_spans.insert(span_key(tail));
+        self.nodes.value_tails.insert(tail.id());
     }
 
     /// The carrier that `expression`, which was judged, hands over. One that a slot only observes
@@ -87,9 +87,4 @@ impl Analyzer {
         self.release_dropped_value(operand);
         Ok(())
     }
-}
-
-fn span_key(expression: &Expr) -> (usize, usize) {
-    let span = expression_span(expression);
-    (span.start, span.end)
 }

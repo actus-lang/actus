@@ -1,11 +1,11 @@
 use crate::semantic::OwnershipCause;
 use std::collections::BTreeSet;
 
-use crate::ast::{CaseBody, CaseBranch, Expr, Stmt, primitive_type};
+use crate::ast::{CaseBody, CaseBranch, Expr, NodeId, Stmt, primitive_type};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::arm_joins::ArmEnd;
-use super::analyzer::{Analyzer, canonical_type_name};
+use super::analyzer::{Analyzer, JudgedNode, canonical_type_name};
 use super::arm_values::{ArmValue, arm_mismatch};
 use super::diagnostics::{
     duplicate_pattern, is_wildcard, pattern_key, pattern_name, pattern_span, unreachable_pattern,
@@ -27,12 +27,13 @@ impl Analyzer {
         mode: crate::ast::CaseMode,
         subject: &Expr,
         branches: &[CaseBranch],
-        span: SourceSpan,
+        case: JudgedNode,
     ) -> Result<(), SemanticError> {
+        let span = case.span;
         let asked = self.judged_subject(subject);
         self.validate_pattern_coverage(&asked, branches, span)?;
         // The value of a returned `case` leaves through each arm (ADR-0125).
-        let returning = self.takes_returned_arms(span);
+        let returning = self.takes_returned_arms(case.id);
         self.enter_scope(span);
         match mode {
             crate::ast::CaseMode::Plain if is_plain_case_type(&asked.name_or("unknown")) => {}
@@ -48,9 +49,9 @@ impl Analyzer {
             branches,
             &branch_state,
             branch_count,
-            span,
+            case,
         )?;
-        if let Some(joined_state) = self.join_arms(&branch_results, Conditional::Case, span)? {
+        if let Some(joined_state) = self.join_arms(&branch_results, Conditional::Case, case)? {
             let joined = Transition::new(
                 OwnershipEventKind::Joined,
                 OwnershipCause::BranchJoin(BranchConstruct::Case),
@@ -58,7 +59,7 @@ impl Analyzer {
             );
             self.restore_binding_states(&joined_state, &joined);
         }
-        self.join_arenas(arenas, Some(span));
+        self.join_arenas(arenas, Some(case.id));
         self.leave_scope();
         self.refreeze_holder_borrows(span);
         Ok(())
@@ -73,7 +74,7 @@ impl Analyzer {
         branches: &[CaseBranch],
         branch_state: &[(OwnershipState, AccessState)],
         branch_count: usize,
-        case_span: SourceSpan,
+        case: JudgedNode,
     ) -> Result<(Vec<ArmEnd>, ArenaBranches), SemanticError> {
         let (mut branch_results, mut origin) = (Vec::new(), ConditionalOrigin::default());
         let initial_apart = self.ended_apart.clone();
@@ -83,7 +84,7 @@ impl Analyzer {
         // A statement `case` discards the value of its arms.
         let value_used = !self.discarded_expression;
         // A `case` that is the tail of an arm whose value is used is that value (`mark_value_tail`).
-        let value_tail = self.value_tail_spans.contains(&(case_span.start, case_span.end));
+        let value_tail = self.nodes.value_tails.contains(&case.id);
         let (mut valueless_arm, mut views) = (false, self.fork_held_views());
         for (arm, branch) in branches.iter().enumerate() {
             let arm_start = Transition::new(
@@ -96,7 +97,7 @@ impl Analyzer {
             self.validate_branch_order(&mut seen, &mut wildcard_seen, branch, &subject_type)?;
             self.validate_pattern(&branch.pattern, subject)?;
             self.enter_case_arm(branch, mode, subject)?;
-            self.note_unreceived_arm(&branch.body, case_span);
+            self.note_unreceived_arm(&branch.body, case.id);
             let leaves = self.visit_case_arm(branch, returning, value_tail)?;
             let yields = self.case_body_origin(&branch.body)?;
             let leaves = leaves || branch.body.always_leaves();
@@ -110,9 +111,9 @@ impl Analyzer {
         let arenas = self.join_held_views(views);
         // A `case` that ends a valued arm is that value.
         if (value_used || value_tail) && valueless_arm {
-            return Err(self.valueless_arm(&value, case_span));
+            return Err(self.valueless_arm(&value, case.span));
         }
-        self.record_conditional_origin(case_span, origin);
+        self.nodes.conditional_origins.insert(case.id, origin);
         Ok((branch_results, arenas))
     }
 
@@ -224,11 +225,11 @@ impl Analyzer {
         // A statement `case` discards the value of its arms.
         let value_used = !self.discarded_expression;
         let tail = case_body_tail(&branch.body);
-        let tail_if = if_tail_span(&branch.body);
+        let tail_if = tail_if(&branch.body);
         let nested = returning && {
             self.note_returned_arms(tail_if.or_else(|| {
                 tail.and_then(|(expression, _)| {
-                    crate::semantic::ownership::returned_arms_span(expression)
+                    crate::semantic::ownership::returned_arms(expression)
                 })
             }))
         };
@@ -240,8 +241,8 @@ impl Analyzer {
             self.mark_value_tail(expression);
         }
         // An `if` statement that ends such an arm is its value too.
-        if value_arm && let Some(span) = tail_if {
-            self.valued_if_tails.insert((span.start, span.end));
+        if value_arm && let Some(ending) = tail_if {
+            self.nodes.valued_if_tails.insert(ending);
         }
         // A `case` that ends a valued arm hands its value over, although it is written as a
         // statement: the value of its arms is taken, and none of them is dropped.
@@ -273,12 +274,11 @@ impl Analyzer {
     }
 
     /// REQ-CLEAN-0098: records that nothing receives what ends the arm `body` when nothing
-    /// receives the value of the `case` at `case_span`.
-    fn note_unreceived_arm(&mut self, body: &CaseBody, case_span: SourceSpan) {
-        if self.unreceived_values.contains(&(case_span.start, case_span.end)) {
-            let tail = case_body_tail(body).map(|(expression, _)| expression.span());
-            let end = tail.or_else(|| if_tail_span(body));
-            self.unreceived_values.extend(end.map(|span| (span.start, span.end)));
+    /// receives the value of the `case`.
+    fn note_unreceived_arm(&mut self, body: &CaseBody, case: NodeId) {
+        if self.nodes.unreceived_values.contains(&case) {
+            let tail = case_body_tail(body).map(|(expression, _)| expression.id());
+            self.nodes.unreceived_values.extend(tail.or_else(|| tail_if(body)));
         }
     }
 
@@ -294,11 +294,11 @@ impl Analyzer {
     }
 }
 
-/// The span of the `if` statement that ends the block arm `body`, if it ends with one.
-fn if_tail_span(body: &CaseBody) -> Option<SourceSpan> {
+/// The `if` statement that ends the block arm `body`, if it ends with one.
+fn tail_if(body: &CaseBody) -> Option<NodeId> {
     match body {
         CaseBody::Block(block) => match block.statements.last() {
-            Some(Stmt::If { span, .. }) => Some(*span),
+            Some(Stmt::If { id, .. }) => Some(*id),
             _ => None,
         },
         CaseBody::Expression(_) => None,

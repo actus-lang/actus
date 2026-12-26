@@ -1,7 +1,7 @@
 use crate::ast::{Argument, DeclarationId, DispatchMode, Expr, Role, RoleMethod, TypeName};
 use crate::lexer::SourceSpan;
 
-use super::super::analyzer::{Analyzer, canonical_type_name};
+use super::super::analyzer::{Analyzer, JudgedNode, canonical_type_name};
 use super::super::calls::VerbSignature;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::super::expression_types::Handed;
@@ -50,20 +50,20 @@ impl Analyzer {
         &mut self,
         callee: &str,
         arguments: &[Argument],
-        span: SourceSpan,
+        call: JudgedNode,
     ) -> Option<Result<Handed, SemanticError>> {
-        match self.resolve_receiver_method(callee, arguments, span) {
+        match self.resolve_receiver_method(callee, arguments, call.span) {
             Ok(Some(method)) => {
-                Some(self.visit_method_call(callee, arguments, span, method, false))
+                Some(self.visit_method_call(callee, arguments, call, method, false))
             }
             Ok(None) => {
                 let methods = self.methods_without_offer(callee, arguments);
                 if !methods.is_empty() {
                     return Some(
-                        self.visit_judged_receiver_call(callee, arguments, span, &methods),
+                        self.visit_judged_receiver_call(callee, arguments, call, &methods),
                     );
                 }
-                self.record_verb_receiver_call(callee, arguments, span);
+                self.record_verb_receiver_call(callee, arguments, call.span);
                 None
             }
             Err(error) => Some(Err(error)),
@@ -78,7 +78,7 @@ impl Analyzer {
         &mut self,
         callee: &str,
         arguments: &[Argument],
-        span: SourceSpan,
+        call: JudgedNode,
         methods: &[VerbSignature],
     ) -> Result<Handed, SemanticError> {
         let lends = |argument: &&Argument| match &argument.role {
@@ -96,9 +96,9 @@ impl Analyzer {
             .with_used_values(|analyzer| analyzer.visit_expression_with_expected(receiver, None));
         self.end_pending_call_loans(enclosing);
         judged?;
-        match self.resolve_receiver_method(callee, arguments, span)? {
-            Some(method) => self.visit_method_call(callee, arguments, span, method, true),
-            None => self.visit_unknown_call(callee.to_owned(), &arguments[1..], span),
+        match self.resolve_receiver_method(callee, arguments, call.span)? {
+            Some(method) => self.visit_method_call(callee, arguments, call, method, true),
+            None => self.visit_unknown_call(callee.to_owned(), &arguments[1..], call.span),
         }
     }
 
@@ -126,11 +126,11 @@ impl Analyzer {
         &mut self,
         callee: &str,
         arguments: &[Argument],
-        span: SourceSpan,
+        call: JudgedNode,
         method: ReceiverMethod,
         receiver_judged: bool,
     ) -> Result<Handed, SemanticError> {
-        self.record_receiver_call(callee, span, &method);
+        self.record_receiver_call(callee, call.span, &method);
         match &method.kind {
             ReceiverMethodKind::Performed { target, role, .. } => {
                 self.mark_reachable_performance(target, callee, role);
@@ -141,7 +141,7 @@ impl Analyzer {
             ReceiverMethodKind::Bound { .. } => {}
         }
         let called = RoleMethodCall { target: receiver_call_target(&method.kind), receiver_judged };
-        self.visit_call_with_signature(callee, arguments, span, &method.signature, Some(&called))
+        self.visit_call_with_signature(callee, arguments, call, &method.signature, Some(&called))
     }
 
     /// REQ-TYPE-0012, REQ-VIEW-0008, REQ-OWN-0011: the signature of the role

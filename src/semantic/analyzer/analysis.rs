@@ -215,12 +215,12 @@ fn analyze_with(
             Analyzer { accepted, receiver_decisions: decisions.clone(), ..Analyzer::new() };
         let (result, short) = analyzer.analyze(&judged);
         earlier = match result {
-            Ok((mut model, types)) if short.releases.is_empty() => {
+            Ok((mut model, types)) if short.is_empty() => {
                 model.implied_releases = written.into_iter().map(|entry| entry.release).collect();
                 break (model, types);
             }
             Ok(_) => None,
-            Err(error) if short.releases.is_empty() || earlier.is_some() => {
+            Err(error) if short.is_empty() || earlier.is_some() => {
                 return Err(fault_of_the_judged_program(error, earlier, &written));
             }
             Err(error) if written.is_empty() => Some(error),
@@ -229,7 +229,7 @@ fn analyze_with(
         let before = written.len();
         write_releases(&mut judged, &short, &mut written);
         // Every release names an arm of a conditional of the program that was judged.
-        assert!(written.len() > before, "no arm for the releases {:?}", short.releases);
+        assert!(written.len() > before, "no arm for the releases {:?}", short);
     };
     // A `?` that no rule above rejected and that is not a statement of its
     // own would not return early when lowered (bug #130).

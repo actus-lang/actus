@@ -9,9 +9,12 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use crate::ast::{Expr, HeldType, Holding, NodeId, Owner, Place, Role, Stmt, TypeId, TypeName};
-use crate::semantic::analyzer::{Analyzer, canonical_type_name, expression_span};
+use crate::ast::{
+    Expr, HeldType, Holding, NodeId, Owner, OwnerId, Place, Role, Stmt, TypeId, TypeName,
+};
+use crate::semantic::analyzer::{Analyzer, JudgedNodes, canonical_type_name, expression_span};
 use crate::semantic::errors::SemanticError;
+use crate::semantic::implied_releases::ShortForm;
 use crate::semantic::model::LiteralFact;
 
 use super::forms::Handed;
@@ -51,10 +54,23 @@ impl Analyzer {
         owner: &Owner<'_>,
         judge: impl FnOnce(&mut Self) -> Result<(), SemanticError>,
     ) -> Result<(), SemanticError> {
-        let body = self.record_nodes(judge)?;
+        let judged = self.record_nodes(judge);
+        self.keep_short_forms(owner.id);
+        let body = judged?;
         self.keep_parameter_values(owner, &body);
         self.recording.kept.keep(owner, body);
         Ok(())
+    }
+
+    /// REQ-OWN-0111: keeps what the short forms of the conditionals of `owner` mean, also when it
+    /// is rejected.
+    fn keep_short_forms(&mut self, owner: OwnerId) {
+        let releases = std::mem::take(&mut self.arm_releases);
+        if !releases.is_empty() {
+            let mut value_tails = std::mem::take(&mut self.nodes.value_tails);
+            value_tails.append(&mut self.nodes.valued_if_tails);
+            self.short_forms.insert(owner, ShortForm { releases, value_tails });
+        }
     }
 
     /// Judges nodes with `judge` and gives back the records that the judgement makes of them. A
@@ -65,6 +81,7 @@ impl Analyzer {
     ) -> Result<BodyTypes, SemanticError> {
         *self.recording.open.get_mut() = Some(BodyTypes::default());
         self.recording.offers.get_mut().clear();
+        self.nodes = JudgedNodes::default();
         let judged = judge(self);
         let body = self.recording.open.get_mut().take().unwrap_or_default();
         self.type_literal_facts(&body);
@@ -188,9 +205,8 @@ impl Analyzer {
         if !self.conditional_is_received(conditional) {
             return Some(NodeYield::Nothing);
         }
-        let span = conditional.span();
         let joined = self.joined_arms(conditional);
-        let waits = joined.is_none() && self.valued_if_tails.contains(&(span.start, span.end));
+        let waits = joined.is_none() && self.nodes.valued_if_tails.contains(&conditional.id());
         (!waits).then(|| joined.unwrap_or(NodeYield::Nothing))
     }
 
@@ -199,13 +215,12 @@ impl Analyzer {
     /// (REQ-TYPE-0019, REQ-OWN-0111); an `if` is also received by a place
     /// with a declared type.
     pub(super) fn conditional_is_received(&self, conditional: &Expr) -> bool {
-        let span = (conditional.span().start, conditional.span().end);
         let typed_place =
             matches!(conditional, Expr::If { .. }) && self.expected_expression_type.is_some();
         !self.discarded_expression
             || typed_place
-            || self.value_tail_spans.contains(&span)
-            || self.valued_if_tails.contains(&span)
+            || self.nodes.value_tails.contains(&conditional.id())
+            || self.nodes.valued_if_tails.contains(&conditional.id())
     }
 
     /// REQ-CG-0050, REQ-CG-0052: records the place `place` and every place it

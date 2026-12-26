@@ -6,29 +6,30 @@
 //! of an explicit `drop` holds for them and code generation lowers them like any other
 //! statement.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{
-    BindingOrigin, Block, CaseBody, Expr, IfBranch, Node, NodeIds, Program, Rewriting, Stmt,
-    TopLevelDecl, VerbDecl,
+    BindingOrigin, Block, CaseBody, Expr, IfBranch, Node, NodeId, NodeIds, OwnerId, Program,
+    Rewriting, Stmt,
 };
 use crate::lexer::SourceSpan;
 
+use super::analyzer::JudgedNode;
 use super::errors::{BranchReleaseFault, Conditional, SemanticError, SemanticErrorKind};
 use super::model::{ImpliedRelease, ReleasePlace, VerbBody};
 
-/// The spans of the expressions, and of the `if` statements, that the analysis found to be the
-/// value of the block they end (REQ-TYPE-0019).
-pub(super) type ValueTails = BTreeSet<(usize, usize)>;
+/// The expressions, and the `if` statements, of a body that the analysis found to be the value of
+/// the block they end (REQ-TYPE-0019).
+pub(super) type ValueTails = BTreeSet<NodeId>;
 
 /// A release that the join of the arms of a conditional asks for (REQ-OWN-0111): the owner
-/// `name` is released where the arm `arm` of the conditional at `conditional` ends.
+/// `name` is released where the arm `arm` of the conditional `conditional` ends.
 #[derive(Clone, Debug)]
 pub(super) struct ArmRelease {
     /// The body that holds the conditional.
     pub(super) body: VerbBody,
     pub(super) construct: Conditional,
-    pub(super) conditional: SourceSpan,
+    pub(super) conditional: JudgedNode,
     /// Of an `if`, `0` is the block after the condition and `1` the `else` part, written or
     /// not; of a `case`, the position of the arm.
     pub(super) arm: usize,
@@ -37,13 +38,18 @@ pub(super) struct ArmRelease {
     pub(super) declared: usize,
 }
 
-/// What an analysis found of the short forms of a program, also when it rejected the program:
-/// the releases that are not written yet, and the value tails that say where they stand.
-#[derive(Default)]
-pub(super) struct ShortForms {
+/// What an analysis found of the short forms in one body: the releases that are not written yet, one
+/// at least, and the value tails that say where they stand.
+#[derive(Debug)]
+pub(super) struct ShortForm {
     pub(super) releases: Vec<ArmRelease>,
     pub(super) value_tails: ValueTails,
 }
+
+/// What an analysis found of the short forms of a program, also when it rejected the program, by the
+/// verb or the method that holds them.
+/// REQ-CG-0048
+pub(super) type ShortForms = BTreeMap<OwnerId, ShortForm>;
 
 /// A `drop` statement that was written for `release`, with the span it was given.
 #[derive(Clone, Debug)]
@@ -66,27 +72,12 @@ pub(super) fn write_releases(
     short: &ShortForms,
     written: &mut Vec<WrittenRelease>,
 ) {
-    let value_tails = &short.value_tails;
-    let mut write_in_verb = |verb: &mut VerbDecl| {
-        let releases = short
-            .releases
-            .iter()
-            .filter(|release| release.body.name == verb.name && release.body.span == verb.span)
-            .collect::<Vec<_>>();
-        if !releases.is_empty() {
+    program.for_each_verb_mut(|owner, verb| {
+        if let Some(short) = short.get(&owner) {
             let used = used_spans(&verb.body);
-            verb.rewrite_body(&mut Writer { releases, value_tails, used, written: &mut *written });
+            verb.rewrite_body(&mut Writer { short, used, written: &mut *written });
         }
-    };
-    for declaration in &mut program.declarations {
-        match declaration {
-            TopLevelDecl::Verb(verb) => write_in_verb(verb),
-            TopLevelDecl::Perform(perform) => {
-                perform.methods.iter_mut().for_each(&mut write_in_verb)
-            }
-            _ => {}
-        }
-    }
+    });
 }
 
 /// The `else if` that the block `block` of an `else` part is: the normalization makes a block
@@ -172,21 +163,20 @@ fn used_spans(body: &Block) -> BTreeSet<SourceSpan> {
 }
 
 struct Writer<'a> {
-    /// The releases of the body being rewritten, in the order they were recorded: for one arm,
-    /// first declared first.
-    releases: Vec<&'a ArmRelease>,
-    value_tails: &'a ValueTails,
+    /// The short forms of the body being rewritten; its releases stand in the order they were
+    /// recorded: for one arm, first declared first.
+    short: &'a ShortForm,
     used: BTreeSet<SourceSpan>,
     written: &'a mut Vec<WrittenRelease>,
 }
 
 impl Writer<'_> {
-    /// The releases of the arm `arm` of the conditional at `span`.
-    fn of_arm(&self, span: SourceSpan, arm: usize) -> Vec<ArmRelease> {
-        let of_arm = self.releases.iter();
+    /// The releases of the arm `arm` of `conditional`.
+    fn of_arm(&self, conditional: NodeId, arm: usize) -> Vec<ArmRelease> {
+        let of_arm = self.short.releases.iter();
         of_arm
-            .filter(|release| release.conditional == span && release.arm == arm)
-            .map(|release| (*release).clone())
+            .filter(|release| release.conditional.id == conditional && release.arm == arm)
+            .cloned()
             .collect()
     }
 
@@ -256,7 +246,7 @@ impl Writer<'_> {
             let written = ImpliedRelease {
                 body: release.body.clone(),
                 construct: release.construct,
-                conditional: release.conditional,
+                conditional: release.conditional.span,
                 arm: release.arm,
                 name: release.name.clone(),
                 place,
@@ -292,13 +282,12 @@ impl Writer<'_> {
         if releases.is_empty() {
             return;
         }
-        let tails = self.value_tails;
-        let is_value = |span: SourceSpan| tails.contains(&(span.start, span.end));
+        let tails = &self.short.value_tails;
         let before_value = match block.statements.last_mut() {
             Some(Stmt::Expression { expression, .. }) => {
-                ends_in_value || is_value(expression.span())
+                ends_in_value || tails.contains(&expression.id())
             }
-            Some(Stmt::If { then_branch, else_branch, span, .. }) if is_value(*span) => {
+            Some(Stmt::If { then_branch, else_branch, span, id, .. }) if tails.contains(id) => {
                 return self.release_in_arms(*span, then_branch, else_branch, releases, ids);
             }
             _ => false,
@@ -376,17 +365,18 @@ impl Writer<'_> {
         }
     }
 
-    /// REQ-OWN-0111: writes the statements of the `if` at `span` into its two arms: those of
+    /// REQ-OWN-0111: writes the statements of the `if` `conditional` into its two arms: those of
     /// the arm `0` into the block after the condition, those of the arm `1` into the `else`
     /// part, written or not.
     fn release_in_if(
         &mut self,
-        span: SourceSpan,
+        conditional: JudgedNode,
         then_branch: &mut Block,
         else_branch: &mut Option<IfBranch>,
         ids: &mut NodeIds,
     ) {
-        let (of_then, of_else) = (self.of_arm(span, 0), self.of_arm(span, 1));
+        let JudgedNode { id, span } = conditional;
+        let (of_then, of_else) = (self.of_arm(id, 0), self.of_arm(id, 1));
         self.release_in_block(then_branch, &of_then, ids);
         self.release_in_else(span, then_branch, else_branch, &of_else, ids);
     }
@@ -408,7 +398,7 @@ impl Writer<'_> {
             },
             CaseBody::Expression(written) => {
                 let at = written.span();
-                let is_value = self.value_tails.contains(&(at.start, at.end));
+                let is_value = self.short.value_tails.contains(&written.id());
                 let place = if is_value {
                     ReleasePlace::BeforeArmValue
                 } else {
@@ -429,19 +419,21 @@ impl Writer<'_> {
 
 impl Rewriting for Writer<'_> {
     fn statement(&mut self, statement: &mut Stmt, ids: &mut NodeIds) {
-        if let Stmt::If { then_branch, else_branch, span, .. } = statement {
-            self.release_in_if(*span, then_branch, else_branch, ids);
+        if let Stmt::If { then_branch, else_branch, span, id, .. } = statement {
+            let conditional = JudgedNode { id: *id, span: *span };
+            self.release_in_if(conditional, then_branch, else_branch, ids);
         }
     }
 
     fn expression(&mut self, expression: &mut Expr, ids: &mut NodeIds) {
         match expression {
-            Expr::If { then_branch, else_branch, span, .. } => {
-                self.release_in_if(*span, then_branch, else_branch, ids);
+            Expr::If { then_branch, else_branch, span, id, .. } => {
+                let conditional = JudgedNode { id: *id, span: *span };
+                self.release_in_if(conditional, then_branch, else_branch, ids);
             }
-            Expr::Case { branches, span, .. } => {
+            Expr::Case { branches, id, .. } => {
                 for (arm, branch) in branches.iter_mut().enumerate() {
-                    let releases = self.of_arm(*span, arm);
+                    let releases = self.of_arm(*id, arm);
                     self.release_in_arm(&mut branch.body, &releases, ids);
                 }
             }

@@ -2,7 +2,7 @@ use crate::ast::{Argument, Expr, Role};
 use crate::lexer::SourceSpan;
 
 use super::VerbSignature;
-use super::analyzer::Analyzer;
+use super::analyzer::{Analyzer, JudgedNode};
 use super::errors::{SemanticError, SemanticErrorKind};
 use super::model::{ArgumentRoleFact, ArgumentRoleSource};
 use super::shapes::argument_span;
@@ -190,11 +190,12 @@ impl Analyzer {
         &mut self,
         callee: &str,
         arguments: &[Argument],
-        span: SourceSpan,
+        call: JudgedNode,
         signature: &VerbSignature,
         role_method: Option<&RoleMethodCall>,
     ) -> Result<Handed, SemanticError> {
-        self.call_signatures.insert(self.expression_cache_key(span), signature.clone());
+        let span = call.span;
+        self.nodes.call_signatures.insert(call.id, signature.clone());
         self.reject_void_call_value(callee, signature, span)?;
         self.validate_effects(callee, signature, role_method.map(|called| &called.target), span)?;
         let discarded = std::mem::replace(&mut self.discarded_expression, false);

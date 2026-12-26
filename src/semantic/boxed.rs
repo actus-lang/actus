@@ -14,7 +14,7 @@ use crate::ast::{
 use crate::lexer::SourceSpan;
 
 use super::TypeSubstitution;
-use super::analyzer::{Analyzer, canonical_type_name};
+use super::analyzer::{Analyzer, JudgedNode, canonical_type_name};
 use super::calls::VerbSignature;
 use super::calls::shapes::expression_span;
 use super::cleanup::{BoxCall, TemporaryRelease};
@@ -144,15 +144,15 @@ impl Analyzer {
         &mut self,
         callee: &str,
         arguments: &[Argument],
-        span: SourceSpan,
+        call: JudgedNode,
         signature: &VerbSignature,
     ) -> Result<Handed, SemanticError> {
         self.validate_box_argument(arguments)?;
-        let handed = self.visit_call_with_signature(callee, arguments, span, signature, None)?;
+        let handed = self.visit_call_with_signature(callee, arguments, call, signature, None)?;
         let ([argument], [(_, _, contents)]) = (arguments, signature.params.as_slice()) else {
             unreachable!("a call of `box` that was accepted has the one argument of its signature")
         };
-        self.record_box_call(&argument.expression, contents, span);
+        self.record_box_call(&argument.expression, contents, call.span);
         Ok(handed)
     }
 

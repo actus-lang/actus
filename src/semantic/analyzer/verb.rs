@@ -6,8 +6,6 @@ use super::type_contains_float;
 
 impl Analyzer {
     pub(super) fn analyze_verb_body(&mut self, verb: &VerbDecl) -> Result<(), SemanticError> {
-        self.next_expression_scope += 1;
-        self.current_expression_scope = self.next_expression_scope;
         self.configure_return_state(verb);
         self.operand_node_ids = verb.node_ids.clone();
         self.validate_restricted_float_signature(verb)?;
@@ -17,8 +15,6 @@ impl Analyzer {
         self.ended_arenas.clear();
         self.arena_parts.clear();
         self.ended_apart.clear();
-        self.conditional_origins.clear();
-        self.arm_values.clear();
         self.begin_verb_cleanup(&verb.name, verb.span);
         self.unhandled_candidates.clear();
         self.used_bindings.get_mut().clear();

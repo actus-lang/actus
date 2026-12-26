@@ -4,8 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::ast::{Block, CaseBody, Expr, Role, Stmt};
-use crate::lexer::SourceSpan;
+use crate::ast::{Block, CaseBody, Expr, NodeId, Role, Stmt};
 
 use super::observed::Origin;
 use crate::semantic::analyzer::Analyzer;
@@ -79,14 +78,15 @@ impl Analyzer {
         value: &Expr,
         origin: &ConditionalOrigin,
     ) -> Result<(), SemanticError> {
-        let span = expression_span(value);
-        if !self.value_tail_spans.contains(&(span.start, span.end)) {
+        if !self.nodes.value_tails.contains(&value.id()) {
             return Ok(());
         }
         let depth = self.scopes.len();
         let owners = origin.viewed.bindings().into_iter().chain(origin.held.bindings());
         match owners.into_iter().find(|owner| self.binding_scope_depth[owner] >= depth) {
-            Some(owner) => Err(self.escaping_field_view(value, Some(owner), span)),
+            Some(owner) => {
+                Err(self.escaping_field_view(value, Some(owner), expression_span(value)))
+            }
             None => Ok(()),
         }
     }
@@ -99,7 +99,7 @@ impl Analyzer {
     ) -> Result<ConditionalOrigin, SemanticError> {
         match block.statements.last() {
             Some(Stmt::Expression { expression, .. }) => self.arm_origin(expression),
-            Some(Stmt::If { span, else_branch: Some(_), .. }) => Ok(self.conditional_origin(*span)),
+            Some(Stmt::If { id, else_branch: Some(_), .. }) => Ok(self.conditional_origin(*id)),
             _ => Ok(ConditionalOrigin::default()),
         }
     }
@@ -114,26 +114,22 @@ impl Analyzer {
         }
     }
 
-    /// Keeps what the `if` or `case` at `span` observes and holds, the union over its arms.
-    pub(in crate::semantic) fn record_conditional_origin(
+    /// The value of the `if` or `case` `conditional` brings `arena` along.
+    pub(in crate::semantic) fn give_conditional_arena(
         &mut self,
-        span: SourceSpan,
-        origin: ConditionalOrigin,
+        conditional: NodeId,
+        arena: usize,
     ) {
-        self.conditional_origins.insert(self.expression_cache_key(span), origin);
-    }
-
-    /// The value of the `if` or `case` at `span` brings `arena` along.
-    pub(in crate::semantic) fn give_conditional_arena(&mut self, span: SourceSpan, arena: usize) {
-        if let Some(origin) = self.conditional_origins.get_mut(&self.expression_cache_key(span)) {
+        if let Some(origin) = self.nodes.conditional_origins.get_mut(&conditional) {
             origin.arenas = BTreeSet::from([arena]);
         }
     }
 
-    /// What the `if` or `case` at `span`, which was analysed, observes and holds.
-    pub(in crate::semantic) fn conditional_origin(&self, span: SourceSpan) -> ConditionalOrigin {
-        self.conditional_origins.get(&self.expression_cache_key(span)).cloned().unwrap_or_else(
-            || panic!("internal compiler error: the conditional at {span:?} is not analysed"),
-        )
+    /// What the `if` or `case` `conditional`, which was judged, observes and holds, the union over
+    /// its arms.
+    pub(in crate::semantic) fn conditional_origin(&self, conditional: NodeId) -> ConditionalOrigin {
+        self.nodes.conditional_origins.get(&conditional).cloned().unwrap_or_else(|| {
+            panic!("internal compiler error: the conditional {conditional:?} is not analysed")
+        })
     }
 }

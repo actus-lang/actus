@@ -4,14 +4,14 @@
 
 use std::collections::BTreeMap;
 
-use crate::ast::{BindingOrigin, Block, Expr, IfBranch, Role, Stmt};
+use crate::ast::{BindingOrigin, Block, Expr, IfBranch, NodeId, Role, Stmt};
 use crate::lexer::SourceSpan;
 use crate::semantic::implied_releases::ArmRelease;
 use crate::semantic::model::VerbBody;
 use crate::semantic::state::{AccessState, OwnershipState};
 
 use super::super::errors::{Conditional, SemanticError, SemanticErrorKind, describe_branch_state};
-use super::{Analyzer, expression_span};
+use super::{Analyzer, JudgedNode};
 
 /// The ownership and access state of one binding at the end of an arm.
 pub(in crate::semantic) type BranchState = (OwnershipState, AccessState);
@@ -62,7 +62,7 @@ impl Analyzer {
         }
     }
 
-    /// Joins the arms that stay of the conditional `construct` at `span` and returns the state
+    /// Joins the arms that stay of the `conditional`, a `construct`, and returns the state
     /// of every binding declared before it; `None` when every arm leaves. The owners that the
     /// arms ended in different ways are the ones of `ended_apart` afterwards.
     ///
@@ -75,12 +75,12 @@ impl Analyzer {
         &mut self,
         arms: &[ArmEnd],
         construct: Conditional,
-        span: SourceSpan,
+        conditional: JudgedNode,
     ) -> Result<Option<Vec<BranchState>>, SemanticError> {
         let Some(first) = arms.first() else { return Ok(None) };
         let verdicts =
             (0..first.states.len()).map(|index| self.arm_verdict(arms, index)).collect::<Vec<_>>();
-        self.reject_differing_arms(arms, &verdicts, construct, span)?;
+        self.reject_differing_arms(arms, &verdicts, construct, conditional.span)?;
         let mut joined = first.states.clone();
         let mut ended_apart = BTreeMap::new();
         for (index, verdict) in verdicts.into_iter().enumerate() {
@@ -90,7 +90,7 @@ impl Analyzer {
                 Verdict::Same => known.filter(|_| ended.is_some()),
                 Verdict::EndedApart => Some(construct),
                 Verdict::Release(holders) => {
-                    self.record_releases(arms, &holders, index, construct, span);
+                    self.record_releases(arms, &holders, index, construct, conditional);
                     let dropped_alone = known.is_none()
                         && arms.iter().map(|arm| &arm.states[index]).all(|state| {
                             !is_ended(state) || matches!(state.0, OwnershipState::Dropped)
@@ -180,20 +180,19 @@ impl Analyzer {
         Ok(())
     }
 
-    /// REQ-OWN-0111: when the `if` at `span` is the value of the block it ends, each of its
+    /// REQ-OWN-0111: when the `if` `conditional` is the value of the block it ends, each of its
     /// arms ends in its value too: the expression, the `if` statement or the `else if` that
     /// ends it. A release is written before such a value.
     /// REQ-CLEAN-0098: when nothing receives the value of the `if`, nothing receives the values
     /// of its arms.
     pub(in crate::semantic) fn note_valued_arms(
         &mut self,
-        span: SourceSpan,
+        conditional: NodeId,
         then_branch: &Block,
         else_branch: Option<&IfBranch>,
     ) {
-        let conditional = (span.start, span.end);
-        let valued = self.valued_if_tails.contains(&conditional);
-        let unreceived = self.unreceived_values.contains(&conditional);
+        let valued = self.nodes.valued_if_tails.contains(&conditional);
+        let unreceived = self.nodes.unreceived_values.contains(&conditional);
         if !valued && !unreceived {
             return;
         }
@@ -208,32 +207,31 @@ impl Analyzer {
             .into_iter()
             .flatten()
             .filter_map(|block| match block.statements.last() {
-                Some(Stmt::Expression { expression, .. }) => Some(expression.span()),
-                Some(Stmt::If { span, .. }) => Some(*span),
+                Some(Stmt::Expression { expression, .. }) => Some(expression.id()),
+                Some(Stmt::If { id, .. }) => Some(*id),
                 _ => None,
             })
             .collect::<Vec<_>>();
         if let Some(IfBranch::ElseIf(nested)) = else_branch {
-            tails.push(nested.span());
+            tails.push(nested.id());
         }
-        let tails = tails.into_iter().map(|tail| (tail.start, tail.end)).collect::<Vec<_>>();
         if valued {
-            self.valued_if_tails.extend(tails.iter().copied());
+            self.nodes.valued_if_tails.extend(tails.iter().copied());
         }
         if unreceived {
-            self.unreceived_values.extend(tails);
+            self.nodes.unreceived_values.extend(tails);
         }
     }
 
     /// REQ-OWN-0111: records that the owner `index` is released at the end of each of the arms
-    /// `holders` of the conditional at `span`.
+    /// `holders` of the `conditional`.
     fn record_releases(
         &mut self,
         arms: &[ArmEnd],
         holders: &[usize],
         index: usize,
         construct: Conditional,
-        span: SourceSpan,
+        conditional: JudgedNode,
     ) {
         let body = self.model.verb_cleanups.last().expect("an arm stands in a verb body");
         let body = VerbBody { name: body.name.clone(), span: body.span };
@@ -241,7 +239,7 @@ impl Analyzer {
             self.arm_releases.push(ArmRelease {
                 body: body.clone(),
                 construct,
-                conditional: span,
+                conditional,
                 arm: arms[*holder].arm,
                 name: self.model.bindings[index].name.clone(),
                 declared: index,
@@ -288,13 +286,14 @@ impl Analyzer {
     fn block_end<'a>(&self, block: &'a Block) -> Option<BlockValue<'a>> {
         match block.statements.last()? {
             Stmt::Expression { expression, span, .. } => {
-                let value = expression_span(expression);
-                let valued = self.valued_if_tails.contains(&(value.start, value.end));
-                (valued || span.end == value.end).then_some(BlockValue::Expression(expression))
+                let valued = self.nodes.valued_if_tails.contains(&expression.id());
+                (valued || span.end == expression.span().end)
+                    .then_some(BlockValue::Expression(expression))
             }
-            Stmt::If { then_branch, else_branch, span, .. } => self
+            Stmt::If { then_branch, else_branch, id, .. } => self
+                .nodes
                 .valued_if_tails
-                .contains(&(span.start, span.end))
+                .contains(id)
                 .then_some(BlockValue::If { then_branch, else_branch: else_branch.as_ref() }),
             _ => None,
         }

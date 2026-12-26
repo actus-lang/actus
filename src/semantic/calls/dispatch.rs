@@ -1,7 +1,7 @@
 use crate::ast::{Argument, Expr, IntrinsicVerb, TypeName};
 use crate::lexer::SourceSpan;
 
-use super::analyzer::Analyzer;
+use super::analyzer::{Analyzer, JudgedNode};
 use super::errors::{SemanticError, SemanticErrorKind};
 use super::signatures;
 use crate::semantic::expression_types::{Handed, NodeYield};
@@ -14,8 +14,7 @@ impl Analyzer {
         &mut self,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
-        let Expr::Call { callee, resolved_type, generic_arguments, arguments, span, .. } =
-            expression
+        let Expr::Call { callee, resolved_type, generic_arguments, arguments, .. } = expression
         else {
             unreachable!("the call visitor received an expression that is not a call")
         };
@@ -25,7 +24,7 @@ impl Analyzer {
             arguments,
             resolved_type.as_ref(),
             generic_arguments,
-            *span,
+            JudgedNode::of(expression),
         )?;
         self.record_call(expression, handed);
         self.end_views_of_consumed_temporaries(expression, mark);
@@ -41,8 +40,9 @@ impl Analyzer {
         arguments: &[Argument],
         resolved_type: Option<&TypeName>,
         generic_arguments: &[TypeName],
-        span: SourceSpan,
+        call: JudgedNode,
     ) -> Result<Handed, SemanticError> {
+        let span = call.span;
         if self.should_use_scalar_copy_intrinsic(callee, arguments)
             && let Some(copied) = self.visit_intrinsic_call("copy", arguments, span)?
         {
@@ -58,12 +58,12 @@ impl Analyzer {
         }
         if resolved_type.is_none()
             && generic_arguments.is_empty()
-            && let Some(result) = self.visit_receiver_call(callee, arguments, span)
+            && let Some(result) = self.visit_receiver_call(callee, arguments, call)
         {
             return result;
         }
         let intrinsic = self.with_used_values(|analyzer| {
-            match analyzer.visit_explicit_intrinsic_form(callee, arguments, span) {
+            match analyzer.visit_explicit_intrinsic_form(callee, arguments, call) {
                 Some(result) => result.map(Some),
                 None => analyzer.visit_special_call(
                     callee,
@@ -77,7 +77,7 @@ impl Analyzer {
         match intrinsic {
             Some(handed) => Ok(handed),
             None => {
-                self.visit_regular_call(callee, arguments, resolved_type, generic_arguments, span)
+                self.visit_regular_call(callee, arguments, resolved_type, generic_arguments, call)
             }
         }
     }
@@ -114,8 +114,9 @@ impl Analyzer {
         arguments: &[Argument],
         resolved_type: Option<&TypeName>,
         generic_arguments: &[TypeName],
-        span: SourceSpan,
+        call: JudgedNode,
     ) -> Result<Handed, SemanticError> {
+        let span = call.span;
         let mut explicit_type_application =
             written_type_application(callee, resolved_type, generic_arguments, span);
         let written_name = explicit_type_application.as_ref().map(|type_name| &*type_name.name);
@@ -150,7 +151,7 @@ impl Analyzer {
                 let handed = self.visit_call_with_signature(
                     &lookup_name,
                     arguments,
-                    span,
+                    call,
                     &signature,
                     None,
                 )?;
@@ -159,7 +160,7 @@ impl Analyzer {
                 Ok(handed)
             }
             Some(IntrinsicVerb::Box) => {
-                self.visit_box_call(&lookup_name, arguments, span, &signature)
+                self.visit_box_call(&lookup_name, arguments, call, &signature)
             }
         }
     }

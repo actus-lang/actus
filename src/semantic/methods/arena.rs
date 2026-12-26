@@ -1,9 +1,8 @@
 use std::collections::BTreeSet;
 
-use crate::ast::{Argument, Expr, Role, TypeName};
-use crate::lexer::SourceSpan;
+use crate::ast::{Argument, Expr, NodeId, Role, TypeName};
 
-use super::super::analyzer::Analyzer;
+use super::super::analyzer::{Analyzer, JudgedNode};
 use super::super::calls::VerbSignature;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::super::expression_types::{Handed, handed_value};
@@ -18,9 +17,10 @@ impl Analyzer {
     pub(in crate::semantic) fn visit_explicit_arena_place(
         &mut self,
         arguments: &[Argument],
-        span: SourceSpan,
+        call: JudgedNode,
     ) -> Result<Handed, SemanticError> {
-        let bound = self.bind_explicit_arguments("place", &["arena", "value"], arguments, span)?;
+        let labels = ["arena", "value"];
+        let bound = self.bind_explicit_arguments("place", &labels, arguments, call.span)?;
         let (arena, value) = (bound[0], bound[1]);
         self.require_written_role("place", "arena", arena, Role::Ins)?;
         let Some(arena_id) = self.arena_provenance(&arena.expression) else {
@@ -32,7 +32,7 @@ impl Analyzer {
                 span: expression_span(&arena.expression),
             });
         };
-        let placed = self.visit_arena_place(&arena.expression, arena_id, value, span)?;
+        let placed = self.visit_arena_place(&arena.expression, arena_id, value, call.id)?;
         let parameter = |name: &str, role| (name.to_owned(), role, placed.clone());
         let signature = VerbSignature::of_action(vec![
             parameter("arena", Role::Ins),
@@ -49,7 +49,7 @@ impl Analyzer {
         receiver: &Expr,
         arena_id: usize,
         value: &Argument,
-        span: SourceSpan,
+        call: NodeId,
     ) -> Result<TypeName, SemanticError> {
         self.visit_consumed_expression(receiver)?;
         let argument = &value.expression;
@@ -71,7 +71,7 @@ impl Analyzer {
                 span: expression_span(argument),
             });
         };
-        self.expression_arena_provenance.insert(self.expression_cache_key(span), arena_id);
+        self.nodes.placed_arenas.insert(call, arena_id);
         Ok(type_name)
     }
 
@@ -161,8 +161,8 @@ impl Analyzer {
                 .and_then(|index| self.binding_arena_provenance.get(&index).copied())
                 .into_iter()
                 .collect(),
-            Expr::Call { callee, arguments, span, .. } => {
-                match self.expression_arena_provenance.get(&self.expression_cache_key(*span)) {
+            Expr::Call { callee, arguments, span, id, .. } => {
+                match self.nodes.placed_arenas.get(id) {
                     Some(arena) => BTreeSet::from([*arena]),
                     None if matches!(callee.as_str(), "Ok" | "Err") => {
                         let result = self.type_of(expression);
@@ -191,9 +191,7 @@ impl Analyzer {
                 .collect(),
             Expr::Index { .. } if self.is_scalar_value(expression) => BTreeSet::new(),
             Expr::Index { target, .. } => self.arena_provenances(target),
-            Expr::If { span, .. } | Expr::Case { span, .. } => {
-                self.conditional_origin(*span).arenas
-            }
+            Expr::If { id, .. } | Expr::Case { id, .. } => self.conditional_origin(*id).arenas,
             Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
         }
     }

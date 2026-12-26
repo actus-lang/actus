@@ -42,17 +42,13 @@ impl Analyzer {
             loan: self.branch_loan_name(value),
             kept_bits: self.bits_in(value),
         };
-        let key = self.expression_cache_key(crate::parser::expression_span(value));
-        self.arm_values.insert(key, judged);
+        self.nodes.arm_values.insert(value.id(), judged);
     }
 
     /// What is known of `value`, which an arm of an analysed `if` or `case` yields.
     pub(in crate::semantic) fn arm_value(&self, value: &Expr) -> &ArmValue {
-        let span = crate::parser::expression_span(value);
-        self.arm_values.get(&self.expression_cache_key(span)).unwrap_or_else(|| {
-            panic!(
-                "internal compiler error: the arm that yields the value at {span:?} is not analysed"
-            )
+        self.nodes.arm_values.get(&value.id()).unwrap_or_else(|| {
+            panic!("internal compiler error: the arm that yields {value:?} is not analysed")
         })
     }
 
@@ -84,8 +80,7 @@ impl Analyzer {
         let mut arms = Vec::new();
         branch_arms(conditional, None, &mut arms);
         let mut chosen = arms.into_iter().filter_map(|(value, _)| {
-            let key = self.expression_cache_key(crate::parser::expression_span(value));
-            let chosen = self.arm_values.get(&key)?.path_types.get(reads)?;
+            let chosen = self.nodes.arm_values.get(&value.id())?.path_types.get(reads)?;
             Some(((*chosen)?, value))
         });
         let Some((expected, _)) = chosen.next() else { return Ok(()) };

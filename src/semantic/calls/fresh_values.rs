@@ -24,11 +24,11 @@ impl Analyzer {
             Expr::Grouping { expression, .. } => self.is_fresh_owned_value(expression),
             Expr::StructLit { .. } => true,
             Expr::Constructor { .. } => true,
-            Expr::Call { callee, arguments, span, .. } => {
+            Expr::Call { callee, arguments, id, .. } => {
                 self.should_use_scalar_copy_intrinsic(callee, arguments)
                     || matches!(callee.as_str(), "Ok" | "Err")
                     || callee.split_once('[').is_some_and(|(head, _)| head == "Array")
-                    || self.call_signature(*span).is_some_and(VerbSignature::returns_owned)
+                    || self.call_signature(*id).is_some_and(VerbSignature::returns_owned)
             }
             _ => false,
         }

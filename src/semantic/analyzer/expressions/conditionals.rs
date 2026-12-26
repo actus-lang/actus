@@ -7,6 +7,7 @@ use super::super::errors::{
 };
 use super::Analyzer;
 use crate::lexer::SourceSpan;
+use crate::semantic::analyzer::JudgedNode;
 use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::analyzer::validation::expression_span;
 use crate::semantic::calls::shapes::literal_takes_type;
@@ -80,8 +81,7 @@ impl Analyzer {
     /// Whether `conditional` is an `if` statement that ends an arm as the value of that arm
     /// (REQ-OWN-0111), or an `else if` of one.
     fn ends_arm_as_value(&self, conditional: &Expr) -> bool {
-        let span = expression_span(conditional);
-        self.valued_if_tails.contains(&(span.start, span.end))
+        self.nodes.valued_if_tails.contains(&conditional.id())
     }
 
     /// Analyses both branches of an `if` from the same starting state and
@@ -96,13 +96,12 @@ impl Analyzer {
         then_branch: &crate::ast::Block,
         else_branch: Option<&IfBranch>,
     ) -> Result<(), SemanticError> {
-        let returning = self.takes_returned_arms(expression_span(expression));
-        let span = expression_span(expression);
+        let returning = self.takes_returned_arms(expression.id());
         if self.discarded_expression && !returning {
             // A statement or an arm of a `case` statement: nothing receives the value.
-            self.unreceived_values.insert((span.start, span.end));
+            self.nodes.unreceived_values.insert(expression.id());
         }
-        self.note_valued_arms(span, then_branch, else_branch);
+        self.note_valued_arms(expression.id(), then_branch, else_branch);
         let initial_state = self.snapshot_binding_states();
         let binding_count = initial_state.len();
         let initial_apart = self.ended_apart.clone();
@@ -117,11 +116,11 @@ impl Analyzer {
         let (else_returns, yields) = match else_branch {
             Some(IfBranch::Block(block)) => self.visit_branch_block(block, returning)?,
             Some(IfBranch::ElseIf(nested)) => {
-                self.note_returned_arms(returning.then(|| expression_span(nested)));
+                self.note_returned_arms(returning.then(|| nested.id()));
                 // An `else if` is the conditional it continues, not an operand: its arms are
                 // values exactly when the arms of this `if` are.
                 self.visit_expression(nested)?;
-                (returning, self.conditional_origin(expression_span(nested)))
+                (returning, self.conditional_origin(nested.id()))
             }
             None => (false, ConditionalOrigin::default()),
         };
@@ -129,10 +128,10 @@ impl Analyzer {
         self.end_held_views(&mut views, leaves, &yields.arenas, else_span);
         let arenas = self.join_held_views(views);
         origin = origin.with(yields);
-        self.record_conditional_origin(expression_span(expression), origin);
+        self.nodes.conditional_origins.insert(expression.id(), origin);
         let else_end = (self.arm_end(1, binding_count), leaves);
         self.join_if_states((&initial_state, initial_apart), then_end, else_end, expression)?;
-        self.join_arenas(arenas, Some(span));
+        self.join_arenas(arenas, Some(expression.id()));
         Ok(())
     }
 
@@ -235,9 +234,10 @@ impl Analyzer {
         let tail = block.statements.last();
         let nested = returning
             && match tail {
-                Some(Stmt::Expression { expression, .. }) => self
-                    .note_returned_arms(crate::semantic::ownership::returned_arms_span(expression)),
-                Some(Stmt::If { span, .. }) => self.note_returned_arms(Some(*span)),
+                Some(Stmt::Expression { expression, .. }) => {
+                    self.note_returned_arms(crate::semantic::ownership::returned_arms(expression))
+                }
+                Some(Stmt::If { id, .. }) => self.note_returned_arms(Some(*id)),
                 _ => false,
             };
         // An unterminated tail, any tail of a returned `if`, and the tail of an `if` that is the
@@ -246,7 +246,7 @@ impl Analyzer {
         let value = match tail {
             Some(Stmt::Expression { expression, span, .. }) => {
                 let tail_span = expression_span(expression);
-                let valued = self.valued_if_tails.contains(&(tail_span.start, tail_span.end));
+                let valued = self.nodes.valued_if_tails.contains(&expression.id());
                 (returning || valued || span.end == tail_span.end).then_some((expression, *span))
             }
             _ => None,
@@ -312,7 +312,7 @@ impl Analyzer {
             let mut arms = Vec::new();
             arms.extend((!then_diverges).then_some(then_end));
             arms.extend((!else_diverges).then_some(else_end));
-            match self.join_arms(&arms, Conditional::If, span)? {
+            match self.join_arms(&arms, Conditional::If, JudgedNode::of(expression))? {
                 Some(states) => self.restore_binding_states(&states, &joined),
                 None => {
                     self.restore_binding_states(initial_state, &joined);

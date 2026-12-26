@@ -5,8 +5,8 @@
 //! binding of it keeps every origin frozen for as long as the binding lives.
 
 use crate::ast::{
-    BindingOrigin, Block, CaseBody, Expr, HeldType, Holding, IfBranch, ReturnAccess, Role, Stmt,
-    TypeName,
+    BindingOrigin, Block, CaseBody, Expr, HeldType, Holding, IfBranch, NodeId, ReturnAccess, Role,
+    Stmt, TypeName,
 };
 use crate::lexer::SourceSpan;
 
@@ -38,7 +38,7 @@ impl Analyzer {
                     _ => "abs payload".to_owned(),
                 })
             }
-            Expr::Call { callee, span, .. } if self.call_returns_abs_view(callee, *span) => {
+            Expr::Call { callee, id, .. } if self.call_returns_abs_view(callee, *id) => {
                 Some(format!("abs result of {callee}"))
             }
             Expr::If { .. } | Expr::Case { .. } => {
@@ -52,8 +52,8 @@ impl Analyzer {
 
     /// REQ-VIEW-0059, REQ-VIEW-0065: whether a call yields an `abs` view: the intrinsic
     /// `raw_slice`, or a verb or role method whose signature declares an `abs` return.
-    fn call_returns_abs_view(&self, callee: &str, span: SourceSpan) -> bool {
-        match self.call_signature(span) {
+    fn call_returns_abs_view(&self, callee: &str, call: NodeId) -> bool {
+        match self.call_signature(call) {
             Some(signature) => signature.return_access == Some(ReturnAccess::Abs),
             None => self.makes_raw_slice_view(callee),
         }
@@ -262,7 +262,7 @@ impl Analyzer {
         let owner = FreshViewOwner { holder, value: describe_fresh_arm(fresh, block) };
         let kind = SemanticErrorKind::FreshOwnerInViewField(owner);
         let error = SemanticError { kind, span: crate::parser::expression_span(value) };
-        if self.returned_expression.is_some() {
+        if self.analyses_returned_value {
             self.deferred_fresh_view_field.get_or_insert(error);
             return Ok(());
         }

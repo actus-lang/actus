@@ -45,10 +45,9 @@ impl Analyzer {
     fn is_arm_value(&self, statement: &Stmt) -> bool {
         match statement {
             Stmt::Expression { expression, .. } => {
-                let span = expression.span();
-                self.value_tail_spans.contains(&(span.start, span.end))
+                self.nodes.value_tails.contains(&expression.id())
             }
-            Stmt::If { span, .. } => self.valued_if_tails.contains(&(span.start, span.end)),
+            Stmt::If { id, .. } => self.nodes.valued_if_tails.contains(id),
             _ => false,
         }
     }
@@ -332,10 +331,9 @@ impl Analyzer {
     fn visit_expr_statement(&mut self, expression: &Expr) -> Result<(), SemanticError> {
         let previous = self.discarded_expression;
         let previous_consumed = self.expression_value_consumed;
-        let span = expression.span();
         // A call and a conditional report what they are themselves.
         let place = !matches!(expression, Expr::Call { .. } | Expr::If { .. } | Expr::Case { .. });
-        let ends_arm = self.value_tail_spans.contains(&(span.start, span.end));
+        let ends_arm = self.nodes.value_tails.contains(&expression.id());
         let handed_on = place && !self.conditional_value_dropped && ends_arm;
         // The tail of an arm whose value is used is that value, for a verb marked
         // `meta must_use` as for a `Result`, and for a `case` or an `if`, which checks its own arms.

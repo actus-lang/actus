@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use super::EndedArenas;
-use crate::lexer::SourceSpan;
+use crate::ast::NodeId;
 use crate::semantic::analyzer::Analyzer;
 
 /// The arenas that a joined one depends on, after paths that differ: it ends with each of them.
@@ -152,7 +152,7 @@ impl Analyzer {
     pub(in crate::semantic) fn join_arenas(
         &mut self,
         branches: ArenaBranches,
-        value: Option<SourceSpan>,
+        value: Option<NodeId>,
     ) {
         let ArenaBranches { before, bindings, reached: mut paths, .. } = branches;
         if paths.is_empty() {

@@ -7,14 +7,15 @@
 //! what a longer-lived place may hold reads them from here.
 
 use crate::ast::{
-    Argument, Expr, Holding, Param, ReturnAccess, Role, StructFieldInit, StructFieldRole, TypeName,
+    Argument, Expr, Holding, NodeId, Param, ReturnAccess, Role, StructFieldInit, StructFieldRole,
+    TypeName,
 };
 use crate::lexer::SourceSpan;
 
 use super::observed::{Origin, OriginRoot};
 use super::returned::is_view_source;
 use crate::semantic::TypeSubstitution;
-use crate::semantic::analyzer::Analyzer;
+use crate::semantic::analyzer::{Analyzer, JudgedNode};
 use crate::semantic::calls::VerbSignature;
 use crate::semantic::enums::payload_slots;
 use crate::semantic::loans::loan_place_path;
@@ -50,12 +51,10 @@ impl Analyzer {
                 Some(owner) => Origin::of_part(OriginRoot::Binding(owner), loan_place_path(value)),
                 None => self.viewed_by(base),
             },
-            Expr::Call { callee, arguments, span, .. } => {
-                self.viewed_by_call(callee, arguments, *span)
+            Expr::Call { callee, arguments, .. } => {
+                self.viewed_by_call(callee, arguments, JudgedNode::of(value))
             }
-            Expr::If { span, .. } | Expr::Case { span, .. } => {
-                self.conditional_origin(*span).viewed
-            }
+            Expr::If { id, .. } | Expr::Case { id, .. } => self.conditional_origin(*id).viewed,
             Expr::Try { expression, .. } if self.is_observed(value) => self.views_in(expression),
             Expr::Constructor { .. }
             | Expr::StructLit { .. }
@@ -85,7 +84,7 @@ impl Analyzer {
             Expr::Borrow { expression, .. }
             | Expr::Grouping { expression, .. }
             | Expr::Try { expression, .. } => self.views_in(expression),
-            Expr::If { span, .. } | Expr::Case { span, .. } => self.conditional_origin(*span).held,
+            Expr::If { id, .. } | Expr::Case { id, .. } => self.conditional_origin(*id).held,
             Expr::Identifier { name, span, .. } => self.views_in_binding(name, *span),
             Expr::FieldAccess { object: base, .. } | Expr::Index { target: base, .. } => {
                 self.views_in(base)
@@ -96,9 +95,7 @@ impl Analyzer {
             Expr::Constructor { enum_type, variant, arguments, .. } => {
                 self.views_in_payload(enum_type, variant, arguments)
             }
-            Expr::Call { callee, arguments, span, .. } => {
-                self.views_in_call(value, callee, arguments, *span)
-            }
+            Expr::Call { callee, arguments, .. } => self.views_in_call(value, callee, arguments),
             Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
         }
     }
@@ -166,8 +163,8 @@ impl Analyzer {
     }
 
     /// REQ-VIEW-0060: a scalar argument is a value, and no view observes it.
-    fn viewed_by_call(&self, callee: &str, arguments: &[Argument], span: SourceSpan) -> Origin {
-        if let Some(signature) = self.call_signature(span) {
+    fn viewed_by_call(&self, callee: &str, arguments: &[Argument], call: JudgedNode) -> Origin {
+        if let Some(signature) = self.call_signature(call.id) {
             if signature.return_access != Some(ReturnAccess::Abs) {
                 return self.unheld();
             }
@@ -175,7 +172,7 @@ impl Analyzer {
                 .filter(|(role, _, value)| **role == Role::Abs && !self.is_scalar_value(value))
                 .map(|(_, _, value)| self.viewed_by(value))
                 .collect::<Origin>()
-                .given_by(span, self.gives_any_place(signature));
+                .given_by(call.span, self.gives_any_place(signature));
         }
         if self.makes_raw_slice_view(callee) {
             return arguments
@@ -190,21 +187,15 @@ impl Analyzer {
         self.unheld()
     }
 
-    fn views_in_call(
-        &self,
-        call: &Expr,
-        callee: &str,
-        arguments: &[Argument],
-        span: SourceSpan,
-    ) -> Origin {
-        if let Some(signature) = self.call_signature(span) {
+    fn views_in_call(&self, call: &Expr, callee: &str, arguments: &[Argument]) -> Origin {
+        if let Some(signature) = self.call_signature(call.id()) {
             return participants(signature, arguments)
                 .map(|(role, _, value)| match role {
                     Role::Abs if !self.is_scalar_value(value) => self.views_through(value),
                     Role::Abs | Role::Erg | Role::Dat | Role::Ins => self.views_in(value),
                 })
                 .collect::<Origin>()
-                .given_by(span, self.gives_any_place(signature));
+                .given_by(call.span(), self.gives_any_place(signature));
         }
         match (callee, self.spelled_type(call)) {
             ("Ok" | "Err", Some(result)) => self.views_in_payload(&result, callee, arguments),
@@ -315,10 +306,10 @@ impl Analyzer {
         callee == "place" && !self.signatures.contains_key(callee)
     }
 
-    /// The signature that the call at `span`, which was analysed, took: of a verb, a role method,
+    /// The signature that `call`, which was analysed, took: of a verb, a role method,
     /// a C function or the instance of a generic verb. `None` for an action of the language.
-    pub(in crate::semantic) fn call_signature(&self, span: SourceSpan) -> Option<&VerbSignature> {
-        self.call_signatures.get(&self.expression_cache_key(span))
+    pub(in crate::semantic) fn call_signature(&self, call: NodeId) -> Option<&VerbSignature> {
+        self.nodes.call_signatures.get(&call)
     }
 }
 

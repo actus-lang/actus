@@ -10,10 +10,7 @@ impl Analyzer {
     }
 
     /// Analyses `program` and returns its model, or the first fault, together with what the
-    /// analysis found of the short forms of its conditionals up to there (REQ-OWN-0111): the
-    /// releases that are not written yet, and the value tails, which are the spans of the
-    /// expressions, and of the `if` statements, that are the value of the block they end
-    /// (REQ-TYPE-0019) and decide where a release is written.
+    /// analysis found of the short forms of its conditionals up to there (REQ-OWN-0111).
     pub(super) fn analyze(
         mut self,
         program: &Program,
@@ -25,9 +22,7 @@ impl Analyzer {
         ShortForms,
     ) {
         let judged = self.judge(program);
-        let mut value_tails = std::mem::take(&mut self.value_tail_spans);
-        value_tails.append(&mut self.valued_if_tails);
-        let short = ShortForms { releases: std::mem::take(&mut self.arm_releases), value_tails };
+        let short = std::mem::take(&mut self.short_forms);
         (judged.and_then(|()| self.finish()), short)
     }
 

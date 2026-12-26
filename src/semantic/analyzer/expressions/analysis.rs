@@ -7,6 +7,7 @@ use super::rules::{
     expected_unary_type, integer_literal, parse_integer_magnitude, unary_operator_name,
 };
 use super::{canonical_type_name, expression_span, try_type_mismatch};
+use crate::semantic::analyzer::JudgedNode;
 use crate::semantic::calls::shapes::literal_takes_type;
 
 impl Analyzer {
@@ -68,8 +69,8 @@ impl Analyzer {
             Expr::StructLit { name, type_arguments, resolved_type, fields, span, .. } => self
                 .visit_struct_literal(name, type_arguments, resolved_type.as_ref(), fields, *span),
             Expr::FieldAccess { .. } | Expr::Index { .. } => self.visit_place_read(expression),
-            Expr::Case { mode, subject, branches, span, reads, .. } => {
-                self.visit_case_expression(*mode, subject, branches, *span)?;
+            Expr::Case { mode, subject, branches, reads, .. } => {
+                self.visit_case_expression(*mode, subject, branches, JudgedNode::of(expression))?;
                 self.validate_chosen_types(expression, *reads)
             }
             Expr::If { reads, .. } => {
@@ -343,12 +344,12 @@ impl Analyzer {
         mode: crate::ast::CaseMode,
         subject: &Expr,
         branches: &[crate::ast::CaseBranch],
-        span: SourceSpan,
+        case: JudgedNode,
     ) -> Result<(), SemanticError> {
         self.visit_consumed_expression(subject)?;
         // Nothing gives an unsuffixed literal subject a type, so it is an `Int`.
         self.validate_default_integer_literal(subject)?;
-        self.validate_case_patterns(mode, subject, branches, span)
+        self.validate_case_patterns(mode, subject, branches, case)
     }
 
     fn validate_try_expression(

@@ -7,8 +7,6 @@ use crate::semantic::OwnershipCause;
 use super::super::model::SemanticModel;
 use super::super::ownership::{ArenaParts, EndedArenas, LoopArenas, PlacedValue};
 use super::super::program_facts::ForeignViewCheck;
-use super::super::views::ArmValue;
-use super::super::views::ConditionalOrigin;
 use super::super::views::Origin;
 
 pub(crate) struct ScopeFrame {
@@ -21,8 +19,6 @@ pub(crate) struct ScopeFrame {
     /// value is that owner on every path. REQ-CLEAN-0082, REQ-CLEAN-0024
     pub(crate) held_values: Vec<usize>,
 }
-
-pub(crate) type ExpressionCacheKey = (usize, usize, usize);
 
 #[derive(Default)]
 pub(crate) struct Analyzer {
@@ -64,8 +60,12 @@ pub(crate) struct Analyzer {
     /// released them on another, on the path that is analysed, with that conditional
     /// (REQ-OWN-0116). An owner leaves the map when it is given a value again.
     pub(crate) ended_apart: BTreeMap<usize, crate::semantic::Conditional>,
-    /// The releases that the short form of the conditionals analysed so far means: the arms
-    /// that get a `drop` statement (REQ-OWN-0111).
+    /// What the analysis keeps of the nodes of the owner that is judged.
+    pub(in crate::semantic) nodes: super::judged_nodes::JudgedNodes,
+    /// What the short forms mean of the conditionals of the owners that were judged.
+    pub(in crate::semantic) short_forms: crate::semantic::implied_releases::ShortForms,
+    /// The releases that the short form of the conditionals of the owner that is judged means: the
+    /// arms that get a `drop` statement (REQ-OWN-0111).
     pub(crate) arm_releases: Vec<crate::semantic::implied_releases::ArmRelease>,
     pub(crate) current_return_type_name: Option<crate::ast::TypeName>,
     pub(crate) current_return_access: Option<ReturnAccess>,
@@ -80,13 +80,6 @@ pub(crate) struct Analyzer {
     /// What the views observe that the value of a binding holds, on the path that is analysed,
     /// so a returned or stored value can be checked against its sources (ADR-0046 2.3).
     pub(crate) binding_held_views: BTreeMap<usize, Origin>,
-    /// What the value of each analysed `if` and `case` observes and holds (ADR-0046 2.3).
-    pub(crate) conditional_origins: BTreeMap<ExpressionCacheKey, ConditionalOrigin>,
-    /// What is known of the value of each analysed arm of an `if` or a `case`.
-    pub(crate) arm_values: BTreeMap<ExpressionCacheKey, ArmValue>,
-    /// The signature that each analysed call of the program took: of a verb, a role method, a C
-    /// function or the instance of a generic verb.
-    pub(crate) call_signatures: BTreeMap<ExpressionCacheKey, super::super::calls::VerbSignature>,
     /// The borrows that freeze the source of a view at the scope of the
     /// binding that holds it, which is not always the scope that stored it
     /// (ADR-0046 2.3). A branch join gives them back after it.
@@ -134,7 +127,6 @@ pub(crate) struct Analyzer {
     /// `erg` and `dat` arena parameters assigned an arena that the verb created.
     pub(crate) reassigned_arena_parameters: BTreeSet<usize>,
     pub(crate) field_arena_provenance: BTreeMap<(usize, String), usize>,
-    pub(crate) expression_arena_provenance: BTreeMap<ExpressionCacheKey, usize>,
     pub(crate) next_arena_id: usize,
     /// For each literal and constructor being analysed, the parts that it takes from generated
     /// locals once all of its parts were evaluated (REQ-CLEAN-0091).
@@ -167,33 +159,14 @@ pub(crate) struct Analyzer {
     pub(crate) written_verb: Option<crate::semantic::WrittenVerb>,
     /// What the generic verbs of the program write, verb by verb in the order they are judged.
     pub(crate) written_verbs: Vec<crate::semantic::WrittenVerb>,
-    pub(crate) current_expression_scope: usize,
-    pub(crate) next_expression_scope: usize,
     pub(crate) expected_expression_type: Option<crate::ast::TypeName>,
     pub(crate) type_registry: super::super::types::TypeRegistry,
     /// Whether the expression being visited is the one of an expression statement, or an arm
     /// of the conditional that such a statement or an `if` statement is: nothing takes its
     /// value. An operand is never discarded (`visit_expression`, REQ-TYPE-0019).
     pub(crate) discarded_expression: bool,
-    /// The byte ranges of the expressions that are the value of an arm of a `case` or an `if` whose value
-    /// is used: such a tail is received by the construct, not discarded (REQ-TYPE-0019).
-    pub(crate) value_tail_spans: std::collections::BTreeSet<(usize, usize)>,
-    /// The spans of the `if` statements that are the value of the block they end, as the last
-    /// statement of an arm of a `case` whose value is used, and of the expressions and the
-    /// `if` statements that end their arms. A release of the short form of a conditional is
-    /// written before such a value (REQ-OWN-0111).
-    pub(crate) valued_if_tails: std::collections::BTreeSet<(usize, usize)>,
-    /// The spans of the `if`s that are discarded, and of what ends the arms of such a
-    /// conditional: a value that is handed over there has no receiver (REQ-CLEAN-0098).
-    pub(crate) unreceived_values: std::collections::BTreeSet<(usize, usize)>,
-    /// The byte ranges of the `case`s and `if`s whose value a `return` returns and that are not
-    /// analysed yet. Each of their arms leaves the verb by a `return` of its own, so each arm
-    /// gets an exit list of its own (ADR-0125). A range is noted for one conditional, and the
-    /// conditional takes it: another `return`, in an arm, says nothing about it.
-    pub(crate) returned_conditionals: std::collections::BTreeSet<(usize, usize)>,
-    /// The span of the expression of the `return` being analysed, while that expression is
-    /// analysed.
-    pub(crate) returned_expression: Option<crate::lexer::SourceSpan>,
+    /// Whether the expression of a `return` is being analysed.
+    pub(crate) analyses_returned_value: bool,
     /// The first `E1160` found inside the expression of the `return` being analysed. It is
     /// reported after the checks of the returned value, so that a returned holder of a temporary
     /// keeps the `E1018` of a view that escapes (REQ-VIEW-0098).
@@ -240,10 +213,4 @@ pub(crate) struct Analyzer {
     /// What the nodes of the program hand over (REQ-CG-0050): the records that the analysis
     /// makes of each node as it finishes it.
     pub(crate) recording: crate::semantic::expression_types::Recording,
-}
-
-impl Analyzer {
-    pub(crate) fn expression_cache_key(&self, span: SourceSpan) -> ExpressionCacheKey {
-        (self.current_expression_scope, span.start, span.end)
-    }
 }

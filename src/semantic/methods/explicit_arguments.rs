@@ -1,7 +1,7 @@
 use crate::ast::{Argument, Role};
 use crate::lexer::SourceSpan;
 
-use super::super::analyzer::Analyzer;
+use super::super::analyzer::{Analyzer, JudgedNode};
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::super::expression_types::Handed;
 use super::dispatch::expression_span;
@@ -15,14 +15,14 @@ impl Analyzer {
         &mut self,
         callee: &str,
         arguments: &[Argument],
-        span: SourceSpan,
+        call: JudgedNode,
     ) -> Option<Result<Handed, SemanticError>> {
         if self.signatures.contains_key(callee) {
             return None;
         }
         match callee {
-            "place" => Some(self.visit_explicit_arena_place(arguments, span)),
-            "raw_slice" => Some(self.visit_explicit_raw_slice(arguments, span)),
+            "place" => Some(self.visit_explicit_arena_place(arguments, call)),
+            "raw_slice" => Some(self.visit_explicit_raw_slice(arguments, call.span)),
             _ => None,
         }
     }
