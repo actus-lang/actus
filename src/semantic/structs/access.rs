@@ -64,7 +64,7 @@ impl Analyzer {
     }
 }
 
-pub(crate) fn canonical_type_name(type_name: &TypeName) -> String {
+pub(super) fn canonical_type_name(type_name: &TypeName) -> String {
     let role = type_name
         .reference_role
         .as_ref()

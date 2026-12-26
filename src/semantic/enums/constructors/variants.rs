@@ -3,16 +3,6 @@ use crate::lexer::SourceSpan;
 
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 
-pub(super) fn strip_reference_role(type_name: &str) -> String {
-    type_name
-        .strip_prefix("abs ")
-        .or_else(|| type_name.strip_prefix("ins "))
-        .or_else(|| type_name.strip_prefix("erg "))
-        .or_else(|| type_name.strip_prefix("dat "))
-        .unwrap_or(type_name)
-        .to_owned()
-}
-
 pub(super) fn named_argument_error(
     enum_name: &str,
     variant: &str,

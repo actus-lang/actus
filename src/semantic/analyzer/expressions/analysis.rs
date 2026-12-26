@@ -7,7 +7,7 @@ use super::rules::{
     expected_unary_type, integer_literal, parse_integer_magnitude, unary_operator_name,
 };
 use super::{canonical_type_name, expression_span, try_type_mismatch};
-use crate::semantic::calls::shapes::integer_literal_takes_type;
+use crate::semantic::calls::shapes::literal_takes_type;
 
 impl Analyzer {
     /// REQ-CG-0055: a literal that the expected type gave no integer type is recorded as an `Int`.
@@ -198,7 +198,7 @@ impl Analyzer {
         element: &TypeName,
         value: &Expr,
     ) -> Result<(), SemanticError> {
-        if self.value_has_type(element, value) || integer_literal_takes_type(&element.name, value) {
+        if self.value_has_type(element, value) || literal_takes_type(&element.name, value) {
             return self.validate_expected_literal(value, element);
         }
         let (expected, found) = self.mismatched_type_names(element, value);

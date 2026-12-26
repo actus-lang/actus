@@ -5,7 +5,7 @@ use super::VerbSignature;
 use super::analyzer::Analyzer;
 use super::errors::{SemanticError, SemanticErrorKind};
 use super::model::{ArgumentRoleFact, ArgumentRoleSource, ReceiverCallTarget};
-use super::shapes::{argument_span, integer_literal_takes_type};
+use super::shapes::argument_span;
 use super::state::OwnershipState;
 use crate::semantic::expression_types::{Handed, NodeYield};
 
@@ -115,7 +115,7 @@ impl Analyzer {
         match (arguments, stood_for.as_slice()) {
             ([], []) if !holds => {}
             ([argument], [Some(_)]) if holds => {
-                self.validate_result_payload(constructor, argument, payload_type)?;
+                self.fill_result_payload(constructor, payload_type, argument)?;
             }
             ([argument], [Some(_)]) => {
                 self.visit_expression(&argument.expression)?;
@@ -142,37 +142,27 @@ impl Analyzer {
         Ok(self.call_makes(span, result_type))
     }
 
-    fn validate_result_payload(
+    /// Judges the payload `argument` of a contextual `Ok` or `Err`, which is written like the
+    /// argument of a call.
+    /// REQ-TYPE-0087
+    fn fill_result_payload(
         &mut self,
         constructor: &str,
+        slot: &crate::ast::TypeName,
         argument: &Argument,
-        payload_type: &crate::ast::TypeName,
     ) -> Result<(), SemanticError> {
-        self.visit_expression_with_expected(&argument.expression, Some(payload_type))?;
-        let found =
-            self.expression_type_name(&argument.expression).unwrap_or_else(|| "unknown".to_owned());
-        let expected = super::analyzer::canonical_type_name(payload_type);
-        // A view in a payload may observe the contents of a box.
-        let views_box = payload_type.reference_role == Some(crate::ast::Role::Abs)
-            && self.views_boxed_contents(payload_type, &argument.expression);
-        let takes_literal = integer_literal_takes_type(&expected, &argument.expression);
-        if found != expected && !takes_literal && !views_box {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::TypeMismatch {
-                    callee: constructor.to_owned(),
-                    parameter: "payload".to_owned(),
-                    expected,
-                    found,
-                },
-                span: argument_span(argument),
-            });
-        }
-        self.store_enum_payload(
-            constructor,
-            payload_type,
-            &argument.expression,
-            argument_span(argument),
-        )
+        let Some((expected, found)) = self.fill_payload_slot(constructor, slot, argument)? else {
+            return Ok(());
+        };
+        Err(SemanticError {
+            kind: SemanticErrorKind::TypeMismatch {
+                callee: constructor.to_owned(),
+                parameter: "payload".to_owned(),
+                expected,
+                found,
+            },
+            span: argument_span(argument),
+        })
     }
 
     /// Analyses every argument expression against its parameter type.

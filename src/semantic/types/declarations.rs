@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::ast::{DeclarationId, DeclarationIdentity, Expr, HeldType, TypeName};
+use crate::ast::{DeclarationId, DeclarationIdentity, Expr, HeldType, Holding, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::{
     Analyzer, canonical_type_name, is_integer_type_name, is_unsigned_integer_type_name,
@@ -154,6 +154,20 @@ impl Analyzer {
                 expected.holds_nothing() && self.recorded(value.id()) == Some(NodeYield::Nothing)
             }
         }
+    }
+
+    /// Whether a slot of the type `slot` takes `value`, which the analysis has judged: it has the
+    /// type of the slot, and a slot that owns takes no participant that is only observed.
+    /// REQ-TYPE-0087
+    pub(in crate::semantic) fn slot_takes(&self, slot: &TypeName, value: &Expr) -> bool {
+        let observes = slot.reference_role.is_some();
+        self.value_has_type(slot, value) && (observes || !self.is_observed(value))
+    }
+
+    /// Whether `value`, which the analysis has judged, is a participant that is only observed.
+    /// REQ-CG-0079
+    pub(in crate::semantic) fn is_observed(&self, value: &Expr) -> bool {
+        self.type_of(value).is_some_and(|held| held.holding != Holding::Owned)
     }
 
     /// `written` as it is compared: a capacity that a constant names is its number.

@@ -49,7 +49,9 @@ enum payload (including `Option[u8].Some(2)`), an argument for a parameter, and
 the arms of an `if` or `case` whose value has a declared type. So
 `S { a: 200, }` is a `u8` when `a: u8`, and `erg a: u8 = if c { 1 } else { 2 };`
 types both arms as `u8`. The literal must fit that type (`E1068` otherwise),
-and a literal with a suffix of another type is still a mismatch.
+and a literal with a suffix of another type is still a mismatch. An unsuffixed
+floating literal takes the type `f32` of such a place in the same way:
+`Option[f32].Some(1.5)` holds an `f32`.
 
 ### Comparisons
 

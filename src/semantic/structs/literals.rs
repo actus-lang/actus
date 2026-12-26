@@ -8,9 +8,8 @@ use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
 use super::super::errors::{SemanticError, SemanticErrorKind};
-use super::canonical_type_name;
 use crate::semantic::TypeSubstitution;
-use crate::semantic::calls::shapes::integer_literal_takes_type;
+use crate::semantic::calls::shapes::literal_takes_type;
 use crate::semantic::views::Origin;
 
 impl Analyzer {
@@ -150,6 +149,7 @@ impl Analyzer {
     /// Checks that `value` has the type of the field `field`, or is a literal that names no type
     /// and is settled by the field.
     /// REQ-TYPE-0069: a computed value and a literal with a suffix have a type of their own.
+    /// REQ-TYPE-0081
     pub(crate) fn validate_field_value_type(
         &self,
         struct_name: &str,
@@ -158,24 +158,21 @@ impl Analyzer {
         value: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let expected_name = canonical_type_name(expected_type);
-        let expected = expected_type.name.as_str();
-        let found = self.expression_type_name(value).unwrap_or_else(|| "unknown".to_owned());
-        let matches = if integer_literal_takes_type(expected, value) {
-            true
-        } else if expected_type.arguments.is_empty() && lookup_builtin_type(expected).is_some() {
-            self.value_has_type(expected_type, value)
-        } else {
-            found == expected_name
-        };
-        if matches {
+        // How a value of a type of the language without slots is held, its move judges.
+        let plain = expected_type.arguments.is_empty()
+            && lookup_builtin_type(&expected_type.name).is_some();
+        let expected = self.compared_type(expected_type).map(|held| held.holding);
+        let held_alike = || self.type_of(value).is_none_or(|held| expected == Some(held.holding));
+        let takes = self.value_has_type(expected_type, value) && (plain || held_alike());
+        if takes || literal_takes_type(&expected_type.name, value) {
             return self.validate_expected_literal(value, expected_type);
         }
+        let (expected, found) = self.mismatched_type_names(expected_type, value);
         Err(SemanticError {
             kind: SemanticErrorKind::StructFieldTypeMismatch {
                 struct_name: struct_name.to_owned(),
                 field: field.name.clone(),
-                expected: expected_name,
+                expected,
                 found,
             },
             span,

@@ -6,12 +6,12 @@ use crate::lexer::SourceSpan;
 
 use crate::semantic::TypeSubstitution;
 use crate::semantic::analyzer::Analyzer;
-use crate::semantic::calls::shapes::integer_literal_takes_type;
+use crate::semantic::calls::shapes::literal_takes_type;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 use crate::semantic::views::Origin;
 
 use super::super::payload_slots;
-use super::{type_parsing, variants};
+use super::variants;
 
 /// The payload of a variant as a constructor writes it: the payload slots of the variant in
 /// the order of its declaration, each with its name and its type in the constructed type,
@@ -178,36 +178,43 @@ impl Analyzer {
             }
             return Err(variants::void_slot_argument(enum_name, variant, parameter, argument));
         }
-        self.visit_expression_with_expected(&argument.expression, Some(expected))?;
-        let found =
-            self.expression_type_name(&argument.expression).unwrap_or_else(|| "unknown".to_owned());
-        let expected_name = type_parsing::canonical_type_name(expected);
-        // A view in a payload may observe the contents of a box.
-        let views_box = expected.reference_role == Some(crate::ast::Role::Abs)
-            && self.views_boxed_contents(expected, &argument.expression);
-        if views_box
-            || found == expected_name
-            || found == variants::strip_reference_role(&expected_name)
-            || integer_literal_takes_type(&expected_name, &argument.expression)
-        {
-            self.validate_expected_literal(&argument.expression, expected)?;
-            self.store_enum_payload(
-                &format!("{enum_name}.{variant}"),
-                expected,
-                &argument.expression,
-                variants::argument_span(argument),
-            )?;
-            return Ok(());
+        match self.fill_payload_slot(&format!("{enum_name}.{variant}"), expected, argument)? {
+            None => Ok(()),
+            Some((expected, found)) => Err(SemanticError {
+                kind: SemanticErrorKind::EnumVariantArgumentTypeMismatch {
+                    variant: variant.to_owned(),
+                    parameter: parameter.to_owned(),
+                    expected,
+                    found,
+                },
+                span: variants::argument_span(argument),
+            }),
         }
-        Err(SemanticError {
-            kind: SemanticErrorKind::EnumVariantArgumentTypeMismatch {
-                variant: variant.to_owned(),
-                parameter: parameter.to_owned(),
-                expected: expected_name,
-                found,
-            },
-            span: variants::argument_span(argument),
-        })
+    }
+
+    /// Judges `argument` for the payload `slot` of `constructor` and stores it there. One rule
+    /// holds for the slots of every enum, those of `Result` included: a slot that owns takes an
+    /// owner of its type, a slot that observes takes any participant of its type, and a literal
+    /// takes the type of the slot. Gives the names of the two types back when the slot does not
+    /// take the argument.
+    /// REQ-TYPE-0081, REQ-TYPE-0087
+    pub(in crate::semantic) fn fill_payload_slot(
+        &mut self,
+        constructor: &str,
+        slot: &TypeName,
+        argument: &Argument,
+    ) -> Result<Option<(String, String)>, SemanticError> {
+        let value = &argument.expression;
+        self.visit_expression_with_expected(value, Some(slot))?;
+        // A view in a payload may observe the contents of a box.
+        let views_box =
+            slot.reference_role == Some(Role::Abs) && self.views_boxed_contents(slot, value);
+        if !views_box && !self.slot_takes(slot, value) && !literal_takes_type(&slot.name, value) {
+            return Ok(Some(self.mismatched_type_names(slot, value)));
+        }
+        self.validate_expected_literal(value, slot)?;
+        self.store_enum_payload(constructor, slot, value, variants::argument_span(argument))?;
+        Ok(None)
     }
 
     /// Stores a constructor argument in an enum payload. A struct, an enum, a

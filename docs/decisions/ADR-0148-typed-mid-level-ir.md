@@ -747,6 +747,18 @@ no control at all, when every path leaves. A record says which.
   passed the check and did not build (GitHub issue #328). A type parameter with the
   name of an enum has no variants (REQ-TYPE-0081): its patterns and its comparison
   with `==` are rejected, as those of any other type parameter are.
+- [REQ-TYPE-0087] A payload slot takes a participant of its type (REQ-TYPE-0081)
+  as the slot is declared, and one rule holds for the slots of every enum,
+  `Option` and `Result` included, at any depth. A slot that owns takes an owner,
+  so what is only observed, like an element of `Array[abs Page, 2]`, does not fill
+  it. A slot with `abs` observes a participant that another owner keeps: a name, a
+  field, a payload, an element or the `abs` result of a verb. So in a `case abs o`
+  with the payload `v`, `Hold.Full(Ok(v))` fills a payload of the type
+  `Result[abs Page, E]` as `Result[abs Page, E].Ok(v)` does. A literal without a
+  suffix, an integer or a float, takes the type of the payload, the field or the
+  element that receives it (REQ-CG-0055, REQ-CG-0058): before, `Option[f32].Some(1.5)`
+  was `E1043` and `Ratio { x: 1.5, }` was `E1033`, while the same literal in an arm
+  of an `if` in that place was an `f32`.
 - [REQ-TYPE-0077] A condition, and the operand of `!`, `-`, `-%` and `~`, whose
   every arm leaves hands nothing over (REQ-OWN-0097). No participant and no value
   arrives at the position, so there is nothing whose type could be wrong, and the
