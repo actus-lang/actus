@@ -121,12 +121,10 @@ impl Analyzer {
                 self.visit_assignment((target, name), value, span)
             }
             Place::Field { object, field, .. } => {
-                let object = object.to_expr();
-                self.validate_field_assignment(&object, field, value, span)
+                self.validate_field_assignment((&object.to_expr(), field), None, value, span)
             }
             Place::Index { target, index, .. } => {
-                let target = target.to_expr();
-                self.visit_index_assignment(&target, index, value, span)
+                self.visit_index_assignment((&target.to_expr(), index), None, value, span)
             }
         }
     }

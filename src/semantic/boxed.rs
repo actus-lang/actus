@@ -73,14 +73,14 @@ impl Analyzer {
     /// REQ-STD-0020: the struct whose fields the place `object` has.
     pub(in crate::semantic) fn place_struct_type(&self, object: &Expr) -> Option<String> {
         self.place_type(object)
-            .filter(|type_name| self.struct_types.contains_key(&type_name.name))
+            .filter(|type_name| self.named_struct(type_name).is_some())
             .map(|type_name| canonical_type_name(&type_name))
     }
 
     /// REQ-STD-0020: the pack whose fields the place `object` has.
     pub(in crate::semantic) fn place_pack_type(&self, object: &Expr) -> Option<String> {
         self.place_type(object)
-            .filter(|type_name| self.pack_types.contains_key(&type_name.name))
+            .filter(|type_name| self.named_pack(type_name).is_some())
             .map(|type_name| canonical_type_name(&type_name))
     }
 

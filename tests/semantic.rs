@@ -48,6 +48,8 @@ mod case_received_types;
 mod case_view_scope;
 #[path = "semantic/casts.rs"]
 mod casts;
+#[path = "semantic/compound_places.rs"]
+mod compound_places;
 #[path = "semantic/conditional_assignment_values.rs"]
 mod conditional_assignment_values;
 #[path = "semantic/conditional_reads.rs"]

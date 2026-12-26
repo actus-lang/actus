@@ -157,7 +157,9 @@ verb mark(ins packet: Buffer, ins state: State, erg offset: Int, erg mask: u8) -
 }
 ```
 
-The left-hand place must be evaluated exactly once. Native lowering must
+The place is judged first, then the value, and then the operator between them:
+a place that may not be written is reported before a value of another integer
+type. The left-hand place must be evaluated exactly once. Native lowering must
 calculate an address, load, operate, and store through that same place. Never
 rewrite a compound assignment into a duplicated side-effecting index or field
 calculation by hand.

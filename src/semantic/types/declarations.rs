@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use crate::ast::{DeclarationId, DeclarationIdentity, Expr, HeldType, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::NodeYield;
-use crate::semantic::analyzer::{Analyzer, canonical_type_name};
+use crate::semantic::analyzer::{Analyzer, canonical_type_name, is_integer_type_name};
 
 impl HeldType {
     /// Whether both types name the same declaration and each slot of the one holds the type that
@@ -16,6 +16,22 @@ impl HeldType {
     /// REQ-TYPE-0081
     pub(in crate::semantic) fn same_type(self, other: Self) -> bool {
         self.ty == other.ty
+    }
+
+    /// The name of the type when the language declares it; `None` for a type that a program
+    /// declares and for a type parameter, whatever they are called.
+    /// REQ-TYPE-0081
+    pub(in crate::semantic) fn language_name(self) -> Option<&'static str> {
+        match self.ty.declaration().identity() {
+            DeclarationIdentity::Builtin { name } => Some(name),
+            _ => None,
+        }
+    }
+
+    /// Whether the type is an integer type of the language.
+    /// REQ-TYPE-0081
+    pub(in crate::semantic) fn is_integer(self) -> bool {
+        self.language_name().is_some_and(is_integer_type_name)
     }
 }
 
@@ -59,6 +75,26 @@ impl Analyzer {
         let mut written = held.type_name(span);
         self.declared_types.spell(&mut written);
         written
+    }
+
+    /// How a message names the type of `expression`, which the analysis has judged: as the unit
+    /// spells it, or `unknown` where nothing is handed over.
+    /// REQ-CG-0078
+    pub(in crate::semantic) fn found_name(&self, expression: &Expr) -> String {
+        self.held_name(self.type_of(expression), expression.span())
+    }
+
+    /// [`Analyzer::found_name`] of a participant at `span` that `held` is the type of.
+    /// REQ-CG-0078
+    pub(in crate::semantic) fn held_name(
+        &self,
+        held: Option<HeldType>,
+        span: SourceSpan,
+    ) -> String {
+        match held {
+            Some(held) => canonical_type_name(&self.spelled(held, span)),
+            None => "unknown".to_owned(),
+        }
     }
 
     /// Whether `value`, which the analysis has judged, has the type `expected`. Where control

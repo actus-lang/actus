@@ -1,4 +1,4 @@
-use crate::ast::{Expr, Role, TypeName};
+use crate::ast::{BinaryOp, Expr, Role, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
 use crate::semantic::calls::shapes::literal_takes_type;
@@ -7,22 +7,27 @@ use super::super::analyzer::Analyzer;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 
 impl Analyzer {
+    /// Judges the assignment of `value` to the field `field` of `object`. A compound assignment
+    /// has an `operator`, which is judged after the place and the value.
     /// REQ-OWN-0021: a field assignment needs a mutable owner access path.
+    /// REQ-CG-0083
     pub(crate) fn validate_field_assignment(
         &mut self,
-        object: &Expr,
-        field: &str,
+        (object, field): (&Expr, &str),
+        operator: Option<BinaryOp>,
         value: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let mark = self.next_borrow_id;
         let struct_name = self.validate_assignment_target(object, field, span)?;
         if self.pack_field(&struct_name, field).is_some() {
-            return self.validate_pack_field_assignment((object, &struct_name), field, value, span);
+            let pack = (object, struct_name.as_str());
+            return self.validate_pack_field_assignment(pack, field, operator, value, span);
         }
         self.ensure_struct_field_mutable(&struct_name, field, span)?;
+        let structure = (object, struct_name.as_str());
         let part =
-            self.validate_struct_field_assignment(object, &struct_name, field, value, span)?;
+            self.validate_struct_field_assignment(structure, field, operator, value, span)?;
         self.record_field_arena_provenance(object, field, value, span)?;
         self.replace_field_arena((object, field), value, span)?;
         self.record_place_views((object, Some(field)), &part, (value, mark))
@@ -115,9 +120,9 @@ impl Analyzer {
     /// is judged when the assignment acts. Gives the type of the field, with its role.
     fn validate_struct_field_assignment(
         &mut self,
-        object: &Expr,
-        struct_name: &str,
+        (object, struct_name): (&Expr, &str),
         field: &str,
+        operator: Option<BinaryOp>,
         value: &Expr,
         span: SourceSpan,
     ) -> Result<TypeName, SemanticError> {
@@ -131,10 +136,11 @@ impl Analyzer {
             });
         };
         let expected = self
-            .resolved_type_name(object)
+            .place_type(object)
             .and_then(|type_name| self.specialized_field_type(&type_name, field))
             .unwrap_or_else(|| struct_field.ty.clone());
         self.visit_expression_with_expected(value, Some(&expected))?;
+        self.judge_assigned_operator(operator, &expected, value, span)?;
         self.validate_field_value_type(struct_name, &struct_field, &expected, value, span)?;
         self.validate_assigned_type((struct_name, field), &expected, value, span)?;
         // A struct, an enum or a resource moves out of its source exactly as
@@ -188,6 +194,7 @@ impl Analyzer {
         &mut self,
         (object, pack): (&Expr, &str),
         field: &str,
+        operator: Option<BinaryOp>,
         value: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
@@ -206,6 +213,7 @@ impl Analyzer {
             });
         }
         self.visit_expression_with_expected(value, Some(&field_definition.ty))?;
+        self.judge_assigned_operator(operator, &field_definition.ty, value, span)?;
         self.validate_pack_value((pack, field), &field_definition.ty, value, span)?;
         self.ensure_container_held(object)?;
         self.plan_try_unwind(value);

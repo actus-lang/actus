@@ -1,22 +1,44 @@
-use crate::ast::{BinaryOp, Expr, PrimitiveType, TypeName, UnaryOp, primitive_type};
+use crate::ast::{
+    BinaryOp, EnumPayload, Expr, HeldType, PrimitiveType, TypeName, UnaryOp, primitive_type,
+};
 
 use crate::lexer::SourceSpan;
 
 use super::super::errors::{ConstantError, SemanticError, SemanticErrorKind};
 use super::expressions::rules::{
-    binary_operator_name, cast_literal_fits, cast_operand_literal, is_cast_integer_type,
-    is_integer_type_name,
+    binary_operator_name, cast_literal_fits, cast_operand_literal, equality_types_match,
+    is_cast_integer_type, is_integer_type_name, is_unsigned_integer_type_name,
+    relational_types_match,
 };
 use super::{Analyzer, expression_span};
+
+/// The left side of an operator, which was judged: what takes part there, and how it is written.
+#[derive(Clone, Copy)]
+pub(super) struct LeftOperand<'a> {
+    /// The type of the participant; `None` when nothing is handed over.
+    held: Option<HeldType>,
+    /// The expression that stands there; `None` for the place of a compound assignment, which is
+    /// read as the left side of its operator and is no literal.
+    written: Option<&'a Expr>,
+    span: SourceSpan,
+}
+
+impl LeftOperand<'_> {
+    /// The place of a compound assignment, read by the operator in the statement at `span`.
+    /// REQ-CG-0083
+    pub(super) fn place(held: Option<HeldType>, span: SourceSpan) -> Self {
+        Self { held, written: None, span }
+    }
+}
 
 /// The `E1025` error for operands an operator cannot take. When the left operand is of a type the
 /// operator never accepts (`f64 + f64`, `Bool < Bool`, `i32 && i32`) or the shift count is not
 /// unsigned, it names what the operator accepts at the offending operand, so the message never
 /// reads "expected `f64`, found `f64`". Otherwise it names the two differing operand types.
-pub(super) fn operand_type_error(
+fn operand_type_error(
     operator: BinaryOp,
-    left: &Expr,
-    right: &Expr,
+    left: SourceSpan,
+    right: SourceSpan,
     left_type: &str,
     right_type: &str,
 ) -> SemanticError {
@@ -45,32 +67,86 @@ pub(super) fn operand_type_error(
             expected: expected.to_owned(),
             found: found.to_owned(),
         },
-        span: expression_span(operand),
+        span: operand,
     }
 }
 
 impl Analyzer {
+    /// `left` as the left side of an operator. REQ-CG-0079: it was judged before the operator.
+    pub(super) fn judged_operand<'a>(&self, left: &'a Expr) -> LeftOperand<'a> {
+        LeftOperand { held: self.type_of(left), written: Some(left), span: expression_span(left) }
+    }
+
+    /// Judges `operator` by the types of its two sides, which were judged before it.
+    /// REQ-CG-0079
+    pub(super) fn validate_binary_operator(
+        &self,
+        operator: BinaryOp,
+        left: LeftOperand<'_>,
+        right: &Expr,
+    ) -> Result<(), SemanticError> {
+        let left_type = self.held_name(left.held, left.span);
+        let right_type = self.found_name(right);
+        let integer_operands =
+            is_integer_type_name(&left_type) && is_integer_type_name(&right_type);
+        // Comparisons of two integers follow the arithmetic rule (ADR-0120).
+        if operator.requires_same_operand_type() || (operator.is_comparison() && integer_operands) {
+            let types = (left_type.as_str(), right_type.as_str());
+            return self.validate_same_type_operands(operator, left, right, types);
+        }
+        let literal_shift_count = self.validate_literal_shift_count(operator, right, &left_type)?;
+        let valid = if literal_shift_count {
+            true
+        } else if operator.is_relational() {
+            relational_types_match(&left_type, &right_type)
+        } else if matches!(operator, BinaryOp::Equals | BinaryOp::NotEquals) {
+            equality_types_match(&left_type, &right_type)
+                || self.enum_equality_types_match(&left_type, &right_type)
+        } else if matches!(operator, BinaryOp::LogicalAnd | BinaryOp::LogicalOr) {
+            left_type == "Bool" && right_type == "Bool"
+        } else {
+            // Only shifts remain: any integer value, an unsigned count.
+            is_integer_type_name(&left_type) && is_unsigned_integer_type_name(&right_type)
+        };
+        if valid {
+            return self.validate_constant_operator(operator, left.written, right, &left_type);
+        }
+        let right = expression_span(right);
+        Err(operand_type_error(operator, left.span, right, &left_type, &right_type))
+    }
+
+    fn enum_equality_types_match(&self, left: &str, right: &str) -> bool {
+        if left != right {
+            return false;
+        }
+        let base_name = left.split('[').next().unwrap_or(left);
+        self.enum_types.get(base_name).is_some_and(|definition| {
+            definition.variants.iter().all(|variant| matches!(variant.payload, EnumPayload::Unit))
+        })
+    }
+
     /// Both operands of an arithmetic or bitwise operator have one integer
     /// type. An unsuffixed literal on either side takes the other side's type
     /// and must fit it; any other difference is `E1140` (ADR-0119).
-    pub(super) fn validate_same_type_operands(
+    fn validate_same_type_operands(
         &self,
         operator: BinaryOp,
-        left: &Expr,
+        left: LeftOperand<'_>,
         right: &Expr,
+        (left_type, right_type): (&str, &str),
     ) -> Result<(), SemanticError> {
-        let left_type = &self.offered_type_name(left).unwrap_or_else(|| "unknown".to_owned());
-        let right_type = &self.offered_type_name(right).unwrap_or_else(|| "unknown".to_owned());
         if !(is_integer_type_name(left_type) && is_integer_type_name(right_type)) {
-            return Err(operand_type_error(operator, left, right, left_type, right_type));
+            let right = expression_span(right);
+            return Err(operand_type_error(operator, left.span, right, left_type, right_type));
         }
+        let left_literal = left.written.filter(|left| left.is_plain_integer_literal());
         let mut operand_type = left_type;
         if right.is_plain_integer_literal() {
             self.validate_literal_fits(right, left_type)?;
-            if left.is_plain_integer_literal() {
+            if let Some(left) = left_literal {
                 self.validate_literal_fits(left, left_type)?;
             }
-        } else if left.is_plain_integer_literal() {
+        } else if let Some(left) = left_literal {
             self.validate_literal_fits(left, right_type)?;
             operand_type = right_type;
         } else if left_type != right_type {
@@ -83,12 +159,12 @@ impl Analyzer {
                 span: expression_span(right),
             });
         }
-        self.validate_constant_operator(operator, left, right, operand_type)
+        self.validate_constant_operator(operator, left.written, right, operand_type)
     }
 
     /// An unsuffixed literal shift count must fit the shifted type; returns
     /// whether the count was such a literal, which makes the operands valid.
-    pub(super) fn validate_literal_shift_count(
+    fn validate_literal_shift_count(
         &self,
         operator: BinaryOp,
         count: &Expr,
@@ -111,17 +187,19 @@ impl Analyzer {
 
     /// Rejects an operator whose written operands show that it cannot give its result.
     /// REQ-CG-0066: a program that was accepted is not judged again by the numbers it is made of.
-    pub(super) fn validate_constant_operator(
+    fn validate_constant_operator(
         &self,
         operator: BinaryOp,
-        left: &Expr,
+        left: Option<&Expr>,
         right: &Expr,
         left_type: &str,
     ) -> Result<(), SemanticError> {
         if self.accepted {
             return Ok(());
         }
-        if let Some(error) = constant_overflow_error(operator, left, right, left_type) {
+        let overflow =
+            left.and_then(|left| constant_overflow_error(operator, left, right, left_type));
+        if let Some(error) = overflow {
             return Err(error);
         }
         if matches!(operator, BinaryOp::Remainder) && is_zero_integer(right) {

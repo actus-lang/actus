@@ -1,13 +1,11 @@
-use crate::ast::{BinaryOp, CaseBody, EnumPayload, Expr, TypeName, UnaryOp, primitive_type};
+use crate::ast::{BinaryOp, CaseBody, Expr, HeldType, TypeName, UnaryOp};
 use crate::lexer::SourceSpan;
 
 use super::super::errors::{SemanticError, SemanticErrorKind};
-use super::super::operator_validation::operand_type_error;
 use super::Analyzer;
 use super::rules::{
-    equality_types_match, expected_unary_type, integer_literal, is_integer_primitive,
-    is_integer_type_name, is_unsigned_integer_type_name, parse_integer_magnitude,
-    relational_types_match, unary_operator_name,
+    expected_unary_type, integer_literal, is_integer_type_name, parse_integer_magnitude,
+    unary_operator_name,
 };
 use super::{canonical_type_name, expression_span, try_type_mismatch};
 use crate::semantic::calls::shapes::integer_literal_takes_type;
@@ -192,38 +190,32 @@ impl Analyzer {
         Ok(target_type.arguments[0].clone())
     }
 
-    /// Checks that `value` has the type of the element at `target[index]`, or is a literal that
-    /// names no type and is settled by the element.
+    /// Checks that `value` has the type `element` of the element that it is assigned to, or is a
+    /// literal that names no type and is settled by the element.
     /// REQ-TYPE-0069: a cast, a computed value and a literal with a suffix have a type of their own.
     /// REQ-TYPE-0081
-    pub(crate) fn validate_index_value(
+    pub(crate) fn validate_element_value(
         &self,
-        target: &Expr,
-        index: &Expr,
+        element: &TypeName,
         value: &Expr,
     ) -> Result<(), SemanticError> {
-        let element = self.validate_index_access(target, index)?;
-        if self.value_has_type(&element, value) || integer_literal_takes_type(&element.name, value)
-        {
-            return self.validate_expected_literal(value, &element);
+        if self.value_has_type(element, value) || integer_literal_takes_type(&element.name, value) {
+            return self.validate_expected_literal(value, element);
         }
-        let (expected, found) = self.mismatched_type_names(&element, value);
+        let (expected, found) = self.mismatched_type_names(element, value);
         Err(SemanticError {
             kind: SemanticErrorKind::IndexedElementTypeMismatch { expected, found },
             span: expression_span(value),
         })
     }
 
+    /// The index is an integer of the language. REQ-CG-0079: it was judged before.
     fn validate_integer_index(&self, index: &Expr) -> Result<(), SemanticError> {
-        let found = self.expression_type_name(index).unwrap_or_else(|| "unknown".to_owned());
-        if found == "Int"
-            || matches!(found.as_str(), "Usize")
-            || primitive_type(&found).is_some_and(is_integer_primitive)
-        {
+        if self.type_of(index).is_some_and(HeldType::is_integer) {
             return Ok(());
         }
         Err(SemanticError {
-            kind: SemanticErrorKind::InvalidIndexType { found },
+            kind: SemanticErrorKind::InvalidIndexType { found: self.found_name(index) },
             span: expression_span(index),
         })
     }
@@ -282,7 +274,9 @@ impl Analyzer {
                 self.visit_operand_of_one_type(right)
             }
         });
-        let valid = visited.and_then(|()| self.validate_binary_operator(*operator, left, right));
+        let valid = visited.and_then(|()| {
+            self.validate_binary_operator(*operator, self.judged_operand(left), right)
+        });
         self.expected_expression_type = expected;
         if valid.is_ok() && operator.is_comparison() {
             // The value that was made last ends first.
@@ -290,51 +284,6 @@ impl Analyzer {
             self.release_read_operand(left, span);
         }
         valid
-    }
-
-    pub(in crate::semantic::analyzer) fn validate_binary_operator(
-        &self,
-        operator: BinaryOp,
-        left: &Expr,
-        right: &Expr,
-    ) -> Result<(), SemanticError> {
-        let left_type = self.offered_type_name(left).unwrap_or_else(|| "unknown".to_owned());
-        let right_type = self.offered_type_name(right).unwrap_or_else(|| "unknown".to_owned());
-        let integer_operands =
-            is_integer_type_name(&left_type) && is_integer_type_name(&right_type);
-        // Comparisons of two integers follow the arithmetic rule (ADR-0120).
-        if operator.requires_same_operand_type() || (operator.is_comparison() && integer_operands) {
-            return self.validate_same_type_operands(operator, left, right);
-        }
-        let literal_shift_count = self.validate_literal_shift_count(operator, right, &left_type)?;
-        let valid = if literal_shift_count {
-            true
-        } else if operator.is_relational() {
-            relational_types_match(&left_type, &right_type)
-        } else if matches!(operator, BinaryOp::Equals | BinaryOp::NotEquals) {
-            equality_types_match(&left_type, &right_type)
-                || self.enum_equality_types_match(&left_type, &right_type)
-        } else if matches!(operator, BinaryOp::LogicalAnd | BinaryOp::LogicalOr) {
-            left_type == "Bool" && right_type == "Bool"
-        } else {
-            // Only shifts remain: any integer value, an unsigned count.
-            is_integer_type_name(&left_type) && is_unsigned_integer_type_name(&right_type)
-        };
-        if valid {
-            self.validate_constant_operator(operator, left, right, &left_type)?;
-            return Ok(());
-        }
-        Err(operand_type_error(operator, left, right, &left_type, &right_type))
-    }
-
-    fn enum_equality_types_match(&self, left: &str, right: &str) -> bool {
-        if left != right {
-            return false;
-        }
-        let base_name = left.split('[').next().unwrap_or(left);
-        self.enum_types.get(base_name).is_some_and(|definition| {
-            definition.variants.iter().all(|variant| matches!(variant.payload, EnumPayload::Unit))
-        })
     }
 
     /// REQ-TYPE-0075: `-` acts on a number. REQ-TYPE-0077: an operand that leaves hands nothing

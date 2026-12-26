@@ -1,4 +1,4 @@
-use crate::ast::{Expr, Role};
+use crate::ast::{BinaryOp, Expr, Role};
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
 use crate::semantic::views::path_prefix;
@@ -10,13 +10,14 @@ impl Analyzer {
     /// Analyses the assignment `target[index] = value`: validates the element
     /// and the value, records the views the value adds to the array's owner
     /// (ADR-0046 2.3), and moves a struct, enum or resource into the element
-    /// (ADR-0124).
+    /// (ADR-0124). A compound assignment has an `operator`, which is judged after the value.
+    /// REQ-CG-0083
     /// REQ-OWN-0123: the array is judged when the assignment acts. REQ-VIEW-0121: an element that
     /// is a view takes nothing from the owner of the value. REQ-VIEW-0098: so it takes no fresh owner.
     pub(super) fn visit_index_assignment(
         &mut self,
-        target: &Expr,
-        index: &Expr,
+        (target, index): (&Expr, &Expr),
+        operator: Option<BinaryOp>,
         value: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
@@ -31,7 +32,8 @@ impl Analyzer {
         // The element type is the expected type, so a conditional of
         // unsuffixed literals takes it (ADR-0119).
         self.visit_expression_with_expected(value, Some(&element))?;
-        self.validate_index_value(target, index, value)?;
+        self.judge_assigned_operator(operator, &element, value, span)?;
+        self.validate_element_value(&element, value)?;
         self.reject_local_arena_in_parameter_place(target, "[..]", value, span)?;
         self.replace_element_arena(target, &element, value, span)?;
         self.reject_move_out_of_view(value, super::super::validation::expression_span(value))?;

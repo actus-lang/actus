@@ -119,7 +119,8 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         self.visit_expression(collection)?;
-        let looped = self.place_type(collection);
+        let held = self.type_of(collection);
+        let looped = held.map(|held| self.contents_type(self.spelled(held, collection.span())));
         let looped = looped.filter(|type_name| type_name.is_language_type("Array"));
         let Some(array) = looped else {
             return Err(SemanticError {

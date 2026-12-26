@@ -101,7 +101,8 @@ generated arithmetic has the type that semantic analysis reports.
   types.
 - Compound assignment to a field or an array element that mixed types was
   already rejected by the place's own type check (`E1033`, `E1087`). It now
-  reports `E1140`, like a compound assignment to a binding.
+  reports `E1140`, like a compound assignment to a binding. The operator is
+  judged after the place and the value (REQ-CG-0083, ADR-0148).
 - `E1140` is documented in `docs/language/diagnostics.md`. The operator
   reference and the user guide describe the rule.
 

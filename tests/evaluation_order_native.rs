@@ -228,6 +228,25 @@ fn a_compound_assignment_reads_its_element_before_its_value() {
     assert_element_order("+=", false);
 }
 
+/// An index in the place hands its owner over once, for the read and the write of the operator.
+/// REQ-CG-0083
+#[test]
+fn the_index_of_a_compound_assignment_hands_its_owner_over_once() {
+    let verbs = "struct Cell { n: Int, } \
+        verb shown(dat b: Buffer) -> Int { println(int: buffer_length(buffer: abs b)); return 1; }";
+    for (label, declared, place) in [
+        ("element", "Array[Int, 3]()", "xs[shown(b: dat b)]"),
+        ("field", "Array[Cell, 3]()", "xs[shown(b: dat b)].n"),
+    ] {
+        let read = place.replace("shown(b: dat b)", "1");
+        let source = format!(
+            "{verbs} verb main() -> Int {{ erg b = Buffer[4]; erg xs = {declared}; \
+             {read} = 5; {place} += 2; println(int: {read}); return 0; }}\n"
+        );
+        assert_prints(&format!("compound-index-{label}"), &source, "4 7");
+    }
+}
+
 /// REQ-CG-0038, REQ-CG-0009, REQ-CG-0010
 #[test]
 fn a_scalar_is_read_where_it_is_written_before_a_conditional() {

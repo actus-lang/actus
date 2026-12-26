@@ -448,6 +448,17 @@ no control at all, when every path leaves. A record says which.
   form whose part hands over nothing hands over nothing (REQ-CG-0057), and one
   that control leaves names the type that this table gives (REQ-CG-0051). A
   place that is written has the record of the read of it.
+- [REQ-CG-0083] A place is judged once, as one path from its root. The path
+  names one participant, so the state that is asked is the one of the path: a
+  field is read while its owner holds that field, whatever other field has
+  left, and an owner whose whole value has left holds none. The parts before
+  the last one are recorded and not judged by themselves, and an index in the
+  path is visited once, so an owner that it hands over leaves once. A compound
+  assignment reads and writes one place, and its statement judges the place
+  first, then the value, which the place gives its type, and then the operator
+  between the two. Before, the operator was asked first, about a place and a
+  value that nobody had judged: `p.n += y;` for a field that only observes, or
+  of an owner that has left, was `E1140` and is `E1034` or `E1005`.
 - [REQ-CG-0055] An unsuffixed integer literal takes the type of the place that
   receives it (ADR-0119) and is `Int` when that place gives none; the action
   that receives the literal makes its record. A place gives the literal a type
@@ -721,7 +732,8 @@ no control at all, when every path leaves. A record says which.
   the one receives no value of the other, at any depth: the holder would release
   a page that another participant owns, or nobody would release it. A type
   parameter is a declaration of its own, whatever its name is: `Page` in `verb
-  store[Page](dat x: Page)` is no struct `Page`. How the value itself is held is
+  store[Page](dat x: Page)` is no struct `Page`, and `x.n` reads no field of one
+  (`E1031`). How the value itself is held is
   no part of its type, and the role of the place judges it (REQ-OWN-0127 in
   ADR-0046). Before, an assignment to a name and the payload of `return f()?;`
   compared the declarations alone (GitHub issue #323).
