@@ -78,14 +78,17 @@ impl Analyzer {
     }
 
     /// Judges `operator` by the types of its two sides, which were judged before it.
-    /// REQ-CG-0079, REQ-TYPE-0085
+    /// REQ-CG-0079, REQ-TYPE-0077, REQ-TYPE-0085
     pub(super) fn validate_binary_operator(
         &self,
         operator: BinaryOp,
         left: LeftOperand<'_>,
         right: &Expr,
     ) -> Result<(), SemanticError> {
-        let held = (left.held, self.lent_type(right));
+        let Some((left, second)) = self.judged_sides(operator, left, right) else {
+            return Ok(());
+        };
+        let held = (left.held, second);
         let types = self.operand_names(held, left.span);
         let integers =
             held.0.zip(held.1).filter(|(left, right)| left.is_integer() && right.is_integer());
@@ -104,6 +107,37 @@ impl Analyzer {
         }
         let right = expression_span(right);
         Err(operand_type_error(operator, left.span, right, (&types.0, &types.1)))
+    }
+
+    /// The two sides that `operator` judges. Where control leaves an operand on every path no value
+    /// arrives there, so a value that the operator takes beside the other operand stands in for it,
+    /// unless the place around the operator names the type of the number. `None` where both leave
+    /// and nothing names a type: there is nothing to judge.
+    /// REQ-TYPE-0077
+    fn judged_sides<'a>(
+        &self,
+        operator: BinaryOp,
+        left: LeftOperand<'a>,
+        right: &Expr,
+    ) -> Option<(LeftOperand<'a>, Option<HeldType>)> {
+        let absent =
+            (left.written.is_some_and(Expr::leaves_without_a_type), right.leaves_without_a_type());
+        let shifts = matches!(operator, BinaryOp::ShiftLeft | BinaryOp::ShiftRight);
+        let same = operator.requires_same_operand_type();
+        let first = left.held.filter(|_| !absent.0 || shifts || same);
+        let second = self.lent_type(right).filter(|_| !absent.1 || same);
+        let number =
+            |name: &str| HeldType::of(&TypeName::builtin(name, Vec::new(), None, left.span)).ok();
+        let (first, second) = match (first, second) {
+            (None, None) if absent == (true, true) => return None,
+            (first, None) if absent.1 && shifts => (first, number("Usize")),
+            (first, None) if absent.1 => (first, first),
+            (None, second) if absent.0 && shifts => (number("Int"), second),
+            (None, second) if absent.0 => (second, second),
+            sides => sides,
+        };
+        let span = if absent.0 { expression_span(right) } else { left.span };
+        Some((LeftOperand { held: first, span, ..left }, second))
     }
 
     /// Whether a comparison that is not of two integers, a logical operator or a shift takes

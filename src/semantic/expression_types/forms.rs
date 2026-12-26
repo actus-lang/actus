@@ -134,7 +134,8 @@ fn owned(number: NodeYield) -> NodeYield {
 
 /// The operand whose type the number has that `operator` computes: the value that is shifted, or
 /// the first operand that is no literal, since a literal takes the type of the operand beside it
-/// (REQ-CG-0055). `None` for an operator that gives a `Bool`.
+/// (REQ-CG-0055), and an operand that leaves without one names none (REQ-TYPE-0077). `None` for an
+/// operator that gives a `Bool`.
 /// REQ-CG-0082
 fn number_operand(operator: &Expr) -> Option<&Expr> {
     match operator {
@@ -144,8 +145,9 @@ fn number_operand(operator: &Expr) -> Option<&Expr> {
         Expr::Binary { operator, .. } if operator.is_comparison() => None,
         Expr::Binary { left, operator, right, .. } => {
             let shifts = !operator.requires_same_operand_type();
-            let literal = !shifts && left.is_plain_numeric_literal();
-            Some(if literal { right } else { left })
+            let first = shifts || right.leaves_without_a_type();
+            let untyped = left.is_plain_numeric_literal() || left.leaves_without_a_type();
+            Some(if untyped && !first { right } else { left })
         }
         _ => None,
     }

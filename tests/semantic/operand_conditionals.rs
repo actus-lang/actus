@@ -411,3 +411,33 @@ fn a_condition_and_an_operand_with_an_arm_that_stays_have_its_type() {
         assert_eq!(value_code(body), expected, "{body}");
     }
 }
+
+/// An operand of two that leaves on every path hands nothing over, and the operator judges the
+/// other one beside a value that it takes.
+/// GitHub issue #379
+/// REQ-TYPE-0077
+#[test]
+fn an_operator_judges_the_operand_beside_one_that_leaves() {
+    for (body, expected) in [
+        ("erg r = k + L;", "ok"),
+        ("erg r = L + 7u8;", "ok"),
+        ("erg r: Bool = (L + k) < 3;", "ok"),
+        ("erg r: Int = (L + 1) + k;", "ok"),
+        ("erg r = 1.5 < L;", "ok"),
+        ("erg r = L << 3;", "ok"),
+        ("erg r: Int = L << L;", "ok"),
+        ("erg r = true && L;", "ok"),
+        ("erg r = L + true;", "E1025"),
+        ("erg r = 1.5 + L;", "E1025"),
+        ("erg r = k && L;", "E1025"),
+        ("erg r = L < true;", "E1025"),
+        ("erg r = L << k;", "E1025"),
+        ("erg r = L << -1;", "E1093"),
+        ("erg r = L + 99999999999;", "E1068"),
+        ("erg r: u8 = L + 300;", "E1068"),
+        ("erg r: u8 = L + k;", "E1140"),
+    ] {
+        let body = body.replace('L', "(if k == 1 { return 1; } else { return 3; })");
+        assert_eq!(value_code(&body), expected, "{body}");
+    }
+}

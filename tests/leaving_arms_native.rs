@@ -410,3 +410,32 @@ fn a_condition_and_an_operand_that_leave_have_no_type() {
         assert_run(&format!("typeless-{label}"), &body, "-1 60 -1 61");
     }
 }
+
+/// An operand of an operator of two whose every arm leaves hands nothing over. What stands before
+/// it is evaluated and released once, and what stands after it is not evaluated.
+/// GitHub issue #379
+/// REQ-TYPE-0077, REQ-CLEAN-0047
+#[test]
+fn an_operator_beside_an_operand_that_leaves_computes_nothing() {
+    let leaves = "(if c == 1 { return Ok(60); } else { return Ok(61); })";
+    let matched = "(case c { 1 => { return Ok(60); }, _ => { return Ok(61); }, })";
+    let made = "eat(n: dat node(id: 3), k: 4)";
+    for (label, operators, given, name) in [
+        ("number", "+ - * / % +% +| & | ^ == != < <= > >=", "", "k"),
+        ("shift", "<< >>", " as u8", "7u8"),
+        ("truth", "&& == !=", " == 7", "(k == 4)"),
+    ] {
+        let number = format!("({made}{given})");
+        for (position, operator) in operators.split(' ').enumerate() {
+            let run = |side: &str, value: String, printed: &str| {
+                let label = format!("binary-{label}-{position}-{side}");
+                let body = format!("erg k = 4; erg r = {value};");
+                assert_run(&label, &body, printed);
+            };
+            run("left", format!("{leaves} {operator} {number}"), "-1 60 -1 61");
+            run("both", format!("{matched} {operator} {leaves}"), "-1 60 -1 61");
+            run("right", format!("{number} {operator} {matched}"), "-3 -1 60 -3 -1 61");
+            run("name", format!("{matched} {operator} {name}"), "-1 60 -1 61");
+        }
+    }
+}

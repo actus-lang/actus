@@ -62,10 +62,8 @@ impl Analyzer {
 
     /// Judges the operator of a compound assignment, which computes what the place receives from
     /// what the place, of the type `place`, holds and from `value`. The place receives a value of
-    /// its own type, so `value` is judged by the operator alone. A conditional whose every arm leaves
-    /// hands nothing over, so the operator has no second operand to judge, whatever number the place
-    /// holds.
-    /// REQ-CG-0083, REQ-CG-0084, REQ-TYPE-0077
+    /// its own type, so `value` is judged by the operator alone.
+    /// REQ-CG-0083, REQ-CG-0084
     pub(in crate::semantic) fn judge_assigned_operator(
         &self,
         operator: BinaryOp,
@@ -73,9 +71,6 @@ impl Analyzer {
         value: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        if value.arms_always_leave() && place.is_some_and(HeldType::is_integer) {
-            return Ok(());
-        }
         self.validate_binary_operator(operator, LeftOperand::place(place, span), value)
     }
 }

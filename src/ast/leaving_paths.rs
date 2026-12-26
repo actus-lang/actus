@@ -1,7 +1,7 @@
 //! Whether a part of a program leaves the verb or the loop that it stands in:
 //! on some path, or on every one, so that nothing after it runs.
 
-use super::{Block, CaseBody, CaseBranch, Expr, IfBranch, Stmt};
+use super::{Block, CaseBody, CaseBranch, Expr, IfBranch, Stmt, UnaryOp};
 
 /// The exits that a search looks for.
 #[derive(Clone, Copy)]
@@ -74,6 +74,22 @@ impl Expr {
                 branches.iter().all(|branch| branch.body.always_leaves())
             }
             _ => false,
+        }
+    }
+
+    /// Whether the expression is a number or a truth that no value is computed for: a conditional
+    /// whose every arm leaves, or an operator over nothing else. Such an operand names no type.
+    /// REQ-TYPE-0077
+    pub fn leaves_without_a_type(&self) -> bool {
+        match self.ungrouped() {
+            Self::Unary { operator: UnaryOp::LogicalNot, .. } => false,
+            Self::Unary { expression, .. } => expression.leaves_without_a_type(),
+            Self::Binary { left, operator, right, .. } => {
+                let typed = operator.is_comparison() || operator.is_logical();
+                let shifts = !operator.requires_same_operand_type();
+                !typed && left.leaves_without_a_type() && (shifts || right.leaves_without_a_type())
+            }
+            conditional => conditional.arms_always_leave(),
         }
     }
 }

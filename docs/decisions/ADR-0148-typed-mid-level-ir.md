@@ -797,11 +797,17 @@ no control at all, when every path leaves. A record says which.
   element that receives it (REQ-CG-0055, REQ-CG-0058): before, `Option[f32].Some(1.5)`
   was `E1043` and `Ratio { x: 1.5, }` was `E1033`, while the same literal in an arm
   of an `if` in that place was an `f32`.
-- [REQ-TYPE-0077] A condition, the operand of `!`, `-`, `-%` and `~`, and the
-  value that a compound assignment writes after its operator, whose
-  every arm leaves hands nothing over (REQ-OWN-0097). No participant and no value
-  arrives at the position, so there is nothing whose type could be wrong, and the
-  position judges none. Before, such a condition was `E1063` and such an operand of
+- [REQ-TYPE-0077] A condition, an operand of an operator and the value that a
+  compound assignment writes after its operator, whose every arm leaves hands
+  nothing over (REQ-OWN-0097). No participant and no value arrives at the
+  position, so there is nothing whose type could be wrong, and the position judges
+  none. An operator of two operands judges the other one, as if a value that the
+  operator takes stood beside it: `(if c { return 1; } else { return 2; }) + n`
+  asks that `n` is an integer, and a number whose type nothing names is an `Int`.
+  A place that gives the number of an operator its type gives it here too: with
+  `erg r: u8`, `n` is a `u8`. Where neither operand arrives the operator judges
+  nothing. What stands before the operand was evaluated and is released on the
+  way out, once; what stands after it is not evaluated (GitHub issue #379). Before, such a condition was `E1063` and such an operand of
   `!`, `-%` and `~` was `E1025`, with the type of the place around the expression or
   with none (GitHub issues #339 and #341). A compound assignment of an `Int`
   binding was `E1025` too, and the same one of a `u8` was accepted (GitHub issue
@@ -1079,6 +1085,10 @@ whatever form the program gave it.
 - A position that no value reaches judges no type (REQ-TYPE-0077).
   `if if c { return 1; } else { return 2; } { }` was `E1063`, and
   `k += if c { return 4; } else { return 5; };` was `E1025` for an `Int`.
+- An operand that no value reaches (REQ-TYPE-0077, GitHub issue #379), for every
+  operator, on either side and on both.
+  `erg r = n + (if c { return 1; } else { return 2; });`, `n < (...)`,
+  `ready && (...)`, `side == (...)` and `(...) << 2u8` were `E1025`.
 - A number beside a `?` takes the type of the place (REQ-TYPE-0079).
   `z = z + if c { p(x: 1)? } else { 3 };` with a `u8` was `E1025`.
 - The value of an `if` that ends an arm is the value of that arm
