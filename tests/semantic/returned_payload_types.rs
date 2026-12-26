@@ -76,3 +76,33 @@ fn a_struct_of_numbers_is_not_handed_over_as_the_owner_of_a_buffer() {
     assert_eq!(diagnostic.message(), "return type mismatch: expected `Store`, found `Point`");
     assert_eq!(&source[error.span.start..error.span.end], "read(c: c)?");
 }
+
+/// A verb whose type parameter has the name of a declared type gives no participant of the declared
+/// type back, written alone, as the payload of its result or through `?`; under a name of its own
+/// the parameter takes nothing from the type, and the same verb is accepted.
+/// REQ-TYPE-0081
+#[test]
+fn a_type_parameter_with_the_name_of_a_type_is_no_result_of_that_type() {
+    for (result, body, code) in [
+        ("Page", "return page();", "E1026"),
+        ("Page", "return if more { page() } else { page() };", "E1026"),
+        ("Option[Page]", "return found();", "E1026"),
+        ("Option[Page]", "return Option[Page].Some(page());", "E1043"),
+        ("Result[Page, Int]", "return Ok(page());", "E1025"),
+        ("Result[Int, Page]", "return failed();", "E1026"),
+        ("Result[Int, Page]", "return failed()?;", "E1025"),
+        ("Result[Int, Page]", "return Ok(failed()?);", "E1025"),
+        ("Result[Int, Page]", "erg count = failed()?; return Ok(count);", "E1025"),
+    ] {
+        for (parameter, expected) in [("Page", code), ("T", "accepted")] {
+            let source = format!(
+                "struct Page {{ n: Int, }} verb page() -> Page {{ return Page {{ n: 1, }}; }} \
+                verb found() -> Option[Page] {{ return Option[Page].Some(page()); }} \
+                verb failed() -> Result[Int, Page] {{ return Err(page()); }} \
+                verb ask[{parameter}](dat x: {parameter}, erg more: Bool) -> {result} {{ {body} }} \
+                verb main() -> Int {{ return 0; }}"
+            );
+            assert_outcome(&format!("ask[{parameter}] -> {result}: {body}"), &source, expected);
+        }
+    }
+}
