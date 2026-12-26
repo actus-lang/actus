@@ -120,6 +120,13 @@ impl Analyzer {
         written
     }
 
+    /// The type of what `expression`, which the analysis has judged, hands over, as the unit spells
+    /// it; `None` when nothing is handed over.
+    /// REQ-CG-0078, REQ-CG-0079
+    pub(in crate::semantic) fn spelled_type(&self, expression: &Expr) -> Option<TypeName> {
+        self.type_of(expression).map(|held| self.spelled(held, expression.span()))
+    }
+
     /// How a message names the type of `expression`, which the analysis has judged: as the unit
     /// spells it, or `unknown` where nothing is handed over.
     /// REQ-CG-0078
@@ -164,8 +171,9 @@ impl Analyzer {
         self.value_has_type(slot, value) && (observes || !self.is_observed(value))
     }
 
-    /// Whether `value`, which the analysis has judged, is a participant that is only observed.
-    /// REQ-CG-0079
+    /// Whether `value`, which the analysis has judged, is a participant that is only observed, as
+    /// the payload of an `Option[abs T]` is.
+    /// REQ-VIEW-0112, REQ-CG-0079
     pub(in crate::semantic) fn is_observed(&self, value: &Expr) -> bool {
         self.type_of(value).is_some_and(|held| held.holding != Holding::Owned)
     }
@@ -189,10 +197,7 @@ impl Analyzer {
     ) -> (String, String) {
         match self.type_of(value) {
             Some(found) => differing_names(expected, &self.spelled(found, expected.span)),
-            None => {
-                let found = self.expression_type_name(value);
-                (canonical_type_name(expected), found.unwrap_or_else(|| "unknown".to_owned()))
-            }
+            None => (canonical_type_name(expected), self.found_name(value)),
         }
     }
 }

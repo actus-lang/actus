@@ -1,4 +1,4 @@
-use crate::ast::{Block, Expr, Place, Stmt};
+use crate::ast::{Block, Expr, HeldType, Holding, Place, Stmt};
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
 
@@ -150,11 +150,11 @@ impl Analyzer {
         self.reject_void_value(value)?;
         // The binding's type is the expected type of the value, so a
         // conditional of unsuffixed literals takes it (ADR-0119).
-        let expected = self.binding_type_names.get(&index).cloned();
-        self.visit_expression_with_expected(value, expected.as_ref())?;
-        self.validate_binding_assignment(index, name, value, span)?;
+        let expected = self.binding_type_names[&index].clone();
+        self.visit_expression_with_expected(value, Some(&expected))?;
+        self.validate_named_value_type(name, &expected, value, span)?;
         self.move_aggregate_assignment_source(name, value, span)?;
-        self.reject_observed_part(name, expected.as_ref(), value, span)?;
+        self.reject_observed_part(name, Some(&expected), value, span)?;
         self.validate_arena_provenance_target(index, name, value, span)?;
         self.check_local_arena_assignment(index, name, value, span)?;
         let replaced_arena = self.binding_arena_provenance.get(&index).copied();
@@ -203,32 +203,32 @@ impl Analyzer {
         Ok(())
     }
 
-    /// REQ-COPY-0008: whether an expression is a move-only aggregate, whatever the
-    /// spelling of its type.
-    pub(in crate::semantic) fn is_move_only_aggregate(&self, expression: &Expr) -> bool {
-        if matches!(expression, Expr::Constructor { arguments, .. } if arguments.is_empty()) {
-            return false;
-        }
-        let Some(type_name) = self.expression_type_name(expression) else { return false };
-        // A generic instance such as `Array[Int, 4]` or `Option[Buffer]` is
-        // move-only like its declaration, so only the head of the name counts.
-        let head = type_name.split('[').next().unwrap_or(&type_name);
-        matches!(head, "Buffer" | "Arena" | "Array" | crate::ast::BOXED_TYPE_NAME)
-            || self.struct_types.contains_key(head)
-            || self.enum_types.contains_key(head)
-            || self.pack_types.contains_key(head)
+    /// Whether `expression`, which the analysis has judged, moves when an owning place takes it:
+    /// what it hands over is an owner of a type that is no scalar. The value of an enum variant
+    /// without a payload, written by its name, was held by nobody.
+    /// REQ-OWN-0037, REQ-OWN-0029, REQ-OWN-0083, REQ-COPY-0008, BUG-0238
+    pub(in crate::semantic) fn moves_as_owned_value(&self, expression: &Expr) -> bool {
+        !matches!(expression, Expr::Constructor { arguments, .. } if arguments.is_empty())
+            && self.type_of(expression).is_some_and(|held| {
+                held.holding == Holding::Owned && self.is_moved_type(held, expression.span())
+            })
     }
 
-    /// Whether `expression` moves when an owning place takes it: a move-only aggregate, or a
-    /// value whose type is a type parameter of the generic verb, which is checked once for the
-    /// worst case, an aggregate that holds a resource (ADR-0126).
-    /// REQ-OWN-0037, REQ-OWN-0029, REQ-OWN-0083, BUG-0238
-    pub(in crate::semantic) fn moves_as_owned_value(&self, expression: &Expr) -> bool {
-        self.is_move_only_aggregate(expression)
-            || self.expression_type_name(expression).is_some_and(|type_name| {
-                self.is_participant_parameter(&type_name)
-                    && !self.is_const_generic_parameter(&type_name)
-            })
+    /// Whether an owner of the type `held` moves: a struct, an enum, a pack, a type of the
+    /// language that holds something, or a type parameter, which a generic verb is checked with
+    /// once for the worst case, an aggregate that holds a resource (ADR-0126).
+    /// REQ-OWN-0037, REQ-COPY-0008, REQ-COPY-0032
+    fn is_moved_type(&self, held: HeldType, span: SourceSpan) -> bool {
+        if held.ty.declaration().identity().is_type_parameter() {
+            return !self.is_numeric_parameter_type(held);
+        }
+        let name = self.spelled(held, span).name;
+        matches!(
+            held.language_name(),
+            Some("Buffer" | "Arena" | "Array" | crate::ast::BOXED_TYPE_NAME)
+        ) || self.struct_types.contains_key(&name)
+            || self.enum_types.contains_key(&name)
+            || self.pack_types.contains_key(&name)
     }
 
     pub(in crate::semantic) fn plan_try_unwind(&mut self, expression: &Expr) {

@@ -112,7 +112,7 @@ impl Analyzer {
         initializer: &crate::ast::Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let Some(type_name) = self.resolved_type_name(initializer) else { return Ok(()) };
+        let Some(type_name) = self.spelled_type(initializer) else { return Ok(()) };
         if !self.struct_types.contains_key(&type_name.name) {
             return Ok(());
         }
@@ -131,7 +131,7 @@ impl Analyzer {
         initializer: &crate::ast::Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let Some(type_name) = self.resolved_type_name(initializer) else { return Ok(()) };
+        let Some(type_name) = self.spelled_type(initializer) else { return Ok(()) };
         if !self.pack_types.contains_key(&type_name.name) {
             return Ok(());
         }

@@ -6,21 +6,6 @@ use crate::ast::{
 use super::super::analyzer::{Analyzer, expression_span, is_integer_type_name};
 
 impl Analyzer {
-    /// The builtin type of `expression`, as a type at `span`, when [`Analyzer::expression_type`]
-    /// finds one. A place that keeps the type of a value asks here for a value that
-    /// [`Analyzer::resolved_type_name`] has no type for: the number that a call of an intrinsic
-    /// like `buffer_length` gives.
-    /// REQ-CG-0049: the type has the identity of the builtin that the analysis found, and is not
-    /// read back from the spelling of its name.
-    pub(crate) fn builtin_type_name(
-        &self,
-        expression: &Expr,
-        span: crate::lexer::SourceSpan,
-    ) -> Option<crate::ast::TypeName> {
-        let builtin = self.expression_type(expression)?;
-        Some(crate::ast::TypeName::builtin(builtin.spec().name, Vec::new(), None, span))
-    }
-
     /// The builtin type of `expression`, if it has one. REQ-TYPE-0078: the name of a constant has the
     /// type that the constant declares.
     pub(crate) fn expression_type(&self, expression: &Expr) -> Option<BuiltinType> {

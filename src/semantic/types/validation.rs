@@ -1,4 +1,4 @@
-use crate::ast::{BuiltinType, Expr, PrimitiveType, TypeName, lookup_builtin_type, primitive_type};
+use crate::ast::{BuiltinType, Expr, HeldType, TypeName, lookup_builtin_type};
 use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
@@ -22,25 +22,29 @@ impl Analyzer {
         Err(SemanticError { kind, span: type_name.span })
     }
 
+    /// A place of the type `Void`, the result of a verb that hands nothing back, receives no value.
+    /// REQ-CG-0079
     pub(crate) fn validate_void_expression(
         &self,
         expression: &Expr,
         expected: &TypeName,
     ) -> Result<(), SemanticError> {
-        if primitive_type(&expected.name) != Some(PrimitiveType::Void)
-            || self.void_participants.contains(&expression.id())
-        {
+        if !expected.holds_nothing() || self.void_participants.contains(&expression.id()) {
             return Ok(());
         }
+        let found = match self.type_of(expression) {
+            Some(held) => self.held_name(Some(held), expected.span),
+            None => "value".to_owned(),
+        };
         Err(SemanticError {
-            kind: SemanticErrorKind::ReturnTypeMismatch {
-                expected: "Void".to_owned(),
-                found: self.expression_type_name(expression).unwrap_or_else(|| "value".to_owned()),
-            },
+            kind: SemanticErrorKind::ReturnTypeMismatch { expected: "Void".to_owned(), found },
             span: expected.span,
         })
     }
 
+    /// The builtin type of the binding that is declared as `declared_type`, or that takes its type
+    /// from `initializer`, which the analysis has judged.
+    /// REQ-CG-0079
     pub(crate) fn resolve_binding_type(
         &mut self,
         declared_type: Option<&TypeName>,
@@ -51,7 +55,10 @@ impl Analyzer {
             self.validate_derived_type(type_name)?;
             return Ok(lookup_builtin_type(&type_name.name));
         }
-        Ok(self.expression_type(initializer))
+        Ok(self
+            .type_of(initializer)
+            .and_then(HeldType::language_name)
+            .and_then(lookup_builtin_type))
     }
 
     pub(crate) fn validate_declared_initializer(
@@ -64,50 +71,6 @@ impl Analyzer {
         let Some(expected_type) = declared_type else { return Ok(()) };
         self.validate_expected_literal(initializer, expected_type)?;
         self.validate_named_value_type(name, expected_type, initializer, span)
-    }
-
-    pub(crate) fn validate_binding_assignment(
-        &self,
-        index: usize,
-        name: &str,
-        value: &Expr,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        if let Some(expected) = self.named_binding_type(index) {
-            return self.validate_named_value_type(name, &expected, value, span);
-        }
-        let Some(expected) = self.model.bindings[index].ty else { return Ok(()) };
-        let Some(found) = self.expression_type(value) else {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::BindingTypeMismatch {
-                    binding: name.to_owned(),
-                    expected: expected.spec().name.to_owned(),
-                    found: self.expression_type_name(value).unwrap_or_else(|| "unknown".to_owned()),
-                },
-                span,
-            });
-        };
-        self.ensure_binding_type(name, expected, found, span)
-    }
-
-    fn named_binding_type(&self, index: usize) -> Option<TypeName> {
-        if let Some(type_name) = self.binding_type_names.get(&index) {
-            return Some(type_name.clone());
-        }
-        if let Some(type_name) = self.binding_struct_type_applications.get(&index) {
-            return Some(type_name.clone());
-        }
-        if let Some(type_name) = self.binding_struct_type_names.get(&index) {
-            return Some(type_name.clone());
-        }
-        if let Some(type_name) = self.binding_enum_type_applications.get(&index) {
-            return Some(type_name.clone());
-        }
-        let type_name = self
-            .binding_struct_types
-            .get(&index)
-            .or_else(|| self.binding_enum_types.get(&index))?;
-        Some(type_name.clone())
     }
 
     pub(crate) fn validate_named_value_type(
@@ -149,25 +112,5 @@ impl Analyzer {
         let binding = binding.to_owned();
         let kind = SemanticErrorKind::BindingTypeMismatch { binding, expected, found };
         Err(SemanticError { kind, span })
-    }
-
-    fn ensure_binding_type(
-        &self,
-        name: &str,
-        expected: BuiltinType,
-        found: BuiltinType,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        if expected == found {
-            return Ok(());
-        }
-        Err(SemanticError {
-            kind: SemanticErrorKind::BindingTypeMismatch {
-                binding: name.to_owned(),
-                expected: expected.spec().name.to_owned(),
-                found: found.spec().name.to_owned(),
-            },
-            span,
-        })
     }
 }
