@@ -1,8 +1,8 @@
 use target_lexicon::PointerWidth;
 
 use crate::ast::{
-    BuiltinType, EnumDef, EnumPayload, LanguageEnum, PackDecl, Program, Role, StructDef,
-    StructFieldRole, TopLevelDecl, TypeName, primitive_type,
+    EnumDef, EnumPayload, LanguageEnum, PackDecl, Program, Role, StructDef, StructFieldRole,
+    TopLevelDecl, TypeName, primitive_type,
 };
 
 use super::super::super::BackendFieldLayout;

@@ -63,10 +63,7 @@ pub(super) fn binding_facts(model: &SemanticModel) -> Vec<BindingFact> {
         .map(|(index, binding)| {
             let bound = model.binding_type_names.get(&index);
             let contents = bound.and_then(TypeName::boxed_contents).map(type_label);
-            let type_name = bound
-                .map(type_label)
-                .or_else(|| binding.ty.map(|ty| ty.spec().name.to_owned()))
-                .unwrap_or_else(|| "inferred".to_owned());
+            let type_name = bound.map_or_else(|| "inferred".to_owned(), type_label);
             BindingFact {
                 index,
                 name: binding.name.clone(),

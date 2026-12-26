@@ -1,4 +1,4 @@
-use crate::ast::{BuiltinType, Expr, HeldType, TypeName, lookup_builtin_type};
+use crate::ast::{Expr, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
@@ -40,25 +40,6 @@ impl Analyzer {
             kind: SemanticErrorKind::ReturnTypeMismatch { expected: "Void".to_owned(), found },
             span: expected.span,
         })
-    }
-
-    /// The builtin type of the binding that is declared as `declared_type`, or that takes its type
-    /// from `initializer`, which the analysis has judged.
-    /// REQ-CG-0079
-    pub(crate) fn resolve_binding_type(
-        &mut self,
-        declared_type: Option<&TypeName>,
-        initializer: &Expr,
-        _span: SourceSpan,
-    ) -> Result<Option<BuiltinType>, SemanticError> {
-        if let Some(type_name) = declared_type {
-            self.validate_derived_type(type_name)?;
-            return Ok(lookup_builtin_type(&type_name.name));
-        }
-        Ok(self
-            .type_of(initializer)
-            .and_then(HeldType::language_name)
-            .and_then(lookup_builtin_type))
     }
 
     pub(crate) fn validate_declared_initializer(

@@ -1,4 +1,4 @@
-use crate::ast::{BindingOrigin, BuiltinType, Role};
+use crate::ast::{BindingOrigin, Role};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::{Analyzer, ScopeFrame};
@@ -13,7 +13,6 @@ impl Analyzer {
         &mut self,
         role: Role,
         name: String,
-        ty: Option<BuiltinType>,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         if self.scopes.last().expect("binding requires a scope").bindings.contains_key(&name) {
@@ -32,7 +31,6 @@ impl Analyzer {
             origin: BindingOrigin::Written,
             name: name.clone(),
             role,
-            ty,
             span,
             ownership: OwnershipState::Active,
             access: AccessState::Mutable,

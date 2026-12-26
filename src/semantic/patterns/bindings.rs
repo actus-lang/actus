@@ -173,12 +173,7 @@ impl Analyzer {
         if !self.is_generic_parameter(&type_name.name) && !is_generic_payload {
             self.validate_derived_type(type_name)?;
         }
-        self.bind(
-            role,
-            binding.name.clone(),
-            crate::ast::lookup_builtin_type(&type_name.name),
-            binding.span,
-        )?;
+        self.bind(role, binding.name.clone(), binding.span)?;
         let index = self.binding(&binding.name, binding.span)?;
         self.binding_type_names.insert(index, type_name.clone());
         self.record_pattern_views(index, views, subject.expression);

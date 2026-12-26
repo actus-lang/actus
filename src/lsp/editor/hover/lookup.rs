@@ -199,13 +199,11 @@ fn semantic_binding_info(
         .enumerate()
         .filter(|(_, binding)| binding.name == name && binding.span.start <= offset)
         .max_by_key(|(_, binding)| binding.span.start)?;
-    let bound = model.binding_type_names.get(&index);
-    let type_name =
-        bound.map(format_type_name).or_else(|| binding.ty.map(|ty| ty.spec().name.to_owned()))?;
+    let bound = model.binding_type_names.get(&index)?;
+    let type_name = format_type_name(bound);
     let identifier =
         super::tokens::identifier_span(source, binding.span, name).unwrap_or(binding.span);
-    let documentation =
-        bound.and_then(box_documentation).or_else(|| indexed_type_documentation(&type_name));
+    let documentation = box_documentation(bound).or_else(|| indexed_type_documentation(&type_name));
     Some(SymbolInfo {
         signature: format!(
             "{} {name}: {type_name} [ownership: {}; access: {}]",

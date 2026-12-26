@@ -109,6 +109,14 @@ impl TypeName {
         self.name == "Void" && declared.is_none()
     }
 
+    /// Whether the type is the `Buffer` of the language. What the name names decides, never its
+    /// spelling alone, as in [`TypeName::holds_nothing`].
+    /// REQ-CG-0049
+    pub(crate) fn is_buffer(&self) -> bool {
+        let declared = self.resolved_identity().and_then(DeclarationIdentity::declared_name);
+        self.name == "Buffer" && declared.is_none()
+    }
+
     /// Whether the type is a scalar of the language, a value that every role holds as its own
     /// (ADR-0126).
     pub fn names_scalar(&self) -> bool {

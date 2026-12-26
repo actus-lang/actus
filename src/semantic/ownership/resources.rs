@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{
-    BuiltinType, EnumPayload, EnumVariant, Expr, Role, StructFieldRole, TypeName, names_scalar_type,
+    EnumPayload, EnumVariant, Expr, Role, StructFieldRole, TypeName, names_scalar_type,
 };
 
 use crate::semantic::TypeSubstitution;
@@ -38,11 +38,8 @@ impl Analyzer {
     /// read and never moves (ADR-0126).
     /// REQ-COPY-0017, REQ-COPY-0018: a scalar has no ownership state, so no read of it moves it.
     pub(in crate::semantic) fn binding_is_scalar(&self, index: usize) -> bool {
-        matches!(self.model.bindings[index].ty, Some(BuiltinType::Int | BuiltinType::Bool))
-            || self
-                .binding_type_names
-                .get(&index)
-                .is_some_and(|type_name| self.type_is_scalar(type_name))
+        let type_name = self.binding_type_names.get(&index);
+        type_name.is_some_and(|type_name| self.type_is_scalar(type_name))
     }
 
     /// Whether a value of this type moves out of its source when it is stored

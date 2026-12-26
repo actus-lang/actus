@@ -59,14 +59,15 @@ impl Analyzer {
         });
         // A step that takes a view out of an `Option` or a `Result` observes it.
         let role = if generated && self.is_observed(initializer) { &Role::Abs } else { role };
-        let binding_type =
-            self.resolve_binding_type(declared_type_name.as_ref(), initializer, span)?;
+        if let Some(declared) = &declared_type_name {
+            self.validate_derived_type(declared)?;
+        }
         self.validate_owner_binding(role, name, declared_type_name.as_ref(), initializer, span)?;
         self.initialize_owner_binding((origin, role), initializer, span)?;
         if *role == Role::Erg && origin != BindingOrigin::Read {
             self.reject_observed_part(name, declared_type_name.as_ref(), initializer, span)?;
         }
-        let binding_index = self.bind_owner_binding(role, name, binding_type, span)?;
+        let binding_index = self.bind_owner_binding(role, name, span)?;
         self.model.bindings[binding_index].origin = origin;
         if generated {
             let written = crate::semantic::methods::written_label(initializer);
@@ -156,10 +157,9 @@ impl Analyzer {
         &mut self,
         role: &Role,
         name: &str,
-        binding_type: Option<crate::ast::BuiltinType>,
         span: SourceSpan,
     ) -> Result<usize, SemanticError> {
-        self.bind(role.clone(), name.to_owned(), binding_type, span)?;
+        self.bind(role.clone(), name.to_owned(), span)?;
         self.binding(name, span)
     }
 

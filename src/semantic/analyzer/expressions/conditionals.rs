@@ -164,12 +164,8 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         for (index, ((before, _), (after, _))) in skipped.iter().zip(acted).enumerate() {
-            let binding = &self.model.bindings[index];
-            let holds_resource = binding.ty == Some(crate::ast::BuiltinType::Buffer)
-                || self
-                    .binding_type_names
-                    .get(&index)
-                    .is_some_and(|type_name| self.type_holds_resource(type_name));
+            let type_name = self.binding_type_names.get(&index);
+            let holds_resource = type_name.is_some_and(|ty| self.type_holds_resource(ty));
             if before != after && holds_resource {
                 return Err(SemanticError {
                     kind: SemanticErrorKind::BranchStateMismatch {

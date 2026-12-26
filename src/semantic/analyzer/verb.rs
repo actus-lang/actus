@@ -1,4 +1,4 @@
-use crate::ast::{VerbDecl, lookup_builtin_type};
+use crate::ast::VerbDecl;
 
 use super::super::analyzer::Analyzer;
 use super::super::errors::{RealtimeError, ReturnFault, SemanticError, SemanticErrorKind};
@@ -98,8 +98,7 @@ impl Analyzer {
 
     fn bind_parameters(&mut self, parameters: &[crate::ast::Param]) -> Result<(), SemanticError> {
         for parameter in parameters {
-            let ty = lookup_builtin_type(&parameter.ty.name);
-            self.bind(parameter.role.clone(), parameter.name.clone(), ty, parameter.span)?;
+            self.bind(parameter.role.clone(), parameter.name.clone(), parameter.span)?;
             let index = self.binding(&parameter.name, parameter.span)?;
             self.binding_type_names.insert(index, parameter.ty.clone());
             self.parameter_bindings.insert(index);

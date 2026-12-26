@@ -1,4 +1,4 @@
-use crate::ast::{BuiltinType, TypeName};
+use crate::ast::TypeName;
 
 use super::super::model::LoweredCleanupInstruction;
 use super::super::symbols::{SymbolIdentity, SymbolKind};
@@ -74,7 +74,6 @@ pub trait BackendCleanupProvider {
     fn resolve_binding(
         &self,
         type_name: Option<&TypeName>,
-        builtin: Option<BuiltinType>,
     ) -> Result<Option<BackendCleanupResolvedDescriptor>, BackendContractError>;
 
     fn resolve_field(

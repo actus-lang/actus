@@ -1,15 +1,16 @@
-use crate::ast::{BindingOrigin, BuiltinType, Role, TypeIdentity, TypeName};
+use crate::ast::{BindingOrigin, Role, TypeIdentity, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::history::OwnershipHistory;
 use super::state::{AccessState, OwnershipState};
 
+/// A binding of a verb. Its type is the one of [`SemanticModel::binding_type_names`].
+/// REQ-CG-0050
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Binding {
     pub origin: BindingOrigin,
     pub name: String,
     pub role: Role,
-    pub ty: Option<BuiltinType>,
     pub span: SourceSpan,
     pub ownership: OwnershipState,
     pub access: AccessState,

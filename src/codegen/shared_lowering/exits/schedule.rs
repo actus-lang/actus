@@ -283,7 +283,7 @@ impl Resolver<'_, '_> {
                     self.layouts.field_release_steps(owner_type, field, moved_fields)?
                 }
                 ReplacedPlace::Element { element_type } => {
-                    self.layouts.release_steps(Some(element_type), None, &[])?
+                    self.layouts.release_steps(Some(element_type), &[])?
                 }
             };
             if !steps.is_empty() {
@@ -307,7 +307,7 @@ impl Resolver<'_, '_> {
         let mut releases = Vec::new();
         for temporary in temporaries {
             let taken = temporary.taken.as_slice();
-            let steps = self.layouts.release_steps(Some(&temporary.type_name), None, taken)?;
+            let steps = self.layouts.release_steps(Some(&temporary.type_name), taken)?;
             if steps.is_empty() && taken.is_empty() {
                 continue;
             }
@@ -399,16 +399,12 @@ impl Resolver<'_, '_> {
         binding_index: usize,
         moved_fields: &[String],
     ) -> Result<Vec<CleanupStep>, BackendContractError> {
-        let binding = self.model.bindings.get(binding_index).ok_or_else(|| {
-            BackendContractError::InvalidCleanupContract(format!(
+        if binding_index >= self.model.bindings.len() {
+            return Err(BackendContractError::InvalidCleanupContract(format!(
                 "cleanup references invalid binding `{binding_index}`"
-            ))
-        })?;
-        self.layouts.release_steps(
-            self.model.released_type(binding_index),
-            binding.ty,
-            moved_fields,
-        )
+            )));
+        }
+        self.layouts.release_steps(self.model.released_type(binding_index), moved_fields)
     }
 
     fn name(&self, binding_index: usize) -> Result<String, BackendContractError> {

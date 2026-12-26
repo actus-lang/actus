@@ -110,9 +110,7 @@ impl CompletionScope {
                     let type_name = model
                         .binding_type_names
                         .get(&index)
-                        .map(super::items::format_type_name)
-                        .or_else(|| binding.ty.map(|ty| ty.spec().name.to_owned()))
-                        .unwrap_or_else(|| "inferred".to_owned());
+                        .map_or_else(|| "inferred".to_owned(), super::items::format_type_name);
                     binding_item(
                         &binding.name,
                         &binding.role,

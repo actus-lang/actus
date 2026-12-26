@@ -95,8 +95,8 @@ impl Analyzer {
             }
             Stmt::Return { value, span, .. } => self.visit_return(value, *span),
             Stmt::Loop(block) => self.visit_loop(block),
-            Stmt::ForRange { binding, start, end, body, span, .. } => {
-                self.visit_for_range(binding, start, end, body, *span)
+            Stmt::ForRange { binding, start, end, body, .. } => {
+                self.visit_for_range(binding, start, end, body)
             }
             Stmt::ForArray { binding, collection, body, span, .. } => {
                 self.visit_for_array(binding, collection, body, *span)

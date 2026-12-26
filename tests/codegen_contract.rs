@@ -33,12 +33,9 @@ impl BackendCleanupProvider for TestCleanupProvider {
     fn resolve_binding(
         &self,
         type_name: Option<&TypeName>,
-        builtin: Option<actus::ast::BuiltinType>,
     ) -> Result<Option<actus::codegen::BackendCleanupResolvedDescriptor>, BackendContractError>
     {
-        let descriptor = if builtin == Some(actus::ast::BuiltinType::Buffer)
-            || type_name.is_some_and(|name| name.name == "Buffer")
-        {
+        let descriptor = if type_name.is_some_and(|name| name.name == "Buffer") {
             actus::codegen::BackendCleanupBridgeDescriptor {
                 bridge: actus::codegen::BackendCleanupBridge::BufferDrop,
                 argument: actus::codegen::BackendCleanupArgument::Value,
@@ -929,11 +926,12 @@ fn adapts_validated_semantic_cleanup_to_the_neutral_contract() {
         origin: BindingOrigin::Written,
         name: "arena".to_owned(),
         role: Role::Erg,
-        ty: Some(actus::ast::BuiltinType::Int),
         span: SourceSpan::new(0, 5),
         ownership: OwnershipState::Active,
         access: AccessState::Mutable,
     });
+    let int = TypeName::unresolved("Int", Vec::new(), None, SourceSpan::new(0, 5));
+    model.binding_type_names.insert(0, int);
     model.cleanup_plans.push(ScopeCleanup {
         depth: 1,
         span: SourceSpan::new(0, 5),
@@ -958,7 +956,6 @@ fn derives_runtime_cleanup_bridges_from_authoritative_binding_types() {
             origin: BindingOrigin::Written,
             name: "buffer".to_owned(),
             role: Role::Erg,
-            ty: Some(actus::ast::BuiltinType::Buffer),
             span: SourceSpan::new(0, 6),
             ownership: OwnershipState::Active,
             access: AccessState::Mutable,
@@ -967,15 +964,19 @@ fn derives_runtime_cleanup_bridges_from_authoritative_binding_types() {
             origin: BindingOrigin::Written,
             name: "region".to_owned(),
             role: Role::Erg,
-            ty: None,
             span: SourceSpan::new(7, 13),
             ownership: OwnershipState::Active,
             access: AccessState::Mutable,
         },
     ]);
-    model
-        .binding_type_names
-        .insert(1, TypeName::unresolved("Region", Vec::new(), None, SourceSpan::new(7, 13)));
+    for (index, (name, span)) in
+        [("Buffer", SourceSpan::new(0, 6)), ("Region", SourceSpan::new(7, 13))]
+            .into_iter()
+            .enumerate()
+    {
+        let ty = TypeName::unresolved(name, Vec::new(), None, span);
+        model.binding_type_names.insert(index, ty);
+    }
     model.cleanup_plans.push(ScopeCleanup {
         depth: 1,
         span: SourceSpan::new(0, 13),
@@ -1056,7 +1057,6 @@ fn lowers_semantic_moved_fields_through_the_cleanup_provider() {
         origin: BindingOrigin::Written,
         name: "outer".to_owned(),
         role: Role::Erg,
-        ty: None,
         span: SourceSpan::new(0, 5),
         ownership: OwnershipState::PartiallyMoved {
             fields: vec!["inner.first".to_owned(), "inner.second".to_owned()],

@@ -18,7 +18,6 @@ impl Analyzer {
         start: &Expr,
         end: &Expr,
         body: &Block,
-        span: SourceSpan,
     ) -> Result<(), SemanticError> {
         if binding.role != Role::Erg {
             return Err(SemanticError {
@@ -34,8 +33,8 @@ impl Analyzer {
         self.enter_scope(body.span);
         self.loop_boundaries.push(self.scopes.len() - 1);
         self.enter_loop_ownership(body);
-        let binding_type = self.resolve_binding_type(Some(&type_name), start, span)?;
-        self.bind(Role::Erg, binding.name.clone(), binding_type, binding.span)?;
+        self.validate_derived_type(&type_name)?;
+        self.bind(Role::Erg, binding.name.clone(), binding.span)?;
         let index = self.binding(&binding.name, binding.span)?;
         self.binding_type_names.insert(index, type_name.clone());
         // The binding of the loop is a participant that counts with this type.
@@ -140,7 +139,7 @@ impl Analyzer {
             span: binding.span,
             id: self.operand_node_ids.fresh(),
         };
-        self.visit_for_range(binding, &zero, &zero, body, span)
+        self.visit_for_range(binding, &zero, &zero, body)
     }
 
     /// Rejects the binding of a loop over `array` whose type cannot hold the last index. A const

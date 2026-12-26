@@ -103,15 +103,12 @@ fn resolve_binding(
     model: &crate::semantic::SemanticModel,
     provider: &impl BackendCleanupProvider,
 ) -> Result<Vec<super::BackendCleanupResolvedDescriptor>, BackendContractError> {
-    let binding = model.bindings.get(binding_index).ok_or_else(|| {
-        BackendContractError::InvalidCleanupContract(
+    if binding_index >= model.bindings.len() {
+        return Err(BackendContractError::InvalidCleanupContract(
             "cleanup references invalid binding".to_owned(),
-        )
-    })?;
-    Ok(provider
-        .resolve_binding(model.released_type(binding_index), binding.ty)?
-        .into_iter()
-        .collect())
+        ));
+    }
+    Ok(provider.resolve_binding(model.released_type(binding_index))?.into_iter().collect())
 }
 
 fn resolve_fields(

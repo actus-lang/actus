@@ -89,3 +89,19 @@ fn every_type_that_a_call_constructs_is_a_name_of_the_one_list() {
 fn a_builtin_type_is_never_made_of_a_name_that_the_language_does_not_declare() {
     let _ = TypeName::builtin("Page", Vec::new(), None, at(0));
 }
+
+/// REQ-CG-0049
+///
+/// The `Buffer` that a program declares, or a type parameter of that name, is not the one of the
+/// language.
+#[test]
+fn a_buffer_is_known_by_what_its_name_names() {
+    let own = DeclarationPath::decoded("app", "store", "Buffer");
+    let named = |identity| TypeName::resolved(identity, "Buffer", Vec::new(), None, at(0));
+
+    assert!(TypeName::builtin("Buffer", Vec::new(), None, at(0)).is_buffer());
+    assert!(TypeName::unresolved("Buffer", Vec::new(), None, at(0)).is_buffer());
+    assert!(!named(DeclarationIdentity::Declaration(own)).is_buffer());
+    assert!(!named(DeclarationIdentity::generic_parameter("pick", "Buffer")).is_buffer());
+    assert!(!TypeName::builtin("Region", Vec::new(), None, at(0)).is_buffer());
+}

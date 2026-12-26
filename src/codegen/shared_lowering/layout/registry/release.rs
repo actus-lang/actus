@@ -28,27 +28,23 @@ struct ReleaseWalk {
 }
 
 impl ProgramLayouts<'_> {
-    /// The steps that release the value of an owner of `type_name` (or of the
-    /// builtin `builtin`), except the field paths in `moved_fields`, which
-    /// were moved out before the release (ADR-0046). A partially moved owner
+    /// The steps that release the value of an owner of `type_name`, except the
+    /// field paths in `moved_fields`, which were moved out before the release (ADR-0046). A partially moved owner
     /// does not run its own drop contract, because it no longer holds a whole
     /// value, but its storage is still released.
     pub(in crate::codegen::shared_lowering) fn release_steps(
         &self,
         type_name: Option<&TypeName>,
-        builtin: Option<BuiltinType>,
         moved_fields: &[String],
     ) -> Result<Vec<CleanupStep>, BackendContractError> {
         let root = type_name.map(|type_name| self.normalize_type_name(type_name));
-        if builtin == Some(BuiltinType::Buffer)
-            || root.as_ref().is_some_and(|root| root.name == "Buffer")
-        {
+        if root.as_ref().is_some_and(TypeName::is_buffer) {
             return Ok(vec![unguarded(self.resource_cleanup(BackendCleanupBridge::BufferDrop))]);
         }
         let Some(root) =
             root.filter(|root| !matches!(root.reference_role, Some(Role::Abs | Role::Ins)))
         else {
-            if type_name.is_none() && builtin.is_none() {
+            if type_name.is_none() {
                 let reason = "internal compiler error: an owner that is released has no type";
                 return Err(unsupported(SourceSpan::new(0, 0), reason));
             }
@@ -105,7 +101,7 @@ impl ProgramLayouts<'_> {
         field: &str,
     ) -> Result<Vec<CleanupStep>, BackendContractError> {
         if variant == "_" {
-            return self.release_steps(Some(enum_type), None, &[]);
+            return self.release_steps(Some(enum_type), &[]);
         }
         let enum_type = self.normalize_type_name(enum_type);
         if enum_type.names_type_parameter() {

@@ -1,4 +1,3 @@
-use crate::ast::BuiltinType;
 use crate::lexer::SourceSpan;
 use crate::semantic::{CleanupAction, LoopExitKind, SemanticModel};
 use std::collections::BTreeSet;
@@ -96,15 +95,14 @@ pub(super) fn cleanup_bridge_descriptor(
         | LoweredCleanupInstruction::DropPayloadField { .. }
         | LoweredCleanupInstruction::ResetArena { .. } => return None,
     };
-    let binding = model.bindings.get(binding_index)?;
-    if binding.ty == Some(BuiltinType::Buffer) {
+    let type_name = model.binding_type_names.get(&binding_index)?;
+    if type_name.is_buffer() {
         return Some(crate::codegen::BackendCleanupBridgeDescriptor {
             bridge: crate::codegen::BackendCleanupBridge::BufferDrop,
             argument: crate::codegen::BackendCleanupArgument::Value,
             result: crate::codegen::BackendCleanupResult::Ignored,
         });
     }
-    let type_name = model.binding_type_names.get(&binding_index)?;
     if type_name.name == "Region" {
         return Some(crate::codegen::BackendCleanupBridgeDescriptor {
             bridge: crate::codegen::BackendCleanupBridge::RegionDrop,
@@ -359,7 +357,6 @@ mod tests {
                 name: "value".to_owned(),
                 origin: crate::ast::BindingOrigin::Written,
                 role: crate::ast::Role::Erg,
-                ty: Some(crate::ast::BuiltinType::Int),
                 span: crate::lexer::SourceSpan::new(0, 1),
                 ownership: crate::semantic::OwnershipState::Active,
                 access: crate::semantic::AccessState::Mutable,

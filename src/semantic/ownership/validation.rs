@@ -169,11 +169,8 @@ impl Analyzer {
         if !matches!(binding.role, Role::Erg | Role::Dat) {
             return Ok(());
         }
-        let moves = binding.ty == Some(crate::ast::BuiltinType::Buffer)
-            || self
-                .binding_type_names
-                .get(&index)
-                .is_some_and(|type_name| self.type_moves_on_store(type_name));
+        let type_name = self.binding_type_names.get(&index);
+        let moves = type_name.is_some_and(|ty| self.type_moves_on_store(ty));
         if !moves {
             return Ok(());
         }
@@ -207,11 +204,8 @@ impl Analyzer {
         if binding.role == Role::Abs {
             return;
         }
-        let holds_resource = binding.ty == Some(crate::ast::BuiltinType::Buffer)
-            || self
-                .binding_type_names
-                .get(&index)
-                .is_some_and(|type_name| self.type_owns_released_resource(type_name));
+        let type_name = self.binding_type_names.get(&index);
+        let holds_resource = type_name.is_some_and(|ty| self.type_owns_released_resource(ty));
         let moved_fields = match &binding.ownership {
             OwnershipState::Active => Some(Vec::new()),
             OwnershipState::PartiallyMoved { fields } => Some(fields.clone()),
