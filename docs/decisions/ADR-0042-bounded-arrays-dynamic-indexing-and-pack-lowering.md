@@ -51,7 +51,8 @@ fewer: every layout counts them in 32 bits. A type or a generic verb whose const
 parameter is the capacity of an array, itself or through the types and verbs that
 it hands the parameter to, is rejected for 0 and for a larger number with
 `E1083`, at the place that gives the argument. The message names the parameter
-and the declaration that it belongs to.
+and the declaration that it belongs to. For a number above the limit, written as
+the capacity or given to the parameter, the message names the limit.
 
 Array storage may be owned directly by an `erg` binding, embedded in an arena
 allocation, or exposed through a documented borrowed view. The representation

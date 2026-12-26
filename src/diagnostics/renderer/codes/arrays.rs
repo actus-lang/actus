@@ -1,9 +1,17 @@
 //! The messages of an array: its capacity, its index and its elements.
 
+use std::num::IntErrorKind;
+
 use crate::semantic::{HandedCapacity, LARGEST_CAPACITY, SemanticErrorKind};
 
+/// REQ-TYPE-0083: a number that no array has as its capacity is named with the limit that it misses.
 pub(super) fn message(kind: &SemanticErrorKind) -> Option<String> {
     let message = match kind {
+        SemanticErrorKind::InvalidArrayCapacity { capacity } if is_above_limit(capacity) => {
+            format!(
+                "array capacity `{capacity}` is above the limit: an array holds {LARGEST_CAPACITY} elements or fewer"
+            )
+        }
         SemanticErrorKind::InvalidArrayCapacity { capacity } => {
             format!("array capacity `{capacity}` must be a positive compile-time integer")
         }
@@ -36,4 +44,12 @@ pub(super) fn message(kind: &SemanticErrorKind) -> Option<String> {
         _ => return None,
     };
     Some(message)
+}
+
+/// Whether the capacity `written` is a number above the most elements that an array holds.
+fn is_above_limit(written: &str) -> bool {
+    match written.parse::<u64>() {
+        Ok(number) => number > u64::from(LARGEST_CAPACITY),
+        Err(fault) => *fault.kind() == IntErrorKind::PosOverflow,
+    }
 }
