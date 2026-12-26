@@ -10,6 +10,7 @@ use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::analyzer::validation::expression_span;
 use crate::semantic::calls::shapes::literal_takes_type;
+use crate::semantic::expression_types::agreed_yield;
 use crate::semantic::views::ConditionalOrigin;
 
 use crate::semantic::analyzer::arm_joins::{ArmEnd, BranchState};
@@ -351,7 +352,7 @@ impl Analyzer {
             (false, false) if then_yield.is_none() && else_yield.is_none() => {
                 self.expected_expression_type.is_none()
             }
-            (false, false) if then_yield == else_yield => return Ok(()),
+            (false, false) if arms_agree(then_yield, else_yield) => return Ok(()),
             (false, false) => {
                 return Err(self.if_type_mismatch(then_yield, else_yield, expression));
             }
@@ -374,7 +375,9 @@ impl Analyzer {
             return Ok(());
         }
         match (self.block_yield(then_branch), self.else_yield(else_branch)) {
-            (Some(then_yield), Some(else_yield)) if then_yield != else_yield => {
+            (Some(then_yield), Some(else_yield))
+                if agreed_yield(then_yield, else_yield).is_none() =>
+            {
                 Err(self.if_type_mismatch(Some(then_yield), Some(else_yield), expression))
             }
             _ => Ok(()),
@@ -439,6 +442,15 @@ impl Analyzer {
         let span = expression_span(expression);
         let (expected, found) = self.differing_yields(first, other, span);
         branch_mismatch(expected, found, span)
+    }
+}
+
+/// Whether two arms hand over one type, or both hand over nothing.
+/// REQ-CG-0081
+fn arms_agree(first: Option<NodeYield>, other: Option<NodeYield>) -> bool {
+    match (first, other) {
+        (Some(first), Some(other)) => agreed_yield(first, other).is_some(),
+        (first, other) => first == other,
     }
 }
 

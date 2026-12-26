@@ -114,3 +114,21 @@ fn a_view_of_an_array_in_the_storage_is_kept() {
         }
     }
 }
+
+/// A pack that a call lends is the pack of its owner, so its fields are judged alike.
+///
+/// REQ-VIEW-0120, REQ-CG-0085
+#[test]
+fn the_bits_of_a_pack_that_a_call_lends_are_not_kept() {
+    let lent = "struct S { abs part: Items, } verb lent(abs p: Q) -> abs Q { return p; } \
+         verb tried(abs p: Q) -> Result[abs Q, Int] { return Result[abs Q, Int].Ok(p); }";
+    let tried = format!(
+        "{lent} verb t(abs q: Q) -> Result[Int, Int] {{ \
+         erg s = S {{ part: tried(p: abs q)?.part, }}; return Result[Int, Int].Ok(0); }}"
+    );
+    for form in [(lent, "erg s = S { part: lent(p: abs q).part, };"), (tried.as_str(), "")] {
+        let (code, _) = verdict("little", ("u8", 5), form).expect("a kept view of bits");
+        assert_eq!(code, "E1174", "{form:?}");
+        assert_eq!(verdict("little", ("u32", 32), form), None, "{form:?}");
+    }
+}

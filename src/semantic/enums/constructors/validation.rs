@@ -206,6 +206,7 @@ impl Analyzer {
     ) -> Result<Option<(String, String)>, SemanticError> {
         let value = &argument.expression;
         self.visit_expression_with_expected(value, Some(slot))?;
+        self.reject_view_in_slot(slot, value, variants::argument_span(argument))?;
         // A view in a payload may observe the contents of a box.
         let views_box =
             slot.reference_role == Some(Role::Abs) && self.views_boxed_contents(slot, value);

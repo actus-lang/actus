@@ -279,9 +279,8 @@ impl Analyzer {
 /// REQ-CG-0052: how a participant of the type `type_name` holds its value in the role `role`.
 fn participant_type(role: &Role, type_name: &TypeName) -> Option<HeldType> {
     let held = HeldType::of(type_name).ok()?;
-    let scalar = type_name.arguments.is_empty() && crate::ast::names_scalar_type(&type_name.name);
     let holding = match role {
-        _ if scalar => Holding::Owned,
+        _ if type_name.names_scalar() => Holding::Owned,
         Role::Abs => Holding::Observed,
         _ => held.holding,
     };

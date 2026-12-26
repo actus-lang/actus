@@ -55,9 +55,6 @@ impl Analyzer {
     /// REQ-CG-0057: only the instance of a generic verb has a participant of the type `Void`, and
     /// it moves as the value of the type parameter does in the verb as it is written.
     pub(in crate::semantic) fn type_moves_on_store(&self, type_name: &TypeName) -> bool {
-        if self.type_holds_resource(type_name) {
-            return true;
-        }
         if matches!(type_name.reference_role, Some(Role::Abs | Role::Ins)) {
             return false;
         }
@@ -69,6 +66,7 @@ impl Analyzer {
             || self.struct_types.contains_key(head)
             || self.enum_types.contains_key(head)
             || self.pack_types.contains_key(head)
+            || self.type_holds_resource(type_name)
     }
 
     /// Whether an argument or stored value moves out of its source, judged by

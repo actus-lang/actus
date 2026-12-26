@@ -193,7 +193,7 @@ impl Analyzer {
         let open = |parameter: &GenericParam| !bindings.contains_key(&parameter.name);
         match signature.generic_parameters.iter().any(open) {
             true => None,
-            false => Some(substitute_type(returned, &bindings)),
+            false => Some(signature.held_result(substitute_type(returned, &bindings))),
         }
     }
 

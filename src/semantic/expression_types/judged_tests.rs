@@ -3,7 +3,7 @@
 //! analysis of whole programs, and of the gate that stops a build with debug
 //! assertions at records that break their rules (REQ-CG-0054).
 
-use crate::ast::{Holding, Node, NodeId, Owner, Stmt};
+use crate::ast::{HeldType, Holding, Node, NodeId, Owner, Stmt};
 use crate::lexer::SourceSpan;
 use crate::semantic::{Analysis, analyze_program};
 
@@ -448,7 +448,6 @@ fn a_call_hands_over_what_its_action_says() {
     }
     for (call, name) in [
         ("append(handle: ins b, byte: 1)", "Int"),
-        ("raw_slice(buffer: abs b, start: 0, length: 1)", "Buffer"),
         ("buffer_length(buffer: abs b)", "Int"),
         ("crc32(buffer: abs b, start: 0, end: 1)", "Int"),
         ("crc32_matches(buffer: abs b, start: 0, end: 1, expected: 0)", "Int"),
@@ -466,4 +465,35 @@ fn a_call_hands_over_what_its_action_says() {
     let result = judged.handed("act", "narrow(n: 1)");
     assert_eq!(judged.handed("narrow", "Err(false)"), result);
     assert_eq!(judged.handed("narrow", "Ok(3u8)"), result);
+}
+
+/// A call that is declared `-> abs` lends a participant, and a number that it gives is a value. A
+/// conditional with an arm that lends one is only observed.
+/// REQ-CG-0085, REQ-CG-0081
+#[test]
+fn a_call_that_lends_a_participant_hands_over_a_view() {
+    let judged = judged(
+        "struct Page { n: Int, } verb seen(abs p: Page) -> abs Page { return p; } \
+         verb page(abs p: Page) -> Page { return Page { n: p.n, }; } \
+         verb same[T](abs v: T) -> abs T { return v; } \
+         verb act(abs p: Page, abs b: Buffer, erg c: Bool) -> Int { \
+         abs x = ref if c { seen(p: abs p) } else { page(p: abs p) }; \
+         abs y = ref if c { page(p: abs p) } else { p }; \
+         abs z = ref raw_slice(buffer: abs b, start: 0, length: 1); \
+         abs w = ref same[Page](v: abs p); return x.n + y.n + w.n + buffer_length(buffer: abs z); } \
+         verb main() -> Int { return 0; }",
+    );
+    let made = judged.handed("act", "page(p: abs p)");
+    let NodeYield::Value(page) = made else { panic!("{made:?}") };
+    let lent = NodeYield::Value(HeldType { holding: Holding::Observed, ..page });
+    assert_eq!(made, NodeYield::Value(HeldType { holding: Holding::Owned, ..page }));
+    for (text, expected) in [
+        ("seen(p: abs p)", lent),
+        ("same[Page](v: abs p)", lent),
+        ("if c { seen(p: abs p) } else { page(p: abs p) }", lent),
+        ("if c { page(p: abs p) } else { p }", made),
+        ("raw_slice(buffer: abs b, start: 0, length: 1)", held("Buffer", Holding::Observed)),
+    ] {
+        assert_eq!(judged.handed("act", text), expected, "{text}");
+    }
 }

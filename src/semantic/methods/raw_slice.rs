@@ -25,7 +25,7 @@ impl Analyzer {
         let bounds = [&bound[1].expression, &bound[2].expression];
         self.visit_raw_slice_operands(&bound[0].expression, &bounds, span)?;
         let buffer = TypeName::builtin("Buffer", Vec::new(), None, span);
-        Ok(self.call_makes(span, buffer))
+        Ok(self.call_makes(span, buffer.observed()))
     }
 
     /// REQ-VIEW-0119: the buffer is observed after the bounds were evaluated. REQ-TYPE-0086: a bound

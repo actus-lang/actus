@@ -1,6 +1,7 @@
 use crate::ast::{Block, Expr, HeldType, Holding, Place, Stmt};
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
+use crate::semantic::views::branch_arms;
 
 use super::super::errors::{RealtimeError, SemanticError, SemanticErrorKind};
 use super::{Analyzer, type_name_text_contains_float};
@@ -180,10 +181,18 @@ impl Analyzer {
         value: &Expr,
         span: SourceSpan,
     ) -> Result<(), super::super::errors::SemanticError> {
+        let mut arms = Vec::new();
+        branch_arms(value, None, &mut arms);
+        let called = |arm: &Expr| {
+            matches!(arm, Expr::Call { .. })
+                && self.type_of(arm).is_some_and(|held| self.is_moved_type(held, span))
+        };
+        if arms.iter().any(|(arm, _)| self.moves_as_owned_value(arm) || called(arm)) {
+            self.reject_view_as_owner(value, span)?;
+        }
         if !self.moves_as_owned_value(value) {
             return Ok(());
         }
-        self.reject_view_as_owner(value, span)?;
         if let Expr::Identifier { name, .. } = value
             && name == destination
         {

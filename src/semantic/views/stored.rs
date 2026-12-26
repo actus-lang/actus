@@ -14,13 +14,27 @@ impl Analyzer {
     /// field and an `abs` payload do.
     /// REQ-VIEW-0121
     fn views_stored_in(&self, part: &TypeName, value: &Expr) -> (Origin, Option<TypeName>) {
-        let found = self.spelled_type(value);
-        if part.reference_role.is_none() {
-            return (self.views_in(value), found);
+        match part.reference_role.is_some() {
+            true => (self.views_as_view(value), Some(part.clone())),
+            false => (self.views_in(value), self.spelled_type(value)),
         }
-        match found.is_some_and(|found| found.reference_role.is_some()) {
-            true => (self.views_in(value), Some(part.clone())),
-            false => (self.views_through(value), Some(part.clone())),
+    }
+
+    /// What a part that is a view observes once it is given `value`. A view that a participant holds
+    /// is handed on as it is; the result of a call that is declared `abs` is a view of what the call
+    /// observes, and every other value is observed itself.
+    /// REQ-VIEW-0121, REQ-CG-0085
+    pub(super) fn views_as_view(&self, value: &Expr) -> Origin {
+        match value {
+            Expr::Borrow { expression, .. } | Expr::Grouping { expression, .. } => {
+                self.views_as_view(expression)
+            }
+            Expr::If { span, .. } | Expr::Case { span, .. } => {
+                self.conditional_origin(*span).as_view
+            }
+            Expr::Call { .. } => self.views_through(value),
+            _ if self.is_observed(value) => self.views_in(value),
+            _ => self.views_through(value),
         }
     }
 

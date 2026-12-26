@@ -46,7 +46,8 @@ impl Analyzer {
         let value = borrowed_value(value);
         match value {
             Expr::FieldAccess { object, field, .. } => {
-                let pack = self.pack_types.get(&self.place_pack_type(object)?)?;
+                let place = self.place_type(object)?;
+                let pack = self.named_pack(&place)?;
                 let declared = pack.fields.iter().find(|declared| declared.name == *field)?;
                 if declared.ty.name != "Array" || pack.array_place(field).is_some() {
                     return None;

@@ -235,7 +235,7 @@ impl Analyzer {
             span,
         )?;
         let handed = match &signature.return_type_name {
-            Some(result) => self.call_makes(span, result.clone()),
+            Some(result) => self.call_makes(span, signature.held_result(result.clone())),
             None => Some(NodeYield::Nothing),
         };
         self.discarded_expression = discarded;

@@ -9,6 +9,7 @@ use crate::ast::{
     NodeId, Owner, OwnerBody, Place, Program, Stmt, TypeId, UnaryOp, VerbDecl,
 };
 
+use super::joined_arms::agreed_yield;
 use super::places::place_faults;
 use super::table::{BodyTypes, NodeYield, ProgramTypes};
 
@@ -95,8 +96,8 @@ impl ProgramTypes {
     /// it stands: whether the node hands over nothing or control leaves it,
     /// and how a value is held, is said where the records are made. Of how a
     /// value is held the check knows only what a form fixes: a cast, a
-    /// comparison and a `!` make an owned value, and an arm holds its value
-    /// the way its conditional does (REQ-CG-0054).
+    /// comparison and a `!` make an owned value, and a conditional holds the
+    /// value of its arms as their join does (REQ-CG-0054, REQ-CG-0085).
     ///
     /// The owners are taken in the order of [`Program::owners`], each as
     /// [`owner_faults`] says; then come the places where records are kept and
@@ -359,7 +360,8 @@ impl BodyCheck<'_> {
     /// hands over an owned value of its target type, and a comparison and a
     /// `!` hand over an owned `Bool`, unless their record says that control
     /// leaves; the value of an arm that stays is the value of its
-    /// conditional, held the same way.
+    /// conditional, held the same way or owned beside an arm that only
+    /// observes (REQ-CG-0085).
     fn agreement(&mut self, expression: &Expr) {
         let Some(recorded) = self.records.recorded(expression.id()) else { return };
         let node = expression.id();
@@ -381,21 +383,24 @@ impl BodyCheck<'_> {
                 self.require(node, Agreement::Bool, recorded, Some(owned_bool()));
             }
             Expr::If { .. } | Expr::Case { .. } if matches!(recorded, NodeYield::Value(_)) => {
-                for value in arm_values(expression) {
-                    match self.records.recorded(value.id()) {
-                        None | Some(NodeYield::Leaves { .. }) => {}
-                        Some(handed) => {
-                            self.require(
-                                value.id(),
-                                Agreement::Conditional,
-                                handed,
-                                Some(recorded),
-                            );
-                        }
-                    }
-                }
+                self.arms_agreement(expression, recorded);
             }
             _ => {}
+        }
+    }
+
+    /// REQ-CG-0054, REQ-CG-0085: `recorded`, the record of `conditional`, is the join of what its
+    /// arms that stay hand over: one arm hands over just that, and every other one agrees with it.
+    fn arms_agreement(&mut self, conditional: &Expr, recorded: NodeYield) {
+        let arms = arm_values(conditional).into_iter().map(Expr::id);
+        let handed = arms.filter_map(|arm| Some((arm, self.records.recorded(arm)?)));
+        let staying = handed.filter(|(_, handed)| !matches!(handed, NodeYield::Leaves { .. }));
+        let staying = staying.collect::<Vec<_>>();
+        let given = staying.iter().any(|(_, handed)| *handed == recorded);
+        for (arm, handed) in staying {
+            if !given || agreed_yield(recorded, handed) != Some(recorded) {
+                self.require(arm, Agreement::Conditional, handed, Some(recorded));
+            }
         }
     }
 

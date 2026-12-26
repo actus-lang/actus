@@ -5,7 +5,8 @@
 //! binding of it keeps every origin frozen for as long as the binding lives.
 
 use crate::ast::{
-    BindingOrigin, Block, CaseBody, Expr, IfBranch, ReturnAccess, Role, Stmt, TypeName,
+    BindingOrigin, Block, CaseBody, Expr, HeldType, Holding, IfBranch, ReturnAccess, Role, Stmt,
+    TypeName,
 };
 use crate::lexer::SourceSpan;
 
@@ -104,6 +105,35 @@ impl Analyzer {
                 span,
             }),
             None => Ok(()),
+        }
+    }
+
+    /// The type of `value`, which the analysis has judged, for an action that only reads it. The view
+    /// that a call or an arm lends stands for the participant that it observes, so the action has
+    /// the participant; a view that an element or a field keeps is one by the type of its slot.
+    /// REQ-CG-0085, REQ-TYPE-0081
+    pub(in crate::semantic) fn lent_type(&self, value: &Expr) -> Option<HeldType> {
+        let mut arms = Vec::new();
+        branch_arms(value.ungrouped(), None, &mut arms);
+        let lends = |arm: &Expr| matches!(arm, Expr::Call { .. }) || !self.is_observed(arm);
+        let held = self.type_of(value)?;
+        let lent = held.holding == Holding::Observed && arms.iter().any(|(arm, _)| lends(arm));
+        Some(if lent { HeldType { holding: Holding::Owned, ..held } } else { held })
+    }
+
+    /// Rejects `value`, which the analysis has judged, as what an owning place of the type `slot`
+    /// takes, when it is a view of a participant of that type.
+    /// REQ-VIEW-0091, REQ-VIEW-0059, REQ-CG-0085
+    pub(in crate::semantic) fn reject_view_in_slot(
+        &self,
+        slot: &TypeName,
+        value: &Expr,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        let owns = slot.reference_role.is_none() && self.type_moves_on_store(slot);
+        match owns && self.is_observed(value) && self.value_has_type(slot, value) {
+            true => self.reject_view_as_owner(value, span),
+            false => Ok(()),
         }
     }
 }

@@ -149,3 +149,39 @@ verb main() -> Int {
 "#;
     assert_prints("payload-parts", &format!("{VERBS}{program}"), "5 6 6 5 -6 5 -5 100 -9");
 }
+
+/// A call and `raw_slice` lend a participant, and so does the payload that `?` takes out. Beside an
+/// arm that names, holds or makes a participant, the reader has the one of the arm that is taken, and
+/// what an arm made is released once.
+///
+/// REQ-CG-0081, REQ-CG-0085
+#[test]
+fn a_lent_participant_stands_beside_any_arm() {
+    let program = r#"
+perform Drop for Row { verb drop(ins self: Row) { println(int: 0 - self.count); } }
+enum No { No, }
+verb lent(abs p: Row) -> abs Row { return p; }
+verb found(abs p: Row) -> Result[abs Row, No] { return Result[abs Row, No].Ok(p); }
+verb act(abs p: Row, abs h: Held, erg c: Bool) -> Result[Int, No] {
+    println(int: (if c { lent(p: abs p) } else { row(n: 4) }).count);
+    { abs v = ref if c { lent(p: abs p) } else { h.row }; println(int: v.count); }
+    { erg s = Held { row: if c { h.row } else { lent(p: abs p) }, n: 1, }; println(int: s.row.count); }
+    { abs t = ref if c { raw_slice(buffer: abs p.t, start: 0, length: 1) } else { h.row.t }; println(int: buffer_length(buffer: abs t)); }
+    case c { true => found(p: abs p)?, false => row(n: 5), };
+    return Result[Int, No].Ok(0);
+}
+verb main() -> Int {
+    erg a = row(n: 2);
+    erg b = row(n: 3);
+    { erg h = Held { row: b, n: 1, };
+      for erg turn in 0..2 { erg r = act(p: abs a, h: abs h, c: turn == 0); println(int: case abs r { Result.Ok(k) => k, Result.Err(_) => 9, }); } }
+    println(int: a.count);
+    return 0;
+}
+"#;
+    assert_prints(
+        "lent-beside-arms",
+        &format!("{VERBS}{program}"),
+        "2 2 3 1 0 -4 4 3 2 3 -5 0 2 -3 -2",
+    );
+}

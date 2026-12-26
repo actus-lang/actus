@@ -21,6 +21,17 @@ impl Analyzer {
         })
     }
 
+    /// Whether a view can be a part of what `value`, which the analysis has judged, hands over. The
+    /// result of a call that is declared `abs` is a view of a participant, and it holds what a
+    /// value of its type does.
+    /// REQ-VIEW-0103, REQ-CG-0085
+    pub(in crate::semantic) fn holds_view(&self, value: &Expr) -> bool {
+        self.spelled_type(value).is_some_and(|ty| match value {
+            Expr::Call { .. } => self.type_holds_view(&TypeName { reference_role: None, ..ty }),
+            _ => self.type_holds_view(&ty),
+        })
+    }
+
     /// Whether the release of a value of this type runs a drop contract that can reach a view. A
     /// view that the value holds is released by its owner.
     /// REQ-VIEW-0105

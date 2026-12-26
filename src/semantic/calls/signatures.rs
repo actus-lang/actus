@@ -1,6 +1,6 @@
 use crate::ast::{
     Argument, BuiltinType, Capability, DispatchMode, Effect, ExternalVerbDecl, GenericParam,
-    IntrinsicVerb, ReturnAccess, Role, VerbDecl, lookup_builtin_type,
+    IntrinsicVerb, ReturnAccess, Role, TypeName, VerbDecl, lookup_builtin_type,
 };
 
 #[derive(Clone, Eq, PartialEq)]
@@ -29,6 +29,16 @@ impl VerbSignature {
     /// REQ-OWN-0038
     pub(in crate::semantic) fn returns_owned(&self) -> bool {
         self.return_access == Some(ReturnAccess::Owned)
+    }
+
+    /// The type `result`, which a call of this signature gives, with the role that the caller holds
+    /// it in: a result declared `abs` is observed.
+    /// REQ-CG-0085
+    pub(in crate::semantic) fn held_result(&self, result: TypeName) -> TypeName {
+        match self.return_access {
+            Some(ReturnAccess::Abs) => result.observed(),
+            _ => result,
+        }
     }
 
     /// The parameter that `argument`, at `position` of a call, is given to: the one that its

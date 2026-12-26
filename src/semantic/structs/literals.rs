@@ -149,6 +149,8 @@ impl Analyzer {
     /// Checks that `value` has the type of the field `field`, or is a literal that names no type
     /// and is settled by the field.
     /// REQ-TYPE-0069: a computed value and a literal with a suffix have a type of their own.
+    /// REQ-CG-0085: a field that observes takes the view that a call or an arm lends it, and one that
+    /// owns takes no view.
     /// REQ-TYPE-0081
     pub(crate) fn validate_field_value_type(
         &self,
@@ -158,11 +160,14 @@ impl Analyzer {
         value: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
+        if field.role != StructFieldRole::Abs {
+            self.reject_view_in_slot(expected_type, value, span)?;
+        }
         // How a value of a type of the language without slots is held, its move judges.
         let plain = expected_type.arguments.is_empty()
             && lookup_builtin_type(&expected_type.name).is_some();
         let expected = self.compared_type(expected_type).map(|held| held.holding);
-        let held_alike = || self.type_of(value).is_none_or(|held| expected == Some(held.holding));
+        let held_alike = || self.lent_type(value).is_none_or(|held| expected == Some(held.holding));
         let takes = self.value_has_type(expected_type, value) && (plain || held_alike());
         if takes || literal_takes_type(&expected_type.name, value) {
             return self.validate_expected_literal(value, expected_type);

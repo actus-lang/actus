@@ -392,6 +392,13 @@ no control at all, when every path leaves. A record says which.
   recorded on the node that introduces it: the statement that declares an
   owner, a pattern binding or a `for` binding. A scalar is a value (ADR-0126)
   and is owned.
+- [REQ-CG-0085] The result of a verb or a role method that is declared
+  `-> abs`, and of `raw_slice`, is a view: the call lends a participant that
+  stays with its owner, so its record is observed. A scalar is a value and is
+  owned (REQ-CG-0052). An action that only reads the result, such as an `abs`
+  field, an `abs` payload or a comparison, has the participant that is lent. A
+  place that owns takes no view (REQ-VIEW-0059, REQ-VIEW-0091). Before, the
+  record said that the caller owns the result.
 - [REQ-CG-0078] The type that a record names is a declaration (REQ-CG-0049). A
   message names it the way the unit that is judged spells it (REQ-TYPE-0026,
   REQ-TYPE-0027), at every depth, and under that spelling the analysis finds its
@@ -413,16 +420,21 @@ no control at all, when every path leaves. A record says which.
 - [REQ-CG-0081] The arms of a conditional are the participants that hand its
   value over, so what the conditional hands over is what its arms that stay do,
   and an `if` and a `case` ask by one rule. The type is the one of the first
-  arm, held as that arm hands it over: a view stays a view, and the place that
+  arm. The value is owned when every arm hands over an owned one. When one arm
+  only lends its participant, the place has nothing that it could own on every
+  path, so the whole is observed (REQ-CG-0085): a place that observes takes it,
+  and a place that owns refuses it as it refuses the view alone. The place that
   receives the conditional judges the type and never changes it. An arm that is
   a conditional hands over what its own arms do. A literal without a suffix
   that ends an arm takes the type of the place, when it can (REQ-CG-0055). A
   conditional whose value no place receives, and one with an arm that stays and
   hands nothing over, hands over nothing. Two arms agree when they hand over
-  one type (REQ-TYPE-0081), held in the same way, not when their types are
-  spelled alike: a type parameter `Page` beside the declared `Page` is `E1025`,
-  and the message names the verb that declares the parameter. Before, the
-  spellings were compared, and the program failed after the check.
+  one type (REQ-TYPE-0081), not when their types are spelled alike: a type
+  parameter `Page` beside the declared `Page` is `E1025`, and the message names
+  the verb that declares the parameter. Before, the spellings were compared, and
+  the program failed after the check; and a view that a slot holds, `pages[0]`
+  of an `Array[abs Page, 2]`, was `E1025` beside a name, a field, a payload or a
+  value that the arm makes.
 - [REQ-CG-0082] The record of a node is made from its form and from the records
   of its parts, which the analysis has finished before it, so two nodes of one
   form whose parts have equal records have equal records:
@@ -553,8 +565,8 @@ no control at all, when every path leaves. A record says which.
   hands over an owned value of the type it names. A comparison and a `!` make
   an owned `Bool`. An `if` or a `case` that hands over a value is one
   participant for the place that receives it: each arm that stays hands that
-  value to the place, so it has the type of the conditional and is held the
-  same way. An arm that leaves hands the place nothing and is not compared.
+  value to the place, so it has the type of the conditional, and the conditional
+  is held as the join of its arms says (REQ-CG-0081). An arm that leaves hands the place nothing and is not compared.
   An `if` statement that ends an arm as the value of that arm (REQ-OWN-0111 in
   ADR-0153) is no node with a record: the values of its arms are values of
   the arm it ends, and an `else if` of it hands over the value of the

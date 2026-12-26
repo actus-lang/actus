@@ -73,7 +73,7 @@ fn operand_type_error(
 impl Analyzer {
     /// `left` as the left side of an operator. REQ-CG-0079: it was judged before the operator.
     pub(super) fn judged_operand<'a>(&self, left: &'a Expr) -> LeftOperand<'a> {
-        LeftOperand { held: self.type_of(left), written: Some(left), span: expression_span(left) }
+        LeftOperand { held: self.lent_type(left), written: Some(left), span: expression_span(left) }
     }
 
     /// Judges `operator` by the types of its two sides, which were judged before it.
@@ -84,7 +84,7 @@ impl Analyzer {
         left: LeftOperand<'_>,
         right: &Expr,
     ) -> Result<(), SemanticError> {
-        let held = (left.held, self.type_of(right));
+        let held = (left.held, self.lent_type(right));
         let types = self.operand_names(held, left.span);
         let integers =
             held.0.zip(held.1).filter(|(left, right)| left.is_integer() && right.is_integer());

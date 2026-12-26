@@ -30,7 +30,9 @@ impl Analyzer {
             }
             Expr::Case { branches, .. } => {
                 let received = self.conditional_is_received(conditional);
-                branches.iter().find_map(|branch| self.arm_yield(&branch.body, received))
+                let arms = branches.iter();
+                arms.filter_map(|branch| self.arm_yield(&branch.body, received))
+                    .reduce(|agreed, arm| agreed_yield(agreed, arm).unwrap_or(agreed))
             }
             _ => None,
         }
@@ -102,7 +104,7 @@ impl Analyzer {
     fn if_yield(&self, then_branch: &Block, otherwise: Option<&IfBranch>) -> Option<NodeYield> {
         let mut arms = self.if_ends(then_branch, otherwise).map(|end| self.block_value_yield(end?));
         let first = arms.next()??;
-        arms.all(|arm| arm == Some(first)).then_some(first)
+        arms.try_fold(first, |agreed, arm| agreed_yield(agreed, arm?))
     }
 
     /// What the arm `body` of a `case` hands over; `None` when it leaves or ends in no value. Where
@@ -153,5 +155,22 @@ impl Analyzer {
             self.yielded_type(handed.unwrap_or(NodeYield::Nothing), span)
         };
         differing_names(&written(first), &written(other))
+    }
+}
+
+/// What a conditional hands over when one arm hands over `first` and another one `other`: a value of
+/// their type, which is owned when both own it. Beside an arm that only observes, the whole is only
+/// observed, because its receiver cannot tell which arm was taken. `None` when the arms disagree.
+/// REQ-CG-0081, REQ-CG-0085
+pub(in crate::semantic) fn agreed_yield(first: NodeYield, other: NodeYield) -> Option<NodeYield> {
+    match (first, other) {
+        _ if first == other => Some(first),
+        (NodeYield::Value(first), NodeYield::Value(other))
+            if first.ty == other.ty
+                && [first.holding, other.holding].iter().all(|held| *held != Holding::Lent) =>
+        {
+            Some(NodeYield::Value(HeldType { holding: Holding::Observed, ..first }))
+        }
+        _ => None,
     }
 }

@@ -303,9 +303,9 @@ impl Analyzer {
         call: &Expr,
         mark: usize,
     ) {
-        let keeps_views =
-            self.spelled_type(call).is_none_or(|type_name| self.type_holds_view(&type_name))
-                || self.abs_view_result(call).is_some();
+        let keeps_views = self.type_of(call).is_none()
+            || self.holds_view(call)
+            || self.abs_view_result(call).is_some();
         if !keeps_views {
             self.end_temporary_view_borrows(mark, expression_span(call));
         }

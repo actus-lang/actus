@@ -269,6 +269,26 @@ fn an_arm_that_holds_its_value_another_way_than_its_conditional_is_reported() {
     }
 }
 
+/// A conditional only observes when one of its arms does, and not when each arm makes an owner.
+///
+/// REQ-CG-0054, REQ-CG-0085
+#[test]
+fn a_conditional_is_held_as_its_arms_say_together() {
+    let program = program(ARMS);
+    let main = owner(&program, "main");
+    let special = arms_records(&program, &main);
+    let ifs = nodes(&main, |node| matches!(node, Node::Expression(Expr::If { .. })));
+    let (choice, nested, arm) = (ifs[0], ifs[1], integer(&main, "1"));
+    let (seen, made) = (held("Int", Observed), owned("Int"));
+    let beside = records(&main, &special, &[(choice, Some(seen)), (arm, Some(seen))]);
+    assert_eq!(beside.faults(&program), no_fault());
+
+    let alone = records(&main, &special, &[(choice, Some(seen))]);
+    let kind = || disagreement(Agreement::Conditional, made, seen);
+    let expected = [fault(&main, arm, kind()), fault(&main, nested, kind())];
+    assert_eq!(alone.faults(&program), expected);
+}
+
 const QUIET: &str = "verb quiet() { } ";
 const ENDS_AT_ITS_BODY: &str = "verb leave(abs flag: Bool) { \
         case flag { true => { quiet(); }, false => { quiet(); }, }; \

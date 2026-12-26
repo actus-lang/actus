@@ -123,7 +123,9 @@ verb main() {
   the rules of this list, like a `raw_slice` result.
 - An `if` or `case` value with a branch that yields a view is a view too:
   hold it with `abs`, and every buffer one of its branches views stays frozen
-  while it lives.
+  while it lives. The other branches may name an owner, a field or a payload
+  of the same type: the place only observes, and each branch lends its
+  participant, `abs p = ref if ready { pages[0] } else { cover };`.
 - An owner is never initialized from a `ref` view: `erg copy = ref packet;`
   is `E1019`. Take a view with `abs`, or transfer the owner with `dat`.
 - An `abs` binding of a fresh buffer (`abs scratch = ref Buffer[4];`, or the

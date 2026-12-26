@@ -32,7 +32,7 @@ impl Analyzer {
                 span,
             });
         };
-        let is_pack_storage = field == "storage" && self.pack_types.contains_key(&struct_name);
+        let is_pack_storage = field == "storage" && self.place_pack_type(object).is_some();
         if self.struct_field(&struct_name, field).is_none()
             && self.pack_field(&struct_name, field).is_none()
             && !is_pack_storage

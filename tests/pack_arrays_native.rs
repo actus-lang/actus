@@ -297,3 +297,29 @@ verb main() -> Int {
         "0 70000 0 1",
     );
 }
+
+/// The storage of a pack is read through its name, through a field that observes it and through a
+/// call that lends it.
+/// REQ-CG-0075, REQ-CG-0085
+#[test]
+fn the_storage_is_read_through_what_lends_the_pack() {
+    let source = r#"
+pack Q { erg storage: u32; layout little; fields { erg low: u16 at 0; erg high: u16 at 16; } }
+struct Shown { abs q: Q, }
+verb lent(abs q: Q) -> abs Q { return q; }
+verb tried(abs q: Q) -> Result[abs Q, Int] { return Result[abs Q, Int].Ok(q); }
+verb read(abs q: Q) -> Result[Int, Int] {
+    erg shown = Shown { q: q, };
+    println(int: q.storage as Int); println(int: shown.q.storage as Int);
+    println(int: lent(q: abs q).storage as Int);
+    return Result[Int, Int].Ok(tried(q: abs q)?.storage as Int);
+}
+verb main() -> Int {
+    erg q = Q { storage: 0x00020005u32, };
+    erg found = read(q: abs q);
+    case found { Result.Ok(n) => { println(int: n); }, Result.Err(_) => { return 1; }, };
+    return 0;
+}
+"#;
+    assert_prints("pack-storage-lent", source, "131077 131077 131077 131077");
+}

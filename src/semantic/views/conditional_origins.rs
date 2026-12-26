@@ -19,6 +19,8 @@ use crate::semantic::ownership::LocalArena;
 pub(crate) struct ConditionalOrigin {
     pub(in crate::semantic) viewed: Origin,
     pub(in crate::semantic) held: Origin,
+    /// What a part that is a view observes once it is given the value.
+    pub(in crate::semantic) as_view: Origin,
     /// The arenas that the value lies in or holds.
     pub(in crate::semantic) arenas: BTreeSet<usize>,
     /// An arena made by the verb that an arm yields, alone or in a value.
@@ -31,6 +33,7 @@ impl ConditionalOrigin {
         Self {
             viewed: self.viewed.with(other.viewed),
             held: self.held.with(other.held),
+            as_view: self.as_view.with(other.as_view),
             arenas: self.arenas,
             local_arena: self.local_arena.or(other.local_arena),
         }
@@ -52,9 +55,15 @@ impl Analyzer {
             .and_then(|root| self.named_binding(root, expression_span(value)))
             .is_some_and(|index| self.model.bindings[index].role != Role::Abs);
         let viewed = if names_owner { self.unheld() } else { self.viewed_by(value) };
+        let held = self.views_in(value);
+        let as_view = match names_owner && !self.is_observed(value) {
+            true => viewed.clone().with(held.clone()),
+            false => self.views_as_view(value),
+        };
         let origin = ConditionalOrigin {
             viewed,
-            held: self.views_in(value),
+            held,
+            as_view,
             arenas: self.arena_provenances(value),
             local_arena: self.local_arena_in(value),
         };

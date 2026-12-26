@@ -2,8 +2,8 @@
 //! type that has the same name, so the identity of the type decides.
 
 use crate::ast::{
-    BOXED_TYPE_NAME, DeclarationIdentity, TypeName, is_builtin_enum_name, lookup_builtin_type,
-    primitive_type,
+    BOXED_TYPE_NAME, DeclarationIdentity, Role, TypeName, is_builtin_enum_name,
+    lookup_builtin_type, names_scalar_type, primitive_type,
 };
 
 /// Whether the language declares a type named `name` itself: a scalar, a
@@ -107,6 +107,20 @@ impl TypeName {
     pub fn holds_nothing(&self) -> bool {
         let declared = self.resolved_identity().and_then(DeclarationIdentity::declared_name);
         self.name == "Void" && declared.is_none()
+    }
+
+    /// Whether the type is a scalar of the language, a value that every role holds as its own
+    /// (ADR-0126).
+    pub fn names_scalar(&self) -> bool {
+        self.arguments.is_empty() && names_scalar_type(&self.name)
+    }
+
+    /// The type of a participant of this type that is only observed. A scalar is a value and is
+    /// never observed.
+    /// REQ-CG-0052, REQ-CG-0085
+    pub fn observed(self) -> Self {
+        let role = if self.names_scalar() { self.reference_role } else { Some(Role::Abs) };
+        Self { reference_role: role, ..self }
     }
 
     /// The generic enum of the language that the type applies.

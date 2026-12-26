@@ -59,10 +59,11 @@ impl Analyzer {
     }
 
     /// The carrier that `expression`, which was judged, hands over. One that a slot only observes
-    /// is still with its owner, so a statement that reads it loses no outcome.
+    /// is still with its owner, so a statement that reads it loses no outcome; a call is made for the
+    /// one that it lends.
     /// REQ-TYPE-0018, REQ-CG-0079
     pub(super) fn unhandled_carrier(&self, expression: &Expr) -> Option<UnhandledCarrier> {
-        let held = self.type_of(expression)?;
+        let held = self.lent_type(expression)?;
         held.carrier().filter(|_| held.holding == Holding::Owned)
     }
 

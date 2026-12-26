@@ -70,7 +70,7 @@ impl Analyzer {
     /// the arms of a conditional (REQ-VIEW-0025), and for the result of a call what every
     /// participant that it observes is and what every participant holds (REQ-VIEW-0020).
     pub(in crate::semantic) fn views_in(&self, value: &Expr) -> Origin {
-        if !self.spelled_type(value).is_some_and(|ty| self.type_holds_view(&ty)) {
+        if !self.holds_view(value) {
             return Origin::none();
         }
         match value {

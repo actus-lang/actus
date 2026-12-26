@@ -89,7 +89,7 @@ impl Analyzer {
             Some(((*chosen)?, value))
         });
         let Some((expected, _)) = chosen.next() else { return Ok(()) };
-        let Some((found, value)) = chosen.find(|(found, _)| *found != expected) else {
+        let Some((found, value)) = chosen.find(|(found, _)| !found.same_type(expected)) else {
             return Ok(());
         };
         let span = crate::parser::expression_span(value);
