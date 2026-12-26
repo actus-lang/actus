@@ -118,10 +118,15 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let verb = self.call_signature_name(callee).and_then(|name| self.signatures.get(&name));
         let method = self.receiver_method_signature(callee, arguments, span);
-        let Some(signature) = method.as_ref().or(verb) else {
-            return Ok(());
+        // A receiver that offers no type may be given to every role method of the name.
+        let methods = self.methods_without_offer(callee, arguments);
+        let mut judged = method.as_ref().or(verb).into_iter().chain(&methods).peekable();
+        let Some(signature) = judged.peek().copied() else { return Ok(()) };
+        let gives = |signature: &VerbSignature| {
+            let mut parameters = signature.params.iter();
+            parameters.all(|taken| self.guard_may_give(signature, taken, arguments))
         };
-        if !signature.params.iter().all(|taken| self.guard_may_give(signature, taken, arguments)) {
+        if !judged.all(gives) {
             return Err(self.invalid_guard_access(callee, span));
         }
         for (place, argument) in arguments.iter().enumerate() {

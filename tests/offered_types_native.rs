@@ -71,3 +71,42 @@ verb main() -> Int {
 ";
     assert_prints("parts", source, "100 1 2 6 9 2");
 }
+
+/// A receiver that only its judgement types is evaluated once and first, and the owners on the way
+/// are released once each.
+/// REQ-TYPE-0084
+#[test]
+fn a_receiver_without_an_offer_acts_once_before_its_method() {
+    let source = "
+struct Page { b: Buffer, n: Int, }
+struct Case { erg page: Page, }
+role Next { verb next(erg self: Self) -> Int; }
+perform Next for Int { verb next(erg self: Int) -> Int { println(int: self); return self + 1; } }
+role Turn { verb turn(abs self: Self) -> Page; }
+perform Turn for Page { verb turn(abs self: Page) -> Page { return page(n: self.n + 1); } }
+role Cover { verb cover(abs self: Self) -> Case; }
+perform Cover for Page { verb cover(abs self: Page) -> Case { return Case { page: page(n: self.n * 10), }; } }
+role Weigh { verb weigh(abs self: Self) -> Int; }
+perform Weigh for Page { verb weigh(abs self: Page) -> Int { return self.n; } }
+role Hand { verb hand(dat self: Self, ins log: Buffer) -> Page; }
+perform Hand for Page {
+    verb hand(dat self: Page, ins log: Buffer) -> Page { append(handle: ins log, byte: 1u8); return self; }
+}
+perform Drop for Page { verb drop(ins self: Page) { println(int: self.n + 100); } }
+verb page(erg n: Int) -> Page { return Page { b: Buffer[n], n: n, }; }
+verb main() -> Int {
+    println(int: next(self: next(self: next(self: 3))));
+    erg first = page(n: 1);
+    erg third = turn(self: abs turn(self: abs first));
+    println(int: third.n);
+    println(int: turn(self: abs cover(self: abs first).page).n);
+    println(int: case third.n { 3 if weigh(self: abs turn(self: abs first)) == 2 => 1, _ => 2, });
+    erg log = Buffer[4];
+    println(int: next(self: hand(self: dat third, log: ins log).n));
+    println(int: buffer_length(buffer: abs log));
+    println(int: next(self: append(handle: ins log, byte: 1u8)));
+    return 0;
+}
+";
+    assert_prints("receivers", source, "3 4 5 6 102 3 110 111 11 102 1 103 3 4 5 1 2 101");
+}

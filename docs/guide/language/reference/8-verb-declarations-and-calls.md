@@ -113,7 +113,8 @@ The method spelling `writer.write(...)` does not call a verb; it is rejected
 with `E1152`, and `actus check --format json` offers the rewrite to
 `write(self: ins writer, ...)`. A call `name(self: ROLE x, ...)` resolves to
 the verb or role method named `name` whose `self` parameter takes the type of
-`x`. `self` is an ordinary parameter name, not a special receiver keyword, and
+`x`. The receiver can be the result of another role method, as in
+`next(self: next(self: 3))`: the inner call is judged first. `self` is an ordinary parameter name, not a special receiver keyword, and
 the dot keeps reading fields and naming enum variants (`Mode.Idle`).
 
 An intrinsic is called like any verb, and its participants write their roles:

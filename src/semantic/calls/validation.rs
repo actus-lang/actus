@@ -4,10 +4,11 @@ use crate::lexer::SourceSpan;
 use super::VerbSignature;
 use super::analyzer::Analyzer;
 use super::errors::{SemanticError, SemanticErrorKind};
-use super::model::{ArgumentRoleFact, ArgumentRoleSource, ReceiverCallTarget};
+use super::model::{ArgumentRoleFact, ArgumentRoleSource};
 use super::shapes::argument_span;
 use super::state::OwnershipState;
 use crate::semantic::expression_types::{Handed, NodeYield};
+use crate::semantic::methods::RoleMethodCall;
 
 use super::paths::{format_field_path, paths_overlap, root_binding};
 
@@ -165,14 +166,16 @@ impl Analyzer {
         })
     }
 
-    /// Analyses every argument expression against its parameter type.
+    /// Analyses every argument expression against its parameter type, without the first `judged`
+    /// arguments, which are analysed already.
     fn visit_call_arguments(
         &mut self,
         arguments: &[Argument],
         parameter_indices: &[usize],
         signature: &VerbSignature,
+        judged: usize,
     ) -> Result<(), SemanticError> {
-        for (argument, parameter_index) in arguments.iter().zip(parameter_indices) {
+        for (argument, parameter_index) in arguments.iter().zip(parameter_indices).skip(judged) {
             let expected = Some(signature.params[*parameter_index].2.clone());
             self.visit_expression_with_expected(&argument.expression, expected.as_ref())?;
         }
@@ -189,18 +192,20 @@ impl Analyzer {
         arguments: &[Argument],
         span: SourceSpan,
         signature: &VerbSignature,
-        role_method: Option<&ReceiverCallTarget>,
+        role_method: Option<&RoleMethodCall>,
     ) -> Result<Handed, SemanticError> {
         self.call_signatures.insert(self.expression_cache_key(span), signature.clone());
         self.reject_void_call_value(callee, signature, span)?;
-        self.validate_effects(callee, signature, role_method, span)?;
+        self.validate_effects(callee, signature, role_method.map(|called| &called.target), span)?;
         let discarded = std::mem::replace(&mut self.discarded_expression, false);
         let parameter_indices = self.bind_arguments(callee, signature, arguments, span)?;
         let resolved_arguments =
             self.resolve_argument_roles(callee, arguments, &parameter_indices, signature, span);
         let enclosing =
             self.begin_pending_call_loans(&resolved_arguments, &parameter_indices, signature)?;
-        let visited = self.visit_call_arguments(&resolved_arguments, &parameter_indices, signature);
+        let judged = usize::from(role_method.is_some_and(|called| called.receiver_judged));
+        let visited =
+            self.visit_call_arguments(&resolved_arguments, &parameter_indices, signature, judged);
         self.end_pending_call_loans(enclosing);
         visited?;
         // The call takes its participants when it acts, after its last argument.

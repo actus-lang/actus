@@ -21,12 +21,23 @@ impl Analyzer {
         parameter_indices: &[usize],
         signature: &VerbSignature,
     ) -> Result<usize, SemanticError> {
+        let lent = arguments
+            .iter()
+            .zip(parameter_indices)
+            .filter(|(_, parameter_index)| signature.params[**parameter_index].1 == Role::Ins);
+        self.begin_pending_loans(lent.map(|(argument, _)| argument))
+    }
+
+    /// [`Analyzer::begin_pending_call_loans`] of the arguments `lent`, which the call lends with
+    /// `ins`.
+    /// REQ-VIEW-0046
+    pub(super) fn begin_pending_loans<'c>(
+        &mut self,
+        arguments: impl Iterator<Item = &'c Argument>,
+    ) -> Result<usize, SemanticError> {
         let enclosing = self.pending_call_loans.len();
         let mut lent = Vec::new();
-        for (argument, parameter_index) in arguments.iter().zip(parameter_indices) {
-            if signature.params[*parameter_index].1 != Role::Ins {
-                continue;
-            }
+        for argument in arguments {
             let Some(root) = self.root_binding_index(&argument.expression) else { continue };
             let path = loan_place_path(&argument.expression);
             self.reject_write_to_pending_loan(root, &path, argument_span(argument))?;

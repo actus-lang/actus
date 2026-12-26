@@ -105,3 +105,85 @@ fn a_participant_without_an_offer_leaves_the_type_to_the_others() {
         assert_judged(body, code);
     }
 }
+
+const STEPS: &str = "struct Page { n: Int, } struct Case { erg page: Page, } struct Bare { n: Int, } \
+     role Next { verb next(erg self: Self) -> Int; } \
+     perform Next for Int { verb next(erg self: Int) -> Int { return self + 1; } } \
+     role Turn { verb turn(abs self: Self) -> Page; } \
+     perform Turn for Page { verb turn(abs self: Page) -> Page { return Page { n: self.n + 1, }; } } \
+     role Cover { verb cover(abs self: Self) -> Case; } \
+     perform Cover for Page { verb cover(abs self: Page) -> Case { \
+         return Case { page: Page { n: self.n, }, }; } } \
+     role Hand { verb hand(dat self: Self) -> Page; } role Weigh { verb weigh(abs self: Self) -> Int; } \
+     perform Weigh for Page { verb weigh(abs self: Page) -> Int { return self.n; } } \
+     perform Hand for Page { verb hand(dat self: Page) -> Page { return self; } } \
+     role Put { verb put(erg self: Self, ins bytes: Buffer) -> Int; } \
+     perform Put for Int { verb put(erg self: Int, ins bytes: Buffer) -> Int { return self; } } \
+     verb bare(abs of: Page) -> Bare { return Bare { n: of.n, }; } \
+     verb same[T](dat x: T) -> T { return x; }";
+
+/// Judges `body` as the body of a verb that has the participants `page`, `bytes` and `other`.
+fn assert_step(body: &str, expected: &str) {
+    let source = format!(
+        "{STEPS} verb act(erg page: Page, erg bytes: Buffer, erg other: Buffer) -> Int {{ {body} }} \
+         verb main() -> Int {{ return 0; }}"
+    );
+    assert_outcome(body, &source, expected);
+}
+
+/// A receiver that a role method or an action of the language gives offers nothing: it is judged
+/// first, once, and the method is searched by its record.
+/// REQ-TYPE-0084
+#[test]
+fn a_receiver_without_an_offer_is_judged_before_its_method_is_searched() {
+    for (body, expected) in [
+        ("return next(self: next(self: 3));", "accepted"),
+        ("return next(self: next(self: next(self: 3)));", "accepted"),
+        ("return next(self: buffer_length(buffer: abs bytes));", "accepted"),
+        ("return next(self: append(handle: ins bytes, byte: 1u8));", "accepted"),
+        ("erg k = turn(self: abs turn(self: abs page)); return k.n;", "accepted"),
+        ("erg k = turn(self: abs cover(self: abs page).page); return k.n;", "accepted"),
+        ("return next(self: hand(self: dat page).n);", "accepted"),
+        ("return next(self: hand(self: dat page).n) + page.n;", "E1005"),
+        ("return next(self: turn(self: abs page));", "E1069"),
+        ("return next(self: same(x: next(self: 3)));", "E1052"),
+        ("return next(self: buffer_length(buffer: 3));", "E1021"),
+        ("return next(self: next(self: missing));", "E1003"),
+        ("return nowhere(self: next(self: 3));", "E1069"),
+    ] {
+        assert_step(body, expected);
+    }
+}
+
+/// The action has begun when its receiver is judged: a place that it lends with `ins` is not
+/// written by the receiver, whether the call writes the role or leaves it to the parameter.
+/// REQ-TYPE-0084, REQ-VIEW-0046
+#[test]
+fn a_receiver_that_is_judged_first_does_not_write_what_the_call_lends() {
+    let append = "append(handle: ins bytes, byte: 1u8)";
+    for (receiver, bytes, expected) in [
+        (append, "bytes: ins bytes", "E1065"),
+        (append, "bytes: bytes", "E1065"),
+        (append, "bytes: ins other", "accepted"),
+        ("buffer_length(buffer: abs bytes)", "bytes: ins bytes", "accepted"),
+        ("next(self: 3)", "bytes: ins bytes", "accepted"),
+    ] {
+        assert_step(&format!("return put(self: {receiver}, {bytes});"), expected);
+    }
+}
+
+/// A guard judges a receiver without an offer only when no role method of the name takes more than
+/// a guard may give.
+/// REQ-TYPE-0084, REQ-OWN-0011
+#[test]
+fn a_guard_asks_every_method_before_it_judges_the_receiver() {
+    for (guard, expected) in [
+        ("weigh(self: abs turn(self: abs page)) > 2", "accepted"),
+        ("same(x: 3) > 2", "accepted"),
+        ("next(self: next(self: 3)) > 2", "E1062"),
+        ("put(self: next(self: 3), bytes: ins bytes) > 2", "E1062"),
+        ("nowhere(self: next(self: 3)) > 2", "E1069"),
+    ] {
+        assert_step(&format!("return case page.n {{ 1 if {guard} => 5, _ => 6, }};"), expected);
+    }
+}

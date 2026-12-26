@@ -85,7 +85,7 @@ impl Analyzer {
     /// Runs `visit`, the visit of an action of the language, whose arguments are used also when a
     /// statement discards what the action gives.
     /// REQ-TYPE-0019
-    fn with_used_values<T>(
+    pub(in crate::semantic) fn with_used_values<T>(
         &mut self,
         visit: impl FnOnce(&mut Self) -> Result<T, SemanticError>,
     ) -> Result<T, SemanticError> {
@@ -165,7 +165,7 @@ impl Analyzer {
     }
 
     /// Judges the arguments of a call of `name`, which no verb has, before it is rejected.
-    fn visit_unknown_call(
+    pub(in crate::semantic) fn visit_unknown_call(
         &mut self,
         name: String,
         arguments: &[Argument],

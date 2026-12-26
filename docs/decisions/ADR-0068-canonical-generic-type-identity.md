@@ -336,7 +336,8 @@ the chosen signature declares.
   action begins. The same holds for the part of a place that a field or an
   element is looked up in. The offer reads no owner, moves nothing and judges no
   index. The participant is judged afterwards, and its record agrees with the
-  offer.
+  offer. A receiver that offers nothing, in a call of a name that no verb has, is
+  judged first, and its method is searched by its record.
 
 An offer comes from declarations: a name offers the type of its binding, a call
 the declared result of its verb, a field and an element what the type before
@@ -351,6 +352,15 @@ offer with the record of the node.
 
 A participant without an offer gives no type: a generic call whose own type
 arguments are open, and an action of the language. A type parameter that only
-such participants fill is then open (`E1052`), unless the place gives its type. A
-receiver without an offer selects no method: the fault of the receiver itself is
-reported when it has one, and `E1069` when it has none.
+such participants fill is then open (`E1052`), unless the place gives its type.
+
+A receiver has no offer either when a role method gives it, as the inner call of
+`next(self: next(self: 3))` does: which method that is, only its own receiver
+says. The receiver is the first participant of the action, so it is judged where
+it stands, and only once. The action has begun by then: a place that another
+argument lends with `ins`, in its written role or by the parameter of its name
+in a role method of the action, is lent while the receiver is judged, and a
+receiver that lends or writes the place is rejected (`E1065`). In a guard the
+receiver is judged only when every role method of the name takes what a guard
+may give (`E1062`). When the judged receiver performs no method of the name, the
+call is `E1069`, as for a name that neither a verb nor a role has.

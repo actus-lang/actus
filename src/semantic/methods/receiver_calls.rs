@@ -1,4 +1,4 @@
-use crate::ast::{Argument, DeclarationId, DispatchMode, Expr, RoleMethod, TypeName};
+use crate::ast::{Argument, DeclarationId, DispatchMode, Expr, Role, RoleMethod, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::super::analyzer::{Analyzer, canonical_type_name};
@@ -27,6 +27,13 @@ impl ReceiverMethodKind {
     }
 }
 
+/// The role method that a call resolved to, as the visit of the call takes it.
+pub(in crate::semantic) struct RoleMethodCall {
+    pub(in crate::semantic) target: ReceiverCallTarget,
+    /// Whether the receiver, the first argument, is judged already: its judgement found the method.
+    pub(in crate::semantic) receiver_judged: bool,
+}
+
 struct ReceiverMethod {
     kind: ReceiverMethodKind,
     signature: VerbSignature,
@@ -45,14 +52,84 @@ impl Analyzer {
         arguments: &[Argument],
         span: SourceSpan,
     ) -> Option<Result<Handed, SemanticError>> {
-        let method = match self.resolve_receiver_method(callee, arguments, span) {
-            Ok(Some(method)) => method,
-            Ok(None) => {
-                self.record_verb_receiver_call(callee, arguments, span);
-                return None;
+        match self.resolve_receiver_method(callee, arguments, span) {
+            Ok(Some(method)) => {
+                Some(self.visit_method_call(callee, arguments, span, method, false))
             }
-            Err(error) => return Some(Err(error)),
+            Ok(None) => {
+                let methods = self.methods_without_offer(callee, arguments);
+                if !methods.is_empty() {
+                    return Some(
+                        self.visit_judged_receiver_call(callee, arguments, span, &methods),
+                    );
+                }
+                self.record_verb_receiver_call(callee, arguments, span);
+                None
+            }
+            Err(error) => Some(Err(error)),
+        }
+    }
+
+    /// Analyses the call of one of the role `methods` named `callee` when the receiver, the first
+    /// of `arguments`, offers no type: the receiver is judged first, while the call lends its
+    /// `ins` arguments, and the method is searched by the record of the receiver.
+    /// REQ-TYPE-0084, REQ-VIEW-0046
+    fn visit_judged_receiver_call(
+        &mut self,
+        callee: &str,
+        arguments: &[Argument],
+        span: SourceSpan,
+        methods: &[VerbSignature],
+    ) -> Result<Handed, SemanticError> {
+        let lends = |argument: &&Argument| match &argument.role {
+            Some(role) => *role == Role::Ins,
+            None => methods.iter().any(|method| {
+                let mut parameters = method.params.iter();
+                parameters.any(|(name, role, _)| {
+                    *role == Role::Ins && argument.name.as_ref() == Some(name)
+                })
+            }),
         };
+        let enclosing = self.begin_pending_loans(arguments[1..].iter().filter(lends))?;
+        let receiver = &arguments[0].expression;
+        let judged = self
+            .with_used_values(|analyzer| analyzer.visit_expression_with_expected(receiver, None));
+        self.end_pending_call_loans(enclosing);
+        judged?;
+        match self.resolve_receiver_method(callee, arguments, span)? {
+            Some(method) => self.visit_method_call(callee, arguments, span, method, true),
+            None => self.visit_unknown_call(callee.to_owned(), &arguments[1..], span),
+        }
+    }
+
+    /// The signatures of the role methods named `callee` when only a judgement finds the type of
+    /// the receiver: the receiver in `arguments` offers none, and no verb has the name.
+    /// REQ-TYPE-0084
+    pub(in crate::semantic) fn methods_without_offer(
+        &self,
+        callee: &str,
+        arguments: &[Argument],
+    ) -> Vec<VerbSignature> {
+        let receiver = named_receiver(callee, arguments)
+            .filter(|receiver| self.offered(receiver).is_none())
+            .filter(|_| !self.signatures.contains_key(callee));
+        if receiver.is_none() {
+            return Vec::new();
+        }
+        let methods = self.role_types.keys().filter_map(|role| self.role_method(role, callee));
+        methods.map(|method| super::super::dynamic::role_method_signature(&method)).collect()
+    }
+
+    /// Analyses the call of `method`. `receiver_judged` says that the receiver was judged to find
+    /// the method.
+    fn visit_method_call(
+        &mut self,
+        callee: &str,
+        arguments: &[Argument],
+        span: SourceSpan,
+        method: ReceiverMethod,
+        receiver_judged: bool,
+    ) -> Result<Handed, SemanticError> {
         self.record_receiver_call(callee, span, &method);
         match &method.kind {
             ReceiverMethodKind::Performed { target, role, .. } => {
@@ -63,14 +140,8 @@ impl Analyzer {
             }
             ReceiverMethodKind::Bound { .. } => {}
         }
-        let target = receiver_call_target(&method.kind);
-        Some(self.visit_call_with_signature(
-            callee,
-            arguments,
-            span,
-            &method.signature,
-            Some(&target),
-        ))
+        let called = RoleMethodCall { target: receiver_call_target(&method.kind), receiver_judged };
+        self.visit_call_with_signature(callee, arguments, span, &method.signature, Some(&called))
     }
 
     /// REQ-TYPE-0012, REQ-VIEW-0008, REQ-OWN-0011: the signature of the role
@@ -98,15 +169,7 @@ impl Analyzer {
         arguments: &[Argument],
         span: SourceSpan,
     ) -> Result<Option<ReceiverMethod>, SemanticError> {
-        if callee.contains("::") || callee.contains('[') {
-            return Ok(None);
-        }
-        let Some(receiver_argument) =
-            arguments.first().filter(|argument| argument.name.as_deref() == Some("self"))
-        else {
-            return Ok(None);
-        };
-        let receiver = &receiver_argument.expression;
+        let Some(receiver) = named_receiver(callee, arguments) else { return Ok(None) };
         let Some(type_name) = self.receiver_type(callee, receiver) else { return Ok(None) };
         let actual = canonical_type_name(&type_name);
         let decisions = &self.receiver_decisions;
@@ -246,13 +309,8 @@ impl Analyzer {
         arguments: &[Argument],
         span: SourceSpan,
     ) {
-        if callee.contains("::") || callee.contains('[') {
-            return;
-        }
-        let takes_verb = arguments
-            .first()
-            .filter(|argument| argument.name.as_deref() == Some("self"))
-            .and_then(|receiver| self.receiver_type(callee, &receiver.expression))
+        let takes_verb = named_receiver(callee, arguments)
+            .and_then(|receiver| self.receiver_type(callee, receiver))
             .is_some_and(|type_name| {
                 self.plain_verb_takes_type(callee, &canonical_type_name(&type_name))
             });
@@ -282,6 +340,15 @@ impl Analyzer {
         let record = self.model.verb_cleanups.last()?;
         Some(VerbBody { name: record.name.clone(), span: record.span })
     }
+}
+
+/// The receiver of the call `callee(self: ROLE x, ...)`; `None` for a call that names no receiver
+/// and for a name that is qualified or has type arguments.
+/// REQ-TYPE-0012
+fn named_receiver<'c>(callee: &str, arguments: &'c [Argument]) -> Option<&'c Expr> {
+    let receiver = arguments.first().filter(|argument| argument.name.as_deref() == Some("self"))?;
+    let written_alone = !callee.contains("::") && !callee.contains('[');
+    written_alone.then_some(&receiver.expression)
 }
 
 /// What a call that resolved to the role method of `kind` takes, as the model
