@@ -138,7 +138,7 @@ impl Analyzer {
             .place_type(object)
             .and_then(|type_name| self.specialized_field_type(&type_name, field))
             .unwrap_or_else(|| struct_field.ty.clone());
-        self.visit_expression_with_expected(value, Some(&expected))?;
+        self.visit_assigned_value(operator, Some(&expected), value)?;
         if let Some(operator) = operator {
             self.judge_assigned_operator(operator, HeldType::of(&expected).ok(), value, span)?;
         } else {
@@ -214,7 +214,7 @@ impl Analyzer {
                 span,
             });
         }
-        self.visit_expression_with_expected(value, Some(&field_definition.ty))?;
+        self.visit_assigned_value(operator, Some(&field_definition.ty), value)?;
         match operator {
             Some(operator) => self.judge_assigned_operator(
                 operator,

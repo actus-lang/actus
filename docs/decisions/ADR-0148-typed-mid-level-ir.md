@@ -1145,6 +1145,11 @@ check and did not build, or changed a participant that they only observed.
   and the contract never ran. In a generic verb a `Row[T]` is judged so too: the
   contract of its temporary ran twice.
 
+- A written count of a shift below zero (REQ-TYPE-0088 in ADR-0044, GitHub issue
+  #384). `n << -1`, `n >>= (-1);` and `const X: Int = 1 << -1;` are `E1093`. They
+  passed the check, and the program stopped where the shift was reached. For a `u8`
+  the count was `E1068`.
+
 **Accepted now, by the one question about a drop contract.** A holder whose type
 has no contract, beside a contract for another instance (REQ-CLEAN-0102). With
 `perform Drop for Row[Int] { ... }` a `Row[Bool]` that observes `p` may be stored

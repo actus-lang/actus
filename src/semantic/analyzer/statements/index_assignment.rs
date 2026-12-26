@@ -32,7 +32,7 @@ impl Analyzer {
         // Visit the value first: an explicit `copy` is typed by its operand.
         // The element type is the expected type, so a conditional of
         // unsuffixed literals takes it (ADR-0119).
-        self.visit_expression_with_expected(value, Some(&element))?;
+        self.visit_assigned_value(operator, Some(&element), value)?;
         match operator {
             Some(operator) => {
                 self.judge_assigned_operator(operator, HeldType::of(&element).ok(), value, span)?

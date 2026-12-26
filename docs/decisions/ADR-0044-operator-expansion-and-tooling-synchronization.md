@@ -204,6 +204,13 @@ The stable diagnostic baseline is `E1025` for invalid operator operands,
 statically provable shift count outside the destination width. Runtime-only
 remainder and shift failures retain deterministic native traps.
 
+[REQ-TYPE-0088] The count of a shift says how many places the bits move, so a
+written count that is not a number of `0..width` is `E1093`: one that is not
+smaller than the width of the shifted type, and one below zero, whatever the
+shifted type is. The rule holds for `<<`, `>>`, `<<=` and `>>=`, in every place,
+for a number, a number behind a sign, parentheses or a cast, and a constant.
+(GitHub issue #384)
+
 ## Gate 7 Evidence
 
 The compiler repository's LSP now exposes the implemented ADR-0042, ADR-0043,

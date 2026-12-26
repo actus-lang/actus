@@ -59,7 +59,8 @@ the right side of `&&` or `||` may not be evaluated.
 Bitwise operators and shifts work on compatible integer widths. Use explicit
 fixed-width types for masks, registers, and protocol fields. Shift counts are
 checked against the operand width. A shift has the type of the value that is
-shifted; the count is an unsigned integer, or a literal without a suffix. The
+shifted; the count is an unsigned integer, or a literal without a suffix that is
+not below zero (`E1093`). The
 count is a number of its own, so `<<=` and `>>=` take a count of any unsigned
 type for a binding, a field, an element and a field of a `pack`:
 

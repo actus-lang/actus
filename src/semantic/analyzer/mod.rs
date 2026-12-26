@@ -8,6 +8,7 @@ mod judged_nodes;
 mod lifecycle;
 mod loops;
 mod operator_validation;
+mod shift_counts;
 mod state;
 mod statements;
 mod validation;

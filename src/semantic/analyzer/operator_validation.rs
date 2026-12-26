@@ -9,6 +9,7 @@ use super::expressions::rules::{
     binary_operator_name, cast_literal_fits, cast_operand_literal, is_cast_integer_type,
     is_integer_type_name,
 };
+use super::shift_counts::constant_shift_error;
 use super::{Analyzer, expression_span};
 use crate::semantic::types::differing_names;
 
@@ -93,6 +94,9 @@ impl Analyzer {
             return self.validate_same_type_operands(operator, left, right, integers, &types);
         }
         let shifted = held.0.is_some_and(HeldType::is_integer);
+        if shifted {
+            self.reject_count_below_zero(operator, right, &types.0)?;
+        }
         if (shifted && self.validate_literal_shift_count(operator, right, &types.0)?)
             || held.0.zip(held.1).is_some_and(|held| self.operand_types_match(operator, held))
         {
@@ -180,23 +184,11 @@ impl Analyzer {
         self.validate_constant_operator(operator, left.written, right, operand_type)
     }
 
-    /// An unsuffixed literal shift count must fit the shifted integer type; returns
-    /// whether the count was such a literal, which makes the operands valid.
-    fn validate_literal_shift_count(
+    pub(super) fn validate_literal_fits(
         &self,
-        operator: BinaryOp,
-        count: &Expr,
-        shifted_type: &str,
-    ) -> Result<bool, SemanticError> {
-        let is_literal = matches!(operator, BinaryOp::ShiftLeft | BinaryOp::ShiftRight)
-            && is_unsuffixed_integer_literal(count);
-        if is_literal {
-            self.validate_literal_fits(count, shifted_type)?;
-        }
-        Ok(is_literal)
-    }
-
-    fn validate_literal_fits(&self, literal: &Expr, type_name: &str) -> Result<(), SemanticError> {
+        literal: &Expr,
+        type_name: &str,
+    ) -> Result<(), SemanticError> {
         let expected =
             TypeName::builtin(type_name.to_owned(), Vec::new(), None, expression_span(literal));
         self.validate_expected_literal(literal, &expected)
@@ -268,7 +260,7 @@ impl Analyzer {
     }
 }
 
-fn is_unsuffixed_integer_literal(expression: &Expr) -> bool {
+pub(super) fn is_unsuffixed_integer_literal(expression: &Expr) -> bool {
     match expression {
         Expr::Integer { suffix: None, .. } => true,
         Expr::Grouping { expression, .. } | Expr::Cast { expression, .. } => {
@@ -379,36 +371,13 @@ fn integer_range(name: &str) -> Option<(i128, i128)> {
     })
 }
 
-fn constant_shift_error(
-    operator: BinaryOp,
-    right: &Expr,
-    left_type: &str,
-) -> Option<SemanticError> {
-    if !matches!(operator, BinaryOp::ShiftLeft | BinaryOp::ShiftRight) {
-        return None;
-    }
-    let (literal, negative) = integer_literal(right)?;
-    if negative {
-        return None;
-    }
-    let count = parse_integer_magnitude(&literal)?;
-    let width = integer_width(left_type)?;
-    (count >= u128::from(width)).then(|| SemanticError {
-        kind: SemanticErrorKind::Constant(ConstantError::ShiftCountOutOfRange {
-            count: literal,
-            width,
-        }),
-        span: expression_span(right),
-    })
-}
-
 fn is_zero_integer(expression: &Expr) -> bool {
     integer_literal(expression).is_some_and(|(literal, negative)| {
         !negative && parse_integer_magnitude(&literal) == Some(0)
     })
 }
 
-fn integer_width(name: &str) -> Option<u16> {
+pub(super) fn integer_width(name: &str) -> Option<u16> {
     if name == "Int" {
         return Some(32);
     }
@@ -418,7 +387,7 @@ fn integer_width(name: &str) -> Option<u16> {
     }
 }
 
-fn integer_literal(expression: &Expr) -> Option<(String, bool)> {
+pub(super) fn integer_literal(expression: &Expr) -> Option<(String, bool)> {
     match expression {
         Expr::Integer { value, .. } => Some((value.clone(), false)),
         Expr::Grouping { expression, .. } => integer_literal(expression),
@@ -431,7 +400,7 @@ fn integer_literal(expression: &Expr) -> Option<(String, bool)> {
     }
 }
 
-fn parse_integer_magnitude(literal: &str) -> Option<u128> {
+pub(super) fn parse_integer_magnitude(literal: &str) -> Option<u128> {
     literal
         .strip_prefix("0x")
         .or_else(|| literal.strip_prefix("0X"))

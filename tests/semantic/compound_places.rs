@@ -72,6 +72,42 @@ fn a_count_of_a_shift_is_judged_by_the_shift_in_every_place() {
     }
 }
 
+/// A written count below zero is no number of places, for every form of the shift, every form of
+/// the count and every type of the shifted value.
+/// GitHub issue #384
+/// REQ-TYPE-0088
+#[test]
+fn a_written_count_below_zero_is_no_count() {
+    let act = |ty: &str, statement: &str| {
+        format!(
+            "struct Mask {{ n: {ty}, }} verb act(erg n: {ty}, erg mask: Mask) {{ {statement} }} \
+             verb main() -> Int {{ return 0; }}"
+        )
+    };
+    for ty in ["Int", "u8", "i64", "u64"] {
+        for (count, expected) in [
+            ("-1", "E1093"),
+            ("(-1)", "E1093"),
+            ("-(1)", "E1093"),
+            ("-40", "E1093"),
+            ("-1 as i32", "E1093"),
+            ("-1i32", "E1093"),
+            ("-1u8", "E1068"),
+            ("7", "accepted"),
+            ("7u8", "accepted"),
+        ] {
+            for form in ["erg m = n << C;", "erg m = n >> C;", "n <<= C;", "mask.n >>= C;"] {
+                let statement = form.replace('C', &format!("({count})"));
+                assert_outcome(&format!("{ty} {statement}"), &act(ty, &statement), expected);
+            }
+        }
+    }
+    assert_outcome("a sign of a sign", &act("Int", "n <<= -(-1);"), "accepted");
+    assert_outcome("zero", &act("Int", "n <<= -0;"), "accepted");
+    let constant = "const X: Int = 1 << -1; verb main() -> Int { return 0; }";
+    assert_outcome("a constant", constant, "E1093");
+}
+
 /// Another field of the owner may have left, and an index in the path hands its owner over once.
 /// REQ-CG-0083
 #[test]
