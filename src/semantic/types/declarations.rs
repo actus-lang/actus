@@ -30,10 +30,16 @@ impl HeldType {
         }
     }
 
+    /// Whether the type is the type `name` of the language.
+    /// REQ-TYPE-0081
+    pub(in crate::semantic) fn is_language_type(self, name: &str) -> bool {
+        self.language_name() == Some(name)
+    }
+
     /// Whether the type is the `Bool` of the language.
     /// REQ-TYPE-0081
     pub(in crate::semantic) fn is_bool(self) -> bool {
-        self.language_name() == Some("Bool")
+        self.is_language_type("Bool")
     }
 
     /// The carrier of an outcome that the type is, a `Result` or an `Option` of the language.
@@ -98,6 +104,13 @@ impl DeclaredTypes {
 }
 
 impl Analyzer {
+    /// Whether `expression`, which the analysis has judged, is a `Buffer` of the language, owned or
+    /// observed.
+    /// REQ-CG-0079, REQ-TYPE-0081
+    pub(in crate::semantic) fn is_buffer(&self, expression: &Expr) -> bool {
+        self.type_of(expression).is_some_and(|held| held.is_language_type("Buffer"))
+    }
+
     /// The type `held` of a record, written at `span` the way the unit spells it: so a message
     /// names it, and so it is looked up in the tables of the analysis.
     /// REQ-CG-0078

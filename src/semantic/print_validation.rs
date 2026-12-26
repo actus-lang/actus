@@ -1,7 +1,8 @@
-use crate::ast::{Argument, BuiltinType, Expr, PrimitiveType, Role, TypeName, primitive_type};
+use crate::ast::{Argument, Expr, Role, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::{Analyzer, expression_span};
+use super::console_form::console_label;
 use super::errors::{SemanticError, SemanticErrorKind};
 
 impl Analyzer {
@@ -50,59 +51,47 @@ impl Analyzer {
         }
         if label == Some("byte") {
             let written = matches!(argument.expression, Expr::Integer { suffix: None, .. });
-            let is_u8 = self.expression_type_name(&argument.expression).as_deref() == Some("u8");
-            return match written || is_u8 {
+            let held = self.type_of(&argument.expression);
+            return match written || held.is_some_and(|held| held.is_language_type("u8")) {
                 true => Ok(()),
                 false => Err(invalid_print_argument(callee, "byte", &argument.expression)),
             };
         }
-        if label == Some("int") {
-            return self.validate_print_integer(callee, &argument.expression);
+        self.validate_print_value(callee, label, &argument.expression)?;
+        match label {
+            Some(_) => Ok(()),
+            None => self.reject_unlabelled_print(callee, &argument.expression, span),
         }
-        self.validate_print_value_type(callee, label, &argument.expression, span)
     }
 
-    /// REQ-STD-0004: checks the type of the value against its label; REQ-STD-0017: an
-    /// unlabelled console call is reported with `E1021`.
-    fn validate_print_value_type(
+    /// REQ-STD-0004: checks the type of the value against its label, `value:` and no label take
+    /// every kind of value that a label names. A number wider than 64 bits is no value that the
+    /// console writes (`E1139`).
+    /// REQ-TYPE-0086, REQ-CG-0079
+    fn validate_print_value(
         &self,
         callee: &str,
         label: Option<&str>,
         expression: &Expr,
-        span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let value_type = self
-            .expression_type(expression)
-            .ok_or_else(|| invalid_print_argument(callee, label.unwrap_or("value"), expression))?;
-        validate_print_type(callee, label, value_type, expression)?;
-        if label.is_none() {
-            self.reject_unlabelled_print(callee, expression, span)?;
-        }
-        Ok(())
-    }
-
-    /// `int:` takes a value of any integer type up to 64 bits wide.
-    fn validate_print_integer(&self, callee: &str, expression: &Expr) -> Result<(), SemanticError> {
-        let type_name = self.expression_type_name(expression);
-        let width = match type_name.as_deref() {
-            Some("Int") => Some(32),
-            Some(name) => match primitive_type(name) {
-                Some(PrimitiveType::Integer { width, .. }) => Some(width),
-                _ => None,
-            },
-            None => None,
+        let held = self.type_of(expression);
+        let kind = held.and_then(console_label);
+        let fits = match label {
+            None | Some("value") => kind.is_some(),
+            Some(label) => kind == Some(label),
         };
-        match width {
-            Some(width) if width > 64 => Err(SemanticError {
-                kind: SemanticErrorKind::PrintIntegerTooWide {
-                    callee: callee.to_owned(),
-                    type_name: type_name.unwrap_or_default(),
-                },
-                span: expression_span(expression),
-            }),
-            Some(_) => Ok(()),
-            None if self.expression_type(expression) == Some(BuiltinType::Int) => Ok(()),
-            None => Err(invalid_print_argument(callee, "int", expression)),
+        match held {
+            _ if fits => Ok(()),
+            Some(held) if held.is_integer() && matches!(label, Some("int" | "value")) => {
+                Err(SemanticError {
+                    kind: SemanticErrorKind::PrintIntegerTooWide {
+                        callee: callee.to_owned(),
+                        type_name: self.held_name(Some(held), expression.span()),
+                    },
+                    span: expression_span(expression),
+                })
+            }
+            _ => Err(invalid_print_argument(callee, label.unwrap_or("value"), expression)),
         }
     }
 
@@ -130,20 +119,10 @@ impl Analyzer {
         self.check_written_output_role(callee, format)?;
         self.check_written_output_role(callee, value)?;
         self.validate_default_integer_literal(&value.expression)?;
-        if self.expression_type(&format.expression) != Some(BuiltinType::String) {
+        if !self.type_of(&format.expression).is_some_and(|held| held.is_language_type("String")) {
             return Err(invalid_print_argument(callee, "format", &format.expression));
         }
-        if value.name.as_deref() == Some("int") {
-            return self.validate_print_integer(callee, &value.expression);
-        }
-        let value_type = self.expression_type(&value.expression).ok_or_else(|| {
-            invalid_print_argument(
-                callee,
-                value.name.as_deref().unwrap_or("value"),
-                &value.expression,
-            )
-        })?;
-        validate_print_type(callee, value.name.as_deref(), value_type, &value.expression)
+        self.validate_print_value(callee, value.name.as_deref(), &value.expression)
     }
 }
 
@@ -162,8 +141,8 @@ impl Analyzer {
         let observed = matches!(label, Some("string" | "buffer" | "format"))
             || matches!(label, None | Some("value"))
                 && matches!(
-                    self.expression_type(&argument.expression),
-                    Some(BuiltinType::String | BuiltinType::Buffer)
+                    self.type_of(&argument.expression).and_then(console_label),
+                    Some("string" | "buffer")
                 );
         let declared = observed.then_some(Role::Abs);
         let parameter = label.unwrap_or("value");
@@ -174,40 +153,6 @@ impl Analyzer {
         }
         Ok(())
     }
-}
-
-fn validate_print_type(
-    callee: &str,
-    label: Option<&str>,
-    value_type: BuiltinType,
-    expression: &Expr,
-) -> Result<(), SemanticError> {
-    if label == Some("int") && value_type != BuiltinType::Int {
-        return Err(invalid_print_argument(callee, "int", expression));
-    }
-    if label == Some("string") && value_type != BuiltinType::String {
-        return Err(invalid_print_argument(callee, "string", expression));
-    }
-    if label == Some("bool") && value_type != BuiltinType::Bool {
-        return Err(invalid_print_argument(callee, "bool", expression));
-    }
-    if label == Some("buffer") && value_type != BuiltinType::Buffer {
-        return Err(invalid_print_argument(callee, "buffer", expression));
-    }
-    let is_non_scalar_value = matches!(
-        value_type,
-        BuiltinType::String | BuiltinType::Buffer | BuiltinType::Array | BuiltinType::Map
-    );
-    if label == Some("byte") && is_non_scalar_value {
-        return Err(invalid_print_argument(callee, "byte", expression));
-    }
-    if !matches!(
-        value_type,
-        BuiltinType::Int | BuiltinType::String | BuiltinType::Bool | BuiltinType::Buffer
-    ) {
-        return Err(invalid_print_argument(callee, label.unwrap_or("value"), expression));
-    }
-    Ok(())
 }
 
 fn invalid_print_argument(callee: &str, parameter: &str, expression: &Expr) -> SemanticError {

@@ -1,0 +1,136 @@
+//! What an action of the language takes for a number and for a value that it observes: the type
+//! decides, not the form that computed it (ADR-0119, ADR-0134).
+use crate::explicit_receiver_parity::assert_outcome;
+
+/// Checks `main` with a buffer `b`, an array `a` of eight numbers and `x: number`.
+fn assert_statements(number: &str, statements: &str, expected: &str) {
+    let label = format!("x: {number}: {statements}");
+    let source = format!(
+        "verb main() -> Int {{ erg b = Buffer[8]; erg a = Array[Int, 8](); erg x: {number} = 5; \
+         {statements} return 0; }}"
+    );
+    assert_outcome(&label, &source, expected);
+}
+
+/// The five ways to compute a number of the type of `x`.
+const FORMS: [&str; 5] = ["x", "x + 0", "(x)", "if a[0] == 0 { x } else { x }", "copy(value: x)"];
+
+/// REQ-TYPE-0086
+/// GitHub issue #329
+/// GitHub issue #354
+#[test]
+fn a_length_and_a_position_of_a_buffer_are_an_int() {
+    for (number, expected) in [
+        ("Int", "accepted"),
+        ("u8", "E1021"),
+        ("i32", "E1021"),
+        ("i64", "E1021"),
+        ("Usize", "E1021"),
+        ("u128", "E1021"),
+    ] {
+        for form in FORMS {
+            for statement in [
+                format!("erg made = Buffer[{form}];"),
+                format!("abs v = ref raw_slice(buffer: abs b, start: {form}, length: 1);"),
+                format!("abs v = ref raw_slice(buffer: abs b, start: 0, length: {form});"),
+            ] {
+                assert_statements(number, &statement, expected);
+            }
+        }
+        let converted = "erg made = Buffer[x as Int]; \
+             abs v = ref raw_slice(buffer: abs b, start: x as Int, length: x as Int);";
+        assert_statements(number, converted, "accepted");
+    }
+    for (length, expected) in
+        [("3", "accepted"), ("3u8", "E1021"), ("size_of[u64]()", "E1021"), ("true", "E1021")]
+    {
+        assert_statements("Int", &format!("erg made = Buffer[{length}];"), expected);
+    }
+}
+
+/// REQ-TYPE-0086
+#[test]
+fn a_constant_parameter_sizes_a_buffer_as_an_int() {
+    for (length, expected) in [("N", "E1021"), ("N + 1", "E1021"), ("N as Int", "accepted")] {
+        let source = format!(
+            "verb size[N: Usize](abs a: Array[Int, N]) -> Int {{ erg b = Buffer[{length}]; \
+             return buffer_length(buffer: abs b); }} \
+             verb main() -> Int {{ erg a = Array[Int, 3](); return size(a: abs a); }}"
+        );
+        assert_outcome(length, &source, expected);
+    }
+}
+
+/// REQ-TYPE-0086, REQ-STD-0004, REQ-STD-0017
+#[test]
+fn the_console_writes_every_integer_of_up_to_64_bits() {
+    for (number, expected) in
+        [("Int", "accepted"), ("u8", "accepted"), ("i64", "accepted"), ("Usize", "accepted")]
+            .into_iter()
+            .chain([("u7", "accepted"), ("u128", "E1139"), ("i128", "E1139")])
+    {
+        for form in FORMS {
+            for callee in ["println", "eprint"] {
+                assert_statements(number, &format!("{callee}(value: {form});"), expected);
+                assert_statements(number, &format!("{callee}(int: {form});"), expected);
+                assert_statements(number, &format!("{callee}({form});"), "E1021");
+            }
+        }
+    }
+    for value in ["1.5", "abs a", "Array[Int, 2]()"] {
+        assert_statements("Int", &format!("println(value: {value});"), "E1021");
+    }
+}
+
+/// `erg` and `dat` written for what an action observes ask for its type, so a fault of the
+/// argument itself comes first; `ins` never fits.
+/// REQ-OWN-0088, REQ-COPY-0028
+#[test]
+fn a_role_that_only_a_value_takes_is_judged_after_the_argument() {
+    let declarations = "verb eat(dat b: Buffer) -> Int { return buffer_length(buffer: abs b); } \
+        role Five { verb five(erg self: Self) -> Int; } \
+        perform Five for Int { verb five(erg self: Int) -> Int { return 5; } }";
+    for (statement, expected) in [
+        ("erg r = copy(value: dat five(self: 3));", "accepted"),
+        ("erg r = copy(value: dat x) + copy(value: erg x);", "accepted"),
+        ("erg r = copy(value: dat missing);", "E1003"),
+        ("erg r = buffer_length(buffer: dat missing);", "E1003"),
+        ("erg n = eat(b: dat b); erg r = buffer_length(buffer: dat b);", "E1005"),
+        ("erg r = buffer_length(buffer: dat b);", "E1016"),
+        ("erg r = buffer_length(buffer: erg b);", "E1016"),
+        ("erg r = buffer_length(buffer: ins missing);", "E1016"),
+        ("erg r = copy(value: ins x);", "E1016"),
+        ("erg r = crc32(buffer: dat b, start: missing, end: 1);", "E1003"),
+    ] {
+        let source = format!(
+            "{declarations} verb main() -> Int {{ erg b = Buffer[8]; erg x = 5; {statement} \
+             return 0; }}"
+        );
+        assert_outcome(statement, &source, expected);
+    }
+}
+
+/// What an action of the language made is a value with a type, so an arena takes it.
+/// REQ-CG-0079
+#[test]
+fn an_arena_takes_the_result_of_an_action_of_the_language() {
+    for value in ["buffer_length(buffer: abs b)", "copy(value: x)", "size_of[u32]()"] {
+        let statements =
+            format!("erg pool = Arena[64](); abs p = ref place(arena: ins pool, value: {value});");
+        assert_statements("Int", &statements, "accepted");
+    }
+}
+
+/// A type parameter with the name of a type that is `meta copy` is no such type.
+/// REQ-TYPE-0081, REQ-COPY-0004
+#[test]
+fn a_type_parameter_with_the_name_of_a_copy_type_is_not_copied() {
+    for (parameters, expected) in [("", "accepted"), ("[Point]", "E1021"), ("[T]", "accepted")] {
+        let source = format!(
+            "meta copy struct Point {{ n: Int, }} \
+             verb twin{parameters}(abs x: Point) -> Point {{ return copy(value: abs x); }} \
+             verb main() -> Int {{ return 0; }}"
+        );
+        assert_outcome(parameters, &source, expected);
+    }
+}

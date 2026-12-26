@@ -138,6 +138,8 @@ mod intrinsic_roles;
 mod intrinsic_verbs;
 #[path = "semantic/judged_operands.rs"]
 mod judged_operands;
+#[path = "semantic/language_action_numbers.rs"]
+mod language_action_numbers;
 #[path = "semantic/leaving_operands.rs"]
 mod leaving_operands;
 #[path = "semantic/literal_contexts.rs"]

@@ -35,7 +35,8 @@ that owns it, and `owner[i]` reads and writes its elements. See
 ## Buffers
 
 `Buffer` is caller-owned byte storage with a bounded current length and
-capacity. A new `Buffer[n]` holds `n` bytes, all zero, so its length is `n`.
+capacity. A new `Buffer[n]` holds `n` bytes, all zero, so its length is `n`. The
+length is an `Int`; a number of another integer type is converted, `Buffer[n as Int]`.
 `append` adds a byte after them. `Buffer[0]` is empty: start with it when the
 content is appended. Use `abs Buffer` for inspection and `ins Buffer` for
 exclusive in-place mutation.

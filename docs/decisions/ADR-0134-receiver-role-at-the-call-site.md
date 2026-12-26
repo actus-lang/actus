@@ -159,7 +159,10 @@ learns a wrong state of the participant after the action.
   intrinsic to update the caller's binding, which no intrinsic does, and is
   rejected. An argument written without a role keeps the checks of each
   intrinsic, and `flush`, `size_of`, `align_of` and the statement `drop` take
-  no argument with a role.
+  no argument with a role. `erg` or `dat` written for a parameter that
+  observes is judged after the argument, because only its type says whether it
+  is a value, which it may be (REQ-COPY-0028), or a participant; a fault of the
+  argument itself is reported first. Every other role is judged before it.
 
 ## Migration
 

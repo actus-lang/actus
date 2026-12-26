@@ -1,4 +1,4 @@
-use crate::ast::{BuiltinType, Expr, TypeName};
+use crate::ast::{Expr, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::super::errors::{RealtimeError, SemanticError, SemanticErrorKind};
@@ -21,8 +21,10 @@ impl Analyzer {
         Ok(())
     }
 
+    /// The length of a buffer is what `buffer_length` gives back, an `Int`.
+    /// REQ-TYPE-0086, REQ-CG-0079
     pub(super) fn require_buffer_length(&self, expression: &Expr) -> Result<(), SemanticError> {
-        if self.expression_type(expression) == Some(BuiltinType::Int) {
+        if self.type_of(expression).is_some_and(|held| held.is_language_type("Int")) {
             return self.validate_default_integer_literal(expression);
         }
         Err(SemanticError {

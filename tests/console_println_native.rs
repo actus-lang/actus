@@ -200,6 +200,43 @@ fn each_fixed_unlabelled_println_writes_its_value_and_a_newline() {
     }
 }
 
+/// The smallest and the largest number of an integer type of up to 64 bits.
+#[cfg(unix)]
+const NUMBERS: [(&str, &str, &str); 9] = [
+    ("Int", "-2147483648", "2147483647"),
+    ("u7", "0", "127"),
+    ("u8", "0", "255"),
+    ("i8", "-128", "127"),
+    ("u16", "0", "65535"),
+    ("u32", "0", "4294967295"),
+    ("i64", "-9223372036854775808", "9223372036854775807"),
+    ("u64", "0", "18446744073709551615"),
+    ("Usize", "0", "18446744073709551615"),
+];
+
+/// `value:` writes a number as `int:` does, whether a name or an operator gives it.
+/// REQ-TYPE-0086, REQ-STD-0004
+#[cfg(unix)]
+#[test]
+fn the_value_label_writes_the_number_of_every_integer_type() {
+    let mut statements = String::new();
+    let mut expected = String::new();
+    for (index, (number, least, most)) in NUMBERS.iter().enumerate() {
+        for (side, written) in [("low", least), ("high", most)] {
+            let name = format!("{side}_{index}");
+            statements.push_str(&format!(
+                "erg {name}: {number} = {written}; println(value: {name}); \
+                 println(value: {name} + 0); println(int: {name}); "
+            ));
+            expected.push_str(&format!("{written}\n{written}\n{written}\n"));
+        }
+    }
+    let source = format!("verb main() {{ {statements} }}\n");
+    for (backend, run) in build_and_run_on_each_backend("value-numbers", &source) {
+        assert_eq!(String::from_utf8_lossy(&run.stdout), expected, "{backend}");
+    }
+}
+
 /// One call of `print` or `eprint` for each label, with the bytes it writes and no newline. The
 /// integers cover every width class the runtime has a symbol for.
 #[cfg(unix)]

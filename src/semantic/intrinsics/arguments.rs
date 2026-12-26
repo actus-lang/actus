@@ -28,13 +28,19 @@ impl Analyzer {
         } else {
             arguments.iter().collect()
         };
-        for ((argument, parameter), role) in bound.iter().zip(spec.parameters).zip(spec.roles) {
-            self.check_written_intrinsic_role(callee, parameter, role.as_ref(), argument)?;
+        let roles = || bound.iter().zip(spec.parameters).zip(spec.roles);
+        for ((argument, parameter), role) in roles() {
+            if !waits_for_type(role.as_ref(), argument) {
+                self.check_written_intrinsic_role(callee, parameter, role.as_ref(), argument)?;
+            }
         }
         for argument in &bound {
             self.visit_expression(&argument.expression)?;
         }
-        for ((argument, parameter), role) in bound.iter().zip(spec.parameters).zip(spec.roles) {
+        for ((argument, parameter), role) in roles() {
+            if waits_for_type(role.as_ref(), argument) {
+                self.check_written_intrinsic_role(callee, parameter, role.as_ref(), argument)?;
+            }
             if role.is_some() && !self.scalar_value_fits(role.as_ref(), argument) {
                 self.reject_unwritten_participant_role(callee, parameter, argument)?;
             }
@@ -139,15 +145,11 @@ impl Analyzer {
         declared: Option<&Role>,
         argument: &Argument,
     ) -> Result<(), SemanticError> {
-        if self.scalar_value_fits(declared, argument)
-            || Self::observed_string_literal_fits(declared, argument)
-        {
-            return Ok(());
-        }
         let fits = match (argument.role.as_ref(), declared) {
             (None, _) => true,
-            (Some(written), Some(declared)) => written == declared,
             (Some(written), None) => *written != Role::Ins,
+            (Some(written), Some(declared)) if written == declared => true,
+            _ => waits_for_type(declared, argument) && self.scalar_value_fits(declared, argument),
         };
         if fits {
             return Ok(());
@@ -160,4 +162,12 @@ impl Analyzer {
             span: expression_span(&argument.expression),
         })
     }
+}
+
+/// Whether only the type of the argument says if the role that the call writes for it fits: an
+/// action that observes takes a value from `erg` and `dat` as well, and no participant. Every
+/// other pair of roles is judged before the argument.
+/// REQ-OWN-0088, REQ-COPY-0028
+fn waits_for_type(declared: Option<&Role>, argument: &Argument) -> bool {
+    declared == Some(&Role::Abs) && matches!(argument.role, Some(Role::Erg | Role::Dat))
 }

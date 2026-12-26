@@ -57,15 +57,15 @@ impl Analyzer {
         self.ensure_place_arena_kept(receiver, arena_id)?;
         self.validate_default_integer_literal(argument)?;
         let source_arenas = self.arena_provenances(argument);
-        let holds_arena =
-            self.resolved_type_name(argument).is_some_and(|ty| self.type_holds_arena(&ty));
+        let placed = self.type_of(argument).map(|held| self.spelled(held, argument.span()));
+        let holds_arena = placed.as_ref().is_some_and(|ty| self.type_holds_arena(ty));
         if holds_arena || source_arenas.iter().any(|source_arena| *source_arena != arena_id) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::CrossArenaReference { name: written_label(argument) },
                 span: expression_span(argument),
             });
         }
-        let Some(type_name) = self.resolved_type_name(argument) else {
+        let Some(type_name) = placed else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidReceiver { method: "place".to_owned() },
                 span: expression_span(argument),
@@ -135,7 +135,8 @@ impl Analyzer {
     /// along; a placed value is copied out of its arena.
     /// REQ-OWN-0103
     pub(crate) fn held_arena_provenances(&self, value: &Expr) -> BTreeSet<usize> {
-        match self.resolved_type_name(value).is_some_and(|ty| self.type_holds_arena(&ty)) {
+        let held = self.type_of(value).map(|held| self.spelled(held, value.span()));
+        match held.is_some_and(|ty| self.type_holds_arena(&ty)) {
             true => self.arena_provenances(value),
             false => BTreeSet::new(),
         }
@@ -163,12 +164,14 @@ impl Analyzer {
             Expr::Call { callee, arguments, span, .. } => {
                 match self.expression_arena_provenance.get(&self.expression_cache_key(*span)) {
                     Some(arena) => BTreeSet::from([*arena]),
-                    None => match (callee.as_str(), self.resolved_type_name(expression)) {
-                        ("Ok" | "Err", Some(result)) => {
+                    None if matches!(callee.as_str(), "Ok" | "Err") => {
+                        let result = self.type_of(expression);
+                        let result = result.map(|held| self.spelled(held, *span));
+                        result.map_or_else(BTreeSet::new, |result| {
                             self.payload_arena_provenances(&result, callee, arguments)
-                        }
-                        _ => BTreeSet::new(),
-                    },
+                        })
+                    }
+                    None => BTreeSet::new(),
                 }
             }
             Expr::Constructor { enum_type, variant, arguments, .. } => {

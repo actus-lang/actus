@@ -210,3 +210,37 @@ of the operand. Any other operand is `E1025` at the operand, with the expected t
 Newly rejected: `-` over a `Bool`, a `String`, a `Buffer`, a struct, an enum, a
 view of one of them, and a value of a type parameter without the bound
 `Numeric`.
+
+## 2026-12-25: a number that an action of the language takes
+
+`Buffer[n]` and the bounds of `raw_slice` refused `n: u16` and took `n + 1`, `8u16`,
+`size_of[u64]()` and every other computed number, whatever its type (GitHub issues
+#329, #354). `Buffer[n + 1]` with `n: i64 = 5000000000` lost the upper bits and
+made a buffer of another length. `println(value: x)` refused `x: u8` and wrote
+`x + 0`.
+
+The number is a value and takes part without a role (ADR-0126); what the action
+asks of it is its type, and one number has one type however the program computed
+it. The length of a buffer and a position in it are what `buffer_length` gives
+back, an `Int`. The console has no type of its own for the number: it writes the
+one that it is given.
+
+[REQ-TYPE-0086] An action of the language judges a number by its type and never by
+the form that computed it.
+
+| Number | Taken | Otherwise |
+|---|---|---|
+| the length `n` of `Buffer[n]` | `Int` | `E1021` |
+| `start` and `length` of `raw_slice` | `Int` | `E1021` |
+| `int:` and `value:` of `print`, `println`, `eprint` and `eprintln` | an integer of up to 64 bits | `E1139` for a wider one |
+| `byte:` of `append` | every integer; the program stops at one that is no byte | `E1021` |
+
+An unsuffixed literal is an `Int` there. Another integer is converted by the
+program: `Buffer[n as Int]`; the conversion stops the program at a number that is
+no `Int`. The value of a constant parameter is a `Usize`, so `N` sizes a buffer as
+`Buffer[N as Int]`.
+
+Newly rejected: a computed number, a literal with a suffix and `size_of` of another
+integer type than `Int` as a length or a bound, and `println(value: x)` with a
+computed number of 128 bits, which did not build. Newly accepted:
+`println(value: x)` with an integer of another type than `Int`.

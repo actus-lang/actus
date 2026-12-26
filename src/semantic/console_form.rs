@@ -1,6 +1,7 @@
 //! The unlabelled console call (ADR-0084, REQ-STD-0017): `print(x)`, `eprint(x)`, `println(x)` and
 //! `eprintln(x)` are rejected with `E1021` and the labelled call that replaces them.
 
+use crate::ast::{HeldType, PrimitiveType, primitive_type};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
@@ -20,7 +21,7 @@ impl Analyzer {
         value: &crate::ast::Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let label = self.unlabelled_print_label(value);
+        let label = self.type_of(value).and_then(console_label);
         // A buffer was written without a newline, and still is: `print(buffer:)` keeps its bytes.
         let intrinsic = match (callee, label) {
             ("print", Some("buffer")) => "print",
@@ -37,18 +38,21 @@ impl Analyzer {
             span,
         })
     }
+}
 
-    /// REQ-STD-0017: the label that names the analysed type of the value of an unlabelled
-    /// console call: `string`, `int`, `buffer` or `bool`. The unlabelled form accepts no other
-    /// type; `None` leaves the choice of a label to a person.
-    fn unlabelled_print_label(&self, value: &crate::ast::Expr) -> Option<&'static str> {
-        use crate::ast::BuiltinType;
-        match self.expression_type(value)? {
-            BuiltinType::String => Some("string"),
-            BuiltinType::Buffer => Some("buffer"),
-            BuiltinType::Bool => Some("bool"),
-            BuiltinType::Int => Some("int"),
+/// The label that names a value of the type `held` in a console call: `string`, `int`, `buffer` or
+/// `bool`. `int` names a number of every integer type of up to 64 bits, which is what the console
+/// writes; the console writes a value of no other type.
+/// REQ-STD-0017, REQ-TYPE-0086
+pub(super) fn console_label(held: HeldType) -> Option<&'static str> {
+    match held.language_name()? {
+        "String" => Some("string"),
+        "Buffer" => Some("buffer"),
+        "Bool" => Some("bool"),
+        "Int" => Some("int"),
+        name => match primitive_type(name)? {
+            PrimitiveType::Integer { width, .. } if width <= 64 => Some("int"),
             _ => None,
-        }
+        },
     }
 }

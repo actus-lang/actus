@@ -17,12 +17,17 @@ impl Analyzer {
     /// Whether a value of this type may be duplicated by the written
     /// `copy(value: abs x)` (ADR-0124): a scalar, a struct, enum or pack
     /// declared `meta copy`, or an array of copy types. A view never is.
+    /// A type parameter is one when only a number can be given for it, whatever it is called
+    /// (REQ-COPY-0032, REQ-TYPE-0081).
     /// REQ-COPY-0010, REQ-COPY-0012: the types that the written `copy(value: abs x)` may duplicate.
     pub(in crate::semantic) fn type_is_copy(&self, type_name: &TypeName) -> bool {
         if type_name.reference_role.is_some() {
             return false;
         }
         let name = type_name.name.as_str();
+        if type_name.is_type_parameter() {
+            return self.is_numeric_parameter(name);
+        }
         if name == "Array" {
             return type_name.arguments.first().is_some_and(|element| self.type_is_copy(element));
         }

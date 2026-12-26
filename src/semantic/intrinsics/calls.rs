@@ -1,10 +1,10 @@
 use crate::ast::{
-    Argument, Expr, IntrinsicKind, PrimitiveType, Role, TypeName, lookup_call_intrinsic,
-    lookup_intrinsic, primitive_type,
+    Argument, Expr, HeldType, Holding, IntrinsicKind, Role, TypeName, lookup_call_intrinsic,
+    lookup_intrinsic,
 };
 use crate::lexer::SourceSpan;
 
-use crate::semantic::analyzer::Analyzer;
+use crate::semantic::analyzer::{Analyzer, canonical_type_name, expression_span};
 use crate::semantic::errors::{ArrayCopyError, SemanticError, SemanticErrorKind};
 use crate::semantic::expression_types::{Handed, NodeYield, handed_value};
 
@@ -90,9 +90,7 @@ impl Analyzer {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
         let handle = &arguments[0].expression;
         let parameters = IntrinsicKind::Append.spec().parameters;
-        if !self.is_owner_argument(handle)
-            || self.expression_type(handle) != Some(crate::ast::BuiltinType::Buffer)
-        {
+        if !self.is_owner_argument(handle) || !self.is_buffer(handle) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidArgumentRole {
                     callee: callee.to_owned(),
@@ -116,9 +114,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
         let buffer = &arguments[0].expression;
-        if self.expression_type(buffer) != Some(crate::ast::BuiltinType::Buffer)
-            || !self.is_readable_owner(buffer)
-        {
+        if !self.is_buffer(buffer) || !self.is_readable_owner(buffer) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidIntrinsicArgument {
                     callee: callee.to_owned(),
@@ -192,9 +188,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
         let buffer = &arguments[0].expression;
-        if self.expression_type(buffer) != Some(crate::ast::BuiltinType::Buffer)
-            || !self.is_readable_owner(buffer)
-        {
+        if !self.is_buffer(buffer) || !self.is_readable_owner(buffer) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidIntrinsicArgument {
                     callee: callee.to_owned(),
@@ -204,7 +198,7 @@ impl Analyzer {
             });
         }
         for argument in &arguments[1..] {
-            if !self.is_integer_expression(&argument.expression) {
+            if !self.is_range_bound(&argument.expression) {
                 return Err(SemanticError {
                     kind: SemanticErrorKind::InvalidIntrinsicArgument {
                         callee: callee.to_owned(),
@@ -225,9 +219,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
         let buffer = &arguments[0].expression;
-        if self.expression_type(buffer) != Some(crate::ast::BuiltinType::Buffer)
-            || !self.is_readable_owner(buffer)
-        {
+        if !self.is_buffer(buffer) || !self.is_readable_owner(buffer) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidIntrinsicArgument {
                     callee: callee.to_owned(),
@@ -236,7 +228,7 @@ impl Analyzer {
                 span: expression_span(buffer),
             });
         }
-        if arguments[1..].iter().any(|argument| !self.is_integer_expression(&argument.expression)) {
+        if arguments[1..].iter().any(|argument| !self.is_range_bound(&argument.expression)) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidIntrinsicArgument {
                     callee: callee.to_owned(),
@@ -256,11 +248,9 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
         let buffer = &arguments[0].expression;
-        if self.expression_type(buffer) != Some(crate::ast::BuiltinType::Buffer)
+        if !self.is_buffer(buffer)
             || !self.is_readable_owner(buffer)
-            || arguments[1..]
-                .iter()
-                .any(|argument| !self.is_integer_expression(&argument.expression))
+            || arguments[1..].iter().any(|argument| !self.is_range_bound(&argument.expression))
         {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidIntrinsicArgument {
@@ -273,14 +263,13 @@ impl Analyzer {
         Ok(())
     }
 
-    fn is_integer_expression(&self, expression: &Expr) -> bool {
-        if matches!(expression, Expr::Integer { .. }) {
-            return true;
-        }
-        self.expression_type_name(expression).is_some_and(|name| {
-            primitive_type(&name)
-                .is_some_and(|primitive| matches!(primitive, PrimitiveType::Integer { .. }))
-        })
+    /// Whether `expression` is a bound of the range of `crc32`: a literal, or a number of an
+    /// integer type that names its width.
+    fn is_range_bound(&self, expression: &Expr) -> bool {
+        matches!(expression, Expr::Integer { .. })
+            || self
+                .type_of(expression)
+                .is_some_and(|held| held.is_integer() && !held.is_language_type("Int"))
     }
 
     /// REQ-COPY-0003: the written copy duplicates a value of a copy type. REQ-COPY-0006: its
@@ -310,67 +299,24 @@ impl Analyzer {
                 span: expression_span(&argument.expression),
             });
         }
-        let type_name = self.expression_type_name(&argument.expression);
-        // An array of copy types is a copy type (ADR-0124); its type carries the
-        // element type and the capacity, which the copy keeps.
-        let array_type = self
-            .resolved_type_name(&argument.expression)
-            .filter(|resolved| resolved.name == "Array" && self.type_is_copy(resolved));
-        let copyable = array_type.is_some()
-            || type_name.as_deref().is_some_and(|name| self.named_type_is_copy_operand(name));
-        if !copyable {
-            let resolved = self.resolved_type_name(&argument.expression);
-            let array = resolved.filter(|resolved| resolved.is_language_type("Array"));
-            let element = array.and_then(|array| array.arguments.into_iter().next());
-            let kind = match element {
-                Some(element) => {
-                    let element = crate::semantic::analyzer::canonical_type_name(&element);
-                    SemanticErrorKind::ArrayCopy(Box::new(ArrayCopyError::Elements { element }))
-                }
-                None => SemanticErrorKind::InvalidIntrinsicArgument {
-                    callee: callee.to_owned(),
-                    parameter: IntrinsicKind::Copy.spec().parameters[0].to_owned(),
-                },
-            };
-            return Err(SemanticError { kind, span: expression_span(&argument.expression) });
+        // A part whose slot is written with `abs`, like the field of a `Hold[abs Page]`, is held by
+        // another owner: its type is the view, which is no copy type.
+        let held = self.type_of(&argument.expression);
+        let held = held.filter(|held| held.holding == Holding::Owned);
+        let Some(copied) = held.map(|held| self.copy_of(held, span)) else {
+            return Err(uncopied(None, &argument.expression));
+        };
+        if !self.type_is_copy(&copied) {
+            return Err(uncopied(Some(copied), &argument.expression));
         }
-        let copied = self.copied_type(&argument.expression, type_name.as_deref(), array_type, span);
-        Ok(copied.and_then(|copied| self.call_makes(span, copied)))
+        Ok(self.call_makes(span, copied))
     }
 
-    /// The type of the copy of `operand`, whose type is spelled `name` and is `array` when it is
-    /// an array of copy types: the type of the operand, including the type arguments of a generic
-    /// `meta copy` declaration.
-    /// REQ-CG-0049, REQ-TYPE-0047: the copy has the type of the operand with the identity that
-    /// the operand has, so a number of a `Numeric` type parameter (REQ-COPY-0032) is the
-    /// parameter, also when an operator computes the operand. An operand without an identity of that name has the
-    /// builtin type that the name spells when it is in the one list; a name outside the list
-    /// is never made a builtin type.
-    fn copied_type(
-        &self,
-        operand: &Expr,
-        name: Option<&str>,
-        array: Option<TypeName>,
-        span: SourceSpan,
-    ) -> Option<TypeName> {
-        let head = name.and_then(|name| name.split('[').next()).unwrap_or("");
-        let aggregate = self.struct_types.contains_key(head)
-            || self.enum_types.contains_key(head)
-            || self.pack_types.contains_key(head);
-        let declared = aggregate.then(|| self.resolved_type_name(operand)).flatten();
-        declared.or(array).or_else(|| {
-            let name = name?;
-            let held = self.resolved_type_name(operand);
-            let same =
-                |held: &TypeName| crate::semantic::analyzer::canonical_type_name(held) == name;
-            match held {
-                Some(held) if same(&held) => Some(TypeName { reference_role: None, span, ..held }),
-                _ if crate::ast::names_builtin_type(name) => {
-                    Some(TypeName::builtin(name, Vec::new(), None, span))
-                }
-                held => held.map(|held| TypeName { reference_role: None, span, ..held }),
-            }
-        })
+    /// The type of the copy of a participant of the type `held`: the same declaration with the
+    /// same slots, as a value of its own that owns itself.
+    /// REQ-CG-0049, REQ-TYPE-0047, REQ-COPY-0020
+    fn copy_of(&self, held: HeldType, span: SourceSpan) -> TypeName {
+        TypeName { reference_role: None, ..self.spelled(held, span) }
     }
 
     fn require_append_byte_type(
@@ -379,12 +325,7 @@ impl Analyzer {
         parameter: &str,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
-        let is_integer = self.expression_type_name(expression).is_some_and(|name| {
-            name == "Int"
-                || primitive_type(&name)
-                    .is_some_and(|primitive| matches!(primitive, PrimitiveType::Integer { .. }))
-        });
-        if is_integer {
+        if self.type_of(expression).is_some_and(HeldType::is_integer) {
             return Ok(());
         }
         Err(SemanticError {
@@ -397,29 +338,22 @@ impl Analyzer {
     }
 }
 
-fn expression_span(expression: &Expr) -> SourceSpan {
-    match expression {
-        Expr::Identifier { span, .. }
-        | Expr::Integer { span, .. }
-        | Expr::BoolLiteral { span, .. }
-        | Expr::BufferLiteral { span, .. }
-        | Expr::FloatLiteral { span, .. }
-        | Expr::StringLiteral { span, .. }
-        | Expr::Grouping { span, .. }
-        | Expr::Unary { span, .. }
-        | Expr::Cast { span, .. }
-        | Expr::Binary { span, .. }
-        | Expr::Borrow { span, .. }
-        | Expr::Try { span, .. }
-        | Expr::Call { span, .. }
-        | Expr::DottedCall { span, .. }
-        | Expr::Constructor { span, .. }
-        | Expr::StructLit { span, .. }
-        | Expr::FieldAccess { span, .. }
-        | Expr::Index { span, .. }
-        | Expr::Case { span, .. }
-        | Expr::If { span, .. } => *span,
-    }
+/// The fault of a written copy of `value`, whose type `found` is no copy type. An array names the
+/// type of its elements, which it is copied by.
+/// REQ-COPY-0004, REQ-COPY-0025
+fn uncopied(found: Option<TypeName>, value: &Expr) -> SemanticError {
+    let array = found.filter(|found| found.is_language_type("Array"));
+    let kind = match array.and_then(|array| array.arguments.into_iter().next()) {
+        Some(element) => {
+            let element = canonical_type_name(&element);
+            SemanticErrorKind::ArrayCopy(Box::new(ArrayCopyError::Elements { element }))
+        }
+        None => SemanticErrorKind::InvalidIntrinsicArgument {
+            callee: "copy".to_owned(),
+            parameter: IntrinsicKind::Copy.spec().parameters[0].to_owned(),
+        },
+    };
+    SemanticError { kind, span: expression_span(value) }
 }
 
 /// The value of the type `name` of the language that the call at `span` makes.
