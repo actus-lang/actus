@@ -26,8 +26,8 @@ parameter moves like a resource.
 
 An expression that produces a fresh owned value is accepted as the argument
 without a binding (ADR-0129): a struct or pack literal, an enum constructor, an
-array constructor, a call whose declared result is owned (not `abs`),
-`copy(value: abs x)`. Nobody else holds the value, so the callee owns it and releases it at its
+array constructor, a call of a verb or a role method whose declared result is owned
+(not `abs`), `copy(value: abs x)`. Nobody else holds the value, so the callee owns it and releases it at its
 own exits; the caller releases nothing. A view (`ref x`, an `abs` binding, a call
 that returns `abs`) is not an owned value and is rejected.
 

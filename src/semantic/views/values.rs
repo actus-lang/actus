@@ -284,13 +284,6 @@ impl Analyzer {
             Expr::BufferLiteral { .. } => true,
             // The arena tells where the value lies, not who owns it.
             Expr::Call { callee, .. } if self.is_placement(callee) => true,
-            Expr::Call { span, .. }
-                if self.call_signature(*span).is_some_and(|signature| {
-                    signature.return_access == Some(ReturnAccess::Owned)
-                }) =>
-            {
-                true
-            }
             other => self.is_fresh_owned_value(other),
         }
     }

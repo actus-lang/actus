@@ -25,6 +25,12 @@ pub(crate) struct VerbSignature {
 }
 
 impl VerbSignature {
+    /// Whether the declared result is a value that the caller owns, without `abs`.
+    /// REQ-OWN-0038
+    pub(in crate::semantic) fn returns_owned(&self) -> bool {
+        self.return_access == Some(ReturnAccess::Owned)
+    }
+
     /// The parameter that `argument`, at `position` of a call, is given to: the one that its
     /// label names.
     /// REQ-CG-0037

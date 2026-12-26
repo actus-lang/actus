@@ -169,3 +169,24 @@ fn a_source_changes_after_a_number_was_read_through_its_view() {
     );
     assert_clean_run("viewed-number", &source, "1\n4\n2\n9\n");
 }
+
+/// The owner that a role method gives moves into the callee, which releases it once; the field of
+/// one that a guard makes is read before the guard releases it. The receiver is only observed.
+///
+/// REQ-OWN-0038, REQ-OWN-0039, REQ-OWN-0011
+/// GitHub issue #370
+#[test]
+fn the_result_of_a_role_method_is_released_once() {
+    let source = "struct Tracker { id: Int, erg bytes: Buffer, } \
+         perform Drop for Tracker { verb drop(ins self: Tracker) { println(int: self.id); } } \
+         role Renew { verb renew(abs self: Self) -> Tracker; } perform Renew for Tracker { \
+         verb renew(abs self: Tracker) -> Tracker { return Tracker { id: self.id + 1, bytes: Buffer[4], }; } } \
+         verb sink(dat t: Tracker) -> Int { println(int: 70); return t.id; } \
+         verb keep(erg t: Tracker) { println(int: 80); } \
+         verb main() -> Int { erg first = Tracker { id: 1, bytes: Buffer[4], }; \
+         erg given = sink(t: dat renew(self: abs first)); \
+         keep(t: erg renew(self: abs renew(self: abs first))); \
+         erg read = case given { 2 if renew(self: abs first).id == 3 => 90, \
+         2 if sink(t: dat renew(self: abs first)) == 2 => 91, _ => 92, }; println(int: read); return 0; }";
+    assert_clean_run("role-method", source, "70\n2\n2\n80\n3\n2\n70\n2\n91\n1\n");
+}

@@ -98,6 +98,43 @@ fn a_dat_parameter_accepts_a_fresh_owned_value() {
     }
 }
 
+/// The result of a role method belongs to nobody else, as the one of a verb: a receiver of any
+/// kind gives it, and a parameter of any call takes it. A result declared `abs` stays a view.
+///
+/// REQ-OWN-0038, REQ-OWN-0041
+/// GitHub issue #370
+#[test]
+fn an_owned_result_of_a_role_method_is_a_fresh_owned_value() {
+    let judged =
+        |body: &str| analyze_main(&format!("{body} return 0; }} {RENEWING} verb rest() -> Int {{"));
+    for body in [
+        "erg h = make_holder(); erg r = dat_holder(h: dat renew(self: abs h));",
+        "erg h = make_holder(); erg r = erg_holder(h: erg renew(self: abs h));",
+        "erg h = make_holder(); erg r = dat_holder(h: dat pass(self: dat h));",
+        "erg r = dat_holder(h: dat renew(self: abs renew(self: abs make_holder())));",
+        "erg h = make_holder(); erg r = keeps(self: 3, h: dat renew(self: abs h));",
+        "erg h = make_holder(); erg r = twice(x: abs h);",
+    ] {
+        assert_eq!(judged(body), None, "{body}");
+    }
+    for (body, expected) in [
+        ("erg h = make_holder(); erg r = dat_holder(h: dat show(self: abs h));", "E1010"),
+        ("erg h = make_holder(); erg r = erg_holder(h: erg show(self: abs h));", "E1016"),
+    ] {
+        assert_eq!(judged(body).map(|(code, _)| code).as_deref(), Some(expected), "{body}");
+    }
+}
+
+const RENEWING: &str = "role Renew { verb renew(abs self: Self) -> Holder; \
+verb pass(dat self: Self) -> Holder; verb show(abs self: Self) -> abs Holder; } \
+perform Renew for Holder { verb renew(abs self: Holder) -> Holder { return make_holder(); } \
+verb pass(dat self: Holder) -> Holder { return self; } \
+verb show(abs self: Holder) -> abs Holder { return self; } } \
+role Keep { verb keeps(abs self: Self, dat h: Holder) -> Int; } \
+perform Keep for Int { verb keeps(abs self: Int, dat h: Holder) -> Int { return self; } } \
+verb twice[T: Renew](abs x: T) -> Int { return dat_holder(h: dat renew(self: abs x)) + \
+erg_holder(h: erg renew(self: abs x)); } ";
+
 /// REQ-OWN-0041
 #[test]
 fn an_erg_parameter_rejects_a_value_somebody_else_holds() {

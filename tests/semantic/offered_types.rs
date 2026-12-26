@@ -180,7 +180,7 @@ fn a_guard_asks_every_method_before_it_judges_the_receiver() {
     for (guard, expected) in [
         ("weigh(self: abs turn(self: abs page)) > 2", "accepted"),
         ("same(x: 3) > 2", "accepted"),
-        ("next(self: next(self: 3)) > 2", "E1062"),
+        ("next(self: next(self: 3)) > 2", "accepted"),
         ("put(self: next(self: 3), bytes: ins bytes) > 2", "E1062"),
         ("nowhere(self: next(self: 3)) > 2", "E1069"),
     ] {

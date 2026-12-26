@@ -11,9 +11,9 @@ use crate::semantic::analyzer::Analyzer;
 use super::VerbSignature;
 
 impl Analyzer {
-    /// Whether `expression` produces a fresh owned value: a struct or pack
-    /// literal, an enum constructor, an array constructor, a call whose
-    /// declared result is owned, or a written `copy`. An `if` or `case` is not one,
+    /// Whether `expression`, which the analysis has judged, produces a fresh owned value: a struct
+    /// or pack literal, an enum constructor, an array constructor, a call of a verb or a role
+    /// method whose declared result is owned, or a written `copy`. An `if` or `case` is not one,
     /// because code generation does not lower it in argument position. A view, a name and a field
     /// or element read out of an owner are not.
     /// REQ-OWN-0038: a fresh owned value is accepted as an `erg` or `dat` argument. REQ-OWN-0040:
@@ -24,13 +24,11 @@ impl Analyzer {
             Expr::Grouping { expression, .. } => self.is_fresh_owned_value(expression),
             Expr::StructLit { .. } => true,
             Expr::Constructor { .. } => true,
-            Expr::Call { callee, arguments, .. } => {
+            Expr::Call { callee, arguments, span, .. } => {
                 self.should_use_scalar_copy_intrinsic(callee, arguments)
                     || matches!(callee.as_str(), "Ok" | "Err")
                     || callee.split_once('[').is_some_and(|(head, _)| head == "Array")
-                    || self
-                        .call_signature_name(callee)
-                        .is_some_and(|name| self.signature_returns_owned(&name))
+                    || self.call_signature(*span).is_some_and(VerbSignature::returns_owned)
             }
             _ => false,
         }
@@ -67,12 +65,6 @@ impl Analyzer {
                 self.release_observed(argument.expression.ungrouped(), span);
             }
         }
-    }
-
-    fn signature_returns_owned(&self, name: &str) -> bool {
-        self.signatures
-            .get(name)
-            .is_some_and(|signature| signature.return_access == Some(ReturnAccess::Owned))
     }
 
     /// Names the construct that a `dat` argument rejects, so the message says

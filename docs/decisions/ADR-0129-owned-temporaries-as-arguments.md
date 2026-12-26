@@ -36,7 +36,8 @@ accepted. A fresh owned value is produced by:
 - an enum constructor, with or without a payload, including `Ok(...)` and
   `Err(...)`;
 - an array literal;
-- a call whose result is owned, that is, a declared result without `abs`;
+- a call whose result is owned, that is, a declared result without `abs`, of a
+  verb and of a role method alike: `eat(p: dat again(self: abs s))`;
 - `copy(value: abs x)`;
 - any of these in parentheses.
 

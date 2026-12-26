@@ -70,6 +70,9 @@ impl Analyzer {
                     })
                 }
             }
+            // What a guard makes and reads a field of has its type once the call is judged: the visit
+            // of the guard judges the field, and the watch what the call does.
+            Expr::FieldAccess { .. } if Self::reads_temporary(expression) => Ok(()),
             Expr::FieldAccess { object, field, span, .. } => {
                 self.validate_field_access(object, field, *span)?;
                 self.ensure_field_access_readable(object, field, *span)
@@ -116,17 +119,13 @@ impl Analyzer {
         arguments: &[Argument],
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let verb = self.call_signature_name(callee).and_then(|name| self.signatures.get(&name));
-        let method = self.receiver_method_signature(callee, arguments, span);
-        // A receiver that offers no type may be given to every role method of the name.
-        let methods = self.methods_without_offer(callee, arguments);
-        let mut judged = method.as_ref().or(verb).into_iter().chain(&methods).peekable();
-        let Some(signature) = judged.peek().copied() else { return Ok(()) };
+        let judged = self.signatures_named_by(callee, arguments, span);
+        let Some(signature) = judged.first() else { return Ok(()) };
         let gives = |signature: &VerbSignature| {
             let mut parameters = signature.params.iter();
             parameters.all(|taken| self.guard_may_give(signature, taken, arguments))
         };
-        if !judged.all(gives) {
+        if !judged.iter().all(gives) {
             return Err(self.invalid_guard_access(callee, span));
         }
         for (place, argument) in arguments.iter().enumerate() {
@@ -141,6 +140,20 @@ impl Analyzer {
             }
         }
         Ok(())
+    }
+
+    /// The signatures that the call of `callee` can take, before the visit chooses one: the role
+    /// method that the type of the receiver names, or the verb, and every role method of the name
+    /// when the receiver offers no type.
+    fn signatures_named_by(
+        &self,
+        callee: &str,
+        arguments: &[Argument],
+        span: SourceSpan,
+    ) -> Vec<VerbSignature> {
+        let verb = || self.signatures.get(&self.call_signature_name(callee)?).cloned();
+        let named = self.receiver_method_signature(callee, arguments, span).or_else(verb);
+        named.into_iter().chain(self.methods_without_offer(callee, arguments)).collect()
     }
 
     /// Whether a guard may give what the parameter `taken` of `signature` takes: a participant
@@ -182,7 +195,12 @@ impl Analyzer {
         while let Expr::FieldAccess { object, .. } = made {
             made = object.ungrouped();
         }
-        self.is_fresh_owned_value(made).then_some(made)
+        let is_owned_result = || {
+            let Expr::Call { callee, arguments, span, .. } = made else { return false };
+            let called = self.signatures_named_by(callee, arguments, *span);
+            !called.is_empty() && called.iter().all(VerbSignature::returns_owned)
+        };
+        (self.is_fresh_owned_value(made) || is_owned_result()).then_some(made)
     }
 
     fn validate_binary_guard_access(&self, left: &Expr, right: &Expr) -> Result<(), SemanticError> {

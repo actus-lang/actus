@@ -143,3 +143,28 @@ fn a_guard_hands_over_no_owner_that_takes_one_held_outside() {
     );
     assert_outcome("payload of the subject", &payload, "E1062");
 }
+
+/// What a role method makes for the guard is the guard's own, like what a verb makes: it is handed
+/// over and a field of it is read, also when only the visit finds the type of the receiver.
+/// REQ-OWN-0011, REQ-OWN-0038
+/// GitHub issue #370
+#[test]
+fn a_guard_reads_and_hands_over_what_a_role_method_makes() {
+    let declared = "role Turn { verb turned(abs self: Self) -> Own; verb passed(dat self: Self) -> Own; } \
+         perform Turn for Own { verb turned(abs self: Own) -> Own { return made(); } \
+         verb passed(dat self: Own) -> Own { return self; } } verb main()";
+    for (asked, expected) in [
+        ("turned(self: abs o).n", "accepted"),
+        ("turned(self: abs turned(self: abs o)).n", "accepted"),
+        ("own_dat(o: dat turned(self: abs o))", "accepted"),
+        ("own_erg(o: turned(self: abs turned(self: abs o)))", "accepted"),
+        ("own_dat(o: pair(o: turned(self: abs o)).o)", "accepted"),
+        ("own_dat(o: dat passed(self: dat turned(self: abs o)))", "accepted"),
+        ("own_dat(o: dat passed(self: dat o))", "E1062"),
+        ("passed(self: dat o).n", "E1062"),
+        ("turned(self: abs o).none", "E1031"),
+    ] {
+        let source = guarded(asked).replace("verb main()", declared);
+        assert_outcome(asked, &source, expected);
+    }
+}
