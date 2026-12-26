@@ -82,8 +82,9 @@ before the move instead of copying.
 
 A move out of a field is tracked by field path (ADR-0016, ADR-0046). Moving
 `config.first` makes only `config.first` unusable; the other fields of
-`config` stay owned, can be read, viewed with `abs`, and moved the same way,
-including through a `dat` parameter. The owner as a whole is now partially
+`config` stay owned, can be read, written (a field, or an element or a byte in
+one), viewed with `abs`, and moved the same way, including through a `dat`
+parameter. The owner as a whole is now partially
 moved: using it whole (passing it, moving it, viewing it) or moving the same
 field again is `E1005`, and so is moving a field that contains a moved path,
 or a path inside a moved field. Nested paths behave in the same way:

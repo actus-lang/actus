@@ -613,3 +613,34 @@ fn what_a_comparison_read_is_not_released() {
             println(int: case dat r { Result.Ok(v) => v, Result.Err(v) => v, }); return 0; }\n";
     assert_prints("compared-release", source, "1 2 7 7 3");
 }
+
+/// The elements of a field that stays are written after another field was handed over, and every
+/// value that an element held is released once.
+/// GitHub issue #367
+/// REQ-CG-0083, REQ-CLEAN-0035
+#[test]
+fn elements_are_written_beside_a_field_that_left() {
+    let source = "struct Point { n: Int, }
+struct Line { erg note: Buffer, xs: Array[Int, 2], points: Array[Point, 2], erg parts: Array[Buffer, 2], erg text: Buffer, }
+verb eat(dat b: Buffer) -> Int { return buffer_length(buffer: abs b); }
+verb main() -> Int {
+    erg line = Line {
+        note: Buffer[2], xs: Array[Int, 2](), points: Array[Point, 2](), parts: Array[Buffer, 2](), text: Buffer[3],
+    };
+    println(int: eat(b: dat line.note));
+    line.xs[1] = 7;
+    line.xs[1] <<= 2u8;
+    line.points[1].n = 5;
+    line.text[2] = 9u8;
+    line.parts[0] = Buffer[4];
+    line.parts[0] = Buffer[6];
+    println(int: line.xs[1] + line.points[1].n);
+    println(int: line.text[2]);
+    line.xs[eat(b: dat line.text) - 3] = 8;
+    println(int: line.xs[0]);
+    println(int: buffer_length(buffer: abs line.parts[0]));
+    return 0;
+}
+";
+    assert_prints("elements-beside-a-moved-field", source, "2 33 9 8 6");
+}

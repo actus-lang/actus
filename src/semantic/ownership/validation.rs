@@ -355,7 +355,7 @@ impl Analyzer {
     }
 
     /// REQ-OWN-0058, REQ-VIEW-0081: an `abs` binding or element place is read-only; only `erg` mutates.
-    fn ensure_writable_role_and_access(
+    pub(super) fn ensure_writable_role_and_access(
         &self,
         index: usize,
         name: &str,

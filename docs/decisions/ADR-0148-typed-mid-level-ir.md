@@ -451,7 +451,11 @@ no control at all, when every path leaves. A record says which.
 - [REQ-CG-0083] A place is judged once, as one path from its root. The path
   names one participant, so the state that is asked is the one of the path: a
   field is read while its owner holds that field, whatever other field has
-  left, and an owner whose whole value has left holds none. The parts before
+  left, and an owner whose whole value has left holds none. An assignment asks
+  the same of the place that it writes, a field or an element at any depth
+  (`line.xs[0] = 7;` after `line.note` was handed over). Before, the owner of an
+  element had to be whole, and the assignment was `E1005` (GitHub issue #367).
+  The parts before
   the last one are recorded and not judged by themselves, and an index in the
   path is visited once, so an owner that it hands over leaves once. A compound
   assignment reads and writes one place, and its statement judges the place

@@ -51,15 +51,12 @@ impl Analyzer {
         let binding_index = self.binding(name, object_span)?;
         self.validate_assignment_owner(binding_index, name, field, span)?;
         self.reject_write_to_pending_place(object, field, span)?;
-        // A field that was moved out may be given a value again (ADR-0125): the path to it is
-        // not read.
-        let restores = self.assignment_restores_field(binding_index, object, field);
-        if !restores {
-            self.ensure_mutable(binding_index, name, object_span)?;
-        }
+        self.ensure_part_writable(object, (binding_index, name), object_span)?;
         if !matches!(object, Expr::Identifier { .. }) {
             self.reject_change_through_view(object, span)?;
-            if !restores {
+            // A field that was moved out may be given a value again (ADR-0125): the path to it is
+            // not read.
+            if !self.assignment_restores_field(binding_index, object, field) {
                 self.visit_expression(object)?;
             }
         }

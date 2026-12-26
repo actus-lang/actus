@@ -49,6 +49,33 @@ impl Analyzer {
         let Some(index) = self.participant(name, span)? else { return Ok(()) };
         self.ensure_arena_alive(index, name, span)?;
         self.ensure_observed_arenas_alive(&self.viewed_by(container), span)?;
+        self.ensure_path_held(container, (index, name), span)
+    }
+
+    /// Whether a part of the place `container`, whose path starts at the binding `index` with the
+    /// name `name`, may be written: `container` is still there, whatever other part of its owner
+    /// has left, and the binding is one that may be written.
+    /// REQ-CG-0083, REQ-OWN-0058
+    pub(in crate::semantic) fn ensure_part_writable(
+        &self,
+        container: &Expr,
+        (index, name): (usize, &str),
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        self.ensure_path_held(container, (index, name), span)?;
+        self.ensure_arena_alive(index, name, span)?;
+        self.ensure_writable_role_and_access(index, name, span)
+    }
+
+    /// Whether the place `container` of the binding `index` has not left it, neither alone nor with
+    /// a value that it is a part of.
+    /// REQ-OWN-0123, REQ-CG-0083
+    fn ensure_path_held(
+        &self,
+        container: &Expr,
+        (index, name): (usize, &str),
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
         let held = match &self.model.bindings[index].ownership {
             OwnershipState::Active => true,
             OwnershipState::PartiallyMoved { fields } => {

@@ -101,3 +101,42 @@ fn a_type_parameter_with_the_name_of_a_struct_has_no_fields() {
         assert_outcome(label, &source, expected);
     }
 }
+
+/// An assignment asks for the state of the place that it writes: an element, a byte and a field of
+/// an element are written while their owner holds them, whatever other field has left.
+/// GitHub issue #367
+/// REQ-CG-0083, REQ-OWN-0123
+#[test]
+fn a_part_that_stays_is_written_beside_one_that_left() {
+    let declarations = "struct Point { n: Int, } struct Line { erg note: Buffer, erg text: Buffer, \
+        xs: Array[Int, 2], points: Array[Point, 2], } struct Page { erg line: Line, erg rest: Buffer, } \
+        struct Seen { abs xs: Array[Int, 2], } verb seen(abs xs: Array[Int, 2]) -> Seen { return Seen { xs: xs, }; } \
+        verb eat(dat b: Buffer) -> Int { return 0; } verb end(dat l: Line) { } ";
+    for (body, expected) in [
+        ("@.xs[0] = 7;", "accepted"),
+        ("@.xs[0] += 7;", "accepted"),
+        ("@.points[1].n = 7;", "accepted"),
+        ("@.points[1].n += 7;", "accepted"),
+        ("@.text[0] = 7u8;", "accepted"),
+        ("@.xs[eat(b: dat @.text)] = 7;", "accepted"),
+        ("@.xs[0] = eat(b: dat @.text);", "accepted"),
+        ("if @.xs[0] == 0 { @.xs[0] = 7; }", "accepted"),
+        ("@.note[0] = 7u8;", "E1005"),
+        ("@.note[0] += 7u8;", "E1005"),
+        ("@.text[eat(b: dat @.text)] = 7u8;", "E1005"),
+        ("@.text[0] = eat(b: dat @.text) as u8;", "E1005"),
+        ("end(l: dat @); @.xs[0] = 7;", "E1005"),
+        ("drop(line); @.xs[0] = 7;", "E1006"),
+        ("erg s = seen(xs: abs @.xs); @.xs[0] = 7; println(int: s.xs[0]);", "E1011"),
+    ] {
+        for (parameter, line) in [("line: Line", "line"), ("page: Page", "page.line")] {
+            let body =
+                body.replace("drop(line)", &format!("drop({})", &line[..4])).replace('@', line);
+            let source = format!(
+                "{declarations} verb act(erg {parameter}) {{ eat(b: dat {line}.note); {body} }} \
+                 verb main() -> Int {{ return 0; }}"
+            );
+            assert_outcome(&body, &source, expected);
+        }
+    }
+}

@@ -1,6 +1,7 @@
 use crate::ast::{BinaryOp, Expr, Role};
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
+use crate::semantic::structs::root_binding;
 use crate::semantic::views::path_prefix;
 
 use super::super::errors::{SemanticError, SemanticErrorKind};
@@ -69,17 +70,25 @@ impl Analyzer {
     }
 
     /// Checks the array `target` of an assignment to one of its elements: it starts from an owner
-    /// that can be changed, and no part on the way to it only observes.
-    /// REQ-VIEW-0014, REQ-VIEW-0122
+    /// that can be changed and that still holds the array, and no part on the way to it only
+    /// observes.
+    /// REQ-VIEW-0014, REQ-VIEW-0122, REQ-CG-0083
     fn validate_index_assignment_owner(&self, target: &Expr) -> Result<(), SemanticError> {
+        if let Some((name, span)) = root_binding(target) {
+            self.reject_constant_assignment(name, span)?;
+            let binding = self.binding(name, span)?;
+            self.ensure_part_writable(target, (binding, name), span)?;
+        }
+        self.reject_change_on_the_way_to(target)
+    }
+
+    /// Rejects a part of the place `target`, or `target` itself, that only observes or that no
+    /// action writes.
+    /// REQ-VIEW-0014, REQ-VIEW-0122
+    fn reject_change_on_the_way_to(&self, target: &Expr) -> Result<(), SemanticError> {
         match target {
-            Expr::Identifier { name, span, .. } => {
-                self.reject_constant_assignment(name, *span)?;
-                let binding = self.binding(name, *span)?;
-                self.ensure_mutable(binding, name, *span)
-            }
             Expr::FieldAccess { object, field, span, .. } => {
-                self.validate_index_assignment_owner(object)?;
+                self.reject_change_on_the_way_to(object)?;
                 if let Some(pack_name) = self.place_pack_type(object) {
                     let Some(pack_field) = self.pack_field(&pack_name, field) else {
                         return Ok(());
@@ -96,7 +105,7 @@ impl Analyzer {
                 self.reject_change_of_observed_part(target, *span)
             }
             Expr::Index { target: array, span, .. } => {
-                self.validate_index_assignment_owner(array)?;
+                self.reject_change_on_the_way_to(array)?;
                 self.reject_change_of_observed_part(target, *span)
             }
             _ => Ok(()),
