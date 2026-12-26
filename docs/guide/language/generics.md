@@ -83,6 +83,28 @@ to it, `consume[abs Page](value: dat page)`, is rejected with `E1025`. Hand the
 page over with `consume[Page]`, or let a verb observe it through a parameter
 `abs value: T`.
 
+A verb that hands its participant on needs one that it owns. This verb takes a
+page out of the option and hands it to `consume`:
+
+```actus compiles
+verb consume[T](dat value: T) -> Int {
+    return 1;
+}
+
+verb unpack[T](dat held: Option[T]) -> Int {
+    return case dat held {
+        Option.Some(value) => consume(value: dat value),
+        Option.None => 0,
+    };
+}
+```
+
+`unpack[Page]` is right. With `unpack[abs Page]` the option holds a view, and
+`unpack` has no page that it could hand over, so the call is rejected with
+`E1025`. This is also found when `unpack` hands the option to another generic
+verb that does it. A verb that only observes, `look(value: abs value)`, takes
+both.
+
 The same applies to generic fields. If `T` is a `Buffer`, a `Box[T]` contains
 an owned resource and follows normal cleanup. If `T` is a scalar, cleanup has
 no resource to release.

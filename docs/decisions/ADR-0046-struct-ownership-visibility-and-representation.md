@@ -1083,3 +1083,28 @@ pair(a: abs held, b: dat p);      T is `abs Page` by `held`        E1025
 id[abs T](v: dat t);              in a generic verb                E1025
 xs[1] = mk();                     xs is a `dat` Array[abs Page, 2] E1160
 ```
+
+### 2026-12-26: a view for a type that a verb hands on (GitHub issue #371)
+
+A generic verb that hands a participant of the type `T` on, `take(v: dat v)`, needs a
+participant that it can hand over: one that it owns. With `T` as `abs Page` the
+participant is a page that somebody else keeps. The verb observes it, so it has
+nothing that a new owner could take. The body of the verb is right for every type
+that owns its value, so the fault is the call that chooses `abs Page`.
+
+- [REQ-OWN-0129] A call gives no type written with `abs` for a type parameter whose
+  participant the called verb hands on with `dat` or `erg`, itself or through another
+  generic verb (`E1025` at the call). It makes no difference whether the call writes
+  the type or infers it, and in which module the verbs are. A verb that only observes
+  the participant, or that stores it in an `Option` it hands on as a whole, takes the
+  type.
+
+Newly rejected. `check` accepted all of them, and the build of the instance failed:
+
+```text
+verb first[T](dat g: Option[T]) -> Int     hands v on with `take(v: dat v)`
+first[abs Page](g: dat pages);                                        E1025
+first(g: dat Option[abs Page].Some(p));    infers `abs Page`          E1025
+verb second[T](dat g: Option[T]) -> Int    calls first(g: dat g)
+second[abs Page](g: dat pages);                                       E1025
+```

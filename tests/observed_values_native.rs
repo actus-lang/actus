@@ -7,7 +7,7 @@ mod checked_runs;
 #[path = "codegen/cli_objects.rs"]
 mod cli_objects;
 
-use checked_runs::assert_prints;
+use checked_runs::{assert_prints, check_error};
 
 /// REQ-OWN-0105, REQ-CLEAN-0040
 #[test]
@@ -225,4 +225,68 @@ verb main() -> Int {
 }
 "#;
     assert_prints("owners", source, "3 -2 3 4 -1 1 -3 2 -4 1");
+}
+
+/// The same verb takes a page and a view of one, when all that it does with either is to observe it
+/// or to hand on the option around it. Each page is released once.
+///
+/// GitHub issue #371.
+/// REQ-OWN-0129, REQ-CLEAN-0040
+#[test]
+fn a_verb_that_hands_nothing_on_takes_a_page_and_a_view() {
+    let source = r#"
+struct Page { b: Buffer, n: Int, }
+perform Drop for Page { verb drop(ins self: Page) { println(int: 0 - self.n); } }
+verb mk(erg n: Int) -> Page { return Page { b: Buffer[4], n: n, }; }
+verb look[T](abs v: T) -> Int { return 1; }
+verb whole[T](dat g: Option[T]) -> Int { return 2; }
+verb seen[T](dat g: Option[T]) -> Int {
+    return case dat g { Option.Some(v) => look(v: abs v), Option.None => 0, };
+}
+verb packed[T](dat g: Option[T]) -> Int {
+    return case dat g { Option.Some(v) => whole(g: dat Option[T].Some(v)), Option.None => 0, };
+}
+verb main() -> Int {
+    erg p = mk(n: 1);
+    println(int: seen(g: dat Option[abs Page].Some(p)));
+    println(int: packed[abs Page](g: dat Option[abs Page].Some(p)));
+    println(int: seen(g: dat Option[Page].Some(mk(n: 3))));
+    println(int: packed[Page](g: dat Option[Page].Some(mk(n: 4))));
+    println(int: p.n);
+    return 0;
+}
+"#;
+    assert_prints("unhanded", source, "1 2 -3 1 -4 2 1 -1");
+}
+
+/// GitHub issue #371: the verb that hands its participant on is one of another module, and the
+/// error is at the call that gives the view.
+/// REQ-OWN-0129
+#[test]
+fn a_view_is_not_given_to_a_verb_of_another_module_that_hands_it_on() {
+    let library = r#""""Verbs that take what an option holds."""
+"""Takes `v`."""
+open verb take[T](dat v: T) -> Int { return 1; }
+"""Hands what `g` holds to `take`."""
+open verb first[T](dat g: Option[T]) -> Int {
+    return case dat g { Option.Some(v) => take(v: dat v), Option.None => 0, };
+}
+"""Hands `g` to `first`."""
+open verb second[U](dat g: Option[U]) -> Int { return first(g: dat g); }
+"#;
+    for (verb, call, parameter) in [
+        ("first", "first[abs Page](g: dat Option[abs Page].Some(p))", "T"),
+        ("first", "first(g: dat Option[abs Page].Some(p))", "T"),
+        ("second", "second[abs Page](g: dat Option[abs Page].Some(p))", "U"),
+    ] {
+        let main = format!(
+            "import {{ open library }};\nstruct Page {{ b: Buffer, n: Int, }}\n\
+             verb act(abs p: Page) -> Int {{\n return {call}; }}\n\
+             verb main() -> Int {{ return 0; }}\n"
+        );
+        let error = check_error(&[("src/main.act", &main), ("src/library.act", library)]);
+        let expected = format!("`{parameter}` in `{verb}`: expected `Page`, found `abs Page`");
+        assert!(error.contains("src/main.act: error[E1025] at 4:"), "{main}{error}");
+        assert!(error.contains(&expected), "{main}{error}");
+    }
 }

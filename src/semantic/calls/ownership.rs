@@ -74,6 +74,7 @@ impl Analyzer {
                 let parameter = &signature.params[*parameter_index];
                 self.reject_unwritten_hand_over(callee, &parameter.0, argument)?;
                 self.reject_owner_for_observing_parameter(callee, parameter, argument)?;
+                self.record_handed_parameter(argument);
             }
         }
         Ok(())

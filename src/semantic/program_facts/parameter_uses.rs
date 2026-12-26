@@ -71,7 +71,7 @@ fn add_used(
 }
 
 /// The place in `parameters` of the type parameter that `type_name` is, if it is one.
-fn parameter_place(type_name: &TypeName, parameters: &[GenericParam]) -> Option<usize> {
+pub(super) fn parameter_place(type_name: &TypeName, parameters: &[GenericParam]) -> Option<usize> {
     let is_parameter =
         type_name.resolved_identity().is_some_and(DeclarationIdentity::is_type_parameter);
     parameters.iter().position(|parameter| is_parameter && parameter.name == type_name.name)

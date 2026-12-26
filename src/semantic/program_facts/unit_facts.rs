@@ -52,6 +52,8 @@ pub(crate) struct Body {
     pub(crate) path_contracts: Vec<PathContract>,
     /// The type parameters of a generic verb.
     pub(crate) parameters: Vec<GenericParam>,
+    /// The places of the type parameters whose participant the body itself hands to a new owner.
+    pub(crate) handed: Vec<usize>,
     pub(crate) releases: Vec<Release>,
     /// The calls the body makes, in source order.
     pub(crate) calls: Vec<Call>,

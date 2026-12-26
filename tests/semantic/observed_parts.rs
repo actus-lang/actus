@@ -216,6 +216,73 @@ fn an_owner_is_handed_to_a_parameter_that_owns_it() {
     }
 }
 
+/// What a generic verb does with the payload `v` of the type `T`, and whether it hands it on.
+const USES: [(&str, bool); 9] = [
+    ("take(v: dat v)", true),
+    ("take[T](v: dat v)", true),
+    ("keep(v: erg v)", true),
+    ("look(v: abs same(v: dat v))", true),
+    ("eat(self: dat v)", true),
+    ("look(v: abs v)", false),
+    ("look[abs T](v: abs v)", false),
+    ("meet(self: abs v)", false),
+    ("whole(g: dat Option[T].Some(v))", false),
+];
+
+/// A verb that hands on the payload of its option, one that hands its option to it, and `main`,
+/// which gives the type that `CALL` names.
+fn handing_program(handed: &str, body: &str) -> String {
+    format!(
+        "{PRELUDE} role Eat {{ verb eat(dat self: Self) -> Int; verb meet(abs self: Self) -> Int; }} \
+         perform Eat for Page {{ verb eat(dat self: Page) -> Int {{ return self.n; }} \
+         verb meet(abs self: Page) -> Int {{ return self.n; }} }} \
+         verb take[T](dat v: T) -> Int {{ return 1; }} verb keep[T](erg v: T) -> Int {{ return 1; }} \
+         verb look[T](abs v: T) -> Int {{ return 1; }} verb same[T](dat v: T) -> T {{ return v; }} \
+         verb whole[T](dat g: Option[T]) -> Int {{ return 1; }} \
+         verb first[T: Eat](dat g: Option[T]) -> Int {{ \
+         return case dat g {{ Option.Some(v) => {handed}, Option.None => 0, }}; }} \
+         verb through[A, B: Eat](abs a: A, dat g: Option[B]) -> Int {{ return first(g: dat g); }} \
+         verb main() -> Int {{ erg p = mk(); {body} }}"
+    )
+}
+
+/// The verb has a view, and nothing that a new owner could take.
+///
+/// GitHub issue #371.
+/// REQ-OWN-0129
+#[test]
+fn a_verb_hands_no_view_to_a_new_owner() {
+    for call in [
+        "return first[abs Page](g: dat Option[abs Page].Some(p));",
+        "return first(g: dat Option[abs Page].Some(p));",
+        "return through[Int, abs Page](a: abs p.n, g: dat Option[abs Page].Some(p));",
+        "return through(a: abs p, g: dat Option[abs Page].Some(p));",
+    ] {
+        for (handed, is_handed_on) in USES {
+            let source = handing_program(handed, call);
+            let expected = if is_handed_on { "E1025" } else { "accepted" };
+            assert_eq!(outcome(&source), expected, "{source}");
+        }
+    }
+}
+
+/// GitHub issue #371: the types that own their value, and a view for a type parameter that the
+/// verb does not hand on.
+/// REQ-OWN-0129
+#[test]
+fn a_verb_hands_on_what_it_owns() {
+    for call in [
+        "return first(g: dat Option[Page].Some(p));",
+        "return through(a: abs p, g: dat Option[Page].Some(mk()));",
+        "return through[abs Page, Page](a: abs p, g: dat Option[Page].Some(mk()));",
+    ] {
+        for (handed, _) in USES {
+            let source = handing_program(handed, call);
+            assert_eq!(outcome(&source), "accepted", "{source}");
+        }
+    }
+}
+
 /// REQ-OWN-0128
 #[test]
 fn a_participant_is_observed_by_a_parameter_of_a_type_written_with_abs() {

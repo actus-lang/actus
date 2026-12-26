@@ -166,6 +166,9 @@ pub(crate) struct Analyzer {
     pub(crate) held_types: Vec<(Option<String>, crate::ast::TypeName)>,
     /// The entries of `held_types`.
     pub(crate) known_held_types: BTreeSet<(Option<String>, crate::ast::TypeName)>,
+    /// The type parameters whose participant a generic verb hands to a new owner, each with the
+    /// verb (REQ-OWN-0129).
+    pub(crate) handed_parameters: BTreeSet<(String, String)>,
     pub(crate) current_generic_owner: Option<String>,
     pub(crate) current_generic_owner_verb: Option<crate::ast::DeclarationId>,
     /// REQ-CG-0057: whether the verb that is judged is an instance of a generic verb that gives

@@ -7,6 +7,7 @@ mod endless_instances;
 mod fixed_sizes;
 mod foreign_views;
 mod handed_capacities;
+mod handed_views;
 mod parameter_uses;
 mod program;
 mod recursive_paths;

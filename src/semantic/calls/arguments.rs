@@ -272,6 +272,23 @@ impl Analyzer {
         }
     }
 
+    /// Records that the generic verb that is analysed hands a participant of the type of one of its
+    /// type parameters to a new owner.
+    /// REQ-OWN-0129
+    pub(super) fn record_handed_parameter(&mut self, argument: &Argument) {
+        let Some(NodeYield::Value(held)) = self.recorded(argument.expression.ungrouped().id())
+        else {
+            return;
+        };
+        let identity = held.ty.declaration().identity();
+        if let Some(verb) = &self.current_generic_owner
+            && identity.is_type_parameter()
+            && let Some(parameter) = identity.declared_name()
+        {
+            self.handed_parameters.insert((verb.clone(), parameter.to_owned()));
+        }
+    }
+
     pub(in crate::semantic) fn is_owner_argument(&self, expression: &Expr) -> bool {
         let index = match expression {
             Expr::Identifier { name, span, .. } => self.binding(name, *span).ok(),
