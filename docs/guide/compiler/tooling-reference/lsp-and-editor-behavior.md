@@ -108,6 +108,9 @@ JSON, so another front end reads the same facts without touching `src/lsp/`.
 For a document of a package the facts come from the analysis of the package
 (the one `check` runs), split to the document's file; a package that does not
 check answers `state: "invalid"` with a `reason` naming the first failure.
+The `type` of an entry of `literals` is the type of the value that the literal
+hands over: a literal without a suffix takes the type of the place that receives
+it, so the `1.5` of `erg x: f32 = 1.5;` is an `f32` (ADR-0127).
 
 ### Memory graph
 

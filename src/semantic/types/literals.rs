@@ -70,11 +70,10 @@ impl Analyzer {
         operator: crate::ast::UnaryOp,
         operand: &Expr,
     ) -> Result<(), SemanticError> {
-        if let (crate::ast::UnaryOp::Negate, Expr::Integer { value, suffix, span, .. }) =
-            (operator, operand)
+        if let (crate::ast::UnaryOp::Negate, Expr::Integer { suffix, .. }) = (operator, operand)
             && suffix.as_deref().is_some_and(is_integer_type_name)
         {
-            self.record_literal_fact("integer", value, suffix, *span);
+            self.record_literal_fact(operand);
             // The literal is judged here, as a part of `-N`, and gets its record.
             self.settle(operand);
             return Ok(());

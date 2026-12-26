@@ -41,7 +41,6 @@ impl Analyzer {
         dropped: bool,
     ) -> Result<(), SemanticError> {
         match expression {
-            Expr::BoolLiteral { value, span, .. } => self.visit_bool_literal(*value, *span),
             Expr::BufferLiteral { length, .. } => self.visit_buffer_literal(length),
             Expr::Identifier { name, span, .. } => self.visit_identifier(name, *span),
             Expr::Binary { left, operator, right, span, .. } => {
@@ -77,19 +76,22 @@ impl Analyzer {
                 self.visit_if_expression(expression)?;
                 self.validate_chosen_types(expression, *reads)
             }
-            Expr::Integer { value, suffix, span, .. } => {
-                self.validate_typed_integer_literal(expression)?;
-                self.record_literal_fact("integer", value, suffix, *span);
-                Ok(())
-            }
-            Expr::FloatLiteral { value, suffix, span, .. } => {
-                self.reject_restricted_float(*span)?;
-                self.validate_typed_float_literal(value, suffix.as_deref(), *span)?;
-                self.record_literal_fact("float", value, suffix, *span);
-                Ok(())
+            Expr::Integer { .. } | Expr::FloatLiteral { .. } | Expr::BoolLiteral { .. } => {
+                self.visit_literal(expression)
             }
             Expr::StringLiteral { .. } => Ok(()),
         }
+    }
+
+    /// Judges a number or a truth that the program writes, by itself, and keeps it for the editor.
+    fn visit_literal(&mut self, literal: &Expr) -> Result<(), SemanticError> {
+        self.validate_typed_integer_literal(literal)?;
+        if let Expr::FloatLiteral { value, suffix, span, .. } = literal {
+            self.reject_restricted_float(*span)?;
+            self.validate_typed_float_literal(value, suffix.as_deref(), *span)?;
+        }
+        self.record_literal_fact(literal);
+        Ok(())
     }
 
     /// Visits a field read or an element read. REQ-CG-0050, REQ-CG-0079, REQ-OWN-0123: the read, the
@@ -133,36 +135,6 @@ impl Analyzer {
         self.validate_unary_operator(operator, operand)?;
         self.settle(unary);
         self.validate_unary_numbers(unary)
-    }
-
-    fn visit_bool_literal(&mut self, value: bool, span: SourceSpan) -> Result<(), SemanticError> {
-        let value = if value { "true" } else { "false" };
-        self.record_literal_fact("boolean", value, &None, span);
-        Ok(())
-    }
-
-    pub(crate) fn record_literal_fact(
-        &mut self,
-        kind: &'static str,
-        value: &str,
-        suffix: &Option<String>,
-        span: SourceSpan,
-    ) {
-        if self.model.literal_facts.iter().any(|fact| fact.span == span) {
-            return;
-        }
-        let type_name = suffix.clone().or_else(|| {
-            (kind == "float")
-                .then(|| "f64".to_owned())
-                .or_else(|| (kind == "boolean").then(|| "Bool".to_owned()))
-        });
-        self.model.literal_facts.push(super::super::model::LiteralFact {
-            span,
-            kind,
-            value: value.to_owned(),
-            suffix: suffix.clone(),
-            type_name,
-        });
     }
 
     /// REQ-TYPE-0004, REQ-TYPE-0005: an indexed place keeps the element type and capacity.

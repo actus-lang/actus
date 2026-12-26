@@ -10,8 +10,9 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use crate::ast::{Expr, HeldType, Holding, NodeId, Owner, Place, Role, Stmt, TypeId, TypeName};
-use crate::semantic::analyzer::Analyzer;
+use crate::semantic::analyzer::{Analyzer, canonical_type_name, expression_span};
 use crate::semantic::errors::SemanticError;
+use crate::semantic::model::LiteralFact;
 
 use super::forms::Handed;
 use super::table::{BodyTypes, NodeYield, ProgramTypes};
@@ -27,6 +28,9 @@ pub(crate) struct Recording {
     open: RefCell<Option<BodyTypes>>,
     /// The types that nodes offered before they were judged, in a build with debug assertions.
     offers: RefCell<BTreeMap<NodeId, TypeId>>,
+    /// The literals of the owner that is being judged, each with its place in the facts of the
+    /// editor, which name the type of its record.
+    literals: Vec<(usize, NodeId)>,
     /// The records of the owners that were judged (REQ-CG-0053).
     kept: ProgramTypes,
 }
@@ -63,7 +67,35 @@ impl Analyzer {
         self.recording.offers.get_mut().clear();
         let judged = judge(self);
         let body = self.recording.open.get_mut().take().unwrap_or_default();
+        self.type_literal_facts(&body);
         judged.map(|()| body)
+    }
+
+    /// Keeps the literal `literal` for the editor. Its type is the one of its record, which the
+    /// place that receives the literal may still have to make ([`Self::type_literal_facts`]).
+    pub(in crate::semantic) fn record_literal_fact(&mut self, literal: &Expr) {
+        let (kind, value, suffix) = match literal {
+            Expr::Integer { value, suffix, .. } => ("integer", value.clone(), suffix),
+            Expr::FloatLiteral { value, suffix, .. } => ("float", value.clone(), suffix),
+            Expr::BoolLiteral { value, .. } => ("boolean", value.to_string(), &None),
+            _ => return,
+        };
+        let (span, facts) = (expression_span(literal), &mut self.model.literal_facts);
+        if facts.iter().any(|fact| fact.span == span) {
+            return;
+        }
+        self.recording.literals.push((facts.len(), literal.id()));
+        facts.push(LiteralFact { span, kind, value, suffix: suffix.clone(), type_name: None });
+    }
+
+    /// REQ-DIAG-0035: names, in the facts of the literals of the owner that was judged with the
+    /// records `body`, the type that each literal hands over.
+    fn type_literal_facts(&mut self, body: &BodyTypes) {
+        for (fact, literal) in std::mem::take(&mut self.recording.literals) {
+            let Some(NodeYield::Value(held)) = body.recorded(literal) else { continue };
+            let named = self.spelled(held, self.model.literal_facts[fact].span);
+            self.model.literal_facts[fact].type_name = Some(canonical_type_name(&named));
+        }
     }
 
     /// REQ-CG-0054: keeps, for the instances of the generic verb `owner` that was judged with

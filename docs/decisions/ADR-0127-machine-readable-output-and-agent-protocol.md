@@ -302,6 +302,12 @@ its own opinion of a package.
   and loans of that file only, with ranges in the document's own text. A
   package that does not check answers `state: "invalid"` with a `reason` that
   names the first failure (its code and message).
+- [REQ-DIAG-0035] The `type` of a literal in `actus/semanticModel` is the type
+  of the value that the literal hands over, which the record of the analysis
+  names (REQ-CG-0050): a literal without a suffix takes the type of the place
+  that receives it, so the `1.5` of `erg x: f32 = 1.5;` is an `f32` and the `7`
+  of `erg n: u8 = 7;` a `u8`. It is no type worked out from how the literal is
+  written.
 - The analysis is kept per document for one state of the workspace (any open,
   change or close of a document changes the state), so the diagnostics and the
   two queries of one document version share one analysis. A document outside a
