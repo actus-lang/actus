@@ -16,10 +16,15 @@ verb wrap(abs b: Buffer) -> V { return V { b: b, }; } \
 verb grow(ins b: Buffer) -> Int { append(ins b, 1u8); return buffer_length(buffer: abs b); } \
 verb both(dat v: V, ins x: Buffer) -> Int { append(ins x, 1u8); return buffer_length(buffer: abs v.b); } ";
 
-/// The code of analysing `body` in `main`, or `accepted`.
+/// [`outcome_of`] after the prelude alone.
 fn outcome(body: &str) -> String {
+    outcome_of(PRELUDE, body)
+}
+
+/// The code of analysing `body` in `main` after the declarations `declared`, or `accepted`.
+fn outcome_of(declared: &str, body: &str) -> String {
     let source = format!(
-        "{PRELUDE}verb main() -> Int {{ erg a = Buffer[4]; erg c = true; {body} return 0; }}"
+        "{declared}verb main() -> Int {{ erg a = Buffer[4]; erg c = true; {body} return 0; }}"
     );
     let (tokens, errors) = scan(&source);
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
@@ -125,4 +130,83 @@ fn a_number_read_through_a_view_holds_no_view() {
     ] {
         assert_eq!(outcome(body), expected, "{body}");
     }
+}
+
+/// An owner that is taken out of a temporary holds the views that its own type can hold: a buffer
+/// holds none, and a `Seen` one of a page and none of a buffer. What it observes stays frozen.
+///
+/// REQ-VIEW-0123, REQ-VIEW-0104
+/// GitHub issue #380
+#[test]
+fn an_owner_taken_out_of_a_temporary_holds_the_views_of_its_type() {
+    let declared = "struct Page { n: Int, } struct Seen { abs page: Page, erg note: Buffer, } \
+        struct Rest { abs b: Buffer, erg own: Buffer, erg seen: Seen, erg v: V, } \
+        verb rest(abs b: Buffer, abs p: Page) -> Rest { return Rest { b: b, own: Buffer[1], \
+        seen: Seen { page: p, note: Buffer[1], }, v: V { b: b, }, }; } \
+        verb seen(abs p: Page) -> Seen { erg local = Buffer[1]; \
+        return rest(b: abs local, p: abs p).PART; } \
+        verb end(dat b: Buffer) -> Int { return 1; } \
+        verb take(dat b: Buffer, erg n: Int) -> Int { return n; } \
+        verb look(abs b: Buffer, erg n: Int) -> Int { return n; } ";
+    let act = |part: &str, body: &str| {
+        let verbs = declared.replace("PART", part);
+        outcome_of(&format!("{verbs}{PRELUDE}"), &format!("erg p = Page {{ n: 1, }}; {body}"))
+    };
+    for (body, expected) in [
+        ("erg x = rest(b: abs a, p: abs p).own; a[0] = 1u8; p.n = 2; drop(x);", "accepted"),
+        ("erg x = rest(b: abs a, p: abs p).seen; a[0] = 1u8; drop(x);", "accepted"),
+        ("erg x = rest(b: abs a, p: abs p).seen; p.n = 2; drop(x);", "E1035"),
+        ("erg x = rest(b: abs a, p: abs p).seen.note; p.n = 2; drop(x);", "accepted"),
+        ("erg x = rest(b: abs a, p: abs p).v; a[0] = 1u8;", "E1011"),
+        ("erg x = Buffer[1]; x = rest(b: abs a, p: abs p).own; drop(a);", "accepted"),
+        (
+            "erg x = Option[Buffer].Some(rest(b: abs a, p: abs p).own); drop(a); drop(x);",
+            "accepted",
+        ),
+        ("erg x = V2 { b: a, c: rest(b: abs a, p: abs p).own, }; a[0] = 1u8;", "E1011"),
+        ("erg n = take(b: dat rest(b: abs a, p: abs p).own, n: end(b: dat a));", "accepted"),
+        ("erg n = look(b: abs rest(b: abs a, p: abs p).own, n: end(b: dat a));", "E1011"),
+        ("erg k = rest(b: abs a, p: abs p); erg x = k.own; a[0] = 1u8;", "E1011"),
+    ] {
+        assert_eq!(act("seen", body), expected, "{body}");
+    }
+    assert_eq!(act("seen.note", ""), "E1026", "another type is returned");
+    let kept = declared.replace("-> Seen", "-> V").replace("PART", "v");
+    assert_eq!(outcome_of(&format!("{kept}{PRELUDE}"), ""), "E1018", "a view of a local");
+}
+
+/// A generic verb does not know which views the type can hold that a type parameter is given, so
+/// a part that is or owns a value of it keeps what the temporary observes. A part of a type that
+/// the verb knows keeps only what its type can hold.
+///
+/// REQ-VIEW-0123
+/// GitHub issue #380
+#[test]
+fn a_part_of_a_type_parameter_keeps_what_its_temporary_observes() {
+    let declared = "struct Page { n: Int, } struct Cell[T] { erg v: T, } \
+        struct Tag[T] { erg own: T, erg cell: Cell[T], erg some: Option[T], erg note: Buffer, \
+        abs p: Page, } struct Sees[T] { erg note: Buffer, abs v: T, } \
+        verb tag[T](dat x: T, dat y: T, abs p: Page) -> Tag[T] { return Tag[T] { own: x, \
+        cell: Cell[T] { v: y, }, some: Option[T].None, note: Buffer[1], p: p, }; } \
+        verb sees[T](abs v: T) -> Sees[T] { return Sees[T] { note: Buffer[1], v: v, }; } \
+        verb pass[T](dat t: T, dat p: Page) -> Int { return p.n; } ";
+    let read = "tag[T](x: dat x, y: dat y, p: abs p)";
+    let generic = |body: &str| {
+        let verb = format!("verb g[T](dat x: T, dat y: T, dat p: Page) {{ {body} }} ");
+        outcome_of(&format!("{declared}{verb}{PRELUDE}"), "")
+    };
+    for (part, bound, passed) in [
+        ("own", "E1009", "E1011"),
+        ("cell", "E1009", "E1011"),
+        ("cell.v", "E1009", "E1011"),
+        ("some", "E1009", "E1011"),
+        ("note", "accepted", "accepted"),
+    ] {
+        let binding = format!("erg t = {read}.{part}; drop(p);");
+        assert_eq!(generic(&binding), bound, "{binding}");
+        let handed = format!("erg n = pass(t: dat {read}.{part}, p: dat p);");
+        assert_eq!(generic(&handed), passed, "{handed}");
+    }
+    let observed = "drop(y); drop(p); erg t = sees[T](v: abs x).note; drop(x);";
+    assert_eq!(generic(observed), "accepted", "{observed}");
 }

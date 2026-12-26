@@ -86,6 +86,9 @@ impl Analyzer {
             | Expr::Try { expression, .. } => self.views_in(expression),
             Expr::If { id, .. } | Expr::Case { id, .. } => self.conditional_origin(*id).held,
             Expr::Identifier { name, span, .. } => self.views_in_binding(name, *span),
+            Expr::FieldAccess { object: base, .. } if Self::reads_temporary(value) => {
+                self.views_of_taken_part(value, self.views_in(base))
+            }
             Expr::FieldAccess { object: base, .. } | Expr::Index { target: base, .. } => {
                 self.views_in(base)
             }
@@ -98,6 +101,21 @@ impl Analyzer {
             Expr::Call { callee, arguments, .. } => self.views_in_call(value, callee, arguments),
             Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
         }
+    }
+
+    /// What the views observe that `part` holds, a field of a value that nothing holds, whose views
+    /// observe `origin`: of the participants of `origin`, those of which a view in a value of its
+    /// type can be. A foreign view may be of any place, and so may one in a type parameter.
+    /// REQ-VIEW-0123
+    fn views_of_taken_part(&self, part: &Expr, origin: Origin) -> Origin {
+        let known = |part: &TypeName| !origin.is_any_place() && !self.owns_type_parameter(part);
+        let Some(part) = self.spelled_type(part).filter(known) else { return origin };
+        let owners = origin.bindings().into_iter();
+        let unseen = owners.filter(|owner| {
+            let owner = self.binding_type_names.get(owner);
+            owner.is_some_and(|owner| !self.may_view(&part, owner))
+        });
+        unseen.fold(origin.clone(), |origin, owner| origin.without(OriginRoot::Binding(owner)))
     }
 
     /// What an `abs` slot that `value` is given to holds: a view of the value, and through it

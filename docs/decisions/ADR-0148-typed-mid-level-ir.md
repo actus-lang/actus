@@ -1179,6 +1179,15 @@ verb with `ins` is lent (REQ-OWN-0130 in ADR-0046, GitHub issue #378):
 `append(handle: ins line.text, byte: b)` after `eat(b: dat line.note)`, an element
 `ins parts[1]` and `ins (line.text)`. Each was `E1016`.
 
+**Accepted now, by the views that an owner can hold.** What a temporary observed
+is mutable again when an owner that cannot hold such a view was taken out of it
+(REQ-VIEW-0123 in ADR-0046, GitHub issue #380). `erg c = two(b: abs a).c;` left `a`
+frozen to the end of the block, so `a[0] = 1u8;` was `E1011`, `drop(a);` was
+`E1009`. `return both(b: abs local, p: abs p).seen;`, where the type of `seen` views
+a page alone and `p` is an `abs` parameter, was `E1018` for the buffer `local`. In a
+generic verb a part that is, or owns, a value of a type parameter keeps every view of
+the temporary, as before: the type that is given for it may hold one.
+
 **Runs otherwise.** A replaced value ends with its contract, also where the
 contract is one of an instance (REQ-CLEAN-0102, GitHub issue #375). `o = y;`,
 `h.r = y;` and `a[0] = y;` for a place of the type `Row[Int]` run the contract of

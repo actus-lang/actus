@@ -248,6 +248,27 @@ verb main() {
 }
 ```
 
+An owner that is taken out of a temporary holds only the views that its own type
+can hold. The rest of the temporary ends after the read, with its views:
+
+```actus compiles
+struct Section {
+    abs bytes: Buffer,
+    erg title: Buffer,
+}
+
+verb section(abs bytes: Buffer) -> Section {
+    return Section { bytes: bytes, title: Buffer[8], };
+}
+
+verb main() {
+    erg data: Buffer = Buffer[4];
+    erg title = section(bytes: abs data).title;
+    data[0] = 1u8;
+    drop(title);
+}
+```
+
 A struct that holds a view can leave a verb with `return` only when every view in
 it comes from an `abs` parameter of that verb, or was held by a participant that
 the caller gave. An `ins` parameter goes back with what it came with, so what is

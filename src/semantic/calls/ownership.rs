@@ -112,7 +112,9 @@ impl Analyzer {
         }
         if let Expr::FieldAccess { object, field, .. } = expression {
             if Self::reads_temporary(expression) {
-                return self.validate_struct_field_move(object, field, span);
+                self.validate_struct_field_move(object, field, span)?;
+                self.end_views_left_behind(expression);
+                return Ok(());
             }
             return self.move_struct_field(object, field, span, cause);
         }

@@ -170,6 +170,35 @@ fn a_source_changes_after_a_number_was_read_through_its_view() {
     assert_clean_run("viewed-number", &source, "1\n4\n2\n9\n");
 }
 
+/// An owner is taken out of a temporary: the rest of it ends after the read, with a contract that
+/// reads what it observes, and before a later argument changes that. The owner stays.
+///
+/// REQ-VIEW-0123, REQ-CLEAN-0090
+/// GitHub issue #380
+#[test]
+fn a_source_changes_after_an_owner_left_the_temporary() {
+    let source = format!(
+        "{TYPES}struct Guard {{ abs b: Buffer, }}\n\
+         perform Drop for Guard {{ verb drop(ins self: Guard) {{ println(value: self.b[0]); }} }}\n\
+         struct Seen {{ abs c: C, erg note: Buffer, }}\n\
+         struct Rest {{ erg guard: Guard, erg own: Buffer, erg seen: Seen, }}\n\
+         verb rest(abs b: Buffer, abs c: C) -> Rest {{ return Rest {{ guard: Guard {{ b: b, }}, \
+             own: Buffer[3], seen: Seen {{ c: c, note: Buffer[5], }}, }}; }}\n\
+         verb seen(abs c: C) -> Seen {{ erg local = Buffer[1]; \
+             return rest(b: abs local, c: abs c).seen; }}\n\
+         verb end(dat b: Buffer) -> Int {{ return buffer_length(buffer: abs b); }}\n\
+         verb two(dat b: Buffer, erg n: Int) -> Int {{ return n + buffer_length(buffer: abs b); }}\n\
+         verb main() -> Int {{ erg data = Buffer[2]; data[0] = 4u8; erg c = C {{ value: 7, }}; \
+             erg own = rest(b: abs data, c: abs c).own; data[0] = 9u8; \
+             own = rest(b: abs data, c: abs c).seen.note; data = Buffer[6]; \
+             println(int: buffer_length(buffer: abs own)); \
+             erg kept = seen(c: abs c); \
+             println(int: two(b: dat rest(b: abs data, c: abs c).own, n: end(b: dat data))); \
+             println(int: kept.c.value); return 0; }}\n"
+    );
+    assert_clean_run("owner-out-of-a-temporary", &source, "4\n9\n5\n0\n0\n9\n7\n7\n");
+}
+
 /// The owner that a role method gives moves into the callee, which releases it once; the field of
 /// one that a guard makes is read before the guard releases it. The receiver is only observed.
 ///

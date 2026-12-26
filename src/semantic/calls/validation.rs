@@ -176,8 +176,13 @@ impl Analyzer {
         judged: usize,
     ) -> Result<(), SemanticError> {
         for (argument, parameter_index) in arguments.iter().zip(parameter_indices).skip(judged) {
-            let expected = Some(signature.params[*parameter_index].2.clone());
-            self.visit_expression_with_expected(&argument.expression, expected.as_ref())?;
+            let (_, role, expected) = &signature.params[*parameter_index];
+            self.visit_expression_with_expected(&argument.expression, Some(expected))?;
+            // The owner that is handed over leaves the value it was a part of where it is read.
+            if matches!(role, Role::Dat | Role::Erg) && self.reads_fresh_value(&argument.expression)
+            {
+                self.end_views_left_behind(&argument.expression);
+            }
         }
         Ok(())
     }

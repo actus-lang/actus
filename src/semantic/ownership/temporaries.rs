@@ -352,6 +352,26 @@ impl Analyzer {
         }
     }
 
+    /// Ends the views that `part`, the read of an owner in a value that nothing holds, leaves behind
+    /// when the owner is taken out: the rest of the value is released with them after the read, and
+    /// the owner holds the views that its own type can hold. An owner of a type parameter may hold
+    /// each view of the value that it was a part of.
+    /// REQ-VIEW-0123
+    pub(in crate::semantic) fn end_views_left_behind(&mut self, part: &Expr) {
+        let Some(taken) = self.nodes.read_borrows.get(&part.id()).cloned() else { return };
+        let may_hold_any =
+            self.spelled_type(part).is_some_and(|part| self.owns_type_parameter(&part));
+        let whole = TemporaryRead::of(part).filter(|_| may_hold_any).map(|read| read.value);
+        let held = self.views_in(whole.unwrap_or(part)).bindings();
+        let owners = &self.borrow_owner_indices;
+        let left = |id: &usize| !owners.get(id).is_some_and(|owner| held.contains(owner));
+        let ended = self.temporary_view_borrows.range(taken).copied().filter(left);
+        for borrow_id in ended.collect::<Vec<_>>() {
+            self.temporary_view_borrows.remove(&borrow_id);
+            self.release_temporary_borrow(borrow_id, expression_span(part));
+        }
+    }
+
     /// The views that the temporaries of `value` hold are received, so they do not end with them.
     /// REQ-VIEW-0099, REQ-VIEW-0115
     pub(in crate::semantic) fn keep_temporary_views(&mut self, value: &Expr) {

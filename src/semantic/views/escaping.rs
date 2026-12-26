@@ -49,6 +49,15 @@ impl Analyzer {
         viewed.iter().any(|view| owned.iter().any(|place| self.may_be_one_type(view, place)))
     }
 
+    /// Whether a value of `type_name` is or owns, at any depth, a participant whose type is a type
+    /// parameter. The type that it is given may hold a view of any place, which the verb as it is
+    /// written does not show.
+    /// REQ-VIEW-0123
+    pub(in crate::semantic) fn owns_type_parameter(&self, type_name: &TypeName) -> bool {
+        let (_, owned) = self.viewed_and_owned(type_name);
+        owned.iter().any(|part| self.is_participant_parameter(&part.name))
+    }
+
     /// Whether a value of `type_name` has a place that a view can be of, and not views alone.
     pub(super) fn holds_a_place(&self, type_name: &TypeName) -> bool {
         self.viewed_and_owned(type_name).1.iter().any(|part| part.language_enum().is_none())

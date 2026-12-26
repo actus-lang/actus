@@ -121,6 +121,8 @@ impl Analyzer {
         self.release_read_temporary(expression);
         if self.has_scalar_type(expression) {
             self.end_temporary_view_borrows(mark, expression_span(expression));
+        } else if Self::reads_temporary(expression) {
+            self.nodes.read_borrows.insert(expression.id(), mark..self.next_borrow_id);
         }
         Ok(())
     }

@@ -773,6 +773,30 @@ Newly accepted:
 - `println(int: len(v: dat V { b: a, }) + grow(b: ins a));`
 - `erg n = wrap(b: abs a).b[0]; a[0] = 1u8;` (GitHub issue #369).
 
+[REQ-VIEW-0123] An owner that is taken out of a temporary holds the views that its
+own type can hold (REQ-VIEW-0104), and no other view of the temporary goes with
+it. `erg c = both(b: abs a, p: abs p).c;` with a field `erg c: Buffer` makes `c`
+the owner of a buffer, which observes nothing. The rest of the temporary is
+released after the read (REQ-CLEAN-0090) with its views, so `a` and `p` are
+mutable again. A field of a type with a view of a `Page` keeps `p` frozen and not
+`a`. A generic verb does not know what a type parameter `T` can hold, so an owner
+that is a `T`, or owns one at any depth, keeps every view of the temporary: with
+`struct Tagged[T] { erg own: T, abs page: Page, }`, `erg t = tag(own: dat x, page:
+abs p).own; drop(p);` is `E1009` in the verb, whatever type a call gives. The rule holds wherever the owner goes: into a binding, a field, a payload, a
+`return`, or a verb with `dat` or `erg`, where the parts after it may already
+change `a`. An action that observes the part, `see(c: abs both(..).c, ..)`, takes
+nothing out, so the whole temporary lives until the action has ended. The value of
+a `?` is no temporary: it is a step of its own that lasts for its block
+(REQ-CLEAN-0045). (GitHub issue #380)
+
+States, for `erg c = both(b: abs a, p: abs p).c; a[0] = 1u8;`:
+
+```text
+before the statement:     a = Active + Mutable
+while the read runs:      a = Active + Frozen     the temporary observes a
+after the read:           a = Active + Mutable    c left the temporary, which ended
+```
+
 Still rejected: a holder bound to a binding (`erg h = V { b: a, };`), stored
 in a field (`o.v = Option[V].Some(V { b: a, });`) or received from a call
 (`erg h = wrap(b: abs a);`) keeps `a` frozen to the end of the block, also

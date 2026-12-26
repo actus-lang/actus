@@ -5,6 +5,7 @@
 //! owner: `Analyzer::record_nodes` opens them with the records of the owner.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 use crate::ast::{Expr, NodeId};
 use crate::lexer::SourceSpan;
@@ -38,6 +39,9 @@ pub(in crate::semantic) struct JudgedNodes {
     pub(in crate::semantic) call_signatures: BTreeMap<NodeId, VerbSignature>,
     /// The arena that each judged placement puts its value into.
     pub(in crate::semantic) placed_arenas: BTreeMap<NodeId, usize>,
+    /// The identities of the borrows that were taken while the read of a part of a value that
+    /// nothing holds was judged, by the read: what the value and its arguments observe.
+    pub(in crate::semantic) read_borrows: BTreeMap<NodeId, Range<usize>>,
     /// The expressions that are the value of an arm of a `case` or an `if` whose value is used:
     /// such a tail is received by the construct, not discarded (REQ-TYPE-0019).
     pub(in crate::semantic) value_tails: BTreeSet<NodeId>,
