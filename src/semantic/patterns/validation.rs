@@ -1,17 +1,14 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{
-    Argument, CaseBranch, DeclarationIdentity, EnumPayload, Expr, HeldType, LiteralPattern,
-    Pattern, Role, TypeName, VariantPayload,
+    CaseBranch, DeclarationIdentity, EnumPayload, LiteralPattern, Pattern, TypeName, VariantPayload,
 };
 use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
 use super::super::analyzer::cast_literal_fits;
-use super::super::calls::VerbSignature;
 use super::super::enums::payload_slots;
-use super::super::errors::{SemanticError, SemanticErrorKind, SilentGuard};
-use super::super::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
+use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::diagnostics::{
     declared_payload_shape, duplicate_pattern, is_wildcard, non_exhaustive, pattern_name,
     pattern_span, pattern_type_mismatch, unreachable_pattern, variant_key, void_slot_pattern,
@@ -69,193 +66,7 @@ fn validate_bool_coverage(branches: &[CaseBranch], span: SourceSpan) -> Result<(
     if missing.is_empty() { Ok(()) } else { Err(non_exhaustive("Bool", missing, span)) }
 }
 
-/// REQ-OWN-0126: a guard answers with a `Bool`. One with a part that leaves the verb or the loop
-/// on every path gives no answer.
-fn reject_silent_guard(guard: &Expr) -> Result<(), SemanticError> {
-    let Some(part) = guard.leaving_part() else { return Ok(()) };
-    let construct = if matches!(part, Expr::If { .. }) { "if" } else { "case" };
-    Err(SemanticError {
-        kind: SemanticErrorKind::GuardNeverAnswers(SilentGuard { construct }),
-        span: crate::semantic::analyzer::expression_span(part),
-    })
-}
-
 impl Analyzer {
-    /// REQ-TYPE-0001: the guard must have type `Bool`. REQ-OWN-0012: the binding states are
-    /// restored after the guard, whatever its result.
-    /// REQ-OWN-0011, BUG-0287: the guard is analysed under a watch, and a guard that handed over,
-    /// released or changed a participant held outside it is rejected before anything that
-    /// follows from the change is reported. What the restore undoes is therefore only what the
-    /// guard observed.
-    pub(super) fn validate_case_guard(
-        &mut self,
-        guard: &Expr,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let state = self.snapshot_binding_states();
-        let guard_end = Transition::new(
-            OwnershipEventKind::Restored,
-            OwnershipCause::Guard,
-            end_of(crate::semantic::analyzer::expression_span(guard)),
-        );
-        self.validate_guard_access(guard)?;
-        let outer = self.begin_guard_watch();
-        let judged = self.visit_consumed_expression(guard);
-        self.end_guard_watch(outer)?;
-        judged?;
-        reject_silent_guard(guard)?;
-        self.restore_binding_states(&state, &guard_end);
-        if !self.type_of(guard).is_some_and(HeldType::is_bool) {
-            let found = self.found_name(guard);
-            return Err(SemanticError {
-                kind: SemanticErrorKind::GuardTypeMismatch { found },
-                span,
-            });
-        }
-        Ok(())
-    }
-
-    /// REQ-OWN-0011, REQ-VIEW-0008: a guard reads bindings only and cannot move or change one.
-    /// This is the judgement of the forms that are written as the guard and as the operands of
-    /// its operators; what the guard does at any depth is judged by the watch of
-    /// `validate_case_guard`. A constructor without a payload, such as `Mode.Idle`, names a value and is accepted; one
-    /// with a payload is rejected (BUG-0166). A dotted call in a guard was reported with `E1152`
-    /// before the analysis (REQ-TYPE-0016).
-    fn validate_guard_access(&self, expression: &Expr) -> Result<(), SemanticError> {
-        match expression {
-            Expr::Identifier { name, span, .. } => {
-                let Some(index) = self.participant(name, *span)? else { return Ok(()) };
-                if self.model.bindings[index].ownership.is_live() {
-                    Ok(())
-                } else {
-                    Err(SemanticError {
-                        kind: SemanticErrorKind::InvalidGuardAccess { name: name.clone() },
-                        span: *span,
-                    })
-                }
-            }
-            Expr::FieldAccess { object, field, span, .. } => {
-                self.validate_field_access(object, field, *span)?;
-                self.ensure_field_access_readable(object, field, *span)
-            }
-            Expr::Grouping { expression, .. }
-            | Expr::Borrow { expression, .. }
-            | Expr::Try { expression, .. }
-            | Expr::Unary { expression, .. }
-            | Expr::Cast { expression, .. } => self.validate_guard_access(expression),
-            Expr::Binary { left, right, .. } => self.validate_binary_guard_access(left, right),
-            Expr::Call { callee, arguments, span, .. } => {
-                self.validate_guard_call(callee, arguments, *span)
-            }
-            // A constructor with a payload takes its payload over, which a
-            // guard rejects; one without a payload names a value and reads no
-            // binding, like a literal.
-            Expr::Constructor { variant, arguments, span, .. } if !arguments.is_empty() => {
-                Err(self.invalid_guard_access(variant, *span))
-            }
-            Expr::Constructor { .. } => Ok(()),
-            Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
-            Expr::Integer { .. }
-            | Expr::BoolLiteral { .. }
-            | Expr::BufferLiteral { .. }
-            | Expr::FloatLiteral { .. }
-            | Expr::StringLiteral { .. } => Ok(()),
-            Expr::StructLit { name, span, .. } => Err(self.invalid_guard_access(name, *span)),
-            Expr::Index { span, .. } => Err(self.invalid_guard_access("index", *span)),
-            Expr::Case { span, .. } => Err(self.invalid_guard_access("case", *span)),
-            Expr::If { span, .. } => Err(self.invalid_guard_access("if", *span)),
-        }
-    }
-
-    /// Accepts a guard call when the callee takes every participant that is held outside the guard
-    /// with `abs`, so the call reads and cannot move or change one. A number or a `Bool` that is
-    /// handed over by value is no participant, and an owner that the guard makes itself is lost by
-    /// nobody outside it.
-    /// A call `name(self: ROLE x, ...)` that resolves to a role method is
-    /// checked against that method's parameters, as the plain verb is.
-    /// REQ-OWN-0011, REQ-VIEW-0008.
-    fn validate_guard_call(
-        &self,
-        callee: &str,
-        arguments: &[Argument],
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let verb = self.call_signature_name(callee).and_then(|name| self.signatures.get(&name));
-        let method = self.receiver_method_signature(callee, arguments, span);
-        let Some(signature) = method.as_ref().or(verb) else {
-            return Ok(());
-        };
-        if !signature.params.iter().all(|taken| self.guard_may_give(signature, taken, arguments)) {
-            return Err(self.invalid_guard_access(callee, span));
-        }
-        for (place, argument) in arguments.iter().enumerate() {
-            let taken = signature.parameter_of(place, argument);
-            let handed = taken.is_some_and(|(_, role, _)| matches!(role, Role::Erg | Role::Dat));
-            match self.fresh_owner_in(&argument.expression).filter(|_| handed) {
-                // What a value that the guard builds takes is judged by the watch, as everywhere
-                // below the forms that are written as the guard.
-                Some(Expr::StructLit { .. } | Expr::Constructor { .. }) => {}
-                Some(made) => self.validate_guard_access(made)?,
-                None => self.validate_guard_access(&argument.expression)?,
-            }
-        }
-        Ok(())
-    }
-
-    /// Whether a guard may give what the parameter `taken` of `signature` takes: a participant
-    /// that is observed, a number or a `Bool` by value, or an owner that one of `arguments` makes.
-    /// A type parameter is the type of its argument.
-    /// REQ-OWN-0011
-    fn guard_may_give(
-        &self,
-        signature: &VerbSignature,
-        taken: &(String, Role, TypeName),
-        arguments: &[Argument],
-    ) -> bool {
-        let (name, role, declared) = taken;
-        match role {
-            Role::Abs => return true,
-            Role::Ins => return false,
-            Role::Erg | Role::Dat => {}
-        }
-        let is_type_parameter =
-            signature.generic_parameters.iter().any(|known| known.name == declared.name);
-        if !is_type_parameter && self.type_is_scalar(declared) {
-            return true;
-        }
-        let given = arguments.iter().enumerate().find(|(place, argument)| {
-            signature.parameter_of(*place, argument).is_some_and(|taken| taken.0 == *name)
-        });
-        given.is_some_and(|(_, Argument { expression, .. })| {
-            let number = is_type_parameter
-                && self
-                    .offered_type_name(expression)
-                    .is_some_and(|given| self.type_name_is_scalar(&given));
-            number || self.fresh_owner_in(expression).is_some()
-        })
-    }
-
-    /// The value that nothing holds when `expression` gives it or a part of it.
-    fn fresh_owner_in<'e>(&self, expression: &'e Expr) -> Option<&'e Expr> {
-        let mut made = expression.ungrouped();
-        while let Expr::FieldAccess { object, .. } = made {
-            made = object.ungrouped();
-        }
-        self.is_fresh_owned_value(made).then_some(made)
-    }
-
-    fn validate_binary_guard_access(&self, left: &Expr, right: &Expr) -> Result<(), SemanticError> {
-        self.validate_guard_access(left)?;
-        self.validate_guard_access(right)
-    }
-
-    fn invalid_guard_access(&self, name: &str, span: SourceSpan) -> SemanticError {
-        SemanticError {
-            kind: SemanticErrorKind::InvalidGuardAccess { name: name.to_owned() },
-            span,
-        }
-    }
-
     pub(super) fn validate_pattern_coverage(
         &self,
         subject: &Subject<'_>,

@@ -10,9 +10,9 @@
 use crate::ast::{Expr, Place};
 use crate::lexer::SourceSpan;
 
-use super::super::analyzer::Analyzer;
-use super::super::errors::{GuardAction, GuardFault, SemanticError, SemanticErrorKind};
-use super::super::history::{OwnershipCause, OwnershipEventKind, Transition};
+use crate::semantic::analyzer::Analyzer;
+use crate::semantic::errors::{GuardAction, GuardFault, SemanticError, SemanticErrorKind};
+use crate::semantic::history::{OwnershipCause, OwnershipEventKind, Transition};
 
 /// The guard that is being analysed.
 #[derive(Clone, Copy, Debug)]
@@ -31,7 +31,7 @@ pub(crate) struct GuardWatch {
 impl Analyzer {
     /// Begins the watch of a guard and returns the watch of the guard around
     /// it, which `end_guard_watch` takes back.
-    pub(super) fn begin_guard_watch(&mut self) -> Option<GuardWatch> {
+    pub(in crate::semantic::patterns) fn begin_guard_watch(&mut self) -> Option<GuardWatch> {
         let held_outside = self.model.bindings.len();
         let releases_before = self.arm_releases.len();
         self.guard_watch.replace(GuardWatch { held_outside, fault: None, releases_before })
@@ -45,7 +45,7 @@ impl Analyzer {
     /// guard did to it. A release that the short form of a conditional inside
     /// such a guard means follows from that hand-over and is not written: the
     /// fault is the hand-over the program wrote.
-    pub(super) fn end_guard_watch(
+    pub(in crate::semantic::patterns) fn end_guard_watch(
         &mut self,
         outer: Option<GuardWatch>,
     ) -> Result<(), SemanticError> {
