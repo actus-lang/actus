@@ -813,3 +813,16 @@ size zero was refused as the place of one (GitHub issue #343).
   released like every other one: its drop contract runs once, in the place that
   the order of the release gives it. The contract belongs to the participant,
   not to the bytes that it takes in its owner.
+
+## 2026-12-26: what a value of a type holds
+
+- [REQ-CLEAN-0103] A type holds a resource when a value of it holds one: in a
+  field or a payload of its declaration, read with the arguments of the type, or
+  as an element of a type of the language. An argument that no field and no
+  payload has is a name in the type and no participant, so a value of
+  `struct Row[T] { n: Int, }` holds nothing to release as a `Row[Buffer]` either,
+  and the paths of a conditional may end one apart. The question ends for every
+  type that the check accepts, because a type whose value holds a value of the
+  same declaration is `E1044`. A type may name a larger one of its own
+  declaration as an argument, `struct N[T] { v: T, erg w: Row[N[P[T]]], }`; the
+  search does not enter it. (GitHub issue #376)

@@ -1151,6 +1151,14 @@ has no contract, beside a contract for another instance (REQ-CLEAN-0102). With
 in a binding that was declared before `p`. It was `E1018`: the end of the
 `Row[Bool]` was taken for an action on its view.
 
+**Accepted now, by what a type holds.** A value of a type that only names a
+resource among its arguments (REQ-CLEAN-0103 in ADR-0125, GitHub issue #376).
+With `struct Row[T] { n: Int, }` and an owner `o` of the type `Row[Buffer]`,
+`abs v = ref if c { mk() } else { o };` and `c && eat(r: dat o)` were `E1061`, as
+if a value had to be released. The first did not build from a generic verb. A
+type that names a larger type of its own declaration in such an argument ended
+the compiler for want of memory.
+
 **Runs otherwise.** A replaced value ends with its contract, also where the
 contract is one of an instance (REQ-CLEAN-0102, GitHub issue #375). `o = y;`,
 `h.r = y;` and `a[0] = y;` for a place of the type `Row[Int]` run the contract of

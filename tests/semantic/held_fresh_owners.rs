@@ -179,3 +179,25 @@ fn a_temporary_is_an_owner_where_its_own_type_has_a_drop_contract() {
         assert_outcome("a type without a contract", &run("Bool"), "accepted");
     }
 }
+
+/// The paths of a conditional do not end a resource apart, wherever a value of its type holds it:
+/// in a field, a payload or an element. A resource that only the type names is not held.
+///
+/// REQ-CLEAN-0103, REQ-VIEW-0094
+/// GitHub issue #376
+#[test]
+fn a_type_holds_the_resource_of_its_fields_and_not_of_its_name() {
+    let outcome = |field: &str, code: &str| {
+        let program = format!(
+            "enum Kept[U] {{ Full(U), Empty, }} struct Row[T] {{ n: Int, {field} }} \
+             verb run(dat a: Row[Buffer], dat b: Row[Buffer], erg flag: Bool) {{ \
+             abs v = ref if flag {{ erg made = a; made }} else {{ b }}; }} \
+             verb main() -> Int {{ return 0; }}"
+        );
+        assert_outcome(field, &program, code);
+    };
+    for held in ["erg h: T,", "erg h: Kept[T],", "erg h: Array[Option[T], 2],"] {
+        outcome(held, "E1061");
+    }
+    outcome("", "accepted");
+}

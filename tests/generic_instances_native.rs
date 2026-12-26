@@ -220,6 +220,40 @@ verb main() -> Int {
     }
 }
 
+/// A type argument that no field has is held by nobody: the paths of a conditional may end a
+/// `Row[Buffer]` apart. The type may name a larger one of its own declaration there.
+///
+/// REQ-CLEAN-0103
+/// GitHub issue #376
+#[test]
+fn a_type_argument_that_nothing_holds_is_no_resource() {
+    let program = "
+struct Row[T] { n: Int, }
+struct Grown[T] { erg v: T, erg row: Row[Grown[Row[T]]], }
+struct Twin[T] { erg v: T, erg rows: Array[Row[Twin[Twin[T]]], 2], }
+verb eat[T](dat r: Row[T]) -> Bool { return r.n == 1; }
+verb either[T](dat o: Row[T], erg c: Bool) -> Int {
+    abs v = ref if c { Row[T] { n: 2, } } else { o }; return v.n;
+}
+verb grown(erg n: Int) -> Grown[Int] {
+    return Grown[Int] { v: n, row: Row[Grown[Row[Int]]] { n: n, }, };
+}
+verb twin(erg n: Int) -> Twin[Int] {
+    return Twin[Int] { v: n, rows: Array[Row[Twin[Twin[Int]]], 2](), };
+}
+verb main() -> Int {
+    erg c = true; erg o = Row[Buffer] { n: 1, };
+    if c && eat(r: dat o) { println(int: 10); }
+    println(int: either(o: dat Row[Buffer] { n: 3, }, c: c));
+    println(int: either(o: dat Row[Buffer] { n: 3, }, c: false));
+    erg g = grown(n: 4); abs a = ref if c { grown(n: 5) } else { g }; println(int: a.v + a.row.n);
+    erg t = twin(n: 6); abs b = ref if c { t } else { twin(n: 7) }; println(int: b.v);
+    return 0;
+}
+";
+    assert_prints("named", program, "10 2 3 10 6");
+}
+
 /// Two instances make one call in two bodies: the drop contract of `Link` ends values through one
 /// of them, and the other is the one whose method makes a `Link`.
 ///

@@ -18,6 +18,12 @@ impl Analyzer {
     /// buffer, an arena, a box (REQ-STD-0018), a type with a drop contract, or an array, struct,
     /// enum, or generic instance that contains one. A view (`abs` or `ins`
     /// reference) never owns. Plain data aggregates are not resources.
+    ///
+    /// The search walks what a value of the type holds: the fields and payloads of a declared
+    /// type, and the arguments of a type of the language, which hold its elements. An argument that no
+    /// field of a declared type has the type of is held by nobody. The walk ends, since a type
+    /// that holds itself is `E1044`.
+    /// REQ-CLEAN-0103
     pub(in crate::semantic) fn type_holds_resource(&self, type_name: &TypeName) -> bool {
         self.type_holds_resource_within(type_name, &mut Searched::new())
     }
@@ -222,13 +228,6 @@ impl Analyzer {
         {
             return true;
         }
-        if type_name
-            .arguments
-            .iter()
-            .any(|argument| self.type_holds_resource_within(argument, searched))
-        {
-            return true;
-        }
         let (parameters, held): (_, Vec<&TypeName>) =
             if let Some(definition) = self.struct_types.get(name) {
                 let fields = definition.fields.iter().map(|field| &field.ty);
@@ -236,7 +235,10 @@ impl Analyzer {
             } else if let Some(definition) = self.enum_types.get(name) {
                 (&definition.generic_parameters, enum_payload_types(&definition.variants))
             } else {
-                return false;
+                return type_name
+                    .arguments
+                    .iter()
+                    .any(|argument| self.type_holds_resource_within(argument, searched));
             };
         // A field is read with the type's own arguments in place of its parameters, so a
         // parameter is never taken for a type of the program that has its name.
