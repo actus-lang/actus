@@ -22,16 +22,11 @@ impl Analyzer {
     }
 
     /// Whether the named type is a scalar (ADR-0126): `Int`, `Bool`, `Usize`,
-    /// a fixed-width integer or a float. A scalar has no ownership state.
-    pub(in crate::semantic) fn type_is_scalar(&self, type_name: &TypeName) -> bool {
-        self.type_name_is_scalar(&type_name.name)
-    }
-
-    /// Whether the canonical type name is a scalar (ADR-0126), or a type parameter that only a
-    /// number can be given for.
+    /// a fixed-width integer or a float, or a type parameter that only a number can be given for. A
+    /// scalar has no ownership state.
     /// REQ-COPY-0032
-    pub(in crate::semantic) fn type_name_is_scalar(&self, name: &str) -> bool {
-        names_scalar_type(name) || self.is_numeric_parameter(name)
+    pub(in crate::semantic) fn type_is_scalar(&self, type_name: &TypeName) -> bool {
+        names_scalar_type(&type_name.name) || self.is_numeric_parameter(&type_name.name)
     }
 
     /// Whether the binding at `index` holds a scalar, which is copied by every
@@ -56,13 +51,12 @@ impl Analyzer {
             return false;
         }
         let name = type_name.name.as_str();
-        let head = name.split('[').next().unwrap_or(name);
-        head == "Array"
+        name == "Array"
             || type_name.holds_nothing()
-            || self.is_participant_parameter(head)
-            || self.struct_types.contains_key(head)
-            || self.enum_types.contains_key(head)
-            || self.pack_types.contains_key(head)
+            || self.is_participant_parameter(name)
+            || self.struct_types.contains_key(name)
+            || self.enum_types.contains_key(name)
+            || self.pack_types.contains_key(name)
             || self.type_holds_resource(type_name)
     }
 

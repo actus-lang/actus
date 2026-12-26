@@ -1,11 +1,11 @@
 use crate::semantic::OwnershipCause;
 use std::collections::BTreeSet;
 
-use crate::ast::{CaseBody, CaseBranch, Expr, NodeId, Stmt, primitive_type};
+use crate::ast::{CaseBody, CaseBranch, Expr, NodeId, Stmt};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::arm_joins::ArmEnd;
-use super::analyzer::{Analyzer, JudgedNode, canonical_type_name};
+use super::analyzer::{Analyzer, JudgedNode};
 use super::arm_values::{ArmValue, arm_mismatch};
 use super::diagnostics::{
     duplicate_pattern, is_wildcard, pattern_key, pattern_name, pattern_span, unreachable_pattern,
@@ -16,6 +16,7 @@ use super::subjects::Subject;
 use crate::semantic::NodeYield;
 use crate::semantic::history::{OwnershipEventKind, Transition, end_of, start_of};
 use crate::semantic::ownership::ArenaBranches;
+use crate::semantic::types::canonical_type_name;
 use crate::semantic::views::ConditionalOrigin;
 
 impl Analyzer {
@@ -36,7 +37,7 @@ impl Analyzer {
         let returning = self.takes_returned_arms(case.id);
         self.enter_scope(span);
         match mode {
-            crate::ast::CaseMode::Plain if is_plain_case_type(&asked.name_or("unknown")) => {}
+            crate::ast::CaseMode::Plain if asked.is_value() => {}
             crate::ast::CaseMode::Plain => self.borrow_case_subject(subject, span)?,
             crate::ast::CaseMode::Abs => self.borrow_case_subject(subject, span)?,
             crate::ast::CaseMode::Dat => self.consume_case_subject(subject, span)?,
@@ -317,8 +318,4 @@ pub(in crate::semantic) fn case_body_tail(body: &CaseBody) -> Option<(&Expr, Sou
             _ => None,
         },
     }
-}
-
-fn is_plain_case_type(type_name: &str) -> bool {
-    matches!(type_name, "Int" | "Bool" | "String" | "Usize") || primitive_type(type_name).is_some()
 }

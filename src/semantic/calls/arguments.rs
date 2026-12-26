@@ -5,9 +5,10 @@ use super::VerbSignature;
 use super::paths::paths_overlap;
 use super::shapes::{argument_span, expression_span, literal_takes_type};
 use crate::semantic::NodeYield;
-use crate::semantic::analyzer::{Analyzer, canonical_type_name};
+use crate::semantic::analyzer::Analyzer;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 use crate::semantic::state::{AccessState, OwnershipState};
+use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
     /// REQ-VIEW-0068: an `abs` binding cannot be lent as `ins`; it is read-only.
@@ -251,7 +252,7 @@ impl Analyzer {
         (parameter, _, observed): &(String, Role, TypeName),
         argument: &Argument,
     ) -> Result<(), SemanticError> {
-        if observed.reference_role != Some(Role::Abs) || self.type_name_is_scalar(&observed.name) {
+        if observed.reference_role != Some(Role::Abs) || self.type_is_scalar(observed) {
             return Ok(());
         }
         let given = argument.expression.ungrouped();
@@ -305,7 +306,7 @@ impl Analyzer {
     /// literal, an operator expression, a call result, a field or an element.
     /// Reading it copies a machine word, so there is nothing to move.
     pub(in crate::semantic) fn is_scalar_value_expression(&self, expression: &Expr) -> bool {
-        !matches!(expression, Expr::Identifier { .. }) && self.is_scalar_argument(expression)
+        !matches!(expression, Expr::Identifier { .. }) && self.has_scalar_type(expression)
     }
 
     /// Whether the argument is an owner that an `erg` parameter can take over.

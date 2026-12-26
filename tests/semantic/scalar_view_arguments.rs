@@ -49,6 +49,15 @@ fn a_user_generic_given_an_abs_scalar_is_rejected() {
     assert_eq!(name, "Int");
 }
 
+/// `Void` holds nothing, so there is no participant that a view of it could observe.
+///
+/// REQ-VIEW-0016
+#[test]
+fn a_view_of_void_is_rejected() {
+    let name = rejected_argument("verb take(abs held: Option[abs Void]) {} verb main() {}");
+    assert_eq!(name, "Void");
+}
+
 /// REQ-VIEW-0016
 #[test]
 fn an_array_of_abs_scalars_is_rejected() {

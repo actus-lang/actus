@@ -5,8 +5,8 @@
 
 use crate::ast::{Block, CaseBranch, Expr, IfBranch, TypeName};
 use crate::semantic::NodeYield;
+use crate::semantic::analyzer::Analyzer;
 use crate::semantic::analyzer::BlockValue;
-use crate::semantic::analyzer::{Analyzer, canonical_type_name};
 use crate::semantic::expression_types::{Arms, Handed, body_ends, handed_value};
 
 impl Analyzer {
@@ -16,11 +16,6 @@ impl Analyzer {
             NodeYield::Leaves { named } => Some(self.spelled(named?, expression.span())),
             handed => Some(self.yielded_type(handed, expression.span())),
         }
-    }
-
-    /// The text that names the type of what `expression` offers.
-    pub(in crate::semantic) fn offered_type_name(&self, expression: &Expr) -> Option<String> {
-        self.offered_type(expression).as_ref().map(canonical_type_name)
     }
 
     /// What `expression` hands over as its declarations say it, without a judgement: a name is

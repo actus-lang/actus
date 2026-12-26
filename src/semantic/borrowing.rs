@@ -6,6 +6,7 @@ use super::errors::{SemanticError, SemanticErrorKind};
 use super::history::{OwnershipCause, OwnershipEventKind, Transition};
 use super::model::BorrowRecord;
 use super::state::AccessState;
+use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
     pub(super) fn borrow_case_subject(
@@ -174,16 +175,16 @@ impl Analyzer {
             Expr::FieldAccess { object, .. } => object.as_ref(),
             _ => expression,
         };
-        let Some(struct_name) = self.place_struct_type(owner_expression) else {
+        let Some(owner) = self.place_struct_type(owner_expression) else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidBorrowTarget { name: name.to_owned() },
                 span,
             });
         };
-        if self.struct_field(&struct_name, field_name).is_none() {
+        if self.struct_field(&owner.name, field_name).is_none() {
             return Err(SemanticError {
                 kind: SemanticErrorKind::UnknownStructField {
-                    struct_name,
+                    struct_name: canonical_type_name(&owner),
                     field: field_name.to_owned(),
                 },
                 span,

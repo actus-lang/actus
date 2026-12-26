@@ -52,34 +52,9 @@ pub(crate) fn try_type_mismatch(
     }
 }
 
-pub(crate) fn canonical_type_name(type_name: &TypeName) -> String {
-    let role = type_name
-        .reference_role
-        .as_ref()
-        .map(|role| match role {
-            crate::ast::Role::Abs => "abs ",
-            crate::ast::Role::Ins => "ins ",
-            crate::ast::Role::Erg => "erg ",
-            crate::ast::Role::Dat => "dat ",
-        })
-        .unwrap_or("");
-    if type_name.arguments.is_empty() {
-        return format!("{role}{}", type_name.name);
-    }
-    format!(
-        "{role}{}[{}]",
-        type_name.name,
-        type_name.arguments.iter().map(canonical_type_name).collect::<Vec<_>>().join(",")
-    )
-}
-
 pub(crate) fn type_contains_float(type_name: &TypeName) -> bool {
     matches!(type_name.name.as_str(), "f32" | "f64")
         || type_name.arguments.iter().any(type_contains_float)
-}
-
-pub(crate) fn type_name_text_contains_float(type_name: &str) -> bool {
-    type_name.split([' ', '[', ']', ',']).any(|part| matches!(part, "f32" | "f64"))
 }
 
 pub(crate) fn expression_span(expression: &Expr) -> SourceSpan {

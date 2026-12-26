@@ -1,11 +1,12 @@
 use crate::ast::{Argument, DeclarationId, DispatchMode, Expr, Role, RoleMethod, TypeName};
 use crate::lexer::SourceSpan;
 
-use super::super::analyzer::{Analyzer, JudgedNode, canonical_type_name};
+use super::super::analyzer::{Analyzer, JudgedNode};
 use super::super::calls::VerbSignature;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::super::expression_types::Handed;
 use super::super::model::{ReceiverCallFact, ReceiverCallTarget, VerbBody, VerbReceiverCall};
+use crate::semantic::types::canonical_type_name;
 
 /// The kind of role method a call `name(self: ROLE x, ...)` resolved to.
 enum ReceiverMethodKind {

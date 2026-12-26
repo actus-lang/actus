@@ -3,7 +3,7 @@
 //! that a declaration hands on, and through the ones that a call gives a
 //! generic verb, in any unit.
 
-use crate::ast::{Role, TypeName, primitive_type};
+use crate::ast::{Role, TypeName};
 use crate::semantic::errors::{ScalarViewTypeError, SemanticError, SemanticErrorKind};
 
 use super::parameter_uses::ParameterUses;
@@ -31,13 +31,13 @@ impl ProgramFacts<'_> {
         type_name: &TypeName,
         viewed: &ParameterUses<'_>,
     ) -> Option<ScalarViewTypeError> {
-        if type_name.reference_role == Some(Role::Abs) && is_scalar(type_name) {
+        if type_name.reference_role == Some(Role::Abs) && is_value(type_name) {
             return Some(ScalarViewTypeError::Argument { type_name: type_name.name.clone() });
         }
         let key = declaration_key(type_name);
         let places = viewed.get(key.as_str());
         let given = type_name.arguments.iter().enumerate().find(|(place, argument)| {
-            places.is_some_and(|places| places.contains(place)) && is_scalar(argument)
+            places.is_some_and(|places| places.contains(place)) && is_value(argument)
         });
         if let Some((place, argument)) = given {
             return Some(ScalarViewTypeError::Instantiation {
@@ -55,8 +55,8 @@ fn viewed_type(part: &TypeName) -> Option<&TypeName> {
     (part.reference_role == Some(Role::Abs)).then_some(part)
 }
 
-fn is_scalar(type_name: &TypeName) -> bool {
-    let scalar = matches!(type_name.name.as_str(), "Int" | "Bool")
-        || primitive_type(&type_name.name).is_some();
-    scalar && type_name.arguments.is_empty()
+/// Whether the type is one of the language that no participant has: a scalar, or `Void`.
+/// REQ-VIEW-0016
+fn is_value(type_name: &TypeName) -> bool {
+    type_name.names_scalar() || type_name.holds_nothing()
 }

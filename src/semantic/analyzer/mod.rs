@@ -29,7 +29,4 @@ pub(in crate::semantic) use judged_nodes::{JudgedNode, JudgedNodes};
 pub(in crate::semantic) use loops::{Ended, WaitingCheck};
 pub(in crate::semantic) use operator_validation::constant_sign_error;
 pub(crate) use state::{Analyzer, ScopeFrame};
-pub(crate) use validation::{
-    canonical_type_name, expression_span, try_type_mismatch, type_contains_float,
-    type_name_text_contains_float,
-};
+pub(crate) use validation::{expression_span, try_type_mismatch, type_contains_float};

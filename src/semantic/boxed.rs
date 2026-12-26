@@ -14,7 +14,7 @@ use crate::ast::{
 use crate::lexer::SourceSpan;
 
 use super::TypeSubstitution;
-use super::analyzer::{Analyzer, JudgedNode, canonical_type_name};
+use super::analyzer::{Analyzer, JudgedNode};
 use super::calls::VerbSignature;
 use super::calls::shapes::expression_span;
 use super::cleanup::{BoxCall, TemporaryRelease};
@@ -71,17 +71,13 @@ impl Analyzer {
     }
 
     /// REQ-STD-0020: the struct whose fields the place `object` has.
-    pub(in crate::semantic) fn place_struct_type(&self, object: &Expr) -> Option<String> {
-        self.place_type(object)
-            .filter(|type_name| self.named_struct(type_name).is_some())
-            .map(|type_name| canonical_type_name(&type_name))
+    pub(in crate::semantic) fn place_struct_type(&self, object: &Expr) -> Option<TypeName> {
+        self.place_type(object).filter(|type_name| self.named_struct(type_name).is_some())
     }
 
     /// REQ-STD-0020: the pack whose fields the place `object` has.
-    pub(in crate::semantic) fn place_pack_type(&self, object: &Expr) -> Option<String> {
-        self.place_type(object)
-            .filter(|type_name| self.named_pack(type_name).is_some())
-            .map(|type_name| canonical_type_name(&type_name))
+    pub(in crate::semantic) fn place_pack_type(&self, object: &Expr) -> Option<TypeName> {
+        self.place_type(object).filter(|type_name| self.named_pack(type_name).is_some())
     }
 
     /// REQ-STD-0020: whether the argument `expression` is a box whose contents

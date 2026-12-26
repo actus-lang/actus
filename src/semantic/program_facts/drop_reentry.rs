@@ -10,11 +10,11 @@ use std::collections::BTreeMap;
 
 use crate::ast::{Role, TypeName};
 use crate::lexer::SourceSpan;
-use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 
 use super::program::{Entered, Frame, ProgramFacts, Seen, Step, search, substitution_of};
 use super::unit_facts::{DropContract, Release, declaration_key, identity_key};
+use crate::semantic::types::canonical_type_name;
 
 impl ProgramFacts<'_> {
     /// REQ-CLEAN-0052, REQ-CLEAN-0086, REQ-DIAG-0026, BUG-0208: rejects, with

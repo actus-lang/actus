@@ -3,6 +3,7 @@ use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
 use super::errors::{ArrayCopyError, SemanticError, SemanticErrorKind};
+use crate::semantic::types::canonical_type_name;
 
 /// One field of a struct or one payload of an enum variant under `meta copy`.
 struct CopyField<'a> {
@@ -31,7 +32,10 @@ impl Analyzer {
         if name == "Array" {
             return type_name.arguments.first().is_some_and(|element| self.type_is_copy(element));
         }
-        self.named_type_is_copy_operand(name)
+        self.type_is_scalar(type_name)
+            || self.struct_types.get(name).is_some_and(StructDef::is_copy)
+            || self.enum_types.get(name).is_some_and(EnumDef::is_copy)
+            || self.pack_types.get(name).is_some_and(PackDecl::is_copy)
     }
 
     /// The error of a use of the binding `index` after its value moved. An array was copied if the
@@ -87,21 +91,7 @@ impl Analyzer {
             || self.enum_types.contains_key(name)
             || self.pack_types.contains_key(name);
         let plain = declared && !self.type_holds_resource(element);
-        plain.then(|| Some(super::analyzer::canonical_type_name(element)))
-    }
-
-    /// Whether the named type is a scalar or a struct, enum or pack declared
-    /// `meta copy`; the head of a generic instance such as `Pair[Int]` names
-    /// the declaration. An array is judged by its element type in
-    /// `type_is_copy`, not by this name.
-    pub(in crate::semantic) fn named_type_is_copy_operand(&self, name: &str) -> bool {
-        let head = name.split('[').next().unwrap_or(name);
-        if self.type_name_is_scalar(head) {
-            return true;
-        }
-        self.struct_types.get(head).is_some_and(StructDef::is_copy)
-            || self.enum_types.get(head).is_some_and(EnumDef::is_copy)
-            || self.pack_types.get(head).is_some_and(PackDecl::is_copy)
+        plain.then(|| Some(canonical_type_name(element)))
     }
 
     /// Rejects `meta copy` on a struct, enum or pack with a drop contract or
@@ -116,7 +106,7 @@ impl Analyzer {
                 return Err(copy_error(name, "it has a drop contract".to_owned(), span));
             }
             for field in fields {
-                let type_name = super::analyzer::canonical_type_name(field.type_name);
+                let type_name = canonical_type_name(field.type_name);
                 let reason = if field.view {
                     format!(
                         "field `{}` is a view of `{type_name}`, which is not a copy",

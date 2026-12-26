@@ -116,8 +116,8 @@ impl Analyzer {
         object: &Expr,
         field: &str,
     ) -> Option<&TypeName> {
-        let struct_name = self.place_struct_type(object)?;
-        let field = self.struct_field(&struct_name, field)?;
+        let holder = self.place_struct_type(object)?;
+        let field = self.struct_field(&holder.name, field)?;
         self.type_holds_arena(&field.ty).then_some(&field.ty)
     }
 

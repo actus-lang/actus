@@ -175,9 +175,9 @@ impl Analyzer {
     /// Whether the field path `expression` passes through a view that a struct holds.
     fn reads_view_field(&self, expression: &Expr) -> bool {
         let Expr::FieldAccess { object, field, .. } = expression.ungrouped() else { return false };
-        let role = self
-            .place_struct_type(object)
-            .and_then(|name| self.struct_field(&name, field).map(|field| field.role.clone()));
+        let role = self.place_struct_type(object).and_then(|holder| {
+            self.struct_field(&holder.name, field).map(|field| field.role.clone())
+        });
         matches!(role, Some(StructFieldRole::Abs | StructFieldRole::Ins))
             || self.reads_view_field(object)
     }
@@ -229,7 +229,7 @@ impl Analyzer {
         let Some(type_name) = self.spelled_type(value).filter(|_| !value.always_leaves()) else {
             return;
         };
-        if self.names_value_type(&type_name.name) || self.abs_view_result(value).is_some() {
+        if self.is_value_type(&type_name) || self.abs_view_result(value).is_some() {
             return;
         }
         let start = self.model.verb_cleanups.last().map_or(0, |record| record.temporaries.start);

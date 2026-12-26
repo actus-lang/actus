@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{
     Argument, BindingOrigin, Block, Expr, IfBranch, NodeId, NodeIds, Param, Role, Stmt,
-    TopLevelDecl, TypeName, names_scalar_type,
+    TopLevelDecl, TypeName,
 };
 use crate::parser::expression_span;
 
@@ -13,7 +13,7 @@ use super::evaluation_steps::Steps;
 struct ParameterSpec {
     name: String,
     role: Role,
-    ty: String,
+    ty: TypeName,
 }
 
 type SignatureMap = BTreeMap<String, Vec<ParameterSpec>>;
@@ -163,7 +163,7 @@ fn parameter_specs(params: &[Param]) -> Vec<ParameterSpec> {
         .map(|param| ParameterSpec {
             name: param.name.clone(),
             role: param.role.clone(),
-            ty: type_name(&param.ty),
+            ty: param.ty.clone(),
         })
         .collect()
 }
@@ -347,7 +347,7 @@ fn materialize_arguments(
             || !pure
             || argument.role != Some(Role::Abs)
             || parameter.role != Role::Abs
-            || !names_scalar_type(&parameter.ty)
+            || !parameter.ty.names_scalar()
             || matches!(&argument.expression, Expr::Identifier { name, .. } if !context.constants.contains(name))
         {
             continue;
@@ -359,7 +359,7 @@ fn materialize_arguments(
             origin: BindingOrigin::Analysis,
             role: Role::Erg,
             name: name.clone(),
-            ty: Some(parameter.ty.clone()),
+            ty: Some(parameter.ty.name.clone()),
             resolved_type: None,
             initializer,
             span,
@@ -394,17 +394,5 @@ pub(super) fn is_pure_scalar(expression: &Expr) -> bool {
         Expr::Index { target, index, .. } => is_pure_scalar(target) && is_pure_scalar(index),
         Expr::Identifier { .. } => true,
         _ => false,
-    }
-}
-
-fn type_name(value: &TypeName) -> String {
-    if value.arguments.is_empty() {
-        value.name.clone()
-    } else {
-        format!(
-            "{}[{}]",
-            value.name,
-            value.arguments.iter().map(type_name).collect::<Vec<_>>().join(",")
-        )
     }
 }

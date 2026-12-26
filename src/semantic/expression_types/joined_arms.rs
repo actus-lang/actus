@@ -5,8 +5,8 @@
 
 use crate::ast::{Block, CaseBody, Expr, HeldType, Holding, IfBranch, TypeName};
 use crate::lexer::SourceSpan;
+use crate::semantic::analyzer::Analyzer;
 use crate::semantic::analyzer::BlockValue;
-use crate::semantic::analyzer::{Analyzer, canonical_type_name};
 use crate::semantic::calls::shapes::literal_takes_type;
 use crate::semantic::patterns::case_body_tail;
 use crate::semantic::types::differing_names;
@@ -14,6 +14,7 @@ use crate::semantic::types::differing_names;
 use super::faults::{Arms, arm_ends, body_ends};
 use super::literals::owned_default;
 use super::table::NodeYield;
+use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
     /// What the arms of the conditional `conditional` hand over; `None` when an arm that stays ends

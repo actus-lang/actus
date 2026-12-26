@@ -4,12 +4,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{Role, TypeName};
-use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 
 use super::parameter_uses::parameter_place;
 use super::program::{BodyPlace, ProgramFacts};
 use super::unit_facts::{Call, Callee};
+use crate::semantic::types::canonical_type_name;
 
 /// The places of the type parameters whose participant each generic verb hands to a new owner,
 /// itself or through another generic verb.

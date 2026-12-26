@@ -3,6 +3,7 @@
 use crate::ast::{HeldType, TypeName};
 
 use super::analyzer::Analyzer;
+use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
     pub(in crate::semantic) fn is_generic_parameter(&self, name: &str) -> bool {
@@ -41,7 +42,7 @@ impl Analyzer {
 
     /// How a message names the type `type_name` of a participant, which may be a dynamic object.
     pub(super) fn participant_name(&self, type_name: &TypeName) -> String {
-        let name = super::analyzer::canonical_type_name(type_name);
+        let name = canonical_type_name(type_name);
         match self.role_types.contains_key(&type_name.name) {
             true => format!("dynamic {name}"),
             false => name,

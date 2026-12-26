@@ -2,9 +2,10 @@ use crate::ast::{
     DispatchMode, GenericParam, OwnerBody, Param, Program, ReturnType, Role, TopLevelDecl,
 };
 
-use super::super::analyzer::{Analyzer, canonical_type_name};
+use super::super::analyzer::Analyzer;
 use super::super::calls::VerbSignature;
 use super::super::errors::{DeclaredPlace, SemanticError, SemanticErrorKind};
+use crate::semantic::types::canonical_type_name;
 
 struct SignatureRegistration<'a> {
     name: &'a str,

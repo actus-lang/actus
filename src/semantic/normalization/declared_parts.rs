@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use crate::ast::{
     Argument, EnumPayload, Expr, GenericParam, Param, Program, ReturnAccess, ReturnType, Role,
-    StructFieldRole, TopLevelDecl, TypeName, lookup_call_intrinsic, names_scalar_type,
+    StructFieldRole, TopLevelDecl, TypeName, lookup_call_intrinsic,
 };
 use crate::semantic::TypeSubstitution;
 use crate::semantic::enums::payload_slots;
@@ -259,5 +259,5 @@ fn settled(ty: &TypeName) -> Option<TypeName> {
 
 /// Whether `ty` has no owner: a scalar is a value (ADR-0126), and `Void` holds nothing.
 fn is_value(ty: &TypeName) -> bool {
-    names_scalar_type(&ty.name) || ty.holds_nothing()
+    ty.names_scalar() || ty.holds_nothing()
 }

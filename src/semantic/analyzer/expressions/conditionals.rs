@@ -8,13 +8,13 @@ use super::super::errors::{
 use super::Analyzer;
 use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::JudgedNode;
-use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::analyzer::validation::expression_span;
 use crate::semantic::calls::shapes::literal_takes_type;
 use crate::semantic::expression_types::agreed_yield;
 use crate::semantic::views::ConditionalOrigin;
 
 use crate::semantic::analyzer::arm_joins::{ArmEnd, BranchState};
+use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
     /// REQ-TYPE-0077: the condition hands over a `Bool`, and one that leaves on every path hands

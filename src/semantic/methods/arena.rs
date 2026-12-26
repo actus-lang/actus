@@ -7,6 +7,7 @@ use super::super::calls::VerbSignature;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::super::expression_types::{Handed, handed_value};
 use super::dispatch::expression_span;
+use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
     /// REQ-OWN-0081: `place(arena: ins a, value: dat v)` places `v` in the arena `a`. The arena is
@@ -207,7 +208,7 @@ pub(in crate::semantic) fn written_label(expression: &Expr) -> String {
             format!("{}.{field}", written_label(object))
         }
         Expr::Constructor { enum_type, variant, arguments, .. } => {
-            let enum_type = crate::semantic::analyzer::canonical_type_name(enum_type);
+            let enum_type = canonical_type_name(enum_type);
             if arguments.is_empty() {
                 format!("{enum_type}.{variant}")
             } else {

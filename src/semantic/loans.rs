@@ -8,6 +8,7 @@ use super::model::ExclusiveLoan;
 use super::state::AccessState;
 use super::views::path_prefix;
 use crate::ast::{Argument, Expr, Holding, Role};
+use crate::semantic::types::canonical_type_name;
 
 type PendingExclusiveLoan = (usize, usize, String, usize, crate::lexer::SourceSpan);
 
@@ -68,7 +69,7 @@ impl Analyzer {
                 continue;
             }
             let Some(root) = self.root_binding_index(&argument.expression) else { continue };
-            if *role == Role::Abs && self.is_scalar_argument(&argument.expression) {
+            if *role == Role::Abs && self.has_scalar_type(&argument.expression) {
                 continue;
             }
             let path = loan_place_path(&argument.expression);
@@ -256,8 +257,9 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let kind = match part {
             Expr::FieldAccess { object, field, .. } => {
-                let Some(struct_name) = self.place_struct_type(object) else { return Ok(()) };
-                self.ensure_struct_field_mutable(&struct_name, field, span)?;
+                let Some(holder) = self.place_struct_type(object) else { return Ok(()) };
+                self.ensure_struct_field_mutable(&holder, field, span)?;
+                let struct_name = canonical_type_name(&holder);
                 SemanticErrorKind::FrozenStructField { struct_name, field: field.clone() }
             }
             Expr::Index { target, .. } => SemanticErrorKind::ObservedElement(path_prefix(target)),

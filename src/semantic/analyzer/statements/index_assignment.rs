@@ -91,8 +91,8 @@ impl Analyzer {
         match target {
             Expr::FieldAccess { object, field, span, .. } => {
                 self.reject_change_on_the_way_to(object)?;
-                if let Some(pack_name) = self.place_pack_type(object) {
-                    let Some(pack_field) = self.pack_field(&pack_name, field) else {
+                if let Some(pack) = self.place_pack_type(object) {
+                    let Some(pack_field) = self.pack_field(&pack.name, field) else {
                         return Ok(());
                     };
                     if matches!(pack_field.role, Role::Abs) {

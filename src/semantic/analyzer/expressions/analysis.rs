@@ -6,9 +6,10 @@ use super::Analyzer;
 use super::rules::{
     expected_unary_type, integer_literal, parse_integer_magnitude, unary_operator_name,
 };
-use super::{canonical_type_name, expression_span, try_type_mismatch};
+use super::{expression_span, try_type_mismatch};
 use crate::semantic::analyzer::JudgedNode;
 use crate::semantic::calls::shapes::literal_takes_type;
+use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
     /// REQ-CG-0055: a literal that the expected type gave no integer type is recorded as an `Int`.
@@ -118,7 +119,7 @@ impl Analyzer {
         }
         self.settle(expression);
         self.release_read_temporary(expression);
-        if self.is_scalar_argument(expression) {
+        if self.has_scalar_type(expression) {
             self.end_temporary_view_borrows(mark, expression_span(expression));
         }
         Ok(())

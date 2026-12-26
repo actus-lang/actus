@@ -3,9 +3,10 @@
 
 use crate::ast::{GenericParam, GenericParamKind, PrimitiveType, TypeName, primitive_type};
 
-use super::analyzer::{Analyzer, canonical_type_name};
+use super::analyzer::Analyzer;
 use super::arity_error;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
+use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
     pub(in crate::semantic) fn with_generic_scope<T>(

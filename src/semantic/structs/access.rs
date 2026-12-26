@@ -3,6 +3,7 @@ use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
 use super::super::errors::{SemanticError, SemanticErrorKind};
+use crate::semantic::types::canonical_type_name;
 
 pub(in crate::semantic) fn root_binding(expression: &Expr) -> Option<(&str, SourceSpan)> {
     match expression {
@@ -21,8 +22,7 @@ impl Analyzer {
         field: &str,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let Some(struct_name) =
-            self.place_struct_type(object).or_else(|| self.place_pack_type(object))
+        let Some(holder) = self.place_struct_type(object).or_else(|| self.place_pack_type(object))
         else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::UnknownStructField {
@@ -33,13 +33,13 @@ impl Analyzer {
             });
         };
         let is_pack_storage = field == "storage" && self.place_pack_type(object).is_some();
-        if self.struct_field(&struct_name, field).is_none()
-            && self.pack_field(&struct_name, field).is_none()
+        if self.struct_field(&holder.name, field).is_none()
+            && self.pack_field(&holder.name, field).is_none()
             && !is_pack_storage
         {
             return Err(SemanticError {
                 kind: SemanticErrorKind::UnknownStructField {
-                    struct_name,
+                    struct_name: canonical_type_name(&holder),
                     field: field.to_owned(),
                 },
                 span,
@@ -48,17 +48,9 @@ impl Analyzer {
         Ok(())
     }
 
+    /// The field `field` of the struct that is declared as `struct_name`.
     pub(crate) fn struct_field(&self, struct_name: &str, field: &str) -> Option<&StructField> {
-        let base_name = struct_name
-            .strip_prefix("abs ")
-            .or_else(|| struct_name.strip_prefix("ins "))
-            .or_else(|| struct_name.strip_prefix("erg "))
-            .or_else(|| struct_name.strip_prefix("dat "))
-            .unwrap_or(struct_name)
-            .split('[')
-            .next()
-            .unwrap_or(struct_name);
-        self.struct_types.get(base_name).and_then(|definition| {
+        self.struct_types.get(struct_name).and_then(|definition| {
             definition.fields.iter().find(|candidate| candidate.name == field)
         })
     }

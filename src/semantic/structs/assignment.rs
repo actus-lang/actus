@@ -5,6 +5,7 @@ use crate::semantic::calls::shapes::literal_takes_type;
 
 use super::super::analyzer::Analyzer;
 use super::super::errors::{SemanticError, SemanticErrorKind};
+use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
     /// Judges the assignment of `value` to the field `field` of `object`. A compound assignment
@@ -19,13 +20,13 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let mark = self.next_borrow_id;
-        let struct_name = self.validate_assignment_target(object, field, span)?;
-        if self.pack_field(&struct_name, field).is_some() {
-            let pack = (object, struct_name.as_str());
+        let holder = self.validate_assignment_target(object, field, span)?;
+        if self.pack_field(&holder.name, field).is_some() {
+            let pack = (object, holder.name.as_str());
             return self.validate_pack_field_assignment(pack, field, operator, value, span);
         }
-        self.ensure_struct_field_mutable(&struct_name, field, span)?;
-        let structure = (object, struct_name.as_str());
+        self.ensure_struct_field_mutable(&holder, field, span)?;
+        let structure = (object, &holder);
         let part =
             self.validate_struct_field_assignment(structure, field, operator, value, span)?;
         self.record_field_arena_provenance(object, field, value, span)?;
@@ -33,14 +34,14 @@ impl Analyzer {
         self.record_place_views((object, Some(field)), &part, (value, mark))
     }
 
-    /// Judges the object `object` of the assigned field `field` and gives the name of its type.
+    /// Judges the object `object` of the assigned field `field` and gives its type.
     /// REQ-CG-0079: the object has its record before the value of the assignment is judged.
     fn validate_assignment_target(
         &mut self,
         object: &Expr,
         field: &str,
         span: SourceSpan,
-    ) -> Result<String, SemanticError> {
+    ) -> Result<TypeName, SemanticError> {
         let Some((name, object_span)) = super::access::root_binding(object) else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidFieldAssignmentTarget { field: field.to_owned() },
@@ -60,8 +61,7 @@ impl Analyzer {
                 self.visit_expression(object)?;
             }
         }
-        let Some(struct_name) =
-            self.place_struct_type(object).or_else(|| self.place_pack_type(object))
+        let Some(holder) = self.place_struct_type(object).or_else(|| self.place_pack_type(object))
         else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidFieldAssignmentTarget { field: field.to_owned() },
@@ -69,17 +69,17 @@ impl Analyzer {
             });
         };
         self.record_read_path(object);
-        Ok(struct_name)
+        Ok(holder)
     }
 
     pub(crate) fn ensure_struct_field_mutable(
         &self,
-        struct_name: &str,
+        holder: &TypeName,
         field: &str,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let Some(definition) = self.struct_field(struct_name, field) else { return Ok(()) };
-        super::roles::ensure_field_mutable(struct_name, definition, span)
+        let Some(definition) = self.struct_field(&holder.name, field) else { return Ok(()) };
+        super::roles::ensure_field_mutable(&canonical_type_name(holder), definition, span)
     }
 
     /// REQ-OWN-0023: a frozen owner cannot be mutated through a field path.
@@ -117,16 +117,17 @@ impl Analyzer {
     /// is judged when the assignment acts. Gives the type of the field, with its role.
     fn validate_struct_field_assignment(
         &mut self,
-        (object, struct_name): (&Expr, &str),
+        (object, holder): (&Expr, &TypeName),
         field: &str,
         operator: Option<BinaryOp>,
         value: &Expr,
         span: SourceSpan,
     ) -> Result<TypeName, SemanticError> {
-        let Some(struct_field) = self.struct_field(struct_name, field).cloned() else {
+        let struct_name = canonical_type_name(holder);
+        let Some(struct_field) = self.struct_field(&holder.name, field).cloned() else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::UnknownStructField {
-                    struct_name: struct_name.to_owned(),
+                    struct_name,
                     field: field.to_owned(),
                 },
                 span,
@@ -140,8 +141,8 @@ impl Analyzer {
         if let Some(operator) = operator {
             self.judge_assigned_operator(operator, HeldType::of(&expected).ok(), value, span)?;
         } else {
-            self.validate_field_value_type(struct_name, &struct_field, &expected, value, span)?;
-            self.validate_assigned_type((struct_name, field), &expected, value, span)?;
+            self.validate_field_value_type(&struct_name, &struct_field, &expected, value, span)?;
+            self.validate_assigned_type((&struct_name, field), &expected, value, span)?;
         }
         // A struct, an enum or a resource moves out of its source exactly as
         // in a struct literal (ADR-0046 2.2, 3, ADR-0124); an `abs` field only

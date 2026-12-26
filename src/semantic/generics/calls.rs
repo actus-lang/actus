@@ -7,6 +7,7 @@ use super::analyzer::Analyzer;
 use super::arity_error;
 use crate::semantic::calls::VerbSignature;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
+use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
     pub(in crate::semantic) fn instantiate_generic_signature(
@@ -84,11 +85,7 @@ impl Analyzer {
         let identity = TypeIdentity::from_verb_application(name, &arguments);
         let canonical_key = format!(
             "{name}[{}]",
-            arguments
-                .iter()
-                .map(super::analyzer::canonical_type_name)
-                .collect::<Vec<_>>()
-                .join(",")
+            arguments.iter().map(canonical_type_name).collect::<Vec<_>>().join(",")
         );
         self.generic_instances.insert(super::model::GenericInstance {
             name: name.to_owned(),

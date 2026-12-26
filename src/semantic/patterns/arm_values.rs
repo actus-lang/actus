@@ -6,9 +6,10 @@ use crate::semantic::NodeYield;
 use crate::semantic::calls::shapes::literal_takes_type;
 use crate::semantic::expression_types::agreed_yield;
 
-use super::analyzer::{Analyzer, canonical_type_name};
+use super::analyzer::Analyzer;
 use super::coverage::case_body_tail;
 use super::errors::{SemanticError, SemanticErrorKind};
+use crate::semantic::types::canonical_type_name;
 
 /// What the arms of a `case` that are judged so far hand over.
 #[derive(Default)]

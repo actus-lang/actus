@@ -4,12 +4,12 @@
 
 use std::collections::BTreeSet;
 
-use crate::ast::{DeclarationIdentity, TypeName, names_scalar_type};
-use crate::semantic::analyzer::canonical_type_name;
+use crate::ast::{DeclarationIdentity, TypeName};
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 
 use super::program::{ProgramFacts, substitution_of};
 use super::unit_facts::{Storage, declaration_key, identity_key};
+use crate::semantic::types::canonical_type_name;
 
 impl ProgramFacts<'_> {
     /// Rejects, with `E1088`, a type of the program whose elements have no fixed size: where the
@@ -67,7 +67,7 @@ impl ProgramFacts<'_> {
         if type_name.is_language_type("Array") {
             return type_name.arguments.first().map(|element| vec![element.clone()]);
         }
-        is_scalar(type_name).then(Vec::new)
+        type_name.names_scalar().then(Vec::new)
     }
 }
 
@@ -76,9 +76,5 @@ impl ProgramFacts<'_> {
 pub(in crate::semantic) fn is_unsized_language_type(type_name: &TypeName) -> bool {
     matches!(type_name.resolved_identity(), Some(DeclarationIdentity::Builtin { .. }))
         && !type_name.is_language_type("Array")
-        && !is_scalar(type_name)
-}
-
-fn is_scalar(type_name: &TypeName) -> bool {
-    names_scalar_type(&type_name.name) && type_name.arguments.is_empty()
+        && !type_name.names_scalar()
 }

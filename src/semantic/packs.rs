@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use super::analyzer::{Analyzer, canonical_type_name, expression_span, is_integer_type_name};
+use super::analyzer::{Analyzer, expression_span, is_integer_type_name};
 use super::calls::shapes::integer_literal_takes_type;
 use super::errors::{ConstantError, PackLayoutError, SemanticError, SemanticErrorKind};
 use super::model::{PackFieldContract, PackLayoutContract};
@@ -9,6 +9,7 @@ use crate::ast::{
     TypeName, primitive_type,
 };
 use crate::lexer::SourceSpan;
+use crate::semantic::types::canonical_type_name;
 
 type PackCoverage = (Vec<bool>, Vec<(u16, u16)>);
 
@@ -91,9 +92,10 @@ impl Analyzer {
                 self.validate_pack_value(place, &field.ty, value, expression_span(value))?;
                 continue;
             }
-            let Some(found) = self.offered_type_name(value) else { continue };
-            if !is_integer_type_name(&found) {
-                let expected = canonical_type_name(&field.ty);
+            let Some(found) = self.offered_type(value) else { continue };
+            if !is_integer_type_name(&found.name) {
+                let (expected, found) =
+                    (canonical_type_name(&field.ty), canonical_type_name(&found));
                 return Err(pack_value_mismatch(place, expected, found, field.span));
             }
         }
@@ -136,12 +138,6 @@ impl Analyzer {
     }
 
     pub(super) fn pack_field(&self, pack: &str, field: &str) -> Option<&PackField> {
-        let pack = pack
-            .strip_prefix("abs ")
-            .or_else(|| pack.strip_prefix("ins "))
-            .or_else(|| pack.strip_prefix("erg "))
-            .or_else(|| pack.strip_prefix("dat "))
-            .unwrap_or(pack);
         self.pack_types.get(pack)?.fields.iter().find(|candidate| candidate.name == field)
     }
 }

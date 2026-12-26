@@ -45,7 +45,7 @@ impl Analyzer {
         {
             participant = contents.clone();
         }
-        if !self.type_name_is_scalar(&participant.name) {
+        if !self.type_is_scalar(&participant) {
             return Ok(());
         }
         let object = ScalarViewTypeError::DynamicObject { type_name: participant.name };

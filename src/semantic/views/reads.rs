@@ -3,8 +3,9 @@ use crate::lexer::SourceSpan;
 
 use super::values::branch_arms;
 use crate::semantic::NodeYield;
-use crate::semantic::analyzer::{Analyzer, canonical_type_name, expression_span};
+use crate::semantic::analyzer::{Analyzer, expression_span};
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
+use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
     /// Rejects reading a struct, enum, pack, array or resource BY VALUE through
@@ -73,8 +74,8 @@ impl Analyzer {
 
     /// The role of the field `field` of `object` when the field holds a view.
     pub(in crate::semantic) fn view_field_role(&self, object: &Expr, field: &str) -> Option<Role> {
-        let name = self.place_struct_type(object)?;
-        match self.struct_field(&name, field)?.role {
+        let holder = self.place_struct_type(object)?;
+        match self.struct_field(&holder.name, field)?.role {
             StructFieldRole::Abs => Some(Role::Abs),
             StructFieldRole::Ins => Some(Role::Ins),
             StructFieldRole::Erg | StructFieldRole::Value => None,

@@ -6,9 +6,7 @@ use std::collections::BTreeMap;
 
 use crate::ast::{DeclarationId, DeclarationIdentity, Expr, HeldType, Holding, TypeName};
 use crate::lexer::SourceSpan;
-use crate::semantic::analyzer::{
-    Analyzer, canonical_type_name, is_integer_type_name, is_unsigned_integer_type_name,
-};
+use crate::semantic::analyzer::{Analyzer, is_integer_type_name, is_unsigned_integer_type_name};
 use crate::semantic::{NodeYield, UnhandledCarrier};
 
 impl HeldType {
@@ -200,6 +198,30 @@ impl Analyzer {
             None => (canonical_type_name(expected), self.found_name(value)),
         }
     }
+}
+
+/// The type as the unit names it, with its role and the roles of its type arguments: the key of
+/// the tables of the analysis and the text of a message, never what a comparison of types asks.
+/// REQ-TYPE-0081
+pub(in crate::semantic) fn canonical_type_name(type_name: &TypeName) -> String {
+    let role = type_name
+        .reference_role
+        .as_ref()
+        .map(|role| match role {
+            crate::ast::Role::Abs => "abs ",
+            crate::ast::Role::Ins => "ins ",
+            crate::ast::Role::Erg => "erg ",
+            crate::ast::Role::Dat => "dat ",
+        })
+        .unwrap_or("");
+    if type_name.arguments.is_empty() {
+        return format!("{role}{}", type_name.name);
+    }
+    format!(
+        "{role}{}[{}]",
+        type_name.name,
+        type_name.arguments.iter().map(canonical_type_name).collect::<Vec<_>>().join(",")
+    )
 }
 
 /// How a message names the types `first` and `other`, which differ: as the program spells them,

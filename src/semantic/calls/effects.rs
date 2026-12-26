@@ -1,11 +1,10 @@
 use crate::lexer::SourceSpan;
 
-use super::super::analyzer::{
-    Analyzer, canonical_type_name, type_contains_float, type_name_text_contains_float,
-};
+use super::super::analyzer::{Analyzer, type_contains_float};
 use super::super::errors::{RealtimeError, SemanticError, SemanticErrorKind};
 use super::super::model::ReceiverCallTarget;
 use super::VerbSignature;
+use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
     /// REQ-EFF-0004: the effect, capability, determinism, realtime and bounded
@@ -160,9 +159,6 @@ fn bounded_error(dimension: &str, limit: u64, required: &str, span: SourceSpan) 
 }
 
 fn signature_contains_float(signature: &VerbSignature) -> bool {
-    signature
-        .params
-        .iter()
-        .any(|(_, _, type_name)| type_name_text_contains_float(&canonical_type_name(type_name)))
+    signature.params.iter().any(|(_, _, type_name)| type_contains_float(type_name))
         || signature.return_type_name.as_ref().is_some_and(type_contains_float)
 }

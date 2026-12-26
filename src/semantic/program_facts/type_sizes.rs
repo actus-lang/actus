@@ -7,11 +7,11 @@ use std::collections::BTreeMap;
 use crate::ast::{DeclarationIdentity, LanguageEnum, PrimitiveType, TypeName, primitive_type};
 use crate::lexer::SourceSpan;
 use crate::semantic::TypeSubstitution;
-use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::errors::{OversizedValue, SemanticError, SemanticErrorKind};
 
 use super::program::{ProgramFacts, substitution_of};
 use super::unit_facts::{Storage, declaration_key, identity_key};
+use crate::semantic::types::canonical_type_name;
 
 /// The bytes of the largest value: the largest distance between two places of
 /// one value that every target and back end can express.

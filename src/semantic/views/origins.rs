@@ -326,7 +326,7 @@ impl Analyzer {
             if is_view_source(parameter_type) {
                 self.view_sources.push(binding);
             }
-            let viewed = match self.names_value_type(&parameter_type.name) {
+            let viewed = match self.is_value_type(parameter_type) {
                 true => Origin::none(),
                 false => Origin::of(OriginRoot::Parameter(binding)),
             };

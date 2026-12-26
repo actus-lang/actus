@@ -4,7 +4,7 @@ use crate::semantic::OwnershipCause;
 use crate::semantic::views::branch_arms;
 
 use super::super::errors::{RealtimeError, SemanticError, SemanticErrorKind};
-use super::{Analyzer, type_name_text_contains_float};
+use super::{Analyzer, type_contains_float};
 
 impl Analyzer {
     /// REQ-TYPE-0019: a discard belongs to the expression of an expression statement, so the
@@ -55,11 +55,9 @@ impl Analyzer {
     /// REQ-CG-0048: an `if` statement is visited as the `if` expression it is, with its identity.
     fn visit_statement(&mut self, statement: &Stmt) -> Result<(), SemanticError> {
         match statement {
-            Stmt::OwnerDecl {
-                origin, role, name, ty, resolved_type, initializer, span, ..
-            } => {
+            Stmt::OwnerDecl { origin, role, name, resolved_type, initializer, span, .. } => {
                 if (self.current_realtime || self.current_deterministic)
-                    && ty.as_ref().is_some_and(|name| type_name_text_contains_float(name))
+                    && resolved_type.as_ref().is_some_and(type_contains_float)
                 {
                     return Err(SemanticError {
                         kind: if self.current_deterministic {

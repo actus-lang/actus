@@ -12,13 +12,14 @@ use std::collections::BTreeMap;
 use crate::ast::{
     Expr, HeldType, Holding, NodeId, Owner, OwnerId, Place, Role, Stmt, TypeId, TypeName,
 };
-use crate::semantic::analyzer::{Analyzer, JudgedNodes, canonical_type_name, expression_span};
+use crate::semantic::analyzer::{Analyzer, JudgedNodes, expression_span};
 use crate::semantic::errors::SemanticError;
 use crate::semantic::implied_releases::ShortForm;
 use crate::semantic::model::LiteralFact;
 
 use super::forms::Handed;
 use super::table::{BodyTypes, NodeYield, ProgramTypes};
+use crate::semantic::types::canonical_type_name;
 
 /// The records that an analysis makes: those of the owner it is judging, and
 /// those of the owners it has judged.

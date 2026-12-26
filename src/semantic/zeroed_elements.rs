@@ -17,9 +17,10 @@ use crate::ast::{
 use crate::lexer::SourceSpan;
 
 use super::TypeSubstitution;
-use super::analyzer::{Analyzer, canonical_type_name};
+use super::analyzer::Analyzer;
 use super::errors::{SemanticError, SemanticErrorKind, ZeroedElementsError, ZeroedPart};
 use super::model::{GenericInstance, SemanticModel};
+use crate::semantic::types::canonical_type_name;
 
 /// What a program zeroes inside its generic verbs. A verb is named by its
 /// identity, or by its name when it has none.

@@ -4,9 +4,10 @@ use crate::ast::{
 };
 use crate::lexer::SourceSpan;
 
-use crate::semantic::analyzer::{Analyzer, canonical_type_name, expression_span};
+use crate::semantic::analyzer::{Analyzer, expression_span};
 use crate::semantic::errors::{ArrayCopyError, SemanticError, SemanticErrorKind};
 use crate::semantic::expression_types::{Handed, NodeYield, handed_value};
+use crate::semantic::types::canonical_type_name;
 
 /// REQ-TYPE-0014, REQ-TYPE-0017: the intrinsic names `place`, `raw_slice` and `copy` and the
 /// console names `print`, `eprint`, `println`, `eprintln` and `flush` are reserved for every

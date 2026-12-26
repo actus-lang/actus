@@ -8,6 +8,7 @@ use super::super::state::OwnershipState;
 use super::super::views::path_prefix;
 use super::VerbSignature;
 use super::shapes::argument_span;
+use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
     /// Hands the argument `index` of `arguments`, the arguments of `callee` in
@@ -291,8 +292,8 @@ impl Analyzer {
 
     fn is_zero_on_drop_field(&self, expression: &Expr) -> bool {
         let Expr::FieldAccess { object, .. } = expression else { return false };
-        self.place_struct_type(object).is_some_and(|name| {
-            self.struct_types.get(&name).is_some_and(|definition| definition.is_zero_on_drop())
+        self.place_struct_type(object).is_some_and(|owner| {
+            self.struct_types.get(&owner.name).is_some_and(|owner| owner.is_zero_on_drop())
         })
     }
 
@@ -305,29 +306,27 @@ impl Analyzer {
         field: &str,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let Some(struct_name) = self.place_struct_type(object) else {
+        let Some(owner) = self.place_struct_type(object) else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidDatArgument { name: field.to_owned() },
                 span,
             });
         };
-        let Some(struct_field) = self.struct_field(&struct_name, field) else {
+        let owner_type = canonical_type_name(&owner);
+        let Some(struct_field) = self.struct_field(&owner.name, field) else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::UnknownStructField {
-                    struct_name,
+                    struct_name: owner_type,
                     field: field.to_owned(),
                 },
                 span,
             });
         };
-        if self
-            .struct_types
-            .get(&struct_name)
-            .is_some_and(|definition| definition.is_zero_on_drop())
+        if self.struct_types.get(&owner.name).is_some_and(|definition| definition.is_zero_on_drop())
         {
             return Err(SemanticError {
                 kind: SemanticErrorKind::ZeroOnDropFieldMove {
-                    owner: struct_name,
+                    owner: owner_type,
                     field: field.to_owned(),
                 },
                 span,
@@ -338,7 +337,7 @@ impl Analyzer {
             crate::ast::StructFieldRole::Value => {
                 SemanticErrorKind::MoveOutOfValueField(crate::semantic::ValueFieldMove {
                     path: format!("{}.{field}", path_prefix(object)),
-                    owner_type: struct_name,
+                    owner_type,
                     field: field.to_owned(),
                     field_type: struct_field.ty.to_string(),
                 })

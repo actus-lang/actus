@@ -8,11 +8,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{DeclarationIdentity, TypeName};
 use crate::lexer::SourceSpan;
-use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::errors::{EndlessInstances, SemanticError, SemanticErrorKind};
 
 use super::program::{BodyPlace, ProgramFacts};
 use super::unit_facts::{Call, Callee};
+use crate::semantic::types::canonical_type_name;
 
 /// A type parameter of a generic verb, by its place in the list.
 type Parameter = (BodyPlace, usize);

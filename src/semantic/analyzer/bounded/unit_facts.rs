@@ -15,11 +15,11 @@ use super::call_names::CallNames;
 use super::graph::{
     CallGraph, call_graph, performance_node, performed_role_key, unresolved_call_graph,
 };
-use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::program_facts::{
     Body, BodyId, Call, Callee, DropContract, ForeignViewCheck, PathContract, Release, Storage,
     TypeShape, identity_key,
 };
+use crate::semantic::types::canonical_type_name;
 use crate::semantic::{
     CleanupAction, ReceiverCallTarget, ReplacedPlace, TypeSubstitution, UnitFacts, VerbBody,
 };

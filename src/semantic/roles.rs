@@ -169,7 +169,7 @@ impl Analyzer {
         perform: &PerformDecl,
         role_name: &str,
     ) -> Result<(), SemanticError> {
-        let key = (role_name.to_owned(), canonical_type_name(&perform.target));
+        let key = (role_name.to_owned(), perform.target.spelling_key());
         let place = (perform.provider_module.clone(), perform.span);
         let Some(first) = self.performance_places.get(&key).cloned() else {
             self.performance_places.insert(key, place);
@@ -372,7 +372,7 @@ impl Analyzer {
     }
 
     fn register_performance_methods(&mut self, perform: &PerformDecl, role_name: &str) {
-        let target_key = canonical_type_name(&perform.target);
+        let target_key = perform.target.spelling_key();
         self.performances.insert((role_name.to_owned(), target_key.clone()));
         for method in &perform.methods {
             self.register_performed_method(&target_key, role_name, method);
@@ -419,7 +419,7 @@ impl Analyzer {
             ));
         }
         self.validate_performed_receiver(perform, method)?;
-        let target_key = canonical_type_name(&perform.target);
+        let target_key = perform.target.spelling_key();
         self.drop_types.insert(target_key.clone());
         self.register_performed_method(&target_key, "Drop", method);
         Ok(())
@@ -476,17 +476,6 @@ fn capabilities_within_role_contract(
     implementation: &[crate::ast::Capability],
 ) -> bool {
     implementation.iter().all(|capability| contract.contains(capability))
-}
-
-fn canonical_type_name(type_name: &TypeName) -> String {
-    if type_name.arguments.is_empty() {
-        return type_name.name.clone();
-    }
-    format!(
-        "{}[{}]",
-        type_name.name,
-        type_name.arguments.iter().map(canonical_type_name).collect::<Vec<_>>().join(",")
-    )
 }
 
 fn role_error(kind: SemanticErrorKind, span: SourceSpan) -> SemanticError {

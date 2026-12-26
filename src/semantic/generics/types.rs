@@ -1,11 +1,12 @@
 use crate::ast::{DeclarationIdentity, GenericParam, GenericParamKind, TypeIdentity, TypeName};
 use crate::lexer::SourceSpan;
 
-use super::analyzer::{Analyzer, canonical_type_name};
+use super::analyzer::Analyzer;
 use super::arity_error;
 use super::substitution::TypeSubstitution;
 use crate::semantic::errors::{DeclaredPlace, SemanticError, SemanticErrorKind};
 use crate::semantic::program_facts::{is_capacity, is_unsized_language_type};
+use crate::semantic::types::canonical_type_name;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::semantic) enum ResolvedType {

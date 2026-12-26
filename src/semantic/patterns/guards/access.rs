@@ -182,9 +182,7 @@ impl Analyzer {
         });
         given.is_some_and(|(_, Argument { expression, .. })| {
             let number = is_type_parameter
-                && self
-                    .offered_type_name(expression)
-                    .is_some_and(|given| self.type_name_is_scalar(&given));
+                && self.offered_type(expression).is_some_and(|given| self.type_is_scalar(&given));
             number || self.fresh_owner_in(expression).is_some()
         })
     }

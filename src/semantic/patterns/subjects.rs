@@ -2,7 +2,8 @@
 //! its type, and the actions of the `case` by the expression that names it.
 
 use crate::ast::{EnumDef, Expr, TypeName};
-use crate::semantic::analyzer::{Analyzer, canonical_type_name};
+use crate::semantic::analyzer::Analyzer;
+use crate::semantic::types::canonical_type_name;
 
 /// The subject of a `case`: its expression, and the type that it hands over as the unit spells
 /// it, `None` where it hands nothing over.
@@ -15,6 +16,15 @@ impl Subject<'_> {
     /// How a message names the type of the subject, or `other` where nothing is handed over.
     pub(super) fn name_or(&self, other: &str) -> String {
         self.type_name.as_ref().map_or_else(|| other.to_owned(), canonical_type_name)
+    }
+
+    /// Whether the subject is a value that no participant has: a scalar, a `String` or `Void`.
+    /// REQ-COPY-0017
+    pub(super) fn is_value(&self) -> bool {
+        self.type_name.as_ref().is_some_and(|ty| {
+            let value = ty.names_scalar() || ty.name == "String" || ty.holds_nothing();
+            value && ty.reference_role.is_none()
+        })
     }
 }
 
