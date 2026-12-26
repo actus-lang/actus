@@ -45,9 +45,8 @@ impl Analyzer {
         if !self.moves_as_owned_value(expression) {
             return Ok(());
         }
-        let copyable = self
-            .resolved_type_name(expression)
-            .is_some_and(|type_name| self.type_is_copy(&type_name));
+        let copyable =
+            self.spelled_type(expression).is_some_and(|type_name| self.type_is_copy(&type_name));
         Err(SemanticError { kind: SemanticErrorKind::MoveOutOfView { path, loan, copyable }, span })
     }
 
@@ -108,9 +107,8 @@ impl Analyzer {
         if !passes_through_element(expression) || !self.moves_as_owned_value(expression) {
             return Ok(());
         }
-        let copyable = self
-            .resolved_type_name(expression)
-            .is_some_and(|type_name| self.type_is_copy(&type_name));
+        let copyable =
+            self.spelled_type(expression).is_some_and(|type_name| self.type_is_copy(&type_name));
         Err(SemanticError { kind: SemanticErrorKind::MoveOutOfElement(path, copyable), span })
     }
 

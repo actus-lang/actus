@@ -1,3 +1,4 @@
+use super::NodeYield;
 use super::analyzer::Analyzer;
 use super::calls::VerbSignature;
 use super::calls::shapes::argument_span;
@@ -6,7 +7,7 @@ use super::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
 use super::model::ExclusiveLoan;
 use super::state::AccessState;
 use super::views::path_prefix;
-use crate::ast::{Argument, Expr, Role};
+use crate::ast::{Argument, Expr, Holding, Role};
 
 type PendingExclusiveLoan = (usize, usize, String, usize, crate::lexer::SourceSpan);
 
@@ -117,10 +118,7 @@ impl Analyzer {
                 continue;
             }
             let Some(root) = self.root_binding_index(&argument.expression) else { continue };
-            if self
-                .expression_type_name(&argument.expression)
-                .is_some_and(|name| self.names_value_type(&name))
-            {
+            if self.is_scalar_value(&argument.expression) {
                 continue;
             }
             let path = loan_place_path(&argument.expression);
@@ -249,8 +247,8 @@ impl Analyzer {
 
     /// Rejects a change of `part` when it is a field or an element that only observes: the field
     /// is declared `abs`, or the slot of the type is, as in `Hold[abs Page]` and in
-    /// `Array[abs Page, 2]`.
-    /// REQ-VIEW-0014, REQ-VIEW-0122
+    /// `Array[abs Page, 2]`. The parts of the place are not judged yet.
+    /// REQ-VIEW-0014, REQ-VIEW-0122, REQ-TYPE-0084
     pub(in crate::semantic) fn reject_change_of_observed_part(
         &self,
         part: &Expr,
@@ -265,7 +263,9 @@ impl Analyzer {
             Expr::Index { target, .. } => SemanticErrorKind::ObservedElement(path_prefix(target)),
             _ => return Ok(()),
         };
-        match self.is_view_value(part) {
+        // A part that left its holder is not read again, so the declarations answer for it.
+        let held = self.offered(part).and_then(NodeYield::named_type);
+        match held.is_some_and(|held| held.holding != Holding::Owned) {
             true => Err(SemanticError { kind, span }),
             false => Ok(()),
         }

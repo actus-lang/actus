@@ -87,8 +87,8 @@ impl Analyzer {
                 join(variant, &inner)
             }
             _ => self
-                .expression_type_name(expression)
-                .and_then(|name| self.named_view_path(&name, &mut BTreeSet::new()))
+                .spelled_type(expression)
+                .and_then(|ty| self.type_view_path(&ty, &mut BTreeSet::new()))
                 .unwrap_or_default(),
         }
     }

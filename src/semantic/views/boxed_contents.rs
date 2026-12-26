@@ -76,7 +76,7 @@ impl Analyzer {
     }
 
     /// Whether `found` is a box of the contents `expected`.
-    fn holds_contents(&self, found: HeldType, expected: &TypeName) -> bool {
+    pub(in crate::semantic) fn holds_contents(&self, found: HeldType, expected: &TypeName) -> bool {
         let contents = found.type_name(expected.span);
         contents.boxed_contents().and_then(|contents| HeldType::of(contents).ok()).is_some_and(
             |contents| {

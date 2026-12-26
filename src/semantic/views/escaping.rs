@@ -156,9 +156,7 @@ impl Analyzer {
             return Ok(());
         }
         for (argument, parameter_index) in arguments.iter().zip(parameter_indices) {
-            let scalar = self
-                .expression_type_name(&argument.expression)
-                .is_some_and(|name| self.names_value_type(&name));
+            let scalar = self.is_scalar_value(&argument.expression);
             if signature.params[*parameter_index].1 == Role::Abs && !scalar {
                 self.register_view_borrow(
                     &argument.expression,
@@ -181,7 +179,7 @@ impl Analyzer {
         let generic = declared.generic_participants(arguments);
         for (position, (role, lent)) in generic.iter().enumerate() {
             let lent = &lent.expression;
-            let held = self.resolved_type_name(lent).filter(|ty| self.type_holds_view(ty));
+            let held = self.spelled_type(lent).filter(|ty| self.type_holds_view(ty));
             let Some(held) = held.filter(|_| **role == Role::Ins) else { continue };
             for (other, (role, value)) in generic.iter().enumerate() {
                 if other != position && **role != Role::Abs {
@@ -322,7 +320,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         self.record_binding_arena_provenance(index, value);
         if self.model.bindings[index].role == Role::Ins {
-            let stored = self.resolved_type_name(value);
+            let stored = self.spelled_type(value);
             return self.reject_views_left_in(
                 index,
                 self.views_in(value),

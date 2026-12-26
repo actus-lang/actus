@@ -96,9 +96,7 @@ impl Analyzer {
         expression: &Expr,
     ) -> bool {
         matches!(role, Role::Abs | Role::Ins)
-            && self.resolved_type_name(expression).is_some_and(|found| {
-                found.boxed_contents().is_some_and(|contents| contents == expected)
-            })
+            && self.type_of(expression).is_some_and(|found| self.holds_contents(found, expected))
     }
 
     /// REQ-STD-0020: records that `argument` lends the contents of a box to `parameter`, so

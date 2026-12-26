@@ -95,7 +95,7 @@ impl Analyzer {
     pub(in crate::semantic) fn release_read_operand(&mut self, written: &Expr, span: SourceSpan) {
         let written = written.ungrouped();
         let operand = borrowed_value(written);
-        if self.is_scalar_value(operand) || self.is_view_value(operand) {
+        if self.is_scalar_value(operand) || self.is_observed(operand) {
             return;
         }
         if TemporaryRead::of(operand).is_some()

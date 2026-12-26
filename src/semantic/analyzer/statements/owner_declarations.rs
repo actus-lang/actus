@@ -58,7 +58,7 @@ impl Analyzer {
             declared_type.is_some() || takes().is_ok()
         });
         // A step that takes a view out of an `Option` or a `Result` observes it.
-        let role = if generated && self.is_view_value(initializer) { &Role::Abs } else { role };
+        let role = if generated && self.is_observed(initializer) { &Role::Abs } else { role };
         let binding_type =
             self.resolve_binding_type(declared_type_name.as_ref(), initializer, span)?;
         self.validate_owner_binding(role, name, declared_type_name.as_ref(), initializer, span)?;

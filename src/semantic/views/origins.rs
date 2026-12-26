@@ -13,11 +13,11 @@ use crate::lexer::SourceSpan;
 
 use super::observed::{Origin, OriginRoot};
 use super::returned::is_view_source;
+use crate::semantic::TypeSubstitution;
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::calls::VerbSignature;
 use crate::semantic::enums::payload_slots;
 use crate::semantic::loans::loan_place_path;
-use crate::semantic::{NodeYield, TypeSubstitution};
 
 impl Analyzer {
     /// REQ-VIEW-0102: what a view of `value` observes. A place, and a part of it, is the
@@ -56,7 +56,7 @@ impl Analyzer {
             Expr::If { span, .. } | Expr::Case { span, .. } => {
                 self.conditional_origin(*span).viewed
             }
-            Expr::Try { expression, .. } if self.is_view_value(value) => self.views_in(expression),
+            Expr::Try { expression, .. } if self.is_observed(value) => self.views_in(expression),
             Expr::Constructor { .. }
             | Expr::StructLit { .. }
             | Expr::BufferLiteral { .. }
@@ -70,8 +70,7 @@ impl Analyzer {
     /// the arms of a conditional (REQ-VIEW-0025), and for the result of a call what every
     /// participant that it observes is and what every participant holds (REQ-VIEW-0020).
     pub(in crate::semantic) fn views_in(&self, value: &Expr) -> Origin {
-        let holds = |ty: TypeName| self.type_holds_view(&ty);
-        if !self.resolved_type_name(value).is_none_or(holds) {
+        if !self.spelled_type(value).is_some_and(|ty| self.type_holds_view(&ty)) {
             return Origin::none();
         }
         match value {
@@ -207,11 +206,8 @@ impl Analyzer {
                 .collect::<Origin>()
                 .given_by(span, self.gives_any_place(signature));
         }
-        match (callee, self.resolved_type_name(call)) {
+        match (callee, self.spelled_type(call)) {
             ("Ok" | "Err", Some(result)) => self.views_in_payload(&result, callee, arguments),
-            ("Ok" | "Err", None) => {
-                arguments.iter().map(|argument| self.views_through(&argument.expression)).collect()
-            }
             // An action of the language holds what its participants hold.
             _ => arguments.iter().map(|argument| self.views_in(&argument.expression)).collect(),
         }
@@ -299,15 +295,13 @@ impl Analyzer {
         slots[slot].1.reference_role.is_some()
     }
 
-    /// Whether `value` is a view by its type, as the payload of an `Option[abs T]` is.
-    /// REQ-VIEW-0112
-    pub(in crate::semantic) fn is_view_value(&self, value: &Expr) -> bool {
-        let held = self.offered(value).and_then(NodeYield::named_type);
-        held.is_some_and(|held| held.holding != Holding::Owned)
-    }
-
+    /// Whether `value`, which the analysis has judged, is read as a value where it is observed: a
+    /// scalar, or a `String`, which a literal can be.
+    /// REQ-CG-0079
     pub(in crate::semantic) fn is_scalar_value(&self, value: &Expr) -> bool {
-        self.expression_type_name(value).is_some_and(|name| self.names_value_type(&name))
+        self.type_of(value)
+            .filter(|held| held.holding == Holding::Owned)
+            .is_some_and(|held| self.is_scalar_type(held) || held.is_language_type("String"))
     }
 
     /// Whether a call of `callee` is the intrinsic `raw_slice`, whose result is an `abs` view of

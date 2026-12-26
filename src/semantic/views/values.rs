@@ -5,7 +5,7 @@
 //! binding of it keeps every origin frozen for as long as the binding lives.
 
 use crate::ast::{
-    Argument, BindingOrigin, Block, CaseBody, Expr, IfBranch, ReturnAccess, Role, Stmt, TypeName,
+    BindingOrigin, Block, CaseBody, Expr, IfBranch, ReturnAccess, Role, Stmt, TypeName,
 };
 use crate::lexer::SourceSpan;
 
@@ -31,15 +31,13 @@ impl Analyzer {
             Expr::Borrow { expression, .. } | Expr::Grouping { expression, .. } => {
                 self.abs_view_result(expression)
             }
-            Expr::Try { expression: operand, .. } if self.is_view_value(expression) => {
+            Expr::Try { expression: operand, .. } if self.is_observed(expression) => {
                 Some(match operand.ungrouped() {
                     Expr::Call { callee, .. } => format!("abs payload of {callee}"),
                     _ => "abs payload".to_owned(),
                 })
             }
-            Expr::Call { callee, arguments, span, .. }
-                if self.call_returns_abs_view(callee, arguments, *span) =>
-            {
+            Expr::Call { callee, span, .. } if self.call_returns_abs_view(callee, *span) => {
                 Some(format!("abs result of {callee}"))
             }
             Expr::If { .. } | Expr::Case { .. } => {
@@ -53,24 +51,11 @@ impl Analyzer {
 
     /// REQ-VIEW-0059, REQ-VIEW-0065: whether a call yields an `abs` view: the intrinsic
     /// `raw_slice`, or a verb or role method whose signature declares an `abs` return.
-    fn call_returns_abs_view(
-        &self,
-        callee: &str,
-        arguments: &[Argument],
-        span: SourceSpan,
-    ) -> bool {
-        if let Some(signature) = self.call_signature(span) {
-            return signature.return_access == Some(ReturnAccess::Abs);
+    fn call_returns_abs_view(&self, callee: &str, span: SourceSpan) -> bool {
+        match self.call_signature(span) {
+            Some(signature) => signature.return_access == Some(ReturnAccess::Abs),
+            None => self.makes_raw_slice_view(callee),
         }
-        if self.makes_raw_slice_view(callee) {
-            return true;
-        }
-        if let Some(signature) = self.receiver_method_signature(callee, arguments, span) {
-            return signature.return_access == Some(ReturnAccess::Abs);
-        }
-        self.call_signature_name(callee)
-            .and_then(|name| self.signatures.get(&name))
-            .is_some_and(|signature| signature.return_access == Some(ReturnAccess::Abs))
     }
 
     /// REQ-VIEW-0094, REQ-OWN-0005, BUG-0217: how a diagnostic names a branch value that is a
@@ -100,7 +85,7 @@ impl Analyzer {
     /// Whether `value` has a type that is not a scalar, so it is a participant and no value
     /// (ADR-0126).
     fn is_participant_value(&self, value: &Expr) -> bool {
-        self.expression_type_name(value).is_some_and(|name| !self.type_name_is_scalar(&name))
+        self.type_of(value).is_some_and(|held| !self.is_scalar_type(held))
     }
 
     /// REQ-VIEW-0091, REQ-VIEW-0059, REQ-OWN-0055, REQ-VIEW-0094: a view does not become an owner,
@@ -283,7 +268,7 @@ impl Analyzer {
     /// Whether `value` makes a fresh owner (`makes_fresh_owner`), or reads one out of a value
     /// that nothing holds (REQ-CLEAN-0090).
     pub(in crate::semantic) fn yields_fresh_owner(&self, value: &Expr) -> bool {
-        !self.is_view_value(value)
+        !self.is_observed(value)
             && (self.makes_fresh_owner(value) || self.reads_fresh_value(borrowed_value(value)))
     }
 
@@ -299,10 +284,10 @@ impl Analyzer {
             Expr::BufferLiteral { .. } => true,
             // The arena tells where the value lies, not who owns it.
             Expr::Call { callee, .. } if self.is_placement(callee) => true,
-            Expr::Call { callee, arguments, span, .. }
-                if self.receiver_method_signature(callee, arguments, *span).is_some_and(
-                    |signature| signature.return_access == Some(ReturnAccess::Owned),
-                ) =>
+            Expr::Call { span, .. }
+                if self.call_signature(*span).is_some_and(|signature| {
+                    signature.return_access == Some(ReturnAccess::Owned)
+                }) =>
             {
                 true
             }

@@ -120,7 +120,7 @@ impl Analyzer {
 
     /// The depth of the scope that declares the owner that `value`, no view, is a place of.
     fn named_owner_depth(&self, value: &Expr) -> Option<usize> {
-        let root = value.place_root().filter(|_| !self.is_view_value(value))?;
+        let root = value.place_root().filter(|_| !self.is_observed(value))?;
         let index = self.named_binding(root, crate::parser::expression_span(value))?;
         matches!(self.model.bindings[index].role, Role::Erg | Role::Dat)
             .then(|| self.binding_scope_depth[&index])

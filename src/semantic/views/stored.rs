@@ -14,7 +14,7 @@ impl Analyzer {
     /// field and an `abs` payload do.
     /// REQ-VIEW-0121
     fn views_stored_in(&self, part: &TypeName, value: &Expr) -> (Origin, Option<TypeName>) {
-        let found = self.resolved_type_name(value);
+        let found = self.spelled_type(value);
         if part.reference_role.is_none() {
             return (self.views_in(value), found);
         }
@@ -131,7 +131,7 @@ impl Analyzer {
     /// `index`: its type tells, or it is a foreign view.
     /// REQ-VIEW-0114
     fn may_view_binding(&self, index: usize, value: &Expr, origin: &Origin) -> bool {
-        let types = (self.resolved_type_name(value), self.binding_type_names.get(&index));
+        let types = (self.spelled_type(value), self.binding_type_names.get(&index));
         origin.is_any_place()
             || types.0.zip(types.1).is_none_or(|(value, binding)| self.may_view(&value, binding))
     }
