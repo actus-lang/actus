@@ -59,7 +59,20 @@ the right side of `&&` or `||` may not be evaluated.
 Bitwise operators and shifts work on compatible integer widths. Use explicit
 fixed-width types for masks, registers, and protocol fields. Shift counts are
 checked against the operand width. A shift has the type of the value that is
-shifted; the count is an unsigned integer, or a literal without a suffix.
+shifted; the count is an unsigned integer, or a literal without a suffix. The
+count is a number of its own, so `<<=` and `>>=` take a count of any unsigned
+type for a binding, a field, an element and a field of a `pack`:
+
+```actus compiles
+struct Mask { bits: Int, }
+
+verb main() -> Int {
+    erg count: u8 = 2;
+    erg mask = Mask { bits: 1, };
+    mask.bits <<= count;
+    return mask.bits;
+}
+```
 
 Only the sign `-` is part of a literal. `~5` is the operator `~` over an `Int`,
 so it has the type `Int`; write `~5u8` for a `u8`.

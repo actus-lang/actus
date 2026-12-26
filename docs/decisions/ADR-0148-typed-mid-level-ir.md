@@ -459,6 +459,15 @@ no control at all, when every path leaves. A record says which.
   between the two. Before, the operator was asked first, about a place and a
   value that nobody had judged: `p.n += y;` for a field that only observes, or
   of an owner that has left, was `E1140` and is `E1034` or `E1005`.
+- [REQ-CG-0084] What a compound assignment hands to its place is the value that
+  its operator makes, and that value has the type of the place (REQ-CG-0082).
+  The value that is written after the operator takes part in the operator and
+  not in the place, so the operator alone judges it. The count of a shift is a
+  number of its own type (ADR-0119), and `s.n <<= c` takes every count that
+  `n <<= c` takes: for a binding, a field, an element, a byte of a `Buffer` and
+  a field of a `pack`. Before, a field and an element compared the count with
+  their own type, and a count of another type was `E1033` or `E1087` there
+  (GitHub issue #364).
 - [REQ-CG-0055] An unsuffixed integer literal takes the type of the place that
   receives it (ADR-0119) and is `Int` when that place gives none; the action
   that receives the literal makes its record. A place gives the literal a type

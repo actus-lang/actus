@@ -36,6 +36,42 @@ fn a_compound_assignment_judges_the_place_the_value_and_then_the_operator() {
     }
 }
 
+/// The count of a shift takes part in the shift and not in the place, so every place takes the
+/// counts that a binding takes, and a count that a binding does not take is the same fault.
+/// GitHub issue #364
+/// REQ-CG-0084
+#[test]
+fn a_count_of_a_shift_is_judged_by_the_shift_in_every_place() {
+    let declarations = "struct Mask { n: Int, } struct Cell[T] { n: T, } struct Row { xs: Array[u16, 2], } \
+        pack Word { erg storage: u32; layout little; fields { erg low: u16 at 0; erg high: Array[u8, 2] at 16; } }";
+    let owners = "erg n = 1; erg mask = Mask { n: 1, }; erg cell = Cell[i64] { n: 1, }; \
+        erg xs = Array[i32, 2](); erg row = Row { xs: Array[u16, 2](), }; erg bytes = Buffer[2]; \
+        erg word = Word { storage: 0, };";
+    for place in
+        ["n", "mask.n", "cell.n", "xs[1]", "row.xs[1]", "bytes[1]", "word.low", "word.high[1]"]
+    {
+        for (count, expected) in [
+            ("2", "accepted"),
+            ("2u8", "accepted"),
+            ("narrow", "accepted"),
+            ("wide", "accepted"),
+            ("narrow + 1", "accepted"),
+            ("if narrow > 1 { narrow } else { 1u8 }", "accepted"),
+            ("signed", "E1025"),
+            ("\"a\"", "E1025"),
+            ("200u8", "E1093"),
+        ] {
+            for operator in ["<<=", ">>="] {
+                let source = format!(
+                    "{declarations} verb act(erg narrow: u8, erg wide: Usize, erg signed: i64) {{ \
+                     {owners} {place} {operator} {count}; }} verb main() -> Int {{ return 0; }}"
+                );
+                assert_outcome(&format!("{place} {operator} {count}"), &source, expected);
+            }
+        }
+    }
+}
+
 /// Another field of the owner may have left, and an index in the path hands its owner over once.
 /// REQ-CG-0083
 #[test]

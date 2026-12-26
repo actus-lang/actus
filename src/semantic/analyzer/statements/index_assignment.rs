@@ -32,8 +32,10 @@ impl Analyzer {
         // The element type is the expected type, so a conditional of
         // unsuffixed literals takes it (ADR-0119).
         self.visit_expression_with_expected(value, Some(&element))?;
-        self.judge_assigned_operator(operator, &element, value, span)?;
-        self.validate_element_value(&element, value)?;
+        match operator {
+            Some(operator) => self.judge_assigned_operator(operator, &element, value, span)?,
+            None => self.validate_element_value(&element, value)?,
+        }
         self.reject_local_arena_in_parameter_place(target, "[..]", value, span)?;
         self.replace_element_arena(target, &element, value, span)?;
         self.reject_move_out_of_view(value, super::super::validation::expression_span(value))?;

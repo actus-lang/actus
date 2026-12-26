@@ -49,17 +49,16 @@ impl Analyzer {
     }
 
     /// Judges the operator of a compound assignment, which computes what the place receives from
-    /// what the place, of the type `place`, holds and from `value`. An assignment has no operator:
-    /// the place receives the value.
-    /// REQ-CG-0083
+    /// what the place, of the type `place`, holds and from `value`. The place receives a value of
+    /// its own type, so `value` is judged by the operator alone.
+    /// REQ-CG-0083, REQ-CG-0084
     pub(in crate::semantic) fn judge_assigned_operator(
         &self,
-        operator: Option<BinaryOp>,
+        operator: BinaryOp,
         place: &TypeName,
         value: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let Some(operator) = operator else { return Ok(()) };
         let place = LeftOperand::place(HeldType::of(place).ok(), span);
         self.validate_binary_operator(operator, place, value)
     }

@@ -72,7 +72,8 @@ These are not literals for this rule, and keep their own type:
   count is an unsigned integer of any width, and the result has the type of
   the left operand. The count is a separate quantity, not a second value of
   the shifted type, so `a << n` with `a: u8` and `n: u32` stays valid and a
-  signed count is still rejected with `E1025`.
+  signed count is still rejected with `E1025`. The same holds for `<<=` and
+  `>>=`, whatever place they write (REQ-CG-0084, ADR-0148).
 - Relational and equality operators keep their rule from ADR-0043 and
   ADR-0044. This decision does not change them.
 - Floating-point operands: this decision does not change how they are

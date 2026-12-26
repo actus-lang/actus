@@ -140,9 +140,12 @@ impl Analyzer {
             .and_then(|type_name| self.specialized_field_type(&type_name, field))
             .unwrap_or_else(|| struct_field.ty.clone());
         self.visit_expression_with_expected(value, Some(&expected))?;
-        self.judge_assigned_operator(operator, &expected, value, span)?;
-        self.validate_field_value_type(struct_name, &struct_field, &expected, value, span)?;
-        self.validate_assigned_type((struct_name, field), &expected, value, span)?;
+        if let Some(operator) = operator {
+            self.judge_assigned_operator(operator, &expected, value, span)?;
+        } else {
+            self.validate_field_value_type(struct_name, &struct_field, &expected, value, span)?;
+            self.validate_assigned_type((struct_name, field), &expected, value, span)?;
+        }
         // A struct, an enum or a resource moves out of its source exactly as
         // in a struct literal (ADR-0046 2.2, 3, ADR-0124); an `abs` field only
         // views it.
@@ -213,8 +216,12 @@ impl Analyzer {
             });
         }
         self.visit_expression_with_expected(value, Some(&field_definition.ty))?;
-        self.judge_assigned_operator(operator, &field_definition.ty, value, span)?;
-        self.validate_pack_value((pack, field), &field_definition.ty, value, span)?;
+        match operator {
+            Some(operator) => {
+                self.judge_assigned_operator(operator, &field_definition.ty, value, span)?
+            }
+            None => self.validate_pack_value((pack, field), &field_definition.ty, value, span)?,
+        }
         self.ensure_container_held(object)?;
         self.plan_try_unwind(value);
         Ok(())
