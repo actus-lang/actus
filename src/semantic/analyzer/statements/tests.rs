@@ -1,14 +1,14 @@
 //! Unit tests of the type that a binding keeps.
 
-use crate::ast::{DeclarationIdentity, Expr, NodeIds, Role, TypeName};
+use crate::ast::{DeclarationIdentity, Expr, HeldType, NodeIds, Role, TypeName};
 use crate::lexer::SourceSpan;
+use crate::semantic::NodeYield;
 use crate::semantic::analyzer::Analyzer;
 
 /// REQ-CG-0049
 ///
-/// A call of `buffer_length` gives a number and nothing but its builtin form says so. The
-/// binding that takes it keeps the `Int` of the language, with its identity, at the span of
-/// the declaration.
+/// The record of a call of `buffer_length` says that it gives a number. The binding that takes it
+/// keeps the `Int` of the language, with its identity, at the span of the declaration.
 #[test]
 fn a_binding_of_the_number_of_an_intrinsic_keeps_the_builtin_type() {
     let declaration = SourceSpan::new(4, 40);
@@ -20,10 +20,16 @@ fn a_binding_of_the_number_of_an_intrinsic_keeps_the_builtin_type() {
         span: SourceSpan::new(12, 39),
         id: NodeIds::default().fresh(),
     };
+    let number = TypeName::builtin("Int", Vec::new(), None, call.span());
     let mut analyzer = Analyzer::default();
-    assert_eq!(analyzer.resolved_type_name(&call), None);
 
-    analyzer.record_binding_type(&Role::Erg, 0, None, &call, declaration);
+    analyzer
+        .record_nodes(|analyzer| {
+            analyzer.record(call.id(), NodeYield::Value(HeldType::of(&number).expect("a type")));
+            analyzer.record_binding_type(&Role::Erg, 0, None, &call, declaration);
+            Ok(())
+        })
+        .expect("nothing is judged");
 
     let kept = analyzer.binding_type_names.get(&0).expect("the binding has a type");
     assert_eq!(kept, &TypeName::builtin("Int", Vec::new(), None, declaration));

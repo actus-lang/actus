@@ -39,18 +39,13 @@ impl Analyzer {
             Expr::BoolLiteral { .. } => Some(BuiltinType::Bool),
             Expr::Integer { .. } => Some(BuiltinType::Int),
             Expr::BufferLiteral { .. } => Some(BuiltinType::Buffer),
-            Expr::FloatLiteral { .. } => None,
             Expr::StringLiteral { .. } => Some(BuiltinType::String),
-            Expr::Grouping { expression, .. } | Expr::Borrow { expression, .. } => {
-                self.expression_type(expression)
+            Expr::Unary { operator: crate::ast::UnaryOp::LogicalNot, .. } => {
+                Some(BuiltinType::Bool)
             }
-            Expr::Unary { operator, expression, .. } => {
-                if matches!(operator, crate::ast::UnaryOp::LogicalNot) {
-                    Some(BuiltinType::Bool)
-                } else {
-                    self.expression_type(expression)
-                }
-            }
+            Expr::Grouping { expression, .. }
+            | Expr::Borrow { expression, .. }
+            | Expr::Unary { expression, .. } => self.expression_type(expression),
             Expr::Cast { target, .. } => lookup_builtin_type(&target.name),
             Expr::Try { expression, .. } => self
                 .enum_type_application(expression)
@@ -73,8 +68,8 @@ impl Analyzer {
                 Ok(index) => self.model.bindings[index].ty,
                 Err(_) => lookup_builtin_type(&self.constant_type(name)?.name),
             },
-            Expr::Call { callee, span, .. } => self.call_expression_type(callee, *span),
-            Expr::StructLit { .. } | Expr::Constructor { .. } => None,
+            Expr::Call { .. } => self.call_expression_type(expression),
+            Expr::FloatLiteral { .. } | Expr::StructLit { .. } | Expr::Constructor { .. } => None,
             Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
             Expr::FieldAccess { .. } => self
                 .resolved_type_name(expression)
@@ -90,57 +85,22 @@ impl Analyzer {
         }
     }
 
-    fn call_expression_type(
-        &self,
-        callee: &str,
-        span: crate::lexer::SourceSpan,
-    ) -> Option<BuiltinType> {
-        match lookup_call_intrinsic(callee) {
-            Some(
-                IntrinsicKind::Append
-                | IntrinsicKind::BufferLength
-                | IntrinsicKind::Crc32
-                | IntrinsicKind::Crc32Matches
-                | IntrinsicKind::ValidateFixedFrame,
-            ) => Some(BuiltinType::Int),
-            // `print` and `eprint` return nothing, like a verb without a
-            // result type, so their call has no value type (bug #138).
-            // The standard library names `println` and `eprintln` too, so a verb of
-            // that name in scope keeps its own result type.
-            Some(IntrinsicKind::Println | IntrinsicKind::Eprintln)
-                if self.signatures.contains_key(callee) =>
-            {
-                self.verb_call_expression_type(callee, span)
-            }
-            Some(
-                IntrinsicKind::Print
-                | IntrinsicKind::Eprint
-                | IntrinsicKind::Println
-                | IntrinsicKind::Eprintln,
-            ) => None,
-            Some(IntrinsicKind::SizeOf | IntrinsicKind::AlignOf) => Some(BuiltinType::Int),
-            Some(IntrinsicKind::Copy) => self
-                .inferred_expression_types
-                .get(&self.expression_cache_key(span))
-                .and_then(|type_name| lookup_builtin_type(&type_name.name)),
-            Some(IntrinsicKind::Drop | IntrinsicKind::Flush) => None,
-            None => self.verb_call_expression_type(callee, span),
+    /// The builtin type of what `call` hands over, as the action that judged the call recorded it.
+    /// The name of the call does not say which action that is: `Arena[64]()` makes an arena beside
+    /// a verb `Arena`, and `append(self: abs log)` is a method of a role. The size and the alignment
+    /// of a type count as an `Int`.
+    /// REQ-MOD-0031, REQ-CG-0080
+    fn call_expression_type(&self, call: &Expr) -> Option<BuiltinType> {
+        let Expr::Call { callee, arguments, span, .. } = call else { return None };
+        let measured = matches!(
+            lookup_call_intrinsic(callee),
+            Some(IntrinsicKind::SizeOf | IntrinsicKind::AlignOf)
+        );
+        if measured && arguments.is_empty() {
+            return Some(BuiltinType::Int);
         }
-    }
-
-    fn verb_call_expression_type(
-        &self,
-        callee: &str,
-        span: crate::lexer::SourceSpan,
-    ) -> Option<BuiltinType> {
-        self.inferred_expression_types
-            .get(&self.expression_cache_key(span))
-            .and_then(|type_name| lookup_builtin_type(&type_name.name))
-            .or_else(|| {
-                self.call_signature_name(callee)
-                    .and_then(|name| self.signatures.get(&name))
-                    .and_then(|signature| signature.return_type)
-            })
+        let made = self.recorded(call.id())?.named_type()?;
+        lookup_builtin_type(&self.spelled(made, *span).name)
     }
 
     /// The builtin type of the `case` at `span`: the one of an arm that is written as one

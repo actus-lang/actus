@@ -143,3 +143,35 @@ verb main() -> Int {
         "7",
     );
 }
+
+/// A method with the name of an action of the language is the method where its receiver is named,
+/// and the action beside it stays the action.
+///
+/// REQ-MOD-0031
+#[test]
+fn a_method_with_the_name_of_an_action_is_built_as_the_method() {
+    let program = "
+struct Log { n: Int, }
+role Tell {
+    verb append(abs self: Self) -> String;
+    verb buffer_length(abs self: Self) -> Buffer;
+    verb size_of(abs self: Self) -> Bool;
+}
+perform Tell for Log {
+    verb append(abs self: Log) -> String { return \"kept\"; }
+    verb buffer_length(abs self: Log) -> Buffer { return Buffer[self.n]; }
+    verb size_of(abs self: Log) -> Bool { return self.n == 3; }
+}
+verb main() -> Int {
+    erg log = Log { n: 3, };
+    erg said = append(self: abs log);
+    println(string: abs said);
+    erg held = buffer_length(self: abs log);
+    append(handle: ins held, byte: 7);
+    println(int: buffer_length(buffer: abs held));
+    if size_of(self: abs log) { println(int: size_of[u32]()); }
+    return 0;
+}
+";
+    assert_prints("methods-named-like-actions", program, "kept 4 4");
+}

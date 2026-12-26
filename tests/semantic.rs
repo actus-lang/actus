@@ -160,6 +160,8 @@ mod misleading_messages;
 mod move_only_fields;
 #[path = "semantic/move_out_of_view.rs"]
 mod move_out_of_view;
+#[path = "semantic/named_like_the_language.rs"]
+mod named_like_the_language;
 #[path = "semantic/numeric_parameters.rs"]
 mod numeric_parameters;
 #[path = "semantic/observed_part_changes.rs"]

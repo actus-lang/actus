@@ -6,9 +6,7 @@
 //! [`Analyzer::expression_type`]. A build with debug assertions compares each of their answers with
 //! the record of the node, so a rule that reads the record instead judges as it did before.
 
-use crate::ast::{
-    BuiltinType, Expr, HeldType, TypeName, is_type_constructor_callee, lookup_builtin_type,
-};
+use crate::ast::{BuiltinType, Expr, HeldType, TypeName, lookup_builtin_type};
 use crate::semantic::analyzer::{Analyzer, canonical_type_name, is_integer_type_name};
 
 impl Analyzer {
@@ -33,9 +31,7 @@ impl Analyzer {
     }
 
     /// Compares the builtin type `answer` that was worked out for `expression`. It is `Int` for
-    /// a number of every integer type. Beside a verb with the name of a type of the language, that
-    /// function takes the constructor of the type for a call of the verb, so the value of a
-    /// constructor is not compared here.
+    /// a number of every integer type.
     /// REQ-CG-0050
     pub(in crate::semantic) fn assert_builtin_parity(
         &self,
@@ -45,8 +41,7 @@ impl Analyzer {
         let Some(held) = self.compared_record(expression) else { return };
         let recorded = self.spelled(held, expression.span());
         let agrees = lookup_builtin_type(&recorded.name) == Some(answer)
-            || (answer == BuiltinType::Int && is_integer_type_name(&recorded.name))
-            || is_type_constructor_callee(&canonical_type_name(&recorded));
+            || (answer == BuiltinType::Int && is_integer_type_name(&recorded.name));
         assert!(agrees, "{}", fault(expression, held, answer.spec().name));
     }
 

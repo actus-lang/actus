@@ -425,14 +425,17 @@ for good by D5 and D7 together.
   name written as a type is a struct, enum, pack or role, or the type of the
   language; a call names a verb, with written type arguments or without them;
   a capacity and a value name a constant. `Array[..]()` and `Arena[..]()`
-  construct a participant and name no verb. Declarations of two kinds may
-  therefore share a name in one module, and a verb or a constant leaves a type
-  of the language as it is, whichever module declares it. A name that two
-  modules offer stays `E1155`, also when the two are of different kinds
-  (REQ-MOD-0012). (2026-12-24: the three were looked up together. A
-  verb or a constant named like a type, of the language or of the program, took
+  construct a participant and name no verb. The method of a role may have the
+  name of an action of the language, such as `append`: the call that names its
+  receiver with `self:` is the method, and has the result of the method.
+  Declarations of two kinds may therefore share a name in one module, and a verb
+  or a constant leaves a type of the language as it is, whichever module declares
+  it. A name that two modules offer stays `E1155`, also when the two are of
+  different kinds (REQ-MOD-0012). (2026-12-24: the three were looked up together.
+  A verb or a constant named like a type, of the language or of the program, took
   the place of the type in an annotation, and a written generic call of a verb
-  with an uppercase name was built as the instance of a type.)
+  with an uppercase name was built as the instance of a type. 2026-12-25: beside a
+  verb `Arena`, the value of `Arena[64]()` was taken for the result of the verb.)
 
 [D6] **Native contracts keep their written name.** `extern "C"` declarations
 name a C symbol, which has one meaning in the program. Two declarations of one C
