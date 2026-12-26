@@ -8,7 +8,7 @@
 use crate::ast::{Argument, BindingOrigin, Expr, Role, TypeName};
 use crate::lexer::SourceSpan;
 
-use crate::semantic::analyzer::{Analyzer, canonical_type_name};
+use crate::semantic::analyzer::Analyzer;
 use crate::semantic::errors::{
     ArenaHolderError, LocalArenaEscape, SemanticError, SemanticErrorKind,
 };
@@ -237,7 +237,7 @@ impl Analyzer {
                 .iter()
                 .find_map(|field| self.local_arena_in(&field.value))
                 .map(|found| found.held_by(format!("{name} {{ .. }}"))),
-            Expr::Call { callee, arguments, .. } if self.call_passes_arenas_on(expression) => self
+            Expr::Call { callee, arguments, .. } if self.holds_arena(expression) => self
                 .local_arena_in_arguments(arguments)
                 .map(|found| found.held_by(format!("{callee}(..)"))),
             Expr::Call { .. } => None,
@@ -264,33 +264,20 @@ impl Analyzer {
     /// assigned a local.
     fn local_arena_place(&self, place: &Expr) -> Option<LocalArena> {
         let index = self.root_binding_index(place)?;
-        let holds = self.resolved_type_name(place).is_some_and(|ty| self.type_holds_arena(&ty));
-        if !holds || !self.is_arena_owner(index) || self.is_arena_owner_parameter(index) {
+        if !self.holds_arena(place)
+            || !self.is_arena_owner(index)
+            || self.is_arena_owner_parameter(index)
+        {
             return None;
         }
         let depth = self.binding_scope_depth[&index];
         let arena = match self.model.bindings[index].origin {
             BindingOrigin::Written => place_label(place),
             BindingOrigin::Analysis | BindingOrigin::Read | BindingOrigin::Lowering => {
-                let held = self.resolved_type_name(place).as_ref().map(canonical_type_name);
-                held.unwrap_or_else(|| place_label(place))
+                self.found_name(place)
             }
         };
         Some(LocalArena { arena, holder: None, depth })
-    }
-
-    /// Whether a call gives its arguments on to a result that holds an arena:
-    /// the contextual `Some`, `Ok` and `Err`, or a verb whose result type holds
-    /// one. A constructor passes its arguments on in `local_arena_in`.
-    fn call_passes_arenas_on(&self, expression: &Expr) -> bool {
-        match expression {
-            Expr::Call { callee, .. } if matches!(callee.as_str(), "Some" | "Ok" | "Err") => true,
-            Expr::Call { resolved_type: Some(type_name), .. } => self.type_holds_arena(type_name),
-            Expr::Call { .. } => self
-                .resolved_type_name(expression)
-                .is_some_and(|type_name| self.type_holds_arena(&type_name)),
-            _ => false,
-        }
     }
 }
 

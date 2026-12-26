@@ -159,9 +159,6 @@ impl Analyzer {
     /// REQ-CLEAN-0090: an owner that is read is taken out of the value.
     pub(in crate::semantic) fn release_read_temporary(&mut self, expression: &Expr) {
         let Some(read) = TemporaryRead::of(expression) else { return };
-        if self.resolved_type_name(expression).is_none() {
-            return;
-        }
         let taken = self.field_taken_by(&read, expression);
         self.record_temporary(read.value, read.spans(expression), taken);
     }
@@ -230,7 +227,9 @@ impl Analyzer {
         (span, release_after): (SourceSpan, SourceSpan),
         taken: Option<String>,
     ) {
-        let Some(type_name) = self.resolved_type_name(value) else { return };
+        let Some(type_name) = self.spelled_type(value).filter(|_| !value.always_leaves()) else {
+            return;
+        };
         if self.names_value_type(&type_name.name) || self.abs_view_result(value).is_some() {
             return;
         }
@@ -305,7 +304,7 @@ impl Analyzer {
         mark: usize,
     ) {
         let keeps_views =
-            self.resolved_type_name(call).is_none_or(|type_name| self.type_holds_view(&type_name))
+            self.spelled_type(call).is_none_or(|type_name| self.type_holds_view(&type_name))
                 || self.abs_view_result(call).is_some();
         if !keeps_views {
             self.end_temporary_view_borrows(mark, expression_span(call));

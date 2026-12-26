@@ -128,3 +128,26 @@ fn the_temporary_of_a_field_read_is_released_once_after_the_read() {
         assert_clean_run(label, &program(body), expected);
     }
 }
+
+/// A temporary that control never reaches is not released: every arm of the condition in its
+/// argument leaves the verb, whatever reads the value or drops it. A read whose value nobody takes
+/// still releases the temporary once, for a generic struct too.
+///
+/// REQ-CLEAN-0040, REQ-CLEAN-0041
+#[test]
+fn a_temporary_that_control_leaves_is_not_released() {
+    let made = "make(n: if c { return 1; } else { return 2; })";
+    let source = format!(
+        "struct G[T] {{ v: T, erg b: Buffer, }} struct A {{ v: Array[Int, 2], x: Int, erg b: Buffer, }} \
+         verb opened() -> G[Int] {{ return G[Int] {{ v: 3, b: Buffer[40], }}; }} \
+         verb make(erg n: Int) -> A {{ return A {{ v: Array[Int, 2](), x: n, b: Buffer[40], }}; }} \
+         verb element(erg c: Bool) -> Int {{ {made}.v[0]; return 3; }} \
+         verb bound(erg c: Bool) -> Int {{ erg z = {made}.x; return z; }} \
+         verb dropped(erg c: Bool) -> Int {{ {made}; return 3; }} \
+         verb handed(erg c: Bool) -> Int {{ return {made}.x; }} \
+         verb main() -> Int {{ opened().v; println(int: element(c: true)); \
+             println(int: bound(c: false)); println(int: dropped(c: true)); \
+             println(int: handed(c: false)); println(int: make(n: 5).x); return 0; }}"
+    );
+    assert_clean_run("left-temporary", &source, "1\n2\n1\n2\n5\n");
+}

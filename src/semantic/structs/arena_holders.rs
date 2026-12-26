@@ -76,6 +76,12 @@ impl Analyzer {
         })
     }
 
+    /// Whether `value`, which the analysis has judged, is an arena or owns one.
+    /// REQ-OWN-0042, REQ-CG-0079
+    pub(in crate::semantic) fn holds_arena(&self, value: &Expr) -> bool {
+        self.spelled_type(value).is_some_and(|ty| self.type_holds_arena(&ty))
+    }
+
     /// The arenas that the payload `arguments` of the constructor `variant` bring into its value:
     /// those of a holder, so the new owner holds it (ADR-0130 3). A placed value is copied into
     /// the payload (REQ-OWN-0103). A bare arena in a payload keeps its established rule: a placed
@@ -87,9 +93,8 @@ impl Analyzer {
         variant: &str,
         arguments: &[Argument],
     ) -> BTreeSet<usize> {
-        let is_arena = |value: &Expr| {
-            self.resolved_type_name(value).is_some_and(|ty| ty.is_language_type("Arena"))
-        };
+        let is_arena =
+            |value: &Expr| self.type_of(value).is_some_and(|held| held.is_language_type("Arena"));
         let values = arguments.iter().enumerate().filter(|(position, argument)| {
             !is_arena(&argument.expression)
                 && !self.payload_is_view(enum_type, variant, (*position, arguments))

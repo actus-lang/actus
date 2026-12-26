@@ -86,3 +86,21 @@ fn a_view_that_a_holder_receives_keeps_its_source_frozen() {
         assert_eq!(outcome(body), code, "{label}");
     }
 }
+
+/// An action of the language that gives a number, like `append`, ends the views of the temporaries
+/// in its arguments as a verb that gives a number does. The storage of `raw_slice` is still
+/// observed after the action.
+///
+/// REQ-VIEW-0099
+#[test]
+fn the_number_that_an_action_of_the_language_gives_keeps_no_view() {
+    for (body, expected) in [
+        ("erg n = append(ins d, wrap(b: abs a).b[0]); a[0] = 1u8;", "accepted"),
+        ("erg n = 0; n = append(ins d, wrap(b: abs a).b[0]); a[0] = 1u8;", "accepted"),
+        ("erg n = append(ins d, wrap(b: abs a).b[0]) + 1; a[0] = 1u8;", "accepted"),
+        ("erg h = wrap(b: abs a); erg n = append(ins d, h.b[0]); a[0] = 1u8;", "E1011"),
+        ("abs s = ref raw_slice(buffer: abs a, start: 0, length: 1); a[0] = 1u8;", "E1011"),
+    ] {
+        assert_eq!(outcome(&format!("erg d = Buffer[1]; {body}")), expected, "{body}");
+    }
+}

@@ -745,7 +745,8 @@ run-time state is needed.
 constructor or a call result that no binding, field or element receives, ends
 when the temporary ends: after the call it is handed to with `dat` or `erg`,
 when that call's result cannot hold a view, or at the end of the statement
-that discards it. A temporary whose views another value receives, a call
+that discards it. An action of the language is such a call: the number that
+`append` gives holds no view. A temporary whose views another value receives, a call
 result that can hold them, a binding, a field or an element, keeps its
 sources frozen as long as that holder lives (REQ-VIEW-0020, REQ-VIEW-0023).
 

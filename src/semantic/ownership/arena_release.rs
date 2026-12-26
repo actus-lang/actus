@@ -167,9 +167,7 @@ impl Analyzer {
             Expr::Constructor { arguments, .. } => {
                 arguments.iter().find_map(|argument| self.given_arena_owner(&argument.expression))
             }
-            Expr::Identifier { .. } | Expr::FieldAccess { .. } => {
-                let holds = |ty: &TypeName| self.type_holds_arena(ty);
-                self.resolved_type_name(value).filter(holds)?;
+            Expr::Identifier { .. } | Expr::FieldAccess { .. } if self.holds_arena(value) => {
                 self.root_binding_index(value).filter(|index| self.is_arena_owner(*index))
             }
             _ => None,
@@ -247,14 +245,10 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let generic = declared.generic_participants(arguments);
         for (role, lent) in &generic {
-            let holds = || {
-                let ty = self.resolved_type_name(&lent.expression);
-                ty.is_some_and(|ty| self.type_holds_arena(&ty))
-            };
             let replaceable = generic
                 .iter()
                 .any(|(role, other)| **role != Role::Abs && !std::ptr::eq(*other, *lent));
-            if **role == Role::Ins && replaceable && holds() {
+            if **role == Role::Ins && replaceable && self.holds_arena(&lent.expression) {
                 let kind = SemanticErrorKind::ArenaHolder(ArenaHolderError::GenericLoan {
                     argument: crate::semantic::views::path_prefix(&lent.expression),
                     callee: callee.to_owned(),
