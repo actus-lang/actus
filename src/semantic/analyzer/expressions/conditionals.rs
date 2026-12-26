@@ -1,4 +1,4 @@
-use crate::ast::{Expr, HeldType, IfBranch, PrimitiveType, Stmt, primitive_type};
+use crate::ast::{Expr, HeldType, IfBranch, Stmt};
 use crate::semantic::history::{OwnershipEventKind, Transition, end_of, start_of};
 use crate::semantic::{NodeYield, OwnershipCause};
 
@@ -35,6 +35,7 @@ impl Analyzer {
             });
         }
         self.visit_if_branches(expression, then_branch, else_branch.as_ref())?;
+        self.validate_arm_literals(expression, then_branch, else_branch.as_ref())?;
         // A statement `if` has no unterminated tail (the parser requires `;`),
         // so this only rejects the value of an `if` expression.
         self.reject_void_block_value(then_branch)?;
@@ -43,7 +44,6 @@ impl Analyzer {
         }
         let used = !self.discarded_expression || self.expected_expression_type.is_some();
         self.validate_if_result(then_branch, else_branch.as_ref(), used, expression)?;
-        self.record_if_result_type(then_branch, else_branch.as_ref(), expression)?;
         self.model.conditional_facts.push(super::super::model::ConditionalFact {
             span: expression_span(expression),
             condition_span: expression_span(condition),
@@ -267,10 +267,9 @@ impl Analyzer {
             self.plan_return_unwind(block.span);
         }
         let origin = self.block_origin(block)?;
-        self.leave_branch_scope(match tail {
-            Some(Stmt::Expression { expression, .. }) => Some(expression),
-            _ => None,
-        });
+        // The owners declared in the branch are released where the branch ends, by its own exit
+        // list, so a path that never runs the branch never releases them.
+        self.leave_scope();
         Ok((leaves, origin))
     }
 
@@ -384,44 +383,30 @@ impl Analyzer {
         }
     }
 
-    /// Remembers the declared numeric type of an `if` value when one of its
-    /// arms has it, so the type of the whole `if` is that type and not `Int` or `f64`.
-    fn record_if_result_type(
-        &mut self,
+    /// REQ-TYPE-0056: an unsuffixed literal that ends an arm of the `if` `conditional` takes the
+    /// numeric type that the receiving place expects and has to fit it (E1068). Where every arm
+    /// leaves, nothing arrives there.
+    fn validate_arm_literals(
+        &self,
+        conditional: &Expr,
         then_branch: &crate::ast::Block,
         else_branch: Option<&IfBranch>,
-        expression: &Expr,
     ) -> Result<(), SemanticError> {
-        let Some(expected) = self.expected_expression_type.clone() else { return Ok(()) };
-        if expression.arms_always_leave() {
-            // No arm yields a value, so none disagrees with the type of the place.
-            let key = self.expression_cache_key(expression_span(expression));
-            self.if_result_types.insert(key, expected);
+        let expected = self.expected_expression_type.as_ref();
+        let Some(expected) = expected.filter(|_| !conditional.arms_always_leave()) else {
             return Ok(());
-        }
-        let name = canonical_type_name(&expected);
-        if !matches!(
-            primitive_type(&name),
-            Some(PrimitiveType::Integer { .. } | PrimitiveType::Float { .. })
-        ) {
-            return Ok(());
-        }
-        let arms = std::iter::once(then_branch).chain(match else_branch {
-            Some(IfBranch::Block(block)) => Some(block),
-            _ => None,
+        };
+        let name = canonical_type_name(expected);
+        let otherwise = else_branch.and_then(|branch| match branch {
+            IfBranch::Block(block) => Some(block),
+            IfBranch::ElseIf(_) => None,
         });
-        for arm in arms {
+        for arm in std::iter::once(then_branch).chain(otherwise) {
             if let Some(Stmt::Expression { expression: tail, .. }) = arm.statements.last()
                 && literal_takes_type(&name, tail)
             {
-                self.validate_expected_literal(tail, &expected)?;
+                self.validate_expected_literal(tail, expected)?;
             }
-        }
-        let handed = self.block_yield(then_branch);
-        let handed = handed.or_else(|| else_branch.and_then(|branch| self.else_yield(branch)));
-        if self.arm_type_name(handed, expected.span) == Some(name) {
-            let key = self.expression_cache_key(expression_span(expression));
-            self.if_result_types.insert(key, expected);
         }
         Ok(())
     }

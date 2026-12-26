@@ -1,13 +1,12 @@
 use crate::ast::{
-    Argument, BuiltinType, Capability, DispatchMode, Effect, ExternalVerbDecl, GenericParam,
-    IntrinsicVerb, ReturnAccess, Role, TypeName, VerbDecl, lookup_builtin_type,
+    Argument, Capability, DispatchMode, Effect, ExternalVerbDecl, GenericParam, IntrinsicVerb,
+    ReturnAccess, Role, TypeName, VerbDecl,
 };
 
 #[derive(Clone, Eq, PartialEq)]
 pub(crate) struct VerbSignature {
     pub(crate) params: Vec<(String, Role, crate::ast::TypeName)>,
     pub(crate) dynamic_params: Vec<DispatchMode>,
-    pub(crate) return_type: Option<BuiltinType>,
     pub(crate) return_type_name: Option<crate::ast::TypeName>,
     pub(crate) return_access: Option<ReturnAccess>,
     pub(crate) generic_parameters: Vec<GenericParam>,
@@ -78,7 +77,6 @@ impl VerbSignature {
         Self {
             dynamic_params: vec![DispatchMode::Static; params.len()],
             params,
-            return_type: None,
             return_type_name: None,
             return_access: None,
             generic_parameters: Vec::new(),
@@ -119,10 +117,6 @@ impl VerbDecl {
                 })
                 .collect(),
             dynamic_params: self.params.iter().map(|parameter| parameter.dispatch).collect(),
-            return_type: self
-                .return_type
-                .as_ref()
-                .and_then(|return_type| lookup_builtin_type(&return_type.ty.name)),
             return_type_name: self.return_type.as_ref().map(|return_type| return_type.ty.clone()),
             return_access: self.return_type.as_ref().map(|return_type| return_type.access),
             generic_parameters: self.generic_parameters.clone(),
@@ -153,10 +147,6 @@ impl ExternalVerbDecl {
                 })
                 .collect(),
             dynamic_params: self.params.iter().map(|parameter| parameter.dispatch).collect(),
-            return_type: self
-                .return_type
-                .as_ref()
-                .and_then(|return_type| lookup_builtin_type(&return_type.ty.name)),
             return_type_name: self.return_type.as_ref().map(|return_type| return_type.ty.clone()),
             return_access: self.return_type.as_ref().map(|return_type| return_type.access),
             generic_parameters: self.generic_parameters.clone(),

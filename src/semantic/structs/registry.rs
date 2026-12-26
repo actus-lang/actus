@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{Program, StructDef, TopLevelDecl, TypeName};
-use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
 use super::super::errors::{DeclaredPlace, SemanticError, SemanticErrorKind};
@@ -86,58 +85,6 @@ impl Analyzer {
         });
         self.current_generic_owner = previous_owner;
         result
-    }
-
-    pub(crate) fn record_struct_binding(
-        &mut self,
-        name: &str,
-        type_name: &TypeName,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        if !self.struct_types.contains_key(&type_name.name) {
-            return Ok(());
-        }
-        let index = self.binding(name, span)?;
-        self.binding_struct_types.insert(index, type_name.clone());
-        self.binding_struct_type_names.insert(index, type_name.clone());
-        if !type_name.arguments.is_empty() {
-            self.binding_struct_type_applications.insert(index, type_name.clone());
-        }
-        Ok(())
-    }
-
-    pub(crate) fn record_initializer_struct_type(
-        &mut self,
-        name: &str,
-        initializer: &crate::ast::Expr,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let Some(type_name) = self.spelled_type(initializer) else { return Ok(()) };
-        if !self.struct_types.contains_key(&type_name.name) {
-            return Ok(());
-        }
-        let index = self.binding(name, span)?;
-        self.binding_struct_types.insert(index, type_name.clone());
-        self.binding_struct_type_names.insert(index, type_name.clone());
-        if !type_name.arguments.is_empty() {
-            self.binding_struct_type_applications.insert(index, type_name);
-        }
-        Ok(())
-    }
-
-    pub(crate) fn record_initializer_pack_type(
-        &mut self,
-        name: &str,
-        initializer: &crate::ast::Expr,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let Some(type_name) = self.spelled_type(initializer) else { return Ok(()) };
-        if !self.pack_types.contains_key(&type_name.name) {
-            return Ok(());
-        }
-        let index = self.binding(name, span)?;
-        self.binding_type_names.insert(index, type_name);
-        Ok(())
     }
 }
 

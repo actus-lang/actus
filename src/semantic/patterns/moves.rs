@@ -92,19 +92,10 @@ impl Analyzer {
         binding_index: usize,
         definition: &crate::ast::EnumDef,
     ) -> Result<Option<crate::semantic::TypeSubstitution>, SemanticError> {
-        let Some(type_name) = self.binding_enum_type_applications.get(&binding_index) else {
-            if definition.generic_parameters.is_empty() {
-                return Ok(None);
-            }
-            return Err(SemanticError {
-                kind: SemanticErrorKind::GenericArityMismatch {
-                    name: definition.name.clone(),
-                    expected: definition.generic_parameters.len(),
-                    found: 0,
-                },
-                span: definition.span,
-            });
-        };
+        if definition.generic_parameters.is_empty() {
+            return Ok(None);
+        }
+        let type_name = &self.binding_type_names[&binding_index];
         crate::semantic::TypeSubstitution::for_type(
             &definition.name,
             &definition.generic_parameters,

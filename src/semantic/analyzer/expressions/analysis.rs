@@ -1,4 +1,4 @@
-use crate::ast::{BinaryOp, CaseBody, Expr, HeldType, TypeName, UnaryOp};
+use crate::ast::{BinaryOp, Expr, HeldType, TypeName, UnaryOp};
 use crate::lexer::SourceSpan;
 
 use super::super::errors::{SemanticError, SemanticErrorKind};
@@ -399,16 +399,5 @@ impl Analyzer {
             return Err(try_type_mismatch(span, self.mismatched_type_names(expected, expression)));
         }
         Ok(())
-    }
-}
-
-/// The type of the value of the arm `body` of a `case`: its expression, or what ends its
-/// block as the value of the block ([`Analyzer::block_value`]).
-/// REQ-TYPE-0019, REQ-OWN-0111
-pub(crate) fn case_branch_type(analyzer: &Analyzer, body: &CaseBody) -> Option<String> {
-    match body {
-        body if body.always_leaves() => None,
-        CaseBody::Expression(expression) => analyzer.expression_type_name(expression),
-        CaseBody::Block(block) => analyzer.block_value_type_name(block),
     }
 }

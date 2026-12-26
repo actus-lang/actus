@@ -4,14 +4,14 @@
 
 use std::collections::BTreeMap;
 
-use crate::ast::{BindingOrigin, Block, IfBranch, Role, Stmt};
+use crate::ast::{BindingOrigin, Block, Expr, IfBranch, Role, Stmt};
 use crate::lexer::SourceSpan;
 use crate::semantic::implied_releases::ArmRelease;
 use crate::semantic::model::VerbBody;
 use crate::semantic::state::{AccessState, OwnershipState};
 
 use super::super::errors::{Conditional, SemanticError, SemanticErrorKind, describe_branch_state};
-use super::Analyzer;
+use super::{Analyzer, expression_span};
 
 /// The ownership and access state of one binding at the end of an arm.
 pub(in crate::semantic) type BranchState = (OwnershipState, AccessState);
@@ -38,6 +38,14 @@ enum Verdict {
     Release(Vec<usize>),
     /// The arms disagree (REQ-OWN-0115).
     Differs,
+}
+
+/// What ends a block as its value ([`Analyzer::block_value`]).
+pub(in crate::semantic) enum BlockValue<'a> {
+    /// The expression that the block ends in.
+    Expression(&'a Expr),
+    /// The `if` statement that the block ends in, which is the value of the block.
+    If { then_branch: &'a Block, else_branch: Option<&'a IfBranch> },
 }
 
 fn is_ended(state: &BranchState) -> bool {
@@ -238,6 +246,57 @@ impl Analyzer {
                 name: self.model.bindings[index].name.clone(),
                 declared: index,
             });
+        }
+    }
+
+    /// What ends each arm of an `if` that hands a value over, `None` for an arm that stays and
+    /// ends in no value and for the missing `else`. An arm that leaves hands nothing over
+    /// (REQ-OWN-0097) and gives the `if` no type. Where every arm leaves nothing after the `if`
+    /// is reached, and the values that are written after the arms have left type the unreached
+    /// uses.
+    /// REQ-TYPE-0019, REQ-OWN-0111
+    pub(in crate::semantic) fn if_ends<'a>(
+        &self,
+        then_branch: &'a Block,
+        else_branch: Option<&'a IfBranch>,
+    ) -> impl Iterator<Item = Option<BlockValue<'a>>> {
+        let unreached =
+            then_branch.always_leaves() && else_branch.is_some_and(IfBranch::always_leaves);
+        let end = |block: &'a Block| match unreached || !block.always_leaves() {
+            true => Some(self.block_end(block)),
+            false => None,
+        };
+        let otherwise = match else_branch {
+            Some(IfBranch::Block(block)) => end(block),
+            Some(IfBranch::ElseIf(nested)) => (unreached || !nested.arms_always_leave())
+                .then_some(Some(BlockValue::Expression(nested))),
+            None => Some(None),
+        };
+        [end(then_branch), otherwise].into_iter().flatten()
+    }
+
+    /// REQ-TYPE-0019, REQ-OWN-0111: what ends `block` as the value of the block. An expression
+    /// written without `;` is that value. In an arm of an `if` that ends an arm as its value,
+    /// the last expression is the value whether it is written with `;` or without, and an
+    /// `if` statement that ends the arm is the value it chooses.
+    /// REQ-OWN-0097: a block that leaves on every path hands no value over, whatever it ends in.
+    pub(in crate::semantic) fn block_value<'a>(&self, block: &'a Block) -> Option<BlockValue<'a>> {
+        if block.always_leaves() { None } else { self.block_end(block) }
+    }
+
+    /// What `block` is written with as its value, reached or not ([`Analyzer::block_value`]).
+    fn block_end<'a>(&self, block: &'a Block) -> Option<BlockValue<'a>> {
+        match block.statements.last()? {
+            Stmt::Expression { expression, span, .. } => {
+                let value = expression_span(expression);
+                let valued = self.valued_if_tails.contains(&(value.start, value.end));
+                (valued || span.end == value.end).then_some(BlockValue::Expression(expression))
+            }
+            Stmt::If { then_branch, else_branch, span, .. } => self
+                .valued_if_tails
+                .contains(&(span.start, span.end))
+                .then_some(BlockValue::If { then_branch, else_branch: else_branch.as_ref() }),
+            _ => None,
         }
     }
 }

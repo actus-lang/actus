@@ -181,16 +181,6 @@ impl Analyzer {
         )?;
         let index = self.binding(&binding.name, binding.span)?;
         self.binding_type_names.insert(index, type_name.clone());
-        if self.struct_types.contains_key(&type_name.name) {
-            self.binding_struct_types.insert(index, type_name.clone());
-            self.binding_struct_type_names.insert(index, type_name.clone());
-        }
-        if self.enum_types.contains_key(&type_name.name) {
-            self.binding_enum_types.insert(index, type_name.clone());
-            if !type_name.arguments.is_empty() {
-                self.binding_enum_type_applications.insert(index, type_name.clone());
-            }
-        }
         self.record_pattern_views(index, views, subject.expression);
         Ok(())
     }

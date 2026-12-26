@@ -11,6 +11,3 @@ pub(in crate::semantic) use coverage::case_body_tail;
 pub(crate) use guards::GuardWatch;
 
 use crate::semantic::{analyzer, errors, state};
-
-#[cfg(test)]
-mod tests;

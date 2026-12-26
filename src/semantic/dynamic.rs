@@ -1,6 +1,6 @@
 use crate::ast::{
     Capability, DispatchMode, Effect, MetaAttribute, Param, Program, Role, RoleMethod,
-    TopLevelDecl, TypeName, lookup_builtin_type,
+    TopLevelDecl, TypeName,
 };
 
 use super::analyzer::Analyzer;
@@ -61,10 +61,6 @@ pub(super) fn role_method_signature(method: &RoleMethod) -> VerbSignature {
             .map(|parameter| (parameter.name.clone(), parameter.role.clone(), parameter.ty.clone()))
             .collect(),
         dynamic_params: method.params.iter().map(|parameter| parameter.dispatch).collect(),
-        return_type: method
-            .return_type
-            .as_ref()
-            .and_then(|return_type| lookup_builtin_type(&return_type.ty.name)),
         return_type_name: method.return_type.as_ref().map(|return_type| return_type.ty.clone()),
         return_access: method.return_type.as_ref().map(|return_type| return_type.access),
         generic_parameters: Vec::new(),

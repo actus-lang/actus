@@ -1,4 +1,4 @@
-use crate::ast::{Expr, StructField, TypeName};
+use crate::ast::{Expr, StructField};
 use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
@@ -62,25 +62,4 @@ impl Analyzer {
             definition.fields.iter().find(|candidate| candidate.name == field)
         })
     }
-}
-
-pub(super) fn canonical_type_name(type_name: &TypeName) -> String {
-    let role = type_name
-        .reference_role
-        .as_ref()
-        .map(|role| match role {
-            crate::ast::Role::Abs => "abs ",
-            crate::ast::Role::Ins => "ins ",
-            crate::ast::Role::Erg => "erg ",
-            crate::ast::Role::Dat => "dat ",
-        })
-        .unwrap_or("");
-    if type_name.arguments.is_empty() {
-        return format!("{role}{}", type_name.name);
-    }
-    format!(
-        "{role}{}[{}]",
-        type_name.name,
-        type_name.arguments.iter().map(canonical_type_name).collect::<Vec<_>>().join(",")
-    )
 }

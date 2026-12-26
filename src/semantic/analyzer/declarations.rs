@@ -166,7 +166,6 @@ impl Analyzer {
 fn equivalent_signature(left: &VerbSignature, right: &VerbSignature) -> bool {
     left.params == right.params
         && left.dynamic_params == right.dynamic_params
-        && left.return_type == right.return_type
         && left.return_type_name == right.return_type_name
         && left.return_access == right.return_access
         && left.must_use == right.must_use

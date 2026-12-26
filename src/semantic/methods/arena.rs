@@ -6,7 +6,7 @@ use crate::lexer::SourceSpan;
 use super::super::analyzer::Analyzer;
 use super::super::calls::VerbSignature;
 use super::super::errors::{SemanticError, SemanticErrorKind};
-use super::super::expression_types::Handed;
+use super::super::expression_types::{Handed, handed_value};
 use super::dispatch::expression_span;
 
 impl Analyzer {
@@ -39,7 +39,7 @@ impl Analyzer {
             parameter("value", Role::Dat),
         ]);
         self.hand_over_argument("place", &[arena.clone(), value.clone()], 1, &signature)?;
-        Ok(self.call_makes(span, placed))
+        Ok(handed_value(&placed))
     }
 
     /// Analyses the arena and the value of a placement and returns the type of the value.

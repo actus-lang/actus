@@ -15,19 +15,6 @@ use super::table::NodeYield;
 pub(in crate::semantic) type Handed = Option<NodeYield>;
 
 impl Analyzer {
-    /// What the call at `span` hands over when its action makes a value of `type_name`: nothing
-    /// when the type is `Void`.
-    /// REQ-CG-0051, REQ-CG-0052
-    pub(in crate::semantic) fn call_makes(
-        &mut self,
-        span: SourceSpan,
-        type_name: TypeName,
-    ) -> Handed {
-        let handed = handed_value(&type_name);
-        self.inferred_expression_types.insert(self.expression_cache_key(span), type_name);
-        handed
-    }
-
     /// Records the call `call`, which its action judged and which hands over `handed`. Where control
     /// leaves an operand of the call, the action never takes place and `handed` is what its form
     /// names.

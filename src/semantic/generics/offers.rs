@@ -5,9 +5,9 @@
 
 use crate::ast::{Block, CaseBranch, Expr, IfBranch, TypeName};
 use crate::semantic::NodeYield;
+use crate::semantic::analyzer::BlockValue;
 use crate::semantic::analyzer::{Analyzer, canonical_type_name};
 use crate::semantic::expression_types::{Arms, Handed, body_ends, handed_value};
-use crate::semantic::types::BlockValue;
 
 impl Analyzer {
     /// The type of what `expression` offers ([`Analyzer::offered`]), as the unit spells it.
@@ -53,7 +53,7 @@ impl Analyzer {
     fn offered_by_if(&self, then_branch: &Block, otherwise: Option<&IfBranch>) -> Handed {
         self.if_ends(then_branch, otherwise).flatten().find_map(|end| match end {
             BlockValue::Expression(expression) => self.offered(expression),
-            BlockValue::If { then_branch, else_branch, .. } => {
+            BlockValue::If { then_branch, else_branch } => {
                 self.offered_by_if(then_branch, else_branch)
             }
         })

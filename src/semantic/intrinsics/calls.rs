@@ -150,7 +150,7 @@ impl Analyzer {
         };
         self.validate_type_reference(&region_of(type_name, span))?;
         let size = TypeName::builtin("u64", Vec::new(), None, span);
-        Ok(self.call_makes(span, size))
+        Ok(handed_value(&size))
     }
 
     fn validate_align_of(
@@ -177,7 +177,7 @@ impl Analyzer {
         };
         self.validate_type_reference(&region_of(type_name, span))?;
         let size = TypeName::builtin("u64", Vec::new(), None, span);
-        Ok(self.call_makes(span, size))
+        Ok(handed_value(&size))
     }
 
     /// REQ-TYPE-0086: a bound of the range is judged by its type, and every integer is one.
@@ -310,7 +310,7 @@ impl Analyzer {
         if !self.type_is_copy(&copied) {
             return Err(uncopied(Some(copied), &argument.expression));
         }
-        Ok(self.call_makes(span, copied))
+        Ok(handed_value(&copied))
     }
 
     /// The type of the copy of a participant of the type `held`: the same declaration with the

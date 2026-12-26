@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ast::{BuiltinType, Capability, Effect, EnumDef, ReturnAccess, RoleDecl, StructDef};
+use crate::ast::{Capability, Effect, EnumDef, ReturnAccess, RoleDecl, StructDef};
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
 
@@ -20,14 +20,6 @@ pub(crate) struct ScopeFrame {
     /// The `abs` bindings of this scope that hold a fresh owner nothing else owns: their whole
     /// value is that owner on every path. REQ-CLEAN-0082, REQ-CLEAN-0024
     pub(crate) held_values: Vec<usize>,
-}
-
-/// The type of the value of a branch, in the forms in which it is asked.
-#[derive(Clone)]
-pub(crate) struct BranchTail {
-    pub(crate) name: Option<String>,
-    pub(crate) resolved: Option<crate::ast::TypeName>,
-    pub(crate) builtin: Option<BuiltinType>,
 }
 
 pub(crate) type ExpressionCacheKey = (usize, usize, usize);
@@ -90,9 +82,6 @@ pub(crate) struct Analyzer {
     pub(crate) binding_held_views: BTreeMap<usize, Origin>,
     /// What the value of each analysed `if` and `case` observes and holds (ADR-0046 2.3).
     pub(crate) conditional_origins: BTreeMap<ExpressionCacheKey, ConditionalOrigin>,
-    /// The type of the value of each analysed branch of an `if` that names a binding of the
-    /// branch, which nothing names once the branch ends.
-    pub(crate) branch_tails: BTreeMap<ExpressionCacheKey, BranchTail>,
     /// What is known of the value of each analysed arm of an `if` or a `case`.
     pub(crate) arm_values: BTreeMap<ExpressionCacheKey, ArmValue>,
     /// The signature that each analysed call of the program took: of a verb, a role method, a C
@@ -127,12 +116,7 @@ pub(crate) struct Analyzer {
     pub(crate) receiver_decisions: super::super::methods::ReceiverDecisions,
     pub(crate) reachable_performances: BTreeSet<super::super::model::ReachablePerformance>,
     pub(crate) drop_types: BTreeSet<String>,
-    pub(crate) binding_struct_types: BTreeMap<usize, crate::ast::TypeName>,
-    pub(crate) binding_struct_type_names: BTreeMap<usize, crate::ast::TypeName>,
-    pub(crate) binding_struct_type_applications: BTreeMap<usize, crate::ast::TypeName>,
     pub(crate) binding_type_names: BTreeMap<usize, crate::ast::TypeName>,
-    pub(crate) binding_enum_types: BTreeMap<usize, crate::ast::TypeName>,
-    pub(crate) binding_enum_type_applications: BTreeMap<usize, crate::ast::TypeName>,
     pub(crate) binding_dynamic_roles: BTreeMap<usize, String>,
     pub(crate) binding_arena_provenance: BTreeMap<usize, usize>,
     pub(crate) binding_scope_depth: BTreeMap<usize, usize>,
@@ -186,11 +170,6 @@ pub(crate) struct Analyzer {
     pub(crate) current_expression_scope: usize,
     pub(crate) next_expression_scope: usize,
     pub(crate) expected_expression_type: Option<crate::ast::TypeName>,
-    pub(crate) inferred_expression_types: BTreeMap<ExpressionCacheKey, crate::ast::TypeName>,
-    pub(crate) case_result_types: BTreeMap<ExpressionCacheKey, crate::ast::TypeName>,
-    /// The integer type that an `if` value took from its declared target, so
-    /// that its literal arms are typed by it (ADR-0119).
-    pub(crate) if_result_types: BTreeMap<ExpressionCacheKey, crate::ast::TypeName>,
     pub(crate) type_registry: super::super::types::TypeRegistry,
     /// Whether the expression being visited is the one of an expression statement, or an arm
     /// of the conditional that such a statement or an `if` statement is: nothing takes its

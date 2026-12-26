@@ -7,7 +7,7 @@ use super::errors::{SemanticError, SemanticErrorKind};
 use super::model::{ArgumentRoleFact, ArgumentRoleSource};
 use super::shapes::argument_span;
 use super::state::OwnershipState;
-use crate::semantic::expression_types::{Handed, NodeYield};
+use crate::semantic::expression_types::{Handed, NodeYield, handed_value};
 use crate::semantic::methods::RoleMethodCall;
 
 use super::paths::{format_field_path, paths_overlap, root_binding};
@@ -61,7 +61,7 @@ impl Analyzer {
                     span,
                 });
             }
-            return Ok(Some(self.call_makes(span, type_name.clone())));
+            return Ok(Some(handed_value(type_name)));
         }
         if is_array_constructor(callee) {
             let mut normalized_type_name = resolved_type.cloned().expect(
@@ -77,7 +77,7 @@ impl Analyzer {
                     span,
                 });
             }
-            return Ok(Some(self.call_makes(span, normalized_type_name)));
+            return Ok(Some(handed_value(&normalized_type_name)));
         }
         if matches!(callee, "Ok" | "Err") && !self.signatures.contains_key(callee) {
             return self.visit_result_constructor(callee, arguments, span).map(Some);
@@ -140,7 +140,7 @@ impl Analyzer {
                 });
             }
         }
-        Ok(self.call_makes(span, result_type))
+        Ok(handed_value(&result_type))
     }
 
     /// Judges the payload `argument` of a contextual `Ok` or `Err`, which is written like the
@@ -235,7 +235,7 @@ impl Analyzer {
             span,
         )?;
         let handed = match &signature.return_type_name {
-            Some(result) => self.call_makes(span, signature.held_result(result.clone())),
+            Some(result) => handed_value(&signature.held_result(result.clone())),
             None => Some(NodeYield::Nothing),
         };
         self.discarded_expression = discarded;

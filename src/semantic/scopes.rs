@@ -1,7 +1,7 @@
-use crate::ast::{BindingOrigin, BuiltinType, Expr, Role};
+use crate::ast::{BindingOrigin, BuiltinType, Role};
 use crate::lexer::SourceSpan;
 
-use super::analyzer::{Analyzer, BranchTail, ScopeFrame, expression_span};
+use super::analyzer::{Analyzer, ScopeFrame};
 use super::errors::{ConstantError, SemanticError, SemanticErrorKind};
 use super::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
 use super::model::Binding;
@@ -101,35 +101,6 @@ impl Analyzer {
             payload_cleanup: Vec::new(),
             held_values: Vec::new(),
         });
-    }
-
-    /// Closes the scope of one branch block of an `if` (ADR-0125). The owners
-    /// declared in the branch are released where the branch ends, by its own
-    /// exit list, so a path that never runs the branch never releases them.
-    /// Like any scope, the branch's names may be declared again outside it, so the type of the
-    /// value `tail` that the branch yields is kept when it depends on one of them.
-    /// REQ-OWN-0085: a binding declared in the branch ends here, and so does every view it holds.
-    pub(super) fn leave_branch_scope(&mut self, tail: Option<&Expr>) {
-        if let Some(tail) = tail {
-            let mut names = std::collections::BTreeSet::new();
-            super::written_names::expression_names(tail, &mut names);
-            let frame = self.scopes.last().expect("branch scope cannot be empty");
-            if names.iter().any(|name| frame.bindings.contains_key(name)) {
-                let types = BranchTail {
-                    name: self.expression_type_name(tail),
-                    resolved: self.resolved_type_name(tail),
-                    builtin: self.expression_type(tail),
-                };
-                let key = self.expression_cache_key(expression_span(tail));
-                self.branch_tails.insert(key, types);
-            }
-        }
-        self.leave_scope();
-    }
-
-    /// The type of `value` when it is the value of a branch that has ended.
-    pub(super) fn branch_tail(&self, value: &Expr) -> Option<&BranchTail> {
-        self.branch_tails.get(&self.expression_cache_key(expression_span(value)))
     }
 
     pub(super) fn register_payload_cleanup(

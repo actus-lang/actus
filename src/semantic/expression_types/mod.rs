@@ -14,9 +14,10 @@ mod forms;
 mod forms_tests;
 mod joined_arms;
 #[cfg(test)]
+mod joined_tests;
+#[cfg(test)]
 mod judged_tests;
 mod literals;
-mod parity;
 mod places;
 mod recording;
 mod table;

@@ -20,26 +20,6 @@ pub(super) struct ArmValue {
     pub(super) first: Option<NodeYield>,
 }
 
-impl ArmValue {
-    /// What the `case` hands over: what its arms agree on, held as the first of them hands it
-    /// over. The place that receives the value judges it as it judges any value, so arms that
-    /// agree with each other and not with the place are the mismatch of the place
-    /// (REQ-TYPE-0059). Where every arm leaves, nothing arrives and the `case` names the type that
-    /// the place `expected`, or, without such a place, what an arm is written with, when the value
-    /// is used.
-    /// REQ-CLEAN-0048, REQ-CG-0081
-    /// REQ-STD-0020, REQ-CG-0054: arms that hand over a box to a place that takes its contents
-    /// hand over the box, so the `case` does: the place reads the contents, as it does of a
-    /// box that no conditional chose.
-    pub(super) fn yielded(
-        self,
-        expected: Option<NodeYield>,
-        value_used: bool,
-    ) -> Option<NodeYield> {
-        self.agreed.or(expected).or(self.first.filter(|_| value_used))
-    }
-}
-
 impl Analyzer {
     /// Joins what `branch` hands over into `value` and gives it back; an arm that hands over
     /// something else is a type mismatch (E1025). It is read while the scope of the arm is open.

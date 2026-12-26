@@ -3,7 +3,7 @@ use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
 use super::super::errors::{SemanticError, SemanticErrorKind};
-use super::super::expression_types::Handed;
+use super::super::expression_types::{Handed, handed_value};
 use super::dispatch::expression_span;
 
 impl Analyzer {
@@ -25,7 +25,7 @@ impl Analyzer {
         let bounds = [&bound[1].expression, &bound[2].expression];
         self.visit_raw_slice_operands(&bound[0].expression, &bounds, span)?;
         let buffer = TypeName::builtin("Buffer", Vec::new(), None, span);
-        Ok(self.call_makes(span, buffer.observed()))
+        Ok(handed_value(&buffer.observed()))
     }
 
     /// REQ-VIEW-0119: the buffer is observed after the bounds were evaluated. REQ-TYPE-0086: a bound

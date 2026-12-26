@@ -1,50 +1,9 @@
-use crate::ast::{Expr, PackDecl, StructDef, TypeName};
+use crate::ast::{PackDecl, StructDef, TypeName};
 
 use super::super::analyzer::Analyzer;
 use crate::semantic::TypeSubstitution;
 
 impl Analyzer {
-    pub(crate) fn expression_struct_type(&self, expression: &Expr) -> Option<String> {
-        self.resolved_type_name(expression).and_then(|type_name| {
-            self.struct_types
-                .contains_key(&type_name.name)
-                .then(|| super::access::canonical_type_name(&type_name))
-        })
-    }
-
-    pub(crate) fn expression_pack_type(&self, expression: &Expr) -> Option<String> {
-        self.resolved_type_name(expression).and_then(|type_name| {
-            self.pack_types
-                .contains_key(&type_name.name)
-                .then(|| super::access::canonical_type_name(&type_name))
-        })
-    }
-
-    pub(super) fn inferred_call_type(&self, expression: &Expr) -> Option<TypeName> {
-        let Expr::Call { span, .. } = expression else {
-            return None;
-        };
-        self.inferred_expression_types.get(&self.expression_cache_key(*span)).cloned()
-    }
-
-    pub(super) fn identifier_type_name(
-        &self,
-        name: &str,
-        span: crate::lexer::SourceSpan,
-    ) -> Option<TypeName> {
-        if self.is_const_generic_parameter(name) {
-            return Some(TypeName::builtin("Usize", Vec::new(), None, span));
-        }
-        let index = self.binding(name, span).ok()?;
-        self.binding_type_names
-            .get(&index)
-            .cloned()
-            .or_else(|| self.binding_enum_type_applications.get(&index).cloned())
-            .or_else(|| self.binding_struct_type_applications.get(&index).cloned())
-            .or_else(|| self.binding_struct_type_names.get(&index).cloned())
-            .or_else(|| self.binding_struct_types.get(&index).cloned())
-    }
-
     /// The struct that `type_name` names; `None` for a type parameter with the name of one, which
     /// has no fields.
     /// REQ-TYPE-0081

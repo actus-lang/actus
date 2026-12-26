@@ -14,7 +14,6 @@ use super::errors::{BranchConstruct, Conditional, SemanticError};
 use super::state::{AccessState, OwnershipState};
 use super::subjects::Subject;
 use crate::semantic::NodeYield;
-use crate::semantic::expression_types::handed_value;
 use crate::semantic::history::{OwnershipEventKind, Transition, end_of, start_of};
 use crate::semantic::ownership::ArenaBranches;
 use crate::semantic::views::ConditionalOrigin;
@@ -114,11 +113,6 @@ impl Analyzer {
             return Err(self.valueless_arm(&value, case_span));
         }
         self.record_conditional_origin(case_span, origin);
-        let expected = self.expected_expression_type.as_ref().and_then(handed_value);
-        if let Some(yielded) = value.yielded(expected, value_used) {
-            let type_name = self.yielded_type(yielded, case_span);
-            self.case_result_types.insert(self.expression_cache_key(case_span), type_name);
-        }
         Ok((branch_results, arenas))
     }
 

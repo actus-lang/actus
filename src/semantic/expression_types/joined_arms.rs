@@ -5,10 +5,11 @@
 
 use crate::ast::{Block, CaseBody, Expr, HeldType, Holding, IfBranch, TypeName};
 use crate::lexer::SourceSpan;
+use crate::semantic::analyzer::BlockValue;
 use crate::semantic::analyzer::{Analyzer, canonical_type_name};
 use crate::semantic::calls::shapes::literal_takes_type;
 use crate::semantic::patterns::case_body_tail;
-use crate::semantic::types::{BlockValue, differing_names};
+use crate::semantic::types::differing_names;
 
 use super::faults::{Arms, arm_ends, body_ends};
 use super::literals::owned_default;
@@ -86,9 +87,7 @@ impl Analyzer {
     fn block_value_yield(&self, value: BlockValue<'_>) -> Option<NodeYield> {
         match value {
             BlockValue::Expression(expression) => self.end_yield(expression),
-            BlockValue::If { then_branch, else_branch, .. } => {
-                self.if_yield(then_branch, else_branch)
-            }
+            BlockValue::If { then_branch, else_branch } => self.if_yield(then_branch, else_branch),
         }
     }
 

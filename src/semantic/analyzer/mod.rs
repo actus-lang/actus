@@ -19,14 +19,14 @@ pub(crate) use analysis::{
     validate_bounded_recursion, validate_stack_limit_dynamic_dispatch,
     validate_stack_limit_native_claims, validate_stack_limit_recursion,
 };
+pub(in crate::semantic) use arm_joins::BlockValue;
 pub(in crate::semantic) use expressions::rules::is_unsigned_integer_type_name;
-pub(crate) use expressions::{
-    analysis::case_branch_type,
-    rules::{cast_literal_fits, is_integer_type_name, parse_integer_magnitude},
+pub(crate) use expressions::rules::{
+    cast_literal_fits, is_integer_type_name, parse_integer_magnitude,
 };
 pub(in crate::semantic) use loops::{Ended, WaitingCheck};
 pub(in crate::semantic) use operator_validation::constant_sign_error;
-pub(crate) use state::{Analyzer, BranchTail, ScopeFrame};
+pub(crate) use state::{Analyzer, ScopeFrame};
 pub(crate) use validation::{
     canonical_type_name, expression_span, try_type_mismatch, type_contains_float,
     type_name_text_contains_float,

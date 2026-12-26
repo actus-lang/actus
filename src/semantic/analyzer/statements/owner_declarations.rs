@@ -81,7 +81,6 @@ impl Analyzer {
             span,
         )?;
         self.record_held_value(role, initializer, binding_index)?;
-        self.record_owner_type_links(name, declared_type_name, initializer, span)?;
         self.register_unhandled_candidate(role, name, binding_index, initializer, span);
         Ok(())
     }
@@ -201,22 +200,5 @@ impl Analyzer {
         }
         let index = self.binding(name, span)?;
         self.observe_in_binding(index, initializer, span)
-    }
-
-    fn record_owner_type_links(
-        &mut self,
-        name: &str,
-        declared_type: Option<crate::ast::TypeName>,
-        initializer: &Expr,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        self.record_initializer_struct_type(name, initializer, span)?;
-        self.record_initializer_pack_type(name, initializer, span)?;
-        if let Some(type_name) = declared_type {
-            self.record_struct_binding(name, &type_name, span)?;
-            self.record_enum_binding(name, &type_name, span)
-        } else {
-            self.record_initializer_enum_type(name, initializer, span)
-        }
     }
 }

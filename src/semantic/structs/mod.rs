@@ -4,7 +4,6 @@ mod assignment;
 mod literals;
 mod registry;
 mod roles;
-mod type_resolution;
 mod typing;
 
 pub(in crate::semantic) use access::root_binding;

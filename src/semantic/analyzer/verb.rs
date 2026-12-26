@@ -19,7 +19,6 @@ impl Analyzer {
         self.ended_apart.clear();
         self.conditional_origins.clear();
         self.arm_values.clear();
-        self.branch_tails.clear();
         self.begin_verb_cleanup(&verb.name, verb.span);
         self.unhandled_candidates.clear();
         self.used_bindings.get_mut().clear();
@@ -120,8 +119,6 @@ impl Analyzer {
                 self.binding_dynamic_roles.insert(index, parameter.ty.name.clone());
             }
             self.record_parameter_origin(index, parameter, &parameter.ty);
-            self.record_struct_binding(&parameter.name, &parameter.ty, parameter.span)?;
-            self.record_enum_binding(&parameter.name, &parameter.ty, parameter.span)?;
         }
         Ok(())
     }
