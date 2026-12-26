@@ -141,8 +141,8 @@ impl Analyzer {
     }
 
     pub(in crate::semantic) fn has_performance(&self, role: &str, target: &TypeName) -> bool {
-        let target = TypeName { reference_role: None, ..target.clone() };
-        self.performances.contains(&(role.to_owned(), canonical_type_name(&target)))
+        let performer = self.performer(target);
+        performer.is_some_and(|ty| self.performances.contains_key(&(role.to_owned(), ty)))
     }
 }
 

@@ -202,6 +202,8 @@ mod pattern_literals;
 mod pattern_messages;
 #[path = "semantic/pattern_ownership.rs"]
 mod pattern_ownership;
+#[path = "semantic/performed_instances.rs"]
+mod performed_instances;
 #[path = "semantic/place_replacements.rs"]
 mod place_replacements;
 #[path = "semantic/raw_slice_views.rs"]

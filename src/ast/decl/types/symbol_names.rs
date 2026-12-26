@@ -23,7 +23,9 @@ impl TypeName {
 
     /// Stable declaration-based name for ABI and runtime symbol contracts.
     /// REQ-CG-0012, REQ-CG-0020: a type that two modules declare is named by its
-    /// identity, never by the alias an importer gave its package.
+    /// identity, never by the alias an importer gave its package. REQ-TYPE-0089: a type argument
+    /// is named with its role, so the performances for `Hold[Page]` and for `Hold[abs Page]` have
+    /// symbols of their own.
     pub fn stable_symbol_name(&self) -> String {
         let identity = self.resolved.unwrap_or_else(|| {
             panic!("unresolved type `{}` reached stable symbol naming", self.name)
@@ -37,13 +39,16 @@ impl TypeName {
             (None, DeclarationIdentity::Const { value }) => value,
             (None, DeclarationIdentity::Unknown { spelling }) => spelling,
         };
+        let argument_name = |argument: &Self| {
+            format!("{}{}", argument.role_spelling(), argument.stable_symbol_name())
+        };
         if self.arguments.is_empty() {
             return name.to_owned();
         }
         format!(
             "{}[{}]",
             name,
-            self.arguments.iter().map(Self::stable_symbol_name).collect::<Vec<_>>().join(",")
+            self.arguments.iter().map(argument_name).collect::<Vec<_>>().join(",")
         )
     }
 }

@@ -142,7 +142,7 @@ pub(super) fn target_scopes_are_disjoint(first: Option<&str>, second: Option<&st
 }
 
 fn performance_identity(perform: &crate::ast::PerformDecl) -> String {
-    format!("{} for {}", perform.role_name, perform.target.spelling_key())
+    format!("{} for {}", perform.role_name, perform.target.spelling())
 }
 
 fn declaration_identity(declaration: &TopLevelDecl) -> Option<(&'static str, &String, SourceSpan)> {

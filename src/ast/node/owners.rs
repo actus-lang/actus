@@ -131,7 +131,12 @@ fn declaration_owners(place: usize, declaration: &TopLevelDecl) -> impl Iterator
 fn method_owners(place: usize, perform: &PerformDecl) -> impl Iterator<Item = Owner<'_>> {
     perform.methods.iter().enumerate().map(move |(position, method)| Owner {
         id: OwnerId { declaration: place, method: Some(position) },
-        name: Cow::Owned(format!("{} for {}::{}", perform.role_name, perform.target, method.name)),
+        name: Cow::Owned(format!(
+            "{} for {}::{}",
+            perform.role_name,
+            perform.target.spelling(),
+            method.name
+        )),
         node_ids: &method.node_ids,
         body: OwnerBody::Method { perform, method },
     })

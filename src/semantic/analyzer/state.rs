@@ -7,6 +7,7 @@ use crate::semantic::OwnershipCause;
 use super::super::model::SemanticModel;
 use super::super::ownership::{ArenaParts, EndedArenas, LoopArenas, PlacedValue};
 use super::super::program_facts::ForeignViewCheck;
+use super::super::roles::WrittenPerformance;
 use super::super::views::Origin;
 
 pub(crate) struct ScopeFrame {
@@ -96,15 +97,14 @@ pub(crate) struct Analyzer {
     /// How the unit spells each type that it and its modules declare (REQ-CG-0078).
     pub(crate) declared_types: super::super::types::DeclaredTypes,
     pub(crate) role_types: BTreeMap<String, RoleDecl>,
-    pub(crate) performances: BTreeSet<(String, String)>,
-    /// Where each performance of a role for a type was written: the module of the program that
-    /// holds a copy of it (`None` for a declaration of the program itself) and its span
-    /// (REQ-TYPE-0028).
-    pub(crate) performance_places: BTreeMap<(String, String), (Option<String>, SourceSpan)>,
+    /// The performances of the program, by the role and the type (REQ-TYPE-0028, REQ-TYPE-0089).
+    pub(crate) performances: BTreeMap<(String, crate::ast::TypeId), WrittenPerformance>,
     /// The methods that a type performs, by the type and the name: for each role the signature
     /// of the one that performs it.
-    pub(crate) performance_methods:
-        BTreeMap<(String, String), BTreeMap<String, super::super::calls::VerbSignature>>,
+    pub(crate) performance_methods: BTreeMap<
+        (crate::ast::TypeId, String),
+        BTreeMap<String, super::super::calls::VerbSignature>,
+    >,
     /// What the calls of the program mean, when an analysis decided it before.
     pub(crate) receiver_decisions: super::super::methods::ReceiverDecisions,
     pub(crate) reachable_performances: BTreeSet<super::super::model::ReachablePerformance>,

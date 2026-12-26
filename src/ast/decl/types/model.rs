@@ -111,7 +111,7 @@ impl TypeName {
     }
 
     /// The role of the type as a program writes it before the type, with its space.
-    fn role_spelling(&self) -> &'static str {
+    pub(super) fn role_spelling(&self) -> &'static str {
         match &self.reference_role {
             None => "",
             Some(Role::Abs) => "abs ",
@@ -299,7 +299,7 @@ impl TypeName {
     /// The declaration of the type with its type arguments and what each of them holds, so
     /// `Hold[Page]` and `Hold[abs Page]` have keys of their own. The role of the type itself is no
     /// part of its key.
-    /// REQ-CLEAN-0102
+    /// REQ-CLEAN-0102, REQ-TYPE-0089
     pub fn canonical_key(&self) -> String {
         let mut key = String::new();
         self.write_canonical_key(&mut key);

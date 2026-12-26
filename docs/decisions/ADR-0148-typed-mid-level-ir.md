@@ -1202,6 +1202,14 @@ was `E1033`, and so was `Seen { v: pages[0], }` for a field `abs v: Page` and an
 `Array[abs Page, 2]`. In a generic verb `Cell[T] { v: value, }` with `abs Page` for
 `T` passed the check and did not build.
 
+**Accepted now, by the type that a role is performed for.** `Hold[Page]` and
+`Hold[abs Page]` are two types and have performances of their own (REQ-TYPE-0089 in
+ADR-0014, GitHub issue #383). `perform See for Hold[abs Page]` beside
+`perform See for Hold[Page]` was `E1156`, and `see(self: abs seen)` for a `seen` of
+the type `Hold[abs Page]` was `E1069` with a performance for it alone. A
+`perform See for Hold[abs Page]` whose method is written with `abs self: Hold[Page]`
+is `E1059`. It was accepted, and answered a call for a `Hold[Page]`.
+
 **Runs otherwise.** A replaced value ends with its contract, also where the
 contract is one of an instance (REQ-CLEAN-0102, GitHub issue #375). `o = y;`,
 `h.r = y;` and `a[0] = y;` for a place of the type `Row[Int]` run the contract of

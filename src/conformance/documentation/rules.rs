@@ -224,7 +224,7 @@ fn validate_role(role: &RoleDecl, issues: &mut Vec<DocumentationIssue>) {
 fn validate_perform(perform: &PerformDecl, issues: &mut Vec<DocumentationIssue>) {
     check_doc(
         perform.doc.as_deref(),
-        format!("performance {} for {}", perform.role_name, perform.target.name),
+        format!("performance {} for {}", perform.role_name, perform.target.spelling()),
         perform.span,
         Contract::type_definition(),
         issues,

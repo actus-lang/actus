@@ -174,3 +174,42 @@ open verb go() -> Int {{
         "12 1011 22 2021",
     );
 }
+
+/// A module and the program perform the roles of a module for a type that owns its page and for
+/// one that observes it. Each way to call a performance takes the one of the type, and the end of
+/// a holder runs the contract of its own type.
+///
+/// REQ-TYPE-0089, REQ-CLEAN-0102, REQ-MOD-0027
+/// GitHub issue #383
+#[test]
+fn a_holder_that_observes_has_the_performances_of_its_own_type() {
+    let lib = "\"\"\"Holders.\"\"\"
+open role See { verb see(abs self: Self) -> Int; }
+open role Take { verb take(dat self: Self) -> Int; }
+open struct Page { b: Buffer, n: Int, }
+open struct Hold[T] { v: T, }
+perform See for Hold[Page] { verb see(abs self: Hold[Page]) -> Int { return self.v.n; } }
+perform See for Hold[abs Page] { verb see(abs self: Hold[abs Page]) -> Int { return self.v.n * 100; } }
+perform Take for Hold[abs Page] { verb take(dat self: Hold[abs Page]) -> Int { return self.v.n + 1; } }
+perform Drop for Hold[abs Page] { verb drop(ins self: Hold[abs Page]) { println(int: 0 - self.v.n); } }
+open verb mk(erg n: Int) -> Page { return Page { b: Buffer[n], n: n, }; }
+open verb show[T: See](abs t: T) -> Int { return see(self: abs t) * 10; }
+open verb seen(abs t: dynamic See) -> Int { return see(self: abs t) + 1; }
+";
+    let main = "import { lib, };
+perform lib::Take for lib::Hold[lib::Page] { verb take(dat self: lib::Hold[lib::Page]) -> Int { return self.v.n + 2; } }
+verb main() -> Int {
+    erg p = lib::mk(n: 5);
+    erg owns = lib::Hold[lib::Page] { v: lib::mk(n: 6), };
+    erg sees = lib::Hold[abs lib::Page] { v: p, };
+    println(int: see(self: abs owns)); println(int: see(self: abs sees));
+    println(int: lib::show(t: abs owns)); println(int: lib::show(t: abs sees));
+    println(int: lib::seen(t: abs owns)); println(int: lib::seen(t: abs sees));
+    println(int: take(self: dat owns)); println(int: take(self: dat sees));
+    println(int: p.n);
+    return 0;
+}
+";
+    let files = [("src/main.act", main), ("src/lib/lib.act", lib)];
+    assert_project_prints("observing-holder", &files, "6 500 60 5000 7 501 8 -5 6 5");
+}

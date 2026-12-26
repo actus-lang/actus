@@ -60,6 +60,27 @@ performance of one instance of a generic type does not conflict with the
 performance of another instance (`Pair[Int]`, `Pair[Bool]`); a `perform` cannot
 name a type parameter, so no performance overlaps another.
 
+[REQ-TYPE-0089] What a type argument holds is part of the type that a role is
+performed for. `Hold[Page]` owns a page and `Hold[abs Page]` observes the page of
+another owner, so they are two participants, and each may have a performance of a
+role of its own (GitHub issue #383). A call, a role bound and a `dynamic` value find
+the performance of the type that the participant has, and never the one of the other
+type. The receiver of the performed method is written with that type too (`E1059`,
+REQ-TYPE-0032): a method for `Hold[abs Page]` that is written with
+`dat self: Hold[Page]` would hand over a page that its holder does not own. How the
+participant itself takes part, as in `see(self: abs hold)`, is no part of its type.
+
+```text
+perform See for Hold[Page]     { verb see(abs self: Hold[Page]) -> Int { ... } }
+perform See for Hold[abs Page] { verb see(abs self: Hold[abs Page]) -> Int { ... } }
+    accepted; the second was E1156, a second performance for one type
+see(self: abs seen);   seen: Hold[abs Page], See performed for it alone
+    accepted; was E1069, no performance for the type
+```
+
+The same holds for a drop contract (REQ-CLEAN-0102): `perform Drop for Hold[Page]`
+does not run at the end of a `Hold[abs Page]`, whose page has another owner.
+
 Argument from the model (added 2026-12-05, bug #191). In the action `speak`,
 the participant `self` is the value of one type, taking part in the role `abs`.
 The performance is the one definition of what the verb does to that

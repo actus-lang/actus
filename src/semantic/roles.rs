@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{
-    DeclarationIdentity, Effect, Param, PerformDecl, RoleDecl, RoleMethod, TopLevelDecl, TypeName,
-    primitive_type,
+    DeclarationIdentity, Effect, Param, PerformDecl, RoleDecl, RoleMethod, TopLevelDecl, TypeId,
+    TypeName, primitive_type,
 };
 use crate::lexer::SourceSpan;
 
@@ -11,6 +11,17 @@ use super::dynamic::role_method_signature;
 use super::errors::{
     BoxedFormError, DeclaredPlace, RoleMethodError, SemanticError, SemanticErrorKind,
 };
+use super::types::canonical_type_name;
+
+/// Where a performance is written: the type as its unit names it, the module of the program that
+/// holds a copy of the performance (`None` for a declaration of the program itself) and its span.
+/// REQ-TYPE-0028
+#[derive(Clone)]
+pub(super) struct WrittenPerformance {
+    pub(super) target: String,
+    module: Option<String>,
+    span: SourceSpan,
+}
 
 impl Analyzer {
     pub(super) fn register_roles(
@@ -155,42 +166,57 @@ impl Analyzer {
             ));
         };
         self.validate_type_reference(&perform.target)?;
-        self.reject_second_performance(perform, role_name)?;
+        self.register_performance(perform, role_name)?;
         self.validate_performance_methods(&role, perform)?;
-        self.register_performance_methods(perform, role_name);
+        self.register_performed_methods(perform, role_name);
         Ok(())
+    }
+
+    /// The type `target` as the performances of the program know it: the declaration that it names
+    /// and what each of its type arguments holds. How the participant itself is held is no part of
+    /// it.
+    /// REQ-TYPE-0089
+    pub(in crate::semantic) fn performer(&self, target: &TypeName) -> Option<TypeId> {
+        self.compared_type(target).map(|held| held.ty)
     }
 
     /// REQ-TYPE-0028: a role is performed for a type once. A second performance of the same role
     /// (by identity) for the same type (by identity), in this file or in another module, would
     /// define the one action of that participant twice, so the dispatch would be ambiguous.
-    fn reject_second_performance(
+    fn register_performance(
         &mut self,
         perform: &PerformDecl,
         role_name: &str,
     ) -> Result<(), SemanticError> {
-        let key = (role_name.to_owned(), perform.target.spelling_key());
-        let place = (perform.provider_module.clone(), perform.span);
-        let Some(first) = self.performance_places.get(&key).cloned() else {
-            self.performance_places.insert(key, place);
+        let Some(performer) = self.performer(&perform.target) else { return Ok(()) };
+        let key = (role_name.to_owned(), performer);
+        let written = WrittenPerformance {
+            target: canonical_type_name(&perform.target),
+            module: perform.provider_module.clone(),
+            span: perform.span,
+        };
+        let Some(first) = self.performances.get(&key).cloned() else {
+            self.performances.insert(key, written);
             return Ok(());
         };
-        if first.1 == place.1 {
+        if first.span == written.span {
             // The same declaration, reached twice.
             return Ok(());
         }
         // The program's own performance is the one reported when the other is a module's.
-        let (first, second) =
-            if first.0.is_none() && place.0.is_some() { (place, first) } else { (first, place) };
-        let reported = if second.0.is_none() { second.1 } else { first.1 };
+        let (first, second) = match (&first.module, &written.module) {
+            (None, Some(_)) => (written, first),
+            _ => (first, written),
+        };
+        let reported = if second.module.is_none() { second.span } else { first.span };
         Err(role_error(
             SemanticErrorKind::DuplicatePerformance(Box::new(
                 crate::semantic::DuplicatePerformance {
                     role: key.0,
-                    target: key.1,
-                    first_module: first.0,
-                    second_module: second.0,
-                    first_span: first.1,
+                    target: first.target,
+                    first_module: first.module,
+                    second_module: second.module,
+                    first_span: first.span,
                 },
             )),
             reported,
@@ -247,8 +273,8 @@ impl Analyzer {
         Ok(())
     }
 
-    /// REQ-TYPE-0032: the receiver of a performed method is written with the type that the
-    /// `perform` is for.
+    /// REQ-TYPE-0032, REQ-TYPE-0089: the receiver of a performed method is written with the type
+    /// that the `perform` is for, and holds what that type holds.
     fn validate_performed_receiver(
         &self,
         perform: &PerformDecl,
@@ -256,15 +282,15 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let receiver = method.params.first().filter(|parameter| parameter.name == "self");
         let Some(receiver) = receiver else { return Ok(()) };
-        if names_one_type(&receiver.ty, &perform.target) {
+        if self.performer(&receiver.ty) == self.performer(&perform.target) {
             return Ok(());
         }
         Err(role_error(
             SemanticErrorKind::RoleMethod(RoleMethodError::PerformedReceiver {
                 role: perform.role_name.clone(),
                 method: method.name.clone(),
-                target: perform.target.to_string(),
-                found: receiver.ty.to_string(),
+                target: perform.target.spelling(),
+                found: receiver.ty.spelling(),
             }),
             receiver.span,
         ))
@@ -371,11 +397,12 @@ impl Analyzer {
         Ok(())
     }
 
-    fn register_performance_methods(&mut self, perform: &PerformDecl, role_name: &str) {
-        let target_key = perform.target.spelling_key();
-        self.performances.insert((role_name.to_owned(), target_key.clone()));
+    fn register_performed_methods(&mut self, perform: &PerformDecl, role: &str) {
+        let Some(performer) = self.performer(&perform.target) else { return };
         for method in &perform.methods {
-            self.register_performed_method(&target_key, role_name, method);
+            let key = (performer, method.name.clone());
+            let roles = self.performance_methods.entry(key).or_default();
+            roles.insert(role.to_owned(), method.signature());
         }
     }
 
@@ -419,21 +446,9 @@ impl Analyzer {
             ));
         }
         self.validate_performed_receiver(perform, method)?;
-        let target_key = perform.target.spelling_key();
-        self.drop_contracts.extend(self.compared_type(&perform.target).map(|held| held.ty));
-        self.register_performed_method(&target_key, "Drop", method);
+        self.drop_contracts.extend(self.performer(&perform.target));
+        self.register_performed_methods(perform, "Drop");
         Ok(())
-    }
-
-    fn register_performed_method(
-        &mut self,
-        target: &str,
-        role: &str,
-        method: &crate::ast::VerbDecl,
-    ) {
-        let key = (target.to_owned(), method.name.clone());
-        let roles = self.performance_methods.entry(key).or_default();
-        roles.insert(role.to_owned(), method.signature());
     }
 
     fn method_matches(&self, required: &RoleMethod, implementation: &crate::ast::VerbDecl) -> bool {

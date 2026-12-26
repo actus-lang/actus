@@ -14,8 +14,8 @@ impl Analyzer {
         let targets = self
             .performances
             .iter()
-            .filter(|(candidate_role, _)| candidate_role == role)
-            .map(|(_, target)| target.clone())
+            .filter(|((candidate_role, _), _)| candidate_role == role)
+            .map(|(_, performance)| performance.target.clone())
             .collect::<Vec<_>>();
         for target in targets {
             self.mark_reachable_performance(&target, method, role);

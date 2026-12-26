@@ -265,7 +265,9 @@ impl Analyzer {
         actual: &str,
         type_name: &TypeName,
     ) -> Vec<ReceiverMethod> {
-        let performed = self.performance_methods.get(&(actual.to_owned(), callee.to_owned()));
+        let performer = self.performer(type_name);
+        let performed = performer
+            .and_then(|performer| self.performance_methods.get(&(performer, callee.to_owned())));
         let declared = performed.into_iter().flatten().filter(|(role, _)| role.as_str() != "Drop");
         let of_role = |role: &str| self.role_method(role, callee).is_some();
         let any_of_role = declared.clone().any(|(role, _)| of_role(role));

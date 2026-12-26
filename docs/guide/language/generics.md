@@ -259,6 +259,43 @@ verb encode[T: Reader + Serializable](abs value: T) -> Int {
 }
 ```
 
+A role is performed for one instance of a generic type. An instance that observes,
+`Cell[abs Page]`, is another type than `Cell[Page]`, so each has a performance of its
+own, and a call takes the one of the type that its participant has:
+
+```actus compiles
+struct Page {
+    size: Int,
+}
+
+struct Cell[T] {
+    value: T,
+}
+
+role Sized {
+    verb size(abs self: Self) -> Int;
+}
+
+perform Sized for Cell[Page] {
+    verb size(abs self: Cell[Page]) -> Int {
+        return self.value.size;
+    }
+}
+
+perform Sized for Cell[abs Page] {
+    verb size(abs self: Cell[abs Page]) -> Int {
+        return 0;
+    }
+}
+
+verb main() {
+    erg page = Page { size: 4, };
+    erg seen = Cell[abs Page] { value: page, };
+    erg kept = Cell[Page] { value: Page { size: 8, }, };
+    println(int: size(self: abs seen) + size(self: abs kept));
+}
+```
+
 Role bounds are simple declared role names. An applied role such as
 `Reader[Int]` is not a valid bound. Dispatch is primarily static: the compiler
 selects the concrete implementation during specialization and creates a
