@@ -273,18 +273,6 @@ impl Analyzer {
         }
     }
 
-    pub(in crate::semantic) fn is_owner_argument(&self, expression: &Expr) -> bool {
-        let index = match expression {
-            Expr::Identifier { name, span, .. } => self.binding(name, *span).ok(),
-            Expr::FieldAccess { .. } => self.root_binding_index(expression),
-            _ => None,
-        };
-        let Some(index) = index else { return false };
-        matches!(self.model.bindings[index].role, Role::Erg | Role::Dat | Role::Ins)
-            && matches!(self.model.bindings[index].ownership, OwnershipState::Active)
-            && matches!(self.model.bindings[index].access, AccessState::Mutable)
-    }
-
     /// Whether the expression is not a plain binding and has a scalar type: a
     /// literal, an operator expression, a call result, a field or an element.
     /// Reading it copies a machine word, so there is nothing to move.

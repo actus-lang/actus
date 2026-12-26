@@ -81,7 +81,8 @@ impl Analyzer {
     }
 
     /// REQ-OWN-0011: `append` takes its buffer with `ins`, which a `case` guard being analysed
-    /// is told. REQ-VIEW-0014: it changes no buffer that a field or an element only observes.
+    /// is told. REQ-OWN-0130: it is lent the places that a verb with `ins` is. REQ-VIEW-0014: it
+    /// changes no buffer that a field or an element only observes.
     fn validate_append(
         &mut self,
         arguments: &[Argument],
@@ -91,7 +92,7 @@ impl Analyzer {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
         let handle = &arguments[0].expression;
         let parameters = IntrinsicKind::Append.spec().parameters;
-        if !self.is_owner_argument(handle) || !self.is_buffer(handle) {
+        if !self.is_exclusive_owner(handle) || !self.is_buffer(handle) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidArgumentRole {
                     callee: callee.to_owned(),

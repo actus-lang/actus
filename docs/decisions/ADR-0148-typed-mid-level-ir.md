@@ -1164,6 +1164,11 @@ if a value had to be released. The first did not build from a generic verb. A
 type that names a larger type of its own declaration in such an argument ended
 the compiler for want of memory.
 
+**Accepted now, by the roles of an action.** `append` is lent every place that a
+verb with `ins` is lent (REQ-OWN-0130 in ADR-0046, GitHub issue #378):
+`append(handle: ins line.text, byte: b)` after `eat(b: dat line.note)`, an element
+`ins parts[1]` and `ins (line.text)`. Each was `E1016`.
+
 **Runs otherwise.** A replaced value ends with its contract, also where the
 contract is one of an instance (REQ-CLEAN-0102, GitHub issue #375). `o = y;`,
 `h.r = y;` and `a[0] = y;` for a place of the type `Row[Int]` run the contract of

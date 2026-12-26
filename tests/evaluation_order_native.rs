@@ -645,6 +645,37 @@ verb main() -> Int {
     assert_prints("elements-beside-a-moved-field", source, "2 33 9 8 6");
 }
 
+/// `append` is lent a part of an owner whose other part has left, and every buffer is released
+/// once.
+/// GitHub issue #378
+/// REQ-OWN-0130
+#[test]
+fn a_byte_is_appended_beside_a_field_that_left() {
+    let source = "struct Line { erg note: Buffer, erg text: Buffer, erg parts: Array[Buffer, 2], }
+struct Page { erg line: Line, erg foot: Buffer, }
+verb eat(dat b: Buffer) -> Int { return buffer_length(buffer: abs b); }
+verb first(ins b: Buffer) -> u8 { b[0] = 8u8; return b[0]; }
+verb main() -> Int {
+    erg page = Page {
+        line: Line { note: Buffer[2], text: Buffer[3], parts: Array[Buffer, 2](), }, foot: Buffer[1],
+    };
+    page.line.parts[1] = Buffer[1];
+    println(int: eat(b: dat page.line.note));
+    append(handle: ins page.line.text, byte: 5u8);
+    append(handle: ins (page.foot), byte: first(b: ins page.line.text));
+    append(handle: ins page.line.parts[1], byte: 6u8);
+    append(handle: ins page.line.parts[1], byte: 7u8);
+    println(int: page.line.text[3]);
+    println(int: page.line.text[0]);
+    println(int: page.foot[1]);
+    println(int: page.line.parts[1][2]);
+    println(int: buffer_length(buffer: abs page.line.text));
+    return 0;
+}
+";
+    assert_prints("append-beside-a-moved-field", source, "2 5 8 8 7 4");
+}
+
 /// The arms of the value of a compound assignment leave: the place keeps what it holds, and what
 /// it owns is released on the way out.
 /// GitHub issue #368

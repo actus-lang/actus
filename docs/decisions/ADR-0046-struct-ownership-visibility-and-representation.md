@@ -877,6 +877,17 @@ place that had ended, moved or been written again.
 `ins`: it is a participant of its own that the owner still holds. A frozen owner
 lends no field.
 
+[REQ-OWN-0130] An action of the language that is given a place takes it as a verb
+with the same roles does. `append(handle: ins line.text, byte: b)` is lent
+`line.text` where a verb with `ins handle: Buffer` would be: beside a field that
+has left, in an element, `append(handle: ins parts[1], byte: b)`, and behind
+parentheses, and not while a view observes its owner. `buffer_length`, `crc32`,
+`crc32_matches`, `validate_fixed_frame`, `raw_slice`, `copy` and `place` were
+judged so already. One difference stays: `append` takes the place only when its
+byte is computed, so the byte may be computed with a loan of the same place, as
+in `append(handle: ins b, byte: first(b: ins b))`, which is `E1065` for a verb.
+(GitHub issue #378)
+
 Newly rejected, each of which read a place that was gone or had changed:
 
 ```text
