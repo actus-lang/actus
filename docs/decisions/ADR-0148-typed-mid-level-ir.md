@@ -261,13 +261,26 @@ that changes its check result is shown to the owner before the step lands.
 | step | content | gate | size |
 | --- | --- | --- | --- |
 | M0 (0.8.0) | adopt this ADR | none | docs only |
-| M1 | node ids on expressions and statements; the type checker records the type of every expression, the resolved callee of every call and the resolved constructor type; interned type ids next to `TypeName` | a test asserts every expression of the corpus has a type | +1 200 lines |
+| M1 (done on 2026-12-26, but for the last row below) | node ids on expressions and statements; the type checker records the type of every expression, the resolved callee of every call and the resolved constructor type; interned type ids next to `TypeName` | a test asserts every expression of the corpus has a type | +1 200 lines |
 | M2 | MIR types, builder from (AST, typed table, `SemanticModel`), validator (typed locals, terminated blocks, spans present), printer for tests | every program of the corpus builds valid MIR; ~40 MIR snapshot tests | +3 000 lines |
 | M3 | MIR to `BackendModule`; both lowerings run side by side; switch when outputs agree; delete the AST lowering, hoisting and `result_constructors` | every native test runs both pipelines on both back ends and compares exit status and output; then the old path is deleted | +7 000, -13 000 lines |
 | M4 | ownership, views, loans and cleanup as MIR dataflow, in shadow mode; then authoritative | diagnostics (code and span) and exit lists equal on the whole corpus, std and the downstream corpus; deviations listed for the owner | +9 000, -11 000 lines |
 | M5 | delete the rewrites before analysis (`?`, arms, generated locals for `abs` arguments) | as M4 | -3 000 lines |
 | M6 | monomorphization on MIR; delete `src/codegen/generic` specialization and the repeated analyses in `generic_inputs` and `orchestration.rs` | as M3 | +1 500, -2 000 lines |
 | M7 | call-graph checks on MIR, keyed by `DeclarationId`; the per-unit facts of ADR-0149 come from MIR | as M4 | +1 000, -1 500 lines |
+
+M1 has four parts. The estimate of its size was too low, because the old answers
+disagreed: each place that asked for a type had to be decided, and the owner saw
+every program whose verdict changed (see "Programs that change"). With the faults
+that were repaired on the way and the files that moved, `src` differs from release
+0.8.0 by +23 900 and -11 200 lines.
+
+| part of M1 | content | state |
+| --- | --- | --- |
+| M1a | node identities, one list of the builtin types, interned types | done |
+| M1b | a record for every node of an accepted owner, checked against the forms | done |
+| M1c | every rule of the analysis asks the record; the functions that worked a type out again are deleted | done |
+| M1d | code generation reads the records and no longer works the types out | open |
 
 In total roughly +23 000 and -31 000 lines. M3 and M4 carry the risk; each is
 split into sub-steps by construct (straight-line code, calls, conditionals,
@@ -743,7 +756,7 @@ no control at all, when every path leaves. A record says which.
   its operands, and what a view is taken of, has the type expected of that
   expression, so the arms of a conditional that stands there take it. An
   operand that leaves on every path hands nothing over, so the position
-  receives nothing: such an operand keeps the type expected of the
+  receives nothing (REQ-CG-0051): such an operand keeps the type expected of the
   expression around it. A place receives of an arm its value alone, so a
   statement before that value has the type that its own position gives it
   (GitHub issue #286): `println(int: if a { w } else { 7 });` in an arm of a `u8` value
@@ -847,6 +860,48 @@ parameter, and an operator over a participant of a declared type is reported
 with that type.
 Where a type is read back from a spelling and nothing has resolved one of its
 names, the name is builtin by the same list.
+
+### How a record is made and who reads it
+
+The analysis judges the actions of an owner in the order in which they happen,
+and an action judges its participants before itself. A node has its record when
+its own judgement ends:
+
+- a call has the answer of the action that it names (REQ-CG-0080);
+- an `if` and a `case` have the join of their arms (REQ-CG-0081);
+- a literal without a suffix has the type that the action which receives it
+  gives (REQ-CG-0055, REQ-CG-0058);
+- every other form is made from the records of its parts by the table of
+  REQ-CG-0082.
+
+A rule that needs the type of a node asks the record (REQ-CG-0079). It compares
+types in one of three ways. An operator, a pattern and the join of the arms ask
+for one type, whoever holds the values. The slots of a type are compared with
+how each of them is held, because `Option[Page]` releases a page and
+`Option[abs Page]` does not. The place that receives a value then asks by its
+role how the value itself is held (REQ-TYPE-0081, REQ-OWN-0127). No rule
+compares two types by their text. The text of a type is made in one way, for a
+message and as the key of a table of declarations.
+
+What the analysis keeps about a node between two rules it keeps under the
+identity of the node and for the owner that it judges, so the finding about a
+node of one verb is never the answer for a node of another.
+
+One question comes before the record. A generic call, a call of a role method
+and a part of a place choose what they act on by the type of a participant that
+is not judged yet, and the choice says how that participant is judged. The
+answer is the offer of the participant (REQ-TYPE-0084 in ADR-0068). **An offer is
+a typing before the judgement.** It is kept small on purpose: it has the rule of
+each form from the same function that makes the records, it takes the types from
+declarations, it chooses a signature and decides nothing else, and a build with
+debug assertions stops where an offer and the later record of its node disagree.
+
+Before this step the analysis had three answers to the question which type an
+expression has: a kind, a text and a written type. They disagreed with each
+other and with themselves at another moment, and the classes "types computed
+twice" and "types as strings" of the context above come from that.
+
+### Decisions of the owner in this step
 
 Decided with the owner on 2026-12-21, as part of this step:
 
@@ -1004,6 +1059,79 @@ listed here.
   parameter was `E1088` in release 0.8.0 already; in these four places the
   check passed.
 
+**Accepted now, by the records of the nodes.** The type of a node is its record,
+whatever form the program gave it.
+
+- An unsuffixed `1.5` in a field, a payload and an element of the type `f32`
+  (REQ-CG-0058, REQ-TYPE-0087). `R { x: 1.5, }` was `E1033` and
+  `Option[f32].Some(1.5)` was `E1043`. So was a constant `const K: f32 = 1.5;` in
+  such a field (REQ-CG-0062).
+- An action of the language takes a number by its type (REQ-TYPE-0086 in
+  ADR-0119). `println(value: x)` with `erg x: u16 = 5;` was `E1021`, and so was
+  the range of `crc32` with an `Int` in it (GitHub issue #365).
+  `println(value: true)` passed the check and did not build (GitHub issue #366).
+- The count of a compound shift has a type of its own in every place
+  (REQ-CG-0084, GitHub issue #364). `s.n <<= c;` with an `i64` field and a `u8`
+  count was `E1033`.
+- An element is written while another field of its owner is handed over
+  (REQ-CG-0083, GitHub issue #367). `s.xs[0] = 7;` after `eat(b: dat s.note)` was
+  `E1005`.
+- A position that no value reaches judges no type (REQ-TYPE-0077).
+  `if if c { return 1; } else { return 2; } { }` was `E1063`, and
+  `k += if c { return 4; } else { return 5; };` was `E1025` for an `Int`.
+- A number beside a `?` takes the type of the place (REQ-TYPE-0079).
+  `z = z + if c { p(x: 1)? } else { 3 };` with a `u8` was `E1025`.
+- The value of an `if` that ends an arm is the value of that arm
+  (REQ-TYPE-0061). `erg n = case c { 0 => { if a { 7; } else { 2; } }, _ => {
+  return 0; }, }; println(int: n + 1);` was `E1025` for the operands of `+`.
+- A verb that is written with `-> Void` is an action beside any arm of a `case`
+  whose value nobody takes (REQ-TYPE-0060). It was `E1025` beside a number.
+- The owned result of a role method is an owner like the result of a verb
+  (REQ-OWN-0038, GitHub issue #370): `take(b: dat mk(self: abs w))` was `E1010`.
+- A view that a slot holds stands in an arm beside a name, a field, a payload and
+  the `abs` result of a verb, where the place only observes (REQ-CG-0081).
+  `Option[abs Page].Some(if c { pages[0] } else { p })` was `E1025`. No program
+  makes an `Array[abs Page, 2]` yet (`E1166`).
+- A generic verb with a bound takes a view of a type that performs the role
+  (GitHub issue #372). `show[abs Page](v: abs p)` passed the check and did not
+  build.
+- A struct literal that holds an arena beside a conditional value.
+  `H { a: Arena[64](), n: if c { 1 } else { 2 }, }` ended the compiler.
+
+**Rejected now, by the records of the nodes.** Most of these programs passed the
+check and did not build, or changed a participant that they only observed.
+
+- The arms of a `case` that a place receives hand over one type, and each hands a
+  value over (REQ-TYPE-0054, REQ-TYPE-0055, REQ-TYPE-0059, REQ-TYPE-0060,
+  REQ-TYPE-0062):
+
+  | Program | Now | Release 0.8.0 |
+  |---|---|---|
+  | `erg n: Int = case c { 0 => { if a { "text"; } else { 2; } }, _ => 3, };` | `E1025` | not built |
+  | `erg n: Int = case c { true => "t", false => "u", };` | `E1027` | not built |
+  | `erg n: Int = case c { 0 => { "t"; }, _ => 3, };` | `E1025` | not built |
+  | `erg x: Int = case c { 0 => { case c { 1 => note(), _ => 4, }; }, _ => 3, };` | `E1141` | not built |
+  | `return case c { true => { case c { true => { note(); }, false => { note(); }, }; }, false => { return 2u32; }, };` | `E1025` | not built |
+
+- A literal in a block arm that the place cannot hold (REQ-TYPE-0056).
+  `erg x: u8 = case c { 0 => { 300; }, _ => 3, };` is `E1068`; it stopped the
+  program at run time.
+- A place compares the slots of a type with how they are held (REQ-TYPE-0081,
+  GitHub issue #323). `o = Option[abs Page].Some(p);` for an `o` of the type
+  `Option[Page]` is `E1027`. It was accepted, and the page had two owners.
+- A type parameter is no declared type of its name (REQ-TYPE-0081).
+  `p.size` in `verb width[Page](abs p: Page)` is `E1031`, also when the program
+  declares a `struct Page` with that field.
+- A change through a part that only observes (REQ-VIEW-0122 in ADR-0046).
+  `append(handle: ins h.p, byte: 7u8)` for an `abs` field `p` is `E1095`.
+- A length of another type than `Int` (REQ-TYPE-0086 in ADR-0119). `Buffer[n]`
+  with `erg n = 5u8;` is `E1021`, as it was with `erg n: u8 = 5;`.
+- A constant is a value of its declared type (REQ-CG-0062). `return K;` with
+  `const K: u8 = 200;` in a verb `-> Int` is `E1026`.
+- A call that gives `abs Page` to a type parameter whose values the verb hands on
+  (REQ-OWN-0129 in ADR-0046, GitHub issue #371) is `E1025` at the call. It passed
+  the check and did not build.
+
 **Rejected before and after, with another diagnostic.**
 
 - A diagnostic that prints the identity of a type prints `builtin::<name>`
@@ -1084,6 +1212,14 @@ listed here.
 
 ## What changes besides code
 
+- **Unit tests of M1.** Tests that asked a deleted function, built the value of an
+  arm from a text or matched a record without the type that it names were
+  rewritten or removed with the function. No assertion about a program changed.
+- **Public types.** `Binding` of the lowered program has no kind any more: its
+  name says the type, and `TypeName::is_buffer` says whether it is the `Buffer` of
+  the language (REQ-CG-0049). A cleanup provider is asked with that name alone.
+- **The editor.** The type of a literal in `actus/semanticModel` is the one of its
+  record (REQ-DIAG-0035 in ADR-0127).
 - **Tests.** The parity harness (M3, M4) is new test infrastructure (about
   1 500 lines). Tests that assert generated names or rewrite shapes
   (`tries::nested`, `tries::conditional`, `hoist` unit tests, `result_constructors`
