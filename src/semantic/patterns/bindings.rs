@@ -2,14 +2,15 @@ use super::super::TypeSubstitution;
 use super::super::analyzer::Analyzer;
 use super::super::enums::payload_slots;
 use super::super::errors::{SemanticError, SemanticErrorKind};
-use crate::ast::{EnumPayload, Expr, Pattern, PatternBinding, Role, VariantPayload};
+use super::subjects::Subject;
+use crate::ast::{EnumPayload, Pattern, PatternBinding, Role, VariantPayload};
 
 impl Analyzer {
     pub(super) fn bind_pattern_variables(
         &mut self,
         pattern: &Pattern,
         mode: crate::ast::CaseMode,
-        subject: &Expr,
+        subject: &Subject<'_>,
     ) -> Result<(), SemanticError> {
         match pattern {
             Pattern::Variant { enum_name, variant, payload, span, .. } => {
@@ -26,7 +27,7 @@ impl Analyzer {
         payload: &VariantPayload,
         span: crate::lexer::SourceSpan,
         mode: crate::ast::CaseMode,
-        subject: &Expr,
+        subject: &Subject<'_>,
     ) -> Result<(), SemanticError> {
         let Some(definition) = self.enum_types.get(enum_name) else {
             return Err(SemanticError {
@@ -44,7 +45,8 @@ impl Analyzer {
             });
         };
         let declared = candidate.payload.clone();
-        for (binding, slot) in self.bound_slots(enum_name, &declared, payload, subject)? {
+        let given = subject.type_name.as_ref();
+        for (binding, slot) in self.bound_slots(enum_name, &declared, payload, given)? {
             let Some(type_name) = slot else {
                 return Err(SemanticError {
                     kind: SemanticErrorKind::EnumVariantArgumentName {
@@ -61,7 +63,7 @@ impl Analyzer {
     }
 
     /// REQ-TYPE-0058, REQ-CG-0057: the binding of each sub-pattern that `written` writes, with
-    /// the type, in the enum of `subject`, of the payload slot of `declared` that the
+    /// the type, in the enum `subject`, of the payload slot of `declared` that the
     /// sub-pattern stands for ([`payload_slots::slots_stood_for`]); `None` for one that stands
     /// for no slot.
     fn bound_slots<'p>(
@@ -69,7 +71,7 @@ impl Analyzer {
         enum_name: &str,
         declared: &EnumPayload,
         written: &'p VariantPayload,
-        subject: &Expr,
+        subject: Option<&crate::ast::TypeName>,
     ) -> Result<Vec<(&'p PatternBinding, Option<crate::ast::TypeName>)>, SemanticError> {
         let mut slots = Vec::new();
         for (name, slot) in payload_slots::declared_slots(declared) {
@@ -86,13 +88,13 @@ impl Analyzer {
     }
 
     /// REQ-TYPE-0058: for each payload slot that `payload` declares for a variant of
-    /// `enum_name`, whether it holds something in the enum of `subject`. A slot whose type
+    /// `enum_name`, whether it holds something in the enum `subject`. A slot whose type
     /// there is `Void` holds nothing, and a pattern writes no sub-pattern for it.
     pub(super) fn payload_slots_hold(
         &self,
         enum_name: &str,
         payload: &EnumPayload,
-        subject: &Expr,
+        subject: Option<&crate::ast::TypeName>,
     ) -> Result<Vec<bool>, SemanticError> {
         let slots: Vec<&crate::ast::TypeName> = match payload {
             EnumPayload::Unit => Vec::new(),
@@ -105,12 +107,12 @@ impl Analyzer {
     }
 
     /// The type of the binding `name` introduced by `pattern` when it matches
-    /// `subject`, keeping the payload's declaration identity.
+    /// a value of the type `subject`, keeping the payload's declaration identity.
     pub(in crate::semantic) fn pattern_binding_type(
         &self,
         pattern: &Pattern,
         name: &str,
-        subject: &Expr,
+        subject: Option<&crate::ast::TypeName>,
     ) -> Option<crate::ast::TypeName> {
         let Pattern::Variant { enum_name, variant, payload, .. } = pattern else { return None };
 
@@ -120,15 +122,15 @@ impl Analyzer {
         bound.into_iter().find(|(binding, _)| binding.name == name).and_then(|(_, slot)| slot)
     }
 
-    /// REQ-TYPE-0039: the payload type as the enum of `subject` holds it: the enum's arguments stand for its
+    /// REQ-TYPE-0039: the payload type as the enum `subject` holds it: the enum's arguments stand for its
     /// parameters, wherever the payload type names one.
     fn specialize_pattern_type(
         &self,
         enum_name: &str,
         type_name: &crate::ast::TypeName,
-        subject: &Expr,
+        subject: Option<&crate::ast::TypeName>,
     ) -> Result<crate::ast::TypeName, SemanticError> {
-        let Some(application) = self.offered_type(subject) else {
+        let Some(application) = subject else {
             return Ok(type_name.clone());
         };
         let parameters = &self.enum_types[enum_name].generic_parameters;
@@ -151,7 +153,7 @@ impl Analyzer {
         binding: &PatternBinding,
         type_name: &crate::ast::TypeName,
         mode: crate::ast::CaseMode,
-        subject: &Expr,
+        subject: &Subject<'_>,
     ) -> Result<(), SemanticError> {
         // A payload that is a view is observed, whatever the `case` does with its subject.
         let views = type_name.reference_role.is_some();
@@ -189,7 +191,7 @@ impl Analyzer {
                 self.binding_enum_type_applications.insert(index, type_name.clone());
             }
         }
-        self.record_pattern_views(index, views, subject);
+        self.record_pattern_views(index, views, subject.expression);
         Ok(())
     }
 }

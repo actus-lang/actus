@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{
-    Argument, CaseBranch, EnumPayload, Expr, LiteralPattern, Pattern, Role, TypeName,
-    VariantPayload,
+    Argument, CaseBranch, DeclarationIdentity, EnumPayload, Expr, HeldType, LiteralPattern,
+    Pattern, Role, TypeName, VariantPayload,
 };
 use crate::lexer::SourceSpan;
 
@@ -17,6 +17,7 @@ use super::diagnostics::{
     pattern_span, pattern_type_mismatch, unreachable_pattern, variant_key, void_slot_pattern,
     written_payload_shape,
 };
+use super::subjects::Subject;
 
 /// Whether an arm without a guard matches every value with `_`.
 fn has_unguarded_wildcard(branches: &[CaseBranch]) -> bool {
@@ -103,9 +104,9 @@ impl Analyzer {
         self.end_guard_watch(outer)?;
         judged?;
         reject_silent_guard(guard)?;
-        let found = self.expression_type_name(guard).unwrap_or_else(|| "unknown".to_owned());
         self.restore_binding_states(&state, &guard_end);
-        if found != "Bool" {
+        if !self.type_of(guard).is_some_and(HeldType::is_bool) {
+            let found = self.found_name(guard);
             return Err(SemanticError {
                 kind: SemanticErrorKind::GuardTypeMismatch { found },
                 span,
@@ -257,13 +258,12 @@ impl Analyzer {
 
     pub(super) fn validate_pattern_coverage(
         &self,
-        subject: &Expr,
+        subject: &Subject<'_>,
         branches: &[CaseBranch],
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let Some(enum_name) = self.expression_enum_type(subject) else {
-            let subject_type =
-                self.expression_type_name(subject).unwrap_or_else(|| "value".to_owned());
+        let Some(asked) = self.subject_enum(subject) else {
+            let subject_type = subject.name_or("value");
             if subject_type == "Bool" {
                 return validate_bool_coverage(branches, span);
             }
@@ -272,24 +272,22 @@ impl Analyzer {
             }
             return Err(non_exhaustive(&subject_type, vec!["_".to_owned()], span));
         };
-        let variants = self.enum_types[&enum_name]
-            .variants
-            .iter()
-            .map(|variant| variant.name.clone())
-            .collect::<Vec<_>>();
-        reject_redundant_wildcard(branches, &variants, |pattern| variant_key(pattern, &enum_name))?;
+        let enum_name = asked.name.as_str();
+        let variants =
+            asked.variants.iter().map(|variant| variant.name.clone()).collect::<Vec<_>>();
+        reject_redundant_wildcard(branches, &variants, |pattern| variant_key(pattern, enum_name))?;
         if has_unguarded_wildcard(branches) {
             return Ok(());
         }
-        self.validate_variant_names(&enum_name, branches)?;
+        self.validate_variant_names(enum_name, branches)?;
         let covered = branches
             .iter()
             .filter(|branch| branch.guard.is_none())
-            .filter_map(|branch| variant_key(&branch.pattern, &enum_name))
+            .filter_map(|branch| variant_key(&branch.pattern, enum_name))
             .collect::<BTreeSet<_>>();
         let missing =
             variants.into_iter().filter(|variant| !covered.contains(variant)).collect::<Vec<_>>();
-        if missing.is_empty() { Ok(()) } else { Err(non_exhaustive(&enum_name, missing, span)) }
+        if missing.is_empty() { Ok(()) } else { Err(non_exhaustive(enum_name, missing, span)) }
     }
 
     /// Rejects the first variant pattern of `enum_name` that names no variant
@@ -317,19 +315,18 @@ impl Analyzer {
     pub(super) fn validate_pattern(
         &mut self,
         pattern: &Pattern,
-        subject_type: &str,
-        subject: &Expr,
+        subject: &Subject<'_>,
     ) -> Result<(), SemanticError> {
         match pattern {
             Pattern::Wildcard { .. } => Ok(()),
             Pattern::Literal { value, span, .. } => {
-                self.validate_literal_pattern(value, subject_type, *span)
+                self.validate_literal_pattern(value, &subject.name_or("unknown"), *span)
             }
             Pattern::Variant { enum_name, variant, payload, span, id, .. } => {
-                if self.expression_enum_type(subject).as_deref() != Some(enum_name) {
-                    return Err(pattern_type_mismatch(subject_type, enum_name, *span));
-                }
-                let definition = &self.enum_types[enum_name];
+                let asked = self.subject_enum(subject).filter(|asked| asked.name == *enum_name);
+                let Some(definition) = asked else {
+                    return Err(self.other_enum_pattern(subject, enum_name, *span));
+                };
                 let Some(candidate) = definition.variants.iter().find(|item| item.name == *variant)
                 else {
                     return Err(SemanticError {
@@ -341,7 +338,8 @@ impl Analyzer {
                     });
                 };
                 let declared = candidate.payload.clone();
-                let holds = self.payload_slots_hold(enum_name, &declared, subject)?;
+                let given = subject.type_name.as_ref();
+                let holds = self.payload_slots_hold(enum_name, &declared, given)?;
                 let stood_for = self.validate_variant_payload(
                     (enum_name, variant),
                     (declared, &holds),
@@ -352,6 +350,23 @@ impl Analyzer {
                 Ok(())
             }
         }
+    }
+
+    /// The fault of a pattern of the enum `enum_name` for a subject of another type. A subject
+    /// whose type is a type parameter with the name of the enum is named with its declaration.
+    /// REQ-TYPE-0081
+    fn other_enum_pattern(
+        &self,
+        subject: &Subject<'_>,
+        enum_name: &str,
+        span: SourceSpan,
+    ) -> SemanticError {
+        let same_name = subject.type_name.as_ref().filter(|found| found.name == enum_name);
+        let owner = same_name.and_then(TypeName::resolved_identity);
+        let owner = owner.and_then(DeclarationIdentity::parameter_owner);
+        let subject_type = subject.name_or("unknown");
+        let expected = owner.map_or(subject_type.clone(), |owner| format!("{owner}::{enum_name}"));
+        pattern_type_mismatch(&expected, enum_name, span)
     }
 
     /// REQ-TYPE-0072: a literal pattern whose suffix names another type than the subject has is

@@ -12,6 +12,7 @@ use super::diagnostics::{
 };
 use super::errors::{BranchConstruct, Conditional, SemanticError};
 use super::state::{AccessState, OwnershipState};
+use super::subjects::Subject;
 use crate::semantic::NodeYield;
 use crate::semantic::expression_types::handed_value;
 use crate::semantic::history::{OwnershipEventKind, Transition, end_of, start_of};
@@ -29,14 +30,13 @@ impl Analyzer {
         branches: &[CaseBranch],
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        self.validate_pattern_coverage(subject, branches, span)?;
-        let subject_type =
-            self.expression_type_name(subject).unwrap_or_else(|| "unknown".to_owned());
+        let asked = self.judged_subject(subject);
+        self.validate_pattern_coverage(&asked, branches, span)?;
         // The value of a returned `case` leaves through each arm (ADR-0125).
         let returning = self.takes_returned_arms(span);
         self.enter_scope(span);
         match mode {
-            crate::ast::CaseMode::Plain if is_plain_case_type(&subject_type) => {}
+            crate::ast::CaseMode::Plain if is_plain_case_type(&asked.name_or("unknown")) => {}
             crate::ast::CaseMode::Plain => self.borrow_case_subject(subject, span)?,
             crate::ast::CaseMode::Abs => self.borrow_case_subject(subject, span)?,
             crate::ast::CaseMode::Dat => self.consume_case_subject(subject, span)?,
@@ -45,9 +45,8 @@ impl Analyzer {
         let branch_count = branch_state.len();
         let (branch_results, arenas) = self.validate_case_branches(
             (mode, returning),
-            subject,
+            &asked,
             branches,
-            &subject_type,
             &branch_state,
             branch_count,
             span,
@@ -68,19 +67,18 @@ impl Analyzer {
 
     /// REQ-TYPE-0054, BUG-0286: a `case` whose value is used, also one that ends an arm as its value,
     /// hands the value over in every arm that stays.
-    #[allow(clippy::too_many_arguments)]
     fn validate_case_branches(
         &mut self,
         (mode, returning): (crate::ast::CaseMode, bool),
-        subject: &Expr,
+        subject: &Subject<'_>,
         branches: &[CaseBranch],
-        subject_type: &str,
         branch_state: &[(OwnershipState, AccessState)],
         branch_count: usize,
         case_span: SourceSpan,
     ) -> Result<(Vec<ArmEnd>, ArenaBranches), SemanticError> {
         let (mut branch_results, mut origin) = (Vec::new(), ConditionalOrigin::default());
         let initial_apart = self.ended_apart.clone();
+        let subject_type = subject.name_or("unknown");
         let mut value = ArmValue::default();
         let (mut seen, mut wildcard_seen) = (BTreeSet::new(), false);
         // A statement `case` discards the value of its arms.
@@ -96,8 +94,8 @@ impl Analyzer {
             );
             self.restore_binding_states(branch_state, &arm_start);
             self.ended_apart.clone_from(&initial_apart);
-            self.validate_branch_order(&mut seen, &mut wildcard_seen, branch, subject_type)?;
-            self.validate_pattern(&branch.pattern, subject_type, subject)?;
+            self.validate_branch_order(&mut seen, &mut wildcard_seen, branch, &subject_type)?;
+            self.validate_pattern(&branch.pattern, subject)?;
             self.enter_case_arm(branch, mode, subject)?;
             self.note_unreceived_arm(&branch.body, case_span);
             let leaves = self.visit_case_arm(branch, returning, value_tail)?;
@@ -143,12 +141,12 @@ impl Analyzer {
         &mut self,
         branch: &CaseBranch,
         mode: crate::ast::CaseMode,
-        subject: &Expr,
+        subject: &Subject<'_>,
     ) -> Result<(), SemanticError> {
         self.enter_scope(branch.span);
         self.bind_pattern_variables(&branch.pattern, mode, subject)?;
         if mode == crate::ast::CaseMode::Dat {
-            self.register_unbound_payload_cleanup(subject, &branch.pattern)?;
+            self.register_unbound_payload_cleanup(subject.expression, &branch.pattern)?;
         }
         if let Some(guard) = &branch.guard {
             self.validate_case_guard(guard, branch.span)?;

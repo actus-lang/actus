@@ -68,7 +68,11 @@ impl Analyzer {
         branches.iter().find_map(|branch| {
             body_ends(&branch.body, arms).into_iter().find_map(|end| match end {
                 Expr::Identifier { name, .. } => self
-                    .pattern_binding_type(&branch.pattern, name, subject)
+                    .pattern_binding_type(
+                        &branch.pattern,
+                        name,
+                        self.offered_type(subject).as_ref(),
+                    )
                     .as_ref()
                     .and_then(handed_value)
                     .or_else(|| self.offered(end)),

@@ -1,10 +1,17 @@
-use crate::ast::{Expr, TypeName};
+use crate::ast::{EnumDef, Expr, TypeName};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::errors::SemanticError;
 
 impl Analyzer {
+    /// The enum that `type_name` names; `None` for a type parameter with the name of one, which
+    /// has no variants.
+    /// REQ-TYPE-0081
+    pub(in crate::semantic) fn named_enum(&self, type_name: &TypeName) -> Option<&EnumDef> {
+        self.enum_types.get(&type_name.name).filter(|_| !type_name.is_type_parameter())
+    }
+
     pub(in crate::semantic) fn expression_enum_type(&self, expression: &Expr) -> Option<String> {
         if let Some(type_name) = self.resolved_type_name(expression)
             && self.enum_types.contains_key(&type_name.name)
@@ -60,13 +67,20 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Keeps the enum that the binding `name` holds, when its initializer, which was judged, hands
+    /// one over.
+    /// REQ-CG-0079
     pub(in crate::semantic) fn record_initializer_enum_type(
         &mut self,
         name: &str,
         initializer: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let Some(type_name) = self.enum_type_application(initializer) else { return Ok(()) };
+        let held = self.type_of(initializer);
+        let held = held.map(|held| self.spelled(held, initializer.span()));
+        let Some(type_name) = held.filter(|held| self.named_enum(held).is_some()) else {
+            return Ok(());
+        };
         let index = self.binding(name, span)?;
         self.binding_enum_types.insert(index, type_name.clone());
         if !type_name.arguments.is_empty() {

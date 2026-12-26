@@ -85,6 +85,11 @@ pub enum LanguageEnum {
 }
 
 impl TypeName {
+    /// Whether the type itself, not a slot of it, is a type parameter.
+    pub fn is_type_parameter(&self) -> bool {
+        self.resolved_identity().is_some_and(DeclarationIdentity::is_type_parameter)
+    }
+
     /// Whether the type is the type `name` of the language, not one that a
     /// program declares with that name.
     /// REQ-CG-0033

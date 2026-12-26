@@ -1,4 +1,4 @@
-use crate::ast::{DeclarationIdentity, Expr, PackDecl, StructDef, TypeName};
+use crate::ast::{Expr, PackDecl, StructDef, TypeName};
 
 use super::super::analyzer::Analyzer;
 use crate::semantic::TypeSubstitution;
@@ -49,13 +49,13 @@ impl Analyzer {
     /// has no fields.
     /// REQ-TYPE-0081
     pub(in crate::semantic) fn named_struct(&self, type_name: &TypeName) -> Option<&StructDef> {
-        self.struct_types.get(&type_name.name).filter(|_| !is_type_parameter(type_name))
+        self.struct_types.get(&type_name.name).filter(|_| !type_name.is_type_parameter())
     }
 
     /// The pack that `type_name` names; `None` for a type parameter with the name of one.
     /// REQ-TYPE-0081
     pub(in crate::semantic) fn named_pack(&self, type_name: &TypeName) -> Option<&PackDecl> {
-        self.pack_types.get(&type_name.name).filter(|_| !is_type_parameter(type_name))
+        self.pack_types.get(&type_name.name).filter(|_| !type_name.is_type_parameter())
     }
 
     /// The type of the field `field` of a value of `type_name`; a box has the
@@ -94,9 +94,4 @@ impl Analyzer {
             Some(field_type.clone())
         })
     }
-}
-
-/// Whether `type_name` itself, not a slot of it, is a type parameter.
-fn is_type_parameter(type_name: &TypeName) -> bool {
-    type_name.resolved_identity().is_some_and(DeclarationIdentity::is_type_parameter)
 }

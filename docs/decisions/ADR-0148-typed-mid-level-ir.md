@@ -737,6 +737,15 @@ no control at all, when every path leaves. A record says which.
   no part of its type, and the role of the place judges it (REQ-OWN-0127 in
   ADR-0046). Before, an assignment to a name and the payload of `return f()?;`
   compared the declarations alone (GitHub issue #323).
+- [REQ-TYPE-0085] An action that asks a participant, a `case`, a condition, a
+  guard, an operator, a cast or a `?`, judges it by the type that the participant
+  has where it stands, and by nothing that it was made from. `f()?` is the payload
+  and no longer the `Result` that `f` returns, so for a payload that is an array the
+  patterns `Result.Ok(_)` and `Result.Err(_)` name no variant of it (`E1045`).
+  Before, a binding of such a payload was matched as the `Result`; the program
+  passed the check and did not build (GitHub issue #328). A type parameter with the
+  name of an enum has no variants (REQ-TYPE-0081): its patterns and its comparison
+  with `==` are rejected, as those of any other type parameter are.
 - [REQ-TYPE-0077] A condition, and the operand of `!`, `-`, `-%` and `~`, whose
   every arm leaves hands nothing over (REQ-OWN-0097). No participant and no value
   arrives at the position, so there is nothing whose type could be wrong, and the

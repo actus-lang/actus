@@ -1,4 +1,4 @@
-use crate::ast::{Expr, IfBranch, PrimitiveType, Stmt, primitive_type};
+use crate::ast::{Expr, HeldType, IfBranch, PrimitiveType, Stmt, primitive_type};
 use crate::semantic::history::{OwnershipEventKind, Transition, end_of, start_of};
 use crate::semantic::{NodeYield, OwnershipCause};
 
@@ -25,9 +25,9 @@ impl Analyzer {
             unreachable!("conditional visitor received a non-conditional expression")
         };
         self.visit_consumed_expression(condition)?;
-        let condition_type =
-            self.expression_type_name(condition).unwrap_or_else(|| "unknown".to_owned());
-        if condition_type != "Bool" && !condition.always_leaves() {
+        let condition_type = self.found_name(condition);
+        let answers = self.type_of(condition).is_some_and(HeldType::is_bool);
+        if !answers && !condition.always_leaves() {
             return Err(SemanticError {
                 kind: SemanticErrorKind::ConditionTypeMismatch { found: condition_type },
                 span: expression_span(condition),

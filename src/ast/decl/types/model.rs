@@ -383,8 +383,7 @@ impl TypeName {
     /// Whether the type is a type parameter or applies one, as in the body of a generic verb
     /// before it is specialized.
     pub fn names_type_parameter(&self) -> bool {
-        self.resolved_identity().is_some_and(DeclarationIdentity::is_type_parameter)
-            || self.arguments.iter().any(Self::names_type_parameter)
+        self.is_type_parameter() || self.arguments.iter().any(Self::names_type_parameter)
     }
 }
 

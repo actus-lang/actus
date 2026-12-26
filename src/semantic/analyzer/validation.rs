@@ -37,15 +37,14 @@ impl Analyzer {
 
 pub(crate) fn try_type_mismatch(
     span: SourceSpan,
-    expected: &TypeName,
-    found: &str,
+    (expected, found): (String, String),
 ) -> SemanticError {
     SemanticError {
         kind: SemanticErrorKind::TypeMismatch {
             callee: "?".to_owned(),
             parameter: "Result".to_owned(),
-            expected: canonical_type_name(expected),
-            found: found.to_owned(),
+            expected,
+            found,
         },
         span,
     }

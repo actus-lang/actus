@@ -4,27 +4,11 @@ pub(in crate::semantic::analyzer) fn is_integer_primitive(primitive: PrimitiveTy
     matches!(primitive, PrimitiveType::Integer { .. })
 }
 
-/// Floating-point operands of a comparison have the same width. Integer
-/// operands are checked by `validate_same_type_operands` (ADR-0120).
-pub(in crate::semantic::analyzer) fn relational_types_match(left: &str, right: &str) -> bool {
-    matches!(
-        (primitive_type(left), primitive_type(right)),
-        (
-            Some(PrimitiveType::Float { width: left_width }),
-            Some(PrimitiveType::Float { width: right_width }),
-        ) if left_width == right_width
-    )
-}
-
-pub(in crate::semantic::analyzer) fn equality_types_match(left: &str, right: &str) -> bool {
-    (left == "Bool" && right == "Bool") || relational_types_match(left, right)
-}
-
 pub(crate) fn is_integer_type_name(name: &str) -> bool {
     name == "Int" || name == "Usize" || primitive_type(name).is_some_and(is_integer_primitive)
 }
 
-pub(in crate::semantic::analyzer) fn is_unsigned_integer_type_name(name: &str) -> bool {
+pub(in crate::semantic) fn is_unsigned_integer_type_name(name: &str) -> bool {
     name == "Usize"
         || primitive_type(name).is_some_and(|primitive| {
             matches!(primitive, PrimitiveType::Integer { signed: false, .. })

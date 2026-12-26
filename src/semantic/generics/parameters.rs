@@ -1,6 +1,6 @@
 //! What a name is inside a generic declaration: one of its type parameters, and which kind.
 
-use crate::ast::TypeName;
+use crate::ast::{HeldType, TypeName};
 
 use super::analyzer::Analyzer;
 
@@ -17,6 +17,15 @@ impl Analyzer {
                 .generic_bounds
                 .get(name)
                 .is_some_and(|bounds| bounds.iter().any(|bound| bound == "Numeric"))
+    }
+
+    /// Whether `held` is a type parameter that only a number can be given for. A declared type of
+    /// the same name is none.
+    /// REQ-TYPE-0075, REQ-TYPE-0081
+    pub(in crate::semantic) fn is_numeric_parameter_type(&self, held: HeldType) -> bool {
+        let identity = held.ty.declaration().identity();
+        identity.is_type_parameter()
+            && identity.declared_name().is_some_and(|name| self.is_numeric_parameter(name))
     }
 
     /// Whether what has the type parameter `name` is a participant: a type parameter is judged

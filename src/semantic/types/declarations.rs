@@ -6,8 +6,10 @@ use std::collections::BTreeMap;
 
 use crate::ast::{DeclarationId, DeclarationIdentity, Expr, HeldType, TypeName};
 use crate::lexer::SourceSpan;
-use crate::semantic::NodeYield;
-use crate::semantic::analyzer::{Analyzer, canonical_type_name, is_integer_type_name};
+use crate::semantic::analyzer::{
+    Analyzer, canonical_type_name, is_integer_type_name, is_unsigned_integer_type_name,
+};
+use crate::semantic::{NodeYield, UnhandledCarrier};
 
 impl HeldType {
     /// Whether both types name the same declaration and each slot of the one holds the type that
@@ -26,6 +28,34 @@ impl HeldType {
             DeclarationIdentity::Builtin { name } => Some(name),
             _ => None,
         }
+    }
+
+    /// Whether the type is the `Bool` of the language.
+    /// REQ-TYPE-0081
+    pub(in crate::semantic) fn is_bool(self) -> bool {
+        self.language_name() == Some("Bool")
+    }
+
+    /// The carrier of an outcome that the type is, a `Result` or an `Option` of the language.
+    /// REQ-TYPE-0081
+    pub(in crate::semantic) fn carrier(self) -> Option<UnhandledCarrier> {
+        match self.language_name()? {
+            "Result" => Some(UnhandledCarrier::Result),
+            "Option" => Some(UnhandledCarrier::Option),
+            _ => None,
+        }
+    }
+
+    /// Whether the type is a floating type of the language.
+    /// REQ-TYPE-0081
+    pub(in crate::semantic) fn is_float(self) -> bool {
+        matches!(self.language_name(), Some("f32" | "f64"))
+    }
+
+    /// Whether the type is an integer type of the language without a sign.
+    /// REQ-TYPE-0081
+    pub(in crate::semantic) fn is_unsigned_integer(self) -> bool {
+        self.language_name().is_some_and(is_unsigned_integer_type_name)
     }
 
     /// Whether the type is an integer type of the language.

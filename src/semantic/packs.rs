@@ -70,12 +70,12 @@ impl Analyzer {
         if value.always_leaves() {
             return Ok(());
         }
-        let expected_name = canonical_type_name(expected);
-        let found = self.expression_type_name(value).unwrap_or_else(|| "unknown".to_owned());
-        if found == expected_name || integer_literal_takes_type(&expected_name, value) {
+        if integer_literal_takes_type(&expected.name, value) || self.value_has_type(expected, value)
+        {
             return self.validate_literal_range(value, expected);
         }
-        Err(pack_value_mismatch((pack, field), expected_name, found, span))
+        let (expected, found) = self.mismatched_type_names(expected, value);
+        Err(pack_value_mismatch((pack, field), expected, found, span))
     }
 
     /// Judges the default that the declaration of a field writes as a value that the field
@@ -91,7 +91,7 @@ impl Analyzer {
                 self.validate_pack_value(place, &field.ty, value, expression_span(value))?;
                 continue;
             }
-            let Some(found) = self.expression_type_name(value) else { continue };
+            let Some(found) = self.offered_type_name(value) else { continue };
             if !is_integer_type_name(&found) {
                 let expected = canonical_type_name(&field.ty);
                 return Err(pack_value_mismatch(place, expected, found, field.span));

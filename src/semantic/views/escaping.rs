@@ -210,16 +210,15 @@ impl Analyzer {
     }
 
     /// [`Analyzer::reject_escaping_views`] of the error that a `?` after `operand` hands to the
-    /// caller.
-    /// REQ-VIEW-0111
+    /// caller. The operand was judged, and it is a `Result`.
+    /// REQ-VIEW-0111, REQ-CG-0079
     pub(in crate::semantic) fn reject_escaping_error(
         &mut self,
         operand: &Expr,
     ) -> Result<(), SemanticError> {
-        let Some(result) = self.enum_type_application(operand) else {
-            panic!("internal compiler error: the operand of a `?` has no type")
-        };
-        match result.arguments.get(1).is_some_and(|error| self.type_holds_view(error)) {
+        let error = self.type_of(operand).and_then(|held| held.ty.arguments().get(1).copied());
+        let error = error.map(|error| self.spelled(error, operand.span()));
+        match error.is_some_and(|error| self.type_holds_view(&error)) {
             true => self.reject_escaping_views(operand),
             false => Ok(()),
         }

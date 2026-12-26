@@ -4,6 +4,7 @@ mod coverage;
 mod diagnostics;
 mod guard_watch;
 mod moves;
+mod subjects;
 mod validation;
 
 pub(in crate::semantic) use coverage::case_body_tail;

@@ -4,8 +4,7 @@ use crate::lexer::SourceSpan;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::Analyzer;
 use super::rules::{
-    expected_unary_type, integer_literal, is_integer_type_name, parse_integer_magnitude,
-    unary_operator_name,
+    expected_unary_type, integer_literal, parse_integer_magnitude, unary_operator_name,
 };
 use super::{canonical_type_name, expression_span, try_type_mismatch};
 use crate::semantic::calls::shapes::integer_literal_takes_type;
@@ -296,18 +295,14 @@ impl Analyzer {
         if expression.always_leaves() {
             return Ok(());
         }
-        let operand_type =
-            self.expression_type_name(expression).unwrap_or_else(|| "unknown".to_owned());
-        let valid = match operator {
+        let held = self.type_of(expression);
+        let valid = held.is_some_and(|held| match operator {
             UnaryOp::Negate => {
-                is_integer_type_name(&operand_type)
-                    || matches!(operand_type.as_str(), "f32" | "f64")
-                    || self.is_numeric_parameter(&operand_type)
+                held.is_integer() || held.is_float() || self.is_numeric_parameter_type(held)
             }
-            UnaryOp::WrappingNegate => is_integer_type_name(&operand_type),
-            UnaryOp::LogicalNot => operand_type == "Bool",
-            UnaryOp::BitwiseNot => is_integer_type_name(&operand_type),
-        };
+            UnaryOp::LogicalNot => held.is_bool(),
+            UnaryOp::WrappingNegate | UnaryOp::BitwiseNot => held.is_integer(),
+        });
         if valid {
             return Ok(());
         }
@@ -316,7 +311,7 @@ impl Analyzer {
                 callee: unary_operator_name(operator).to_owned(),
                 parameter: "operand".to_owned(),
                 expected: expected_unary_type(operator).to_owned(),
-                found: operand_type,
+                found: self.found_name(expression),
             },
             span: expression_span(expression),
         })
@@ -396,12 +391,8 @@ impl Analyzer {
                 span,
             });
         };
-        let Some(operand) = self.enum_type_application(expression) else {
-            let found = self.expression_type_name(expression);
-            return Err(try_type_mismatch(span, expected, found.as_deref().unwrap_or("unknown")));
-        };
         if !self.try_is_compatible(expression) {
-            return Err(try_type_mismatch(span, expected, &canonical_type_name(&operand)));
+            return Err(try_type_mismatch(span, self.mismatched_type_names(expected, expression)));
         }
         Ok(())
     }

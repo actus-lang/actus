@@ -102,13 +102,13 @@ impl Analyzer {
                 constant.span,
             );
         }
-        if let Some(found) = self.expression_type_name(&constant.initializer)
-            && found != super::canonical_type_name(&constant.ty)
-        {
+        let given = self.type_of(&constant.initializer).is_some();
+        if given && !self.value_has_type(&constant.ty, &constant.initializer) {
+            let (expected, found) = self.mismatched_type_names(&constant.ty, &constant.initializer);
             return Err(SemanticError {
                 kind: SemanticErrorKind::BindingTypeMismatch {
                     binding: constant.name.clone(),
-                    expected: super::canonical_type_name(&constant.ty),
+                    expected,
                     found,
                 },
                 span: constant.span,

@@ -68,7 +68,7 @@ impl Analyzer {
                 callee: "for".to_owned(),
                 parameter: name.to_owned(),
                 expected: counted.name.clone(),
-                found: self.expression_type_name(bound).unwrap_or_else(|| "unknown".to_owned()),
+                found: self.found_name(bound),
             },
             span: expression_span(bound),
         })
@@ -96,9 +96,8 @@ impl Analyzer {
         if !takes_type {
             self.visit_consumed_expression(start)?;
         }
-        let counted = binding.written_type.clone();
-        let counted = counted.or_else(|| self.resolved_type_name(start));
-        let counted = counted.or_else(|| self.builtin_type_name(start, binding.span));
+        let given = || Some(self.spelled(self.type_of(start)?, start.span()));
+        let counted = binding.written_type.clone().or_else(given);
         let int = || TypeName::builtin("Int", Vec::new(), None, binding.span);
         let counted = counted_type(binding, counted.unwrap_or_else(int))?;
         if takes_type {

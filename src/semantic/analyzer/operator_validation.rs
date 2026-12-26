@@ -6,11 +6,11 @@ use crate::lexer::SourceSpan;
 
 use super::super::errors::{ConstantError, SemanticError, SemanticErrorKind};
 use super::expressions::rules::{
-    binary_operator_name, cast_literal_fits, cast_operand_literal, equality_types_match,
-    is_cast_integer_type, is_integer_type_name, is_unsigned_integer_type_name,
-    relational_types_match,
+    binary_operator_name, cast_literal_fits, cast_operand_literal, is_cast_integer_type,
+    is_integer_type_name,
 };
 use super::{Analyzer, expression_span};
+use crate::semantic::types::differing_names;
 
 /// The left side of an operator, which was judged: what takes part there, and how it is written.
 #[derive(Clone, Copy)]
@@ -39,8 +39,7 @@ fn operand_type_error(
     operator: BinaryOp,
     left: SourceSpan,
     right: SourceSpan,
-    left_type: &str,
-    right_type: &str,
+    (left_type, right_type): (&str, &str),
 ) -> SemanticError {
     let is_shift = matches!(operator, BinaryOp::ShiftLeft | BinaryOp::ShiftRight);
     let is_float = matches!(primitive_type(left_type), Some(PrimitiveType::Float { .. }));
@@ -78,51 +77,69 @@ impl Analyzer {
     }
 
     /// Judges `operator` by the types of its two sides, which were judged before it.
-    /// REQ-CG-0079
+    /// REQ-CG-0079, REQ-TYPE-0085
     pub(super) fn validate_binary_operator(
         &self,
         operator: BinaryOp,
         left: LeftOperand<'_>,
         right: &Expr,
     ) -> Result<(), SemanticError> {
-        let left_type = self.held_name(left.held, left.span);
-        let right_type = self.found_name(right);
-        let integer_operands =
-            is_integer_type_name(&left_type) && is_integer_type_name(&right_type);
+        let held = (left.held, self.type_of(right));
+        let types = self.operand_names(held, left.span);
+        let integers =
+            held.0.zip(held.1).filter(|(left, right)| left.is_integer() && right.is_integer());
         // Comparisons of two integers follow the arithmetic rule (ADR-0120).
-        if operator.requires_same_operand_type() || (operator.is_comparison() && integer_operands) {
-            let types = (left_type.as_str(), right_type.as_str());
-            return self.validate_same_type_operands(operator, left, right, types);
+        if operator.requires_same_operand_type() || operator.is_comparison() && integers.is_some() {
+            return self.validate_same_type_operands(operator, left, right, integers, &types);
         }
-        let literal_shift_count = self.validate_literal_shift_count(operator, right, &left_type)?;
-        let valid = if literal_shift_count {
-            true
-        } else if operator.is_relational() {
-            relational_types_match(&left_type, &right_type)
-        } else if matches!(operator, BinaryOp::Equals | BinaryOp::NotEquals) {
-            equality_types_match(&left_type, &right_type)
-                || self.enum_equality_types_match(&left_type, &right_type)
-        } else if matches!(operator, BinaryOp::LogicalAnd | BinaryOp::LogicalOr) {
-            left_type == "Bool" && right_type == "Bool"
-        } else {
-            // Only shifts remain: any integer value, an unsigned count.
-            is_integer_type_name(&left_type) && is_unsigned_integer_type_name(&right_type)
-        };
-        if valid {
-            return self.validate_constant_operator(operator, left.written, right, &left_type);
+        let shifted = held.0.is_some_and(HeldType::is_integer);
+        if (shifted && self.validate_literal_shift_count(operator, right, &types.0)?)
+            || held.0.zip(held.1).is_some_and(|held| self.operand_types_match(operator, held))
+        {
+            return self.validate_constant_operator(operator, left.written, right, &types.0);
         }
         let right = expression_span(right);
-        Err(operand_type_error(operator, left.span, right, &left_type, &right_type))
+        Err(operand_type_error(operator, left.span, right, (&types.0, &types.1)))
     }
 
-    fn enum_equality_types_match(&self, left: &str, right: &str) -> bool {
-        if left != right {
-            return false;
+    /// Whether a comparison that is not of two integers, a logical operator or a shift takes
+    /// participants of the types `left` and `right`. A type is compared by its declaration, and an
+    /// observed value with an observed one.
+    /// REQ-TYPE-0081
+    fn operand_types_match(&self, operator: BinaryOp, (left, right): (HeldType, HeldType)) -> bool {
+        match operator {
+            BinaryOp::LogicalAnd | BinaryOp::LogicalOr => left.is_bool() && right.is_bool(),
+            BinaryOp::Equals | BinaryOp::NotEquals => {
+                left == right
+                    && (left.is_float() || left.is_bool() || self.is_payload_free_enum(left))
+            }
+            operator if operator.is_relational() => left == right && left.is_float(),
+            // Only shifts remain: any integer value, an unsigned count.
+            _ => left.is_integer() && right.is_unsigned_integer(),
         }
-        let base_name = left.split('[').next().unwrap_or(left);
-        self.enum_types.get(base_name).is_some_and(|definition| {
+    }
+
+    fn is_payload_free_enum(&self, held: HeldType) -> bool {
+        let type_name = self.spelled(held, SourceSpan::new(0, 0));
+        self.named_enum(&type_name).is_some_and(|definition| {
             definition.variants.iter().all(|variant| matches!(variant.payload, EnumPayload::Unit))
         })
+    }
+
+    /// How a message names the types of two operands: a type parameter with the name of the other
+    /// type is named with its declaration.
+    /// REQ-TYPE-0081
+    fn operand_names(
+        &self,
+        (left, right): (Option<HeldType>, Option<HeldType>),
+        span: SourceSpan,
+    ) -> (String, String) {
+        match left.zip(right).filter(|(left, right)| !left.same_type(*right)) {
+            Some((left, right)) => {
+                differing_names(&self.spelled(left, span), &self.spelled(right, span))
+            }
+            None => (self.held_name(left, span), self.held_name(right, span)),
+        }
     }
 
     /// Both operands of an arithmetic or bitwise operator have one integer
@@ -133,12 +150,13 @@ impl Analyzer {
         operator: BinaryOp,
         left: LeftOperand<'_>,
         right: &Expr,
-        (left_type, right_type): (&str, &str),
+        integers: Option<(HeldType, HeldType)>,
+        (left_type, right_type): &(String, String),
     ) -> Result<(), SemanticError> {
-        if !(is_integer_type_name(left_type) && is_integer_type_name(right_type)) {
+        let Some((left_integer, right_integer)) = integers else {
             let right = expression_span(right);
-            return Err(operand_type_error(operator, left.span, right, left_type, right_type));
-        }
+            return Err(operand_type_error(operator, left.span, right, (left_type, right_type)));
+        };
         let left_literal = left.written.filter(|left| left.is_plain_integer_literal());
         let mut operand_type = left_type;
         if right.is_plain_integer_literal() {
@@ -149,7 +167,7 @@ impl Analyzer {
         } else if let Some(left) = left_literal {
             self.validate_literal_fits(left, right_type)?;
             operand_type = right_type;
-        } else if left_type != right_type {
+        } else if !left_integer.same_type(right_integer) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::MixedIntegerOperands {
                     operator: operator.symbol().to_owned(),
@@ -162,7 +180,7 @@ impl Analyzer {
         self.validate_constant_operator(operator, left.written, right, operand_type)
     }
 
-    /// An unsuffixed literal shift count must fit the shifted type; returns
+    /// An unsuffixed literal shift count must fit the shifted integer type; returns
     /// whether the count was such a literal, which makes the operands valid.
     fn validate_literal_shift_count(
         &self,
@@ -171,8 +189,7 @@ impl Analyzer {
         shifted_type: &str,
     ) -> Result<bool, SemanticError> {
         let is_literal = matches!(operator, BinaryOp::ShiftLeft | BinaryOp::ShiftRight)
-            && is_unsuffixed_integer_literal(count)
-            && is_integer_type_name(shifted_type);
+            && is_unsuffixed_integer_literal(count);
         if is_literal {
             self.validate_literal_fits(count, shifted_type)?;
         }
@@ -222,11 +239,11 @@ impl Analyzer {
         target: &TypeName,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let source = self.expression_type_name(expression).unwrap_or_else(|| "unknown".to_owned());
-        if !is_cast_integer_type(&source) || !is_cast_integer_type(&target.name) {
+        let source = self.type_of(expression);
+        if !source.is_some_and(HeldType::is_integer) || !is_cast_integer_type(&target.name) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidPrimitiveCast {
-                    source,
+                    source: self.found_name(expression),
                     target: target.name.clone(),
                 },
                 span,

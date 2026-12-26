@@ -1,4 +1,4 @@
-use crate::ast::{Expr, PrimitiveType, TypeName, primitive_type};
+use crate::ast::{Expr, HeldType, PrimitiveType, TypeName, primitive_type};
 
 use super::super::analyzer::{Analyzer, constant_sign_error, is_integer_type_name};
 use super::super::errors::{SemanticError, SemanticErrorKind};
@@ -50,8 +50,9 @@ impl Analyzer {
     /// type of the value (REQ-CG-0077).
     pub(crate) fn validate_unary_numbers(&self, expression: &Expr) -> Result<(), SemanticError> {
         if expression.integer_literal().is_none() {
-            let type_name = self.expression_type_name(expression).filter(|_| !self.accepted);
-            let fault = type_name.and_then(|name| constant_sign_error(expression, &name));
+            let held = self.type_of(expression).filter(|_| !self.accepted);
+            let number = held.and_then(HeldType::language_name);
+            let fault = number.and_then(|name| constant_sign_error(expression, name));
             return fault.map_or(Ok(()), Err);
         }
         let Some(suffix) = expression.integer_literal_suffix() else { return Ok(()) };
