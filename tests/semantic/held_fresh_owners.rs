@@ -154,3 +154,28 @@ fn a_part_of_an_owner_made_in_a_branch_is_a_fresh_owner() {
     let sizes = "abs view = ref if flag { erg made = sheet(); made.size } else { other.size };";
     assert_outcome("a scalar part", &with_sheets(sizes), "accepted");
 }
+
+/// A temporary of a type with a drop contract needs a scope that ends it. The contract is one of
+/// an instance: a `Row[Int]` has it, a `Row[Bool]` does not, and a `Row[T]` of a generic verb may.
+///
+/// REQ-CLEAN-0102, REQ-VIEW-0094, REQ-VIEW-0098
+/// GitHub issue #375
+#[test]
+fn a_temporary_is_an_owner_where_its_own_type_has_a_drop_contract() {
+    let declared = "struct Row[T] { n: Int, } struct See[T] { abs r: Row[T], } \
+        perform Drop for Row[Int] { verb drop(ins self: Row[Int]) { println(int: self.n); } }";
+    let field = "erg s = See[ROW] { r: Row[ROW] { n: 1, }, };";
+    let branch = "erg o = Row[ROW] { n: 1, }; \
+        abs v = ref if flag { Row[ROW] { n: 2, } } else { o };";
+    for (body, code) in [(field, "E1160"), (branch, "E1061")] {
+        let main = "verb main() -> Int { return 0; }";
+        let run = |row: &str| {
+            let body = body.replace("ROW", row);
+            let parameter = if row == "T" { "[T]" } else { "" };
+            format!("{declared} verb run{parameter}(erg flag: Bool) {{ {body} }} {main}")
+        };
+        assert_eq!(rejection(&run("Int")).0, code, "{body}");
+        assert_eq!(rejection(&run("T")).0, code, "{body}");
+        assert_outcome("a type without a contract", &run("Bool"), "accepted");
+    }
+}

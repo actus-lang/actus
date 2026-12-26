@@ -1137,6 +1137,26 @@ check and did not build, or changed a participant that they only observed.
   written with `erg` (REQ-OWN-0129 in ADR-0046, GitHub issues #371 and #377) is
   `E1025` at the call. It passed the check and did not build.
 
+- A temporary of a type with a drop contract, where the contract is one of an
+  instance (REQ-CLEAN-0102 in ADR-0027, GitHub issue #375). With
+  `perform Drop for Row[Int] { ... }` the holder `See { r: mk(), }` with a field
+  `abs r: Row[Int]` is `E1160`, and `abs v = ref if c { mk() } else { o };` is
+  `E1061`, as both were for a type without type arguments. The first was accepted
+  and the contract never ran. In a generic verb a `Row[T]` is judged so too: the
+  contract of its temporary ran twice.
+
+**Accepted now, by the one question about a drop contract.** A holder whose type
+has no contract, beside a contract for another instance (REQ-CLEAN-0102). With
+`perform Drop for Row[Int] { ... }` a `Row[Bool]` that observes `p` may be stored
+in a binding that was declared before `p`. It was `E1018`: the end of the
+`Row[Bool]` was taken for an action on its view.
+
+**Runs otherwise.** A replaced value ends with its contract, also where the
+contract is one of an instance (REQ-CLEAN-0102, GitHub issue #375). `o = y;`,
+`h.r = y;` and `a[0] = y;` for a place of the type `Row[Int]` run the contract of
+the value that stood there, as they do for a type without type arguments. It was
+never released.
+
 **Rejected before and after, with another diagnostic.**
 
 - A diagnostic that prints the identity of a type prints `builtin::<name>`

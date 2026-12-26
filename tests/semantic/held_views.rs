@@ -53,6 +53,25 @@ fn assert_bodies(returns: &str, bodies: &[(&str, &str)]) {
     }
 }
 
+/// The end of an owner acts on the views in it only where its own type has a drop contract: a
+/// `Row[Int]` has one and a `Row[Bool]` has none.
+///
+/// REQ-VIEW-0105, REQ-CLEAN-0102
+/// GitHub issue #375
+#[test]
+fn the_contract_of_another_instance_is_no_action_on_a_view() {
+    let of = |argument: &str| {
+        let row = format!("Row[{argument}]");
+        format!(
+            "struct Row[V] {{ abs of: T, }} \
+             perform Drop for Row[Int] {{ verb drop(ins self: Row[Int]) {{ see(t: abs self.of); }} }} \
+             verb f() {{ erg kept = Option[{row}].None; erg late = mk(n: 1); \
+             kept = Option[{row}].Some({row} {{ of: late, }}); }}"
+        )
+    };
+    assert_outcomes(&[(&of("Int"), "E1018"), (&of("Bool"), "accepted")]);
+}
+
 /// REQ-VIEW-0110
 #[test]
 fn a_holder_holds_what_any_branch_left_in_it() {

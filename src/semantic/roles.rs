@@ -420,7 +420,7 @@ impl Analyzer {
         }
         self.validate_performed_receiver(perform, method)?;
         let target_key = perform.target.spelling_key();
-        self.drop_types.insert(target_key.clone());
+        self.drop_contracts.extend(self.compared_type(&perform.target).map(|held| held.ty));
         self.register_performed_method(&target_key, "Drop", method);
         Ok(())
     }

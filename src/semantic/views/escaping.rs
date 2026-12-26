@@ -36,13 +36,8 @@ impl Analyzer {
     /// view that the value holds is released by its owner.
     /// REQ-VIEW-0105
     pub(in crate::semantic) fn release_acts(&self, type_name: &TypeName) -> bool {
-        let contracts = self.drop_types.iter().map(|name| name.split('[').next().unwrap_or(name));
-        let contracts = contracts.collect::<BTreeSet<_>>();
-        self.some_part(type_name, &mut BTreeSet::new(), &|part| {
-            part.reference_role.is_none()
-                && contracts.contains(part.name.as_str())
-                && self.type_holds_view(part)
-        })
+        let (_, owned) = self.viewed_and_owned(type_name);
+        owned.iter().any(|part| self.has_drop_contract(part) && self.type_holds_view(part))
     }
 
     /// Whether a value of the type `holder` may hold a view of a place of a value of the type

@@ -1,4 +1,6 @@
-use crate::ast::{EnumDef, EnumPayload, PackDecl, StructDef, StructFieldRole, TypeName};
+use crate::ast::{
+    DeclarationId, EnumDef, EnumPayload, PackDecl, StructDef, StructFieldRole, TypeName,
+};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
@@ -101,8 +103,9 @@ impl Analyzer {
     /// REQ-COPY-0009, REQ-COPY-0010: `meta copy` is accepted only when every field and payload is a
     /// copy type. REQ-COPY-0011: otherwise the declaration is rejected with `E1146`.
     pub(in crate::semantic) fn validate_copy_declarations(&self) -> Result<(), SemanticError> {
-        for (name, span, fields) in self.copy_declarations() {
-            if self.drop_types.contains(name) {
+        for (declared, fields) in self.copy_declarations() {
+            let (name, span) = (declared.name.as_str(), declared.span);
+            if self.has_drop_contract(&declared) {
                 return Err(copy_error(name, "it has a drop contract".to_owned(), span));
             }
             for field in fields {
@@ -128,8 +131,12 @@ impl Analyzer {
 
     /// Every struct, enum and pack declared `meta copy` with its fields, in
     /// source order.
-    fn copy_declarations(&self) -> Vec<(&str, SourceSpan, Vec<CopyField<'_>>)> {
-        let mut declarations: Vec<(&str, SourceSpan, Vec<CopyField<'_>>)> = Vec::new();
+    fn copy_declarations(&self) -> Vec<(TypeName, Vec<CopyField<'_>>)> {
+        let mut declarations: Vec<(TypeName, Vec<CopyField<'_>>)> = Vec::new();
+        let declared = |name: &str, identity: Option<DeclarationId>, span| TypeName {
+            resolved: identity,
+            ..TypeName::unresolved(name, Vec::new(), None, span)
+        };
         for definition in self.struct_types.values().filter(|definition| definition.is_copy()) {
             let fields = definition
                 .fields
@@ -141,11 +148,13 @@ impl Analyzer {
                     view: matches!(field.role, StructFieldRole::Abs | StructFieldRole::Ins),
                 })
                 .collect();
-            declarations.push((definition.name.as_str(), definition.span, fields));
+            declarations
+                .push((declared(&definition.name, definition.identity, definition.span), fields));
         }
         for definition in self.enum_types.values().filter(|definition| definition.is_copy()) {
             let payloads = enum_copy_fields(definition);
-            declarations.push((definition.name.as_str(), definition.span, payloads));
+            declarations
+                .push((declared(&definition.name, definition.identity, definition.span), payloads));
         }
         for definition in self.pack_types.values().filter(|definition| definition.is_copy()) {
             let fields = definition
@@ -158,9 +167,12 @@ impl Analyzer {
                     view: false,
                 })
                 .collect();
-            declarations.push((definition.name.as_str(), definition.span, fields));
+            declarations
+                .push((declared(&definition.name, definition.identity, definition.span), fields));
         }
-        declarations.sort_by_key(|(name, span, _)| (span.start, *name));
+        declarations.sort_by(|(one, _), (other, _)| {
+            (one.span.start, &one.name).cmp(&(other.span.start, &other.name))
+        });
         declarations
     }
 }

@@ -32,6 +32,16 @@ perform Drop for File {
 }
 ```
 
+[REQ-CLEAN-0102] A contract belongs to the one type that it names. A generic
+declaration has a type for every choice of its arguments, so
+`perform Drop for Row[Int]` says how an owner of the type `Row[Int]` ends and
+says nothing about a `Row[Bool]`. Every place that asks how an owner ends asks
+about that one type: a value that an assignment replaces is released, a
+temporary of the type is an owner that needs a scope (`E1160`, `E1061`), and the
+end of a `Row[Bool]` does nothing to a view in it. In a generic verb the
+type `Row[T]` is judged for the worst case, a `T` that the contract is performed
+for.
+
 [REQ-CLEAN-0094] The drop contract is part of what a type says about the end of
 its owners, so it belongs to a type that a program declares. The language
 declares its own types and says how a value of each ends (REQ-CLEAN-0027): a

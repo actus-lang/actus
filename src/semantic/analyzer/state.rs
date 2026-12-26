@@ -108,7 +108,8 @@ pub(crate) struct Analyzer {
     /// What the calls of the program mean, when an analysis decided it before.
     pub(crate) receiver_decisions: super::super::methods::ReceiverDecisions,
     pub(crate) reachable_performances: BTreeSet<super::super::model::ReachablePerformance>,
-    pub(crate) drop_types: BTreeSet<String>,
+    /// The types that a drop contract is performed for (REQ-CLEAN-0007).
+    pub(crate) drop_contracts: BTreeSet<crate::ast::TypeId>,
     pub(crate) binding_type_names: BTreeMap<usize, crate::ast::TypeName>,
     pub(crate) binding_dynamic_roles: BTreeMap<usize, String>,
     pub(crate) binding_arena_provenance: BTreeMap<usize, usize>,

@@ -1,8 +1,10 @@
 use super::super::errors::SemanticError;
 use super::Analyzer;
-use crate::ast::Program;
+use crate::ast::{HeldType, Holding, Program};
+use crate::lexer::SourceSpan;
 use crate::semantic::implied_releases::ShortForms;
 use crate::semantic::structs::reject_types_of_one_name;
+use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
     pub(super) fn new() -> Self {
@@ -79,7 +81,11 @@ impl Analyzer {
                 &right.method_name,
             ))
         });
-        self.model.drop_types = self.drop_types.into_iter().collect();
+        let contracts = self.drop_contracts.iter().map(|ty| {
+            let owned = HeldType { ty: *ty, holding: Holding::Owned };
+            canonical_type_name(&owned.type_name(SourceSpan { start: 0, end: 0 }))
+        });
+        self.model.drop_types = contracts.collect();
         self.model.drop_types.sort();
         self.model.binding_type_names = self.binding_type_names.clone();
         self.model.arena_provenance = self.binding_arena_provenance.clone();

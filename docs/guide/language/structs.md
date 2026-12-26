@@ -308,6 +308,10 @@ perform Drop for Counter {
 }
 ```
 
+A contract belongs to the one type it names. For a generic struct,
+`perform Drop for Row[Int]` runs at the end of a `Row[Int]` and not at the end of
+a `Row[Bool]`; each instance may have a contract of its own.
+
 The receiver must be exclusive. The compiler rejects dropping an owner while
 it is frozen by an `abs` view or while it is lent to an `ins` call. If the
 owner is transferred through `dat`, the original binding is removed from its

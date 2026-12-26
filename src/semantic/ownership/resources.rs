@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{
-    EnumPayload, EnumVariant, Expr, Role, StructFieldRole, TypeName, names_scalar_type,
+    EnumPayload, EnumVariant, Expr, HeldType, Role, StructFieldRole, TypeId, TypeName,
+    names_scalar_type,
 };
 
 use crate::semantic::TypeSubstitution;
@@ -19,6 +20,36 @@ impl Analyzer {
     /// reference) never owns. Plain data aggregates are not resources.
     pub(in crate::semantic) fn type_holds_resource(&self, type_name: &TypeName) -> bool {
         self.type_holds_resource_within(type_name, &mut Searched::new())
+    }
+
+    /// Whether a drop contract is performed for the type `type_name`, so that the release of its
+    /// value acts. A contract is one of an instance: `perform Drop for Row[Int]` says nothing of a
+    /// `Row[Bool]`. In a generic verb a type parameter is judged for the worst case, an argument
+    /// that the contract is performed for.
+    /// REQ-CLEAN-0102
+    pub(in crate::semantic) fn has_drop_contract(&self, type_name: &TypeName) -> bool {
+        if self.drop_contracts.is_empty() || type_name.reference_role.is_some() {
+            return false;
+        }
+        let Some(asked) = self.compared_type(type_name) else { return false };
+        self.drop_contracts.iter().any(|contract| self.may_be_instance(asked.ty, *contract))
+    }
+
+    /// Whether `asked` is the type `instance`, or may be it where the type parameters in its
+    /// arguments are given their types.
+    fn may_be_instance(&self, asked: TypeId, instance: TypeId) -> bool {
+        let may_hold = |(asked, held): (&HeldType, &HeldType)| match asked
+            .ty
+            .declaration()
+            .identity()
+            .is_type_parameter()
+        {
+            true => !self.is_numeric_parameter_type(*asked) || self.is_scalar_type(*held),
+            false => asked.holding == held.holding && self.may_be_instance(asked.ty, held.ty),
+        };
+        asked.declaration() == instance.declaration()
+            && asked.arguments().len() == instance.arguments().len()
+            && asked.arguments().iter().zip(instance.arguments()).all(may_hold)
     }
 
     /// Whether the named type is a scalar (ADR-0126): `Int`, `Bool`, `Usize`,
@@ -145,7 +176,7 @@ impl Analyzer {
         let name = type_name.name.as_str();
         if matches!(name, "Buffer" | "Arena")
             || type_name.boxed_contents().is_some()
-            || self.drop_types.contains(name)
+            || self.has_drop_contract(type_name)
             || self.is_participant_parameter(name)
         {
             return true;
@@ -187,7 +218,7 @@ impl Analyzer {
         let name = type_name.name.as_str();
         if matches!(name, "Buffer" | "Arena")
             || type_name.boxed_contents().is_some()
-            || self.drop_types.contains(name)
+            || self.has_drop_contract(type_name)
         {
             return true;
         }

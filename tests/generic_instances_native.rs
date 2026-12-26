@@ -9,7 +9,7 @@ mod checked_runs;
 #[path = "codegen/cli_objects.rs"]
 mod cli_objects;
 
-use checked_runs::{assert_prints, assert_stops};
+use checked_runs::{assert_prints, assert_project_prints, assert_stops};
 
 /// `Small` and `Large` perform `Tell`, and what they tell lies at other places.
 const TELL: &str = "
@@ -150,6 +150,74 @@ verb main() -> Int {
 }
 ";
     assert_tells("performances", program, "1 11 2 13 -1004 -2");
+}
+
+/// A drop contract is one of an instance: the value of a `Row[Int]` that an assignment replaces
+/// ends with it, in a binding, a field, an element and a generic verb, and a `Row[Bool]` ends
+/// without it.
+///
+/// REQ-CLEAN-0102, REQ-CLEAN-0066
+/// GitHub issue #375
+#[test]
+fn a_replaced_value_ends_with_the_contract_of_its_instance() {
+    let program = "
+struct Row[T] { erg v: T, n: Int, }
+struct Holds[T] { erg row: Row[T], }
+perform Drop for Row[Int] { verb drop(ins self: Row[Int]) { println(int: 0 - self.n); } }
+verb replace[T](dat old: Row[T], dat new: Row[T]) { erg o = old; o = new; println(int: o.n); }
+verb whole() {
+    erg o = Row[Int] { v: 1, n: 1, }; o = Row[Int] { v: 1, n: 2, }; println(int: 100);
+    erg h = Holds[Int] { row: Row[Int] { v: 1, n: 3, }, }; h.row = Row[Int] { v: 1, n: 4, };
+    println(int: 200);
+}
+verb others() {
+    erg o = Row[Bool] { v: true, n: 5, }; o = Row[Bool] { v: true, n: 6, };
+    erg h = Holds[Bool] { row: Row[Bool] { v: true, n: 7, }, }; h.row = o; println(int: h.row.n);
+}
+verb main() -> Int {
+    whole(); others();
+    erg a = Array[Row[Int], 1](); a[0] = Row[Int] { v: 1, n: 8, }; a[0] = Row[Int] { v: 1, n: 9, };
+    replace[Int](old: dat Row[Int] { v: 1, n: 10, }, new: dat Row[Int] { v: 1, n: 11, });
+    replace[Bool](old: dat Row[Bool] { v: true, n: 12, }, new: dat Row[Bool] { v: true, n: 13, });
+    return 0;
+}
+";
+    assert_prints("replaced", program, "-1 100 -3 200 -4 -2 6 0 -8 -10 11 -11 13 -9");
+}
+
+/// The instance that has the contract is the one of a declaration of another module, wherever the
+/// contract is written.
+///
+/// REQ-CLEAN-0102
+/// GitHub issue #375
+#[test]
+fn a_replaced_value_of_another_module_ends_with_the_contract_of_its_instance() {
+    let contract = "perform Drop for Row[Int] {
+    verb drop(ins self: Row[Int]) { println(int: 0 - self.n); }
+}
+";
+    let library = "\"\"\"Rows.\"\"\"
+\"\"\"A row.\"\"\"
+open struct Row[T] { erg v: T, n: Int, }
+\"\"\"A row with the number `n`.\"\"\"
+open verb row[T](dat v: T, erg n: Int) -> Row[T] { return Row[T] { v: v, n: n, }; }
+";
+    let main = "import { open library };
+verb main() -> Int {
+    erg o = row(v: dat 1, n: 1); o = row(v: dat 1, n: 2);
+    erg p = row(v: dat true, n: 3); p = row(v: dat true, n: 4);
+    println(int: o.n + p.n);
+    return 0;
+}
+";
+    let with = |source: &str| format!("{source}{contract}");
+    for (label, library, main) in [
+        ("contract-there", with(library), main.to_owned()),
+        ("contract-here", library.to_owned(), with(main)),
+    ] {
+        let files = [("src/main.act", main.as_str()), ("src/library.act", library.as_str())];
+        assert_project_prints(label, &files, "-1 6 -2");
+    }
 }
 
 /// Two instances make one call in two bodies: the drop contract of `Link` ends values through one
