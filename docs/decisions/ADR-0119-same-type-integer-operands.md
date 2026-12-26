@@ -235,6 +235,7 @@ the form that computed it.
 | `start` and `length` of `raw_slice` | `Int` | `E1021` |
 | `int:` and `value:` of `print`, `println`, `eprint` and `eprintln` | an integer of up to 64 bits | `E1139` for a wider one |
 | `byte:` of `append` | every integer; the program stops at one that is no byte | `E1021` |
+| `start` and `end` of `crc32` | every integer, an `Int` among them; a range that the buffer does not have gives `-1`, and the program stops at a bound above the limit of `i64` (GitHub issue #365) | `E1021` |
 
 An unsuffixed literal is an `Int` there. Another integer is converted by the
 program: `Buffer[n as Int]`; the conversion stops the program at a number that is

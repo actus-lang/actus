@@ -180,6 +180,7 @@ impl Analyzer {
         Ok(self.call_makes(span, size))
     }
 
+    /// REQ-TYPE-0086: a bound of the range is judged by its type, and every integer is one.
     fn validate_crc32(
         &mut self,
         arguments: &[Argument],
@@ -198,7 +199,7 @@ impl Analyzer {
             });
         }
         for argument in &arguments[1..] {
-            if !self.is_range_bound(&argument.expression) {
+            if !self.type_of(&argument.expression).is_some_and(HeldType::is_integer) {
                 return Err(SemanticError {
                     kind: SemanticErrorKind::InvalidIntrinsicArgument {
                         callee: callee.to_owned(),
@@ -228,7 +229,7 @@ impl Analyzer {
                 span: expression_span(buffer),
             });
         }
-        if arguments[1..].iter().any(|argument| !self.is_range_bound(&argument.expression)) {
+        if arguments[1..].iter().any(|argument| !self.is_frame_number(&argument.expression)) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidIntrinsicArgument {
                     callee: callee.to_owned(),
@@ -250,7 +251,7 @@ impl Analyzer {
         let buffer = &arguments[0].expression;
         if !self.is_buffer(buffer)
             || !self.is_readable_owner(buffer)
-            || arguments[1..].iter().any(|argument| !self.is_range_bound(&argument.expression))
+            || arguments[1..].iter().any(|argument| !self.is_frame_number(&argument.expression))
         {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidIntrinsicArgument {
@@ -263,9 +264,9 @@ impl Analyzer {
         Ok(())
     }
 
-    /// Whether `expression` is a bound of the range of `crc32`: a literal, or a number of an
-    /// integer type that names its width.
-    fn is_range_bound(&self, expression: &Expr) -> bool {
+    /// Whether `expression` is a number that `crc32_matches` or `validate_fixed_frame` compares or
+    /// reads at: a literal, or a number of an integer type that names its width.
+    fn is_frame_number(&self, expression: &Expr) -> bool {
         matches!(expression, Expr::Integer { .. })
             || self
                 .type_of(expression)

@@ -1,4 +1,4 @@
-//! What a buffer holds before the program writes into it.
+//! What a buffer holds before the program writes into it, and the numbers that measure one.
 #![cfg(unix)]
 
 #[path = "codegen/checked_runs.rs"]
@@ -72,4 +72,28 @@ verb main() -> Int {
 }
 ";
     assert_prints("lengths", source, "3 105 99 5 8 6");
+}
+
+/// The length of a buffer ends the range of its checksum as the number that it is; a range that the
+/// buffer does not have gives `-1`.
+///
+/// REQ-TYPE-0086
+/// GitHub issue #365
+#[test]
+fn the_length_of_a_buffer_ends_the_range_of_its_checksum() {
+    let source = "
+verb main() -> Int {
+    erg bytes = Buffer[4];
+    for erg i in 0..4 { bytes[i] = 97u8 + i as u8; }
+    erg n = buffer_length(buffer: abs bytes);
+    erg first = 1;
+    println(int: crc32(buffer: abs bytes, start: 0, end: n));
+    println(int: crc32(buffer: abs bytes, start: 0, end: 4));
+    println(int: crc32(buffer: abs bytes, start: first, end: n - 1));
+    println(int: crc32(buffer: abs bytes, start: first, end: n + 1));
+    println(int: crc32(buffer: abs bytes, start: 0 - first, end: n));
+    return 0;
+}
+";
+    assert_prints("checksum", source, "3984772369 3984772369 3265866552 -1 -1");
 }

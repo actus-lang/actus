@@ -49,6 +49,26 @@ fn a_length_and_a_position_of_a_buffer_are_an_int() {
 }
 
 /// REQ-TYPE-0086
+/// GitHub issue #365
+#[test]
+fn a_bound_of_the_range_of_crc32_is_an_integer() {
+    for number in ["Int", "u8", "i32", "i64", "Usize"] {
+        for form in FORMS {
+            for range in [format!("start: 0, end: {form}"), format!("start: {form}, end: 8")] {
+                let statement = format!("erg r = crc32(buffer: abs b, {range});");
+                assert_statements(number, &statement, "accepted");
+            }
+        }
+    }
+    for (end, expected) in
+        [("buffer_length(buffer: abs b)", "accepted"), ("true", "E1021"), ("1.5", "E1021")]
+    {
+        let statement = format!("erg r = crc32(buffer: abs b, start: 0, end: {end});");
+        assert_statements("Int", &statement, expected);
+    }
+}
+
+/// REQ-TYPE-0086
 #[test]
 fn a_constant_parameter_sizes_a_buffer_as_an_int() {
     for (length, expected) in [("N", "E1021"), ("N + 1", "E1021"), ("N as Int", "accepted")] {

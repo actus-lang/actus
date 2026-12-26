@@ -96,7 +96,9 @@ overlap, and the checksum field may not overlap its input range. The
 declaration does not allocate memory, open files, or perform I/O. Generated
 read, write, validation, and migration operations must use caller-owned
 buffers and explicit ownership roles. The `crc32` intrinsic computes an IEEE
-CRC32 over a validated buffer range, while `crc32_matches` compares that value
+CRC32 over a validated buffer range, whose bounds are numbers of any integer
+type, such as the `Int` of `buffer_length`, and gives `-1` for a range that the
+buffer does not have (a bound above the limit of `i64` stops the program), while `crc32_matches` compares that value
 with an expected integer. The `validate_fixed_frame` intrinsic exposes the
 fixed-frame runtime validator, which checks version,
 payload bounds, endianness, and stored CRC without allocation. These operations
