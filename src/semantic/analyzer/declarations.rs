@@ -57,16 +57,11 @@ impl Analyzer {
         &mut self,
         registration: SignatureRegistration<'_>,
     ) -> Result<(), SemanticError> {
-        let previous_owner = self.current_generic_owner.take();
-        self.current_generic_owner =
-            (!registration.generic_parameters.is_empty()).then(|| registration.name.to_owned());
-        let result = self.validate_signature_types(
-            registration.params,
-            registration.return_type,
+        self.validate_signature_types(
+            registration.name,
+            (registration.params, registration.return_type),
             registration.generic_parameters,
-        );
-        self.current_generic_owner = previous_owner;
-        result?;
+        )?;
         if super::super::intrinsics::is_reserved_name(registration.name) {
             return Err(SemanticError {
                 kind: reserved_name_kind(registration.name, registration.params),
@@ -104,13 +99,18 @@ impl Analyzer {
         Ok(())
     }
 
-    fn validate_signature_types(
+    /// Judges the types that the declaration of the verb `name` writes, of its parameters and of its
+    /// result: those of a verb of the program, of a C function and of a verb of a `perform` alike.
+    /// REQ-TYPE-0098
+    pub(in crate::semantic) fn validate_signature_types(
         &mut self,
-        params: &[Param],
-        return_type: Option<&ReturnType>,
+        name: &str,
+        (params, return_type): (&[Param], Option<&ReturnType>),
         generic_parameters: &[GenericParam],
     ) -> Result<(), SemanticError> {
-        self.with_generic_scope(generic_parameters, |analyzer| {
+        let generic_owner = (!generic_parameters.is_empty()).then(|| name.to_owned());
+        let previous_owner = std::mem::replace(&mut self.current_generic_owner, generic_owner);
+        let result = self.with_generic_scope(generic_parameters, |analyzer| {
             for parameter in params {
                 analyzer.validate_dynamic_parameter(parameter)?;
                 if parameter.dispatch == DispatchMode::Static {
@@ -124,7 +124,9 @@ impl Analyzer {
                 analyzer.validate_type_reference(&return_type.ty)?;
             }
             Ok(())
-        })
+        });
+        self.current_generic_owner = previous_owner;
+        result
     }
 
     /// REQ-CG-0050: each verb and each method of a `perform` of this program is judged as the

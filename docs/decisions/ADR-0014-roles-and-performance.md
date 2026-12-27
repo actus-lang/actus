@@ -97,6 +97,17 @@ perform Make for Page { verb make(abs self: Page) -> Option[abs Page] { ... } }
     E1059; was accepted, and the page was released twice
 ```
 
+[REQ-TYPE-0098] A `perform` block may hold a verb that its role does not declare. Its
+parameters and its result name types as those of a free verb do, in a drop contract
+too: a name that no declaration has is `E1023`, a generic type without its arguments is
+`E1053`, and `Void`, `Arena` or `Array[Int, 0]` is what it is there (`E1141`, `E1076`,
+`E1083`). A participant of a verb has a type, whoever declared the verb. `Self` stands
+for the performer in a role; in the block the performer has its name. A verb that the
+role declares has the types of the role, and its receiver is the performer: `perform See
+for Void` stays accepted, so that `Void` can stand for a type parameter with the bound
+`See`. The module that writes the block judges it. (Added 2026-12-27, GitHub issue #401: no type of such a verb
+was judged. An unknown one passed the check and did not build.)
+
 Argument from the model (added 2026-12-05, bug #191). In the action `speak`,
 the participant `self` is the value of one type, taking part in the role `abs`.
 The performance is the one definition of what the verb does to that

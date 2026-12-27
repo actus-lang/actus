@@ -161,8 +161,30 @@ impl Analyzer {
         self.validate_type_reference(&perform.target)?;
         self.register_performance(perform, role_name)?;
         self.validate_performance_methods(&role, perform)?;
+        self.validate_further_types(perform, |name| {
+            role.methods.iter().any(|declared| declared.name == name)
+        })?;
         self.register_performed_methods(perform, role_name);
         Ok(())
+    }
+
+    /// Judges the types that a verb of `perform` writes which its role does not declare. A verb
+    /// that the role declares has the types of the role, and the performer is its receiver. The
+    /// verbs of an imported `perform` are judged in the module that writes them.
+    /// REQ-TYPE-0098
+    fn validate_further_types(
+        &mut self,
+        perform: &PerformDecl,
+        is_declared: impl Fn(&str) -> bool,
+    ) -> Result<(), SemanticError> {
+        if perform.module_import {
+            return Ok(());
+        }
+        let mut further = perform.methods.iter().filter(|method| !is_declared(&method.name));
+        further.try_for_each(|method| {
+            let types = (method.params.as_slice(), method.return_type.as_ref());
+            self.validate_signature_types(&method.name, types, &method.generic_parameters)
+        })
     }
 
     fn validate_performance_methods(
@@ -382,6 +404,7 @@ impl Analyzer {
             ));
         }
         self.validate_performed_receiver(perform, method)?;
+        self.validate_further_types(perform, |name| name == "drop")?;
         self.register_drop_contract(perform)?;
         self.register_performed_methods(perform, "Drop");
         Ok(())

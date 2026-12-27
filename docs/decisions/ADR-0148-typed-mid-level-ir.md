@@ -1337,6 +1337,13 @@ action and changes nothing about what it observes, so the literal is the `Int` t
 in `erg x = 4294967297;`. `ref 4294967297i64` stays accepted. `abs x = ref -(-2147483648);`
 stopped at run time and is `E1138`.
 
+**Rejected now, by the types of a further verb** (REQ-TYPE-0098 in ADR-0014, GitHub issue
+#401). `verb more(erg k: Nowhere) { }` beside the verb of a role is `E1023` and
+`verb more(erg k: Option) { }` is `E1053`. Both passed the check and did not build. So is
+every other type that a free verb cannot name: `Void` (`E1141`), `Arena` without its size
+(`E1076`), `Array[Int, 0]` (`E1083`) and `Region[Map]` (`E1088`). A program with one of
+these four built when nothing used the parameter.
+
 **Rejected now, by the owners of the language** (REQ-OWN-0137 in ADR-0074, GitHub issue
 #403). The assignment of a region hands it over. After `a = b;` the use of `b` is `E1005`,
 `a = v;` from a view is `E1010`, `a = a;` is `E1096`, and a view of `a` or `b` that is read

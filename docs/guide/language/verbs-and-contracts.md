@@ -144,7 +144,9 @@ verb main() -> Int {
 The implementation must match the role method name, receiver type, receiver
 role, parameter names/types/roles, return type, and failure contract. Every
 required method must be implemented. A missing method, unknown role, duplicate
-performance, or receiver mismatch is a semantic error.
+performance, or receiver mismatch is a semantic error. A block may hold further verbs that
+the role does not declare. Their parameters and results name types like those of any other
+verb, so an unknown type is `E1023` there too.
 
 The call `write(self: abs view)` is resolved from the concrete type and its `Writer`
 performance. Static role dispatch is the normal path: the compiler records the

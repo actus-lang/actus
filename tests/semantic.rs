@@ -210,6 +210,8 @@ mod pattern_messages;
 mod pattern_ownership;
 #[path = "semantic/performed_instances.rs"]
 mod performed_instances;
+#[path = "semantic/performed_verb_types.rs"]
+mod performed_verb_types;
 #[path = "semantic/place_replacements.rs"]
 mod place_replacements;
 #[path = "semantic/raw_slice_views.rs"]
