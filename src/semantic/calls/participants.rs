@@ -38,6 +38,12 @@ impl Analyzer {
         held.language_name().is_some_and(names_scalar_type) || self.is_numeric_parameter_type(held)
     }
 
+    /// Whether no owner releases a value of the type: a scalar, or a `String`.
+    /// REQ-OWN-0132, REQ-OWN-0135
+    pub(in crate::semantic) fn is_released_by_nobody(&self, held: HeldType) -> bool {
+        self.is_scalar_type(held) || held.is_language_type("String")
+    }
+
     /// Whether a value of the type is read as a value where it is observed: a scalar, or a
     /// `String`, which a literal can be.
     pub(in crate::semantic) fn is_value_type(&self, type_name: &TypeName) -> bool {

@@ -303,7 +303,7 @@ impl Analyzer {
     pub(in crate::semantic) fn is_scalar_value(&self, value: &Expr) -> bool {
         self.type_of(value)
             .filter(|held| held.holding == Holding::Owned)
-            .is_some_and(|held| self.is_scalar_type(held) || held.is_language_type("String"))
+            .is_some_and(|held| self.is_released_by_nobody(held))
     }
 
     /// Whether a call of `callee` is the intrinsic `raw_slice`, whose result is an `abs` view of

@@ -1218,6 +1218,23 @@ erg t = Text { v: seen.v, };                    `erg v: Buffer` from a Cell[abs 
                                                 E1033; was accepted, released twice
 ```
 
+- [REQ-OWN-0135] No action takes a participant out of a slot that only observes it. An
+  argument that names such a field or element is `E1010` with `erg` as it is with
+  `dat`, at every depth: the holder has a view, so it has nothing to hand over, and the
+  page stays with its owner. It is so for a verb, a generic verb, a role method with
+  `erg self` and a role bound. The operand of a `?`, which hands its `Result` over, is
+  judged in the same way. A number and a `String` are values that no owner releases, so
+  `erg` takes them from such a slot as before. (Added 2026-12-27, GitHub issue #393.)
+
+```text
+erg c = Cell[abs Page] { v: page, };
+te(p: dat c.v)                   E1010, as before
+te(p: erg c.v)                   E1010; was accepted, `page` was released twice
+te(p: erg d.c.v)                 E1010; `d` is a Nest[abs Page]
+erg p = r.v?;                    E1010; `r` is a Cell[abs Result[Page, Fault]], its page was
+                                 released twice
+```
+
 - [REQ-VIEW-0125] An operator that compares two participants observes both, so it does
   not ask who owns them: a slot that observes is compared with every value that a field
   written with `abs` is compared with. (Added 2026-12-27.)

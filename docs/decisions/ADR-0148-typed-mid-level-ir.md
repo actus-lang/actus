@@ -1206,6 +1206,11 @@ check and did not build, or changed a participant that they only observed.
   field, the field of a `Cell[abs Buffer]` and an arm of a conditional that gives such a
   part; both were accepted, and the owner was released twice.
 
+- An `erg` argument that names a slot which only observes its participant
+  (REQ-OWN-0135 in ADR-0046, GitHub issue #393). `te(p: erg c.v)` for `erg c: Cell[abs
+  Page]` is `E1010`, as `te(p: dat c.v)` is. It was accepted, and the page was released
+  twice. So was `c.v?` for a `Cell[abs Result[Page, Fault]]`, which is `E1010` too.
+
 - An omitted `ins` at a role method that shares its name with a verb of the unit
   (REQ-OWN-0061 in ADR-0060). `add(self: abs a, k: k)` for a role method `add` is
   `E1016`, as it is without the verb. The verb's name let it pass, and the change of

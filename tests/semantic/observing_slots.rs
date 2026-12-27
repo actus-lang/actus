@@ -151,6 +151,73 @@ fn a_field_that_owns_takes_no_part_that_is_only_observed() {
     }
 }
 
+/// A slot that observes hands its participant to nobody: `erg` takes as little from it as `dat`,
+/// whichever way leads to the slot and whichever action asks.
+/// REQ-OWN-0135
+/// GitHub issue #393
+#[test]
+fn an_argument_takes_nothing_out_of_a_slot_that_observes() {
+    let actions = [
+        "verb act(WORD p: TYPE) { }",
+        "verb act[T](WORD p: T) { }",
+        "verb act[T: Act](WORD p: T) { }",
+    ];
+    let slots = [
+        ("erg c = Cell[abs TYPE] { v: p, };", "c.v"),
+        ("erg c = Cell[abs TYPE] { v: p, };", "(c.v)"),
+        ("erg c = Nest[abs TYPE] { c: Cell[abs TYPE] { v: p, }, };", "c.c.v"),
+        ("", "Cell[abs TYPE] { v: p, }.v"),
+        ("", "seen[0]"),
+        ("", "cells[0].v"),
+    ];
+    for (owned, fresh) in [("Page", "mk()"), ("Buffer", "Buffer[4]")] {
+        for action in actions {
+            for (holder, slot) in slots {
+                for word in ["erg", "dat"] {
+                    let source = format!(
+                        "{DECLARED}role Act {{ verb go(abs self: Self); }} \
+                         perform Act for TYPE {{ verb go(abs self: TYPE) {{ }} }} {action} \
+                         verb run(erg seen: Array[abs TYPE, 2], erg cells: Array[Cell[abs TYPE], 2]) \
+                         {{ erg p = {fresh}; {holder} act(p: WORD {slot}); }} verb main() {{ }}"
+                    );
+                    let source = source.replace("WORD", word).replace("TYPE", owned);
+                    assert_outcome(&source, &source, "E1010");
+                }
+            }
+        }
+    }
+}
+
+/// The way to a role method and the `?` ask the same question, and what only observes is accepted.
+/// REQ-OWN-0135
+/// GitHub issue #393
+#[test]
+fn a_method_and_a_question_mark_take_nothing_out_of_a_slot_that_observes() {
+    let page = "erg c = Cell[abs Page] { v: p, };";
+    let result = "erg r = Result[Page, Fault].Ok(mk()); \
+                  erg c = Cell[abs Result[Page, Fault]] { v: r, };";
+    for (holder, action, expected) in [
+        (page, "end(self: erg c.v);", "E1010"),
+        (page, "erg n = c; end(self: erg n.v);", "E1010"),
+        (page, "erg q = Cell[abs Page] { v: c.v, }; end(self: erg q.v);", "E1010"),
+        (page, "for erg i: Int in 0..2 { end(self: erg c.v); }", "E1010"),
+        (page, "look(p: abs c.v);", "accepted"),
+        (page, "end(self: erg p);", "E1016"),
+        ("erg c = Own[Page] { v: p, };", "end(self: erg c.v);", "accepted"),
+        (result, "erg q = c.v?;", "E1010"),
+        (result, "look(p: abs c.v?);", "E1010"),
+        ("erg c = Result[Page, Fault].Ok(mk());", "erg q = c?;", "accepted"),
+    ] {
+        let source = format!(
+            "{DECLARED}enum Fault {{ Bad, }} role End {{ verb end(erg self: Self); }} \
+             perform End for Page {{ verb end(erg self: Page) {{ }} }} verb look(abs p: Page) {{ }} \
+             verb run() -> Result[Int, Fault] {{ erg p = mk(); {holder} {action} return Ok(1); }} \
+             verb main() {{ }}"
+        );
+        assert_outcome(&source, &source, expected);
+    }
+}
+
 /// A generic verb builds a holder that observes when it is given a view, and cannot assign to its
 /// slot what somebody else owns.
 /// REQ-VIEW-0124, REQ-OWN-0129

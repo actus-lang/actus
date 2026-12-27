@@ -173,9 +173,7 @@ impl Analyzer {
             self.reject_view_in_slot(expected_type, value, span)?;
         }
         // A number and a `String` are values that no owner releases, so who holds one is not asked.
-        let valued = self
-            .type_of(value)
-            .is_some_and(|held| self.is_scalar_type(held) || held.is_language_type("String"));
+        let valued = self.type_of(value).is_some_and(|held| self.is_released_by_nobody(held));
         let owned = expected_type.reference_role.is_none() && !self.is_observed(value);
         let takes = self.value_has_type(expected_type, value) && (observes || valued || owned);
         if takes || literal_takes_type(&expected_type.name, value) {

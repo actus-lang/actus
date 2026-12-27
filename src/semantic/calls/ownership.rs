@@ -1,4 +1,4 @@
-use crate::ast::{Argument, Expr, Role};
+use crate::ast::{Argument, Expr, Role, StructFieldRole, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
@@ -304,6 +304,7 @@ impl Analyzer {
     /// REQ-COPY-0023: a field of a `meta zero_on_drop` owner is not passed to a `dat` parameter
     /// (`E1145`).
     /// REQ-OWN-0084: a value field is part of its struct and leaves only with it (`E1010`).
+    /// REQ-OWN-0135: a field whose slot only observes has no participant to hand over (`E1010`).
     fn validate_struct_field_move(
         &self,
         object: &Expr,
@@ -337,8 +338,17 @@ impl Analyzer {
             });
         }
         let kind = match struct_field.role {
-            crate::ast::StructFieldRole::Erg => return Ok(()),
-            crate::ast::StructFieldRole::Value => {
+            StructFieldRole::Erg | StructFieldRole::Value
+                if self.slot_role(&owner, field).is_some() =>
+            {
+                let given = self.specialized_field_type(&owner, field);
+                let held = given.map(|given| TypeName { reference_role: None, ..given });
+                let copyable = held.is_some_and(|held| self.type_is_copy(&held));
+                let path = format!("{}.{field}", path_prefix(object));
+                SemanticErrorKind::MoveOutOfView { path, loan: false, copyable }
+            }
+            StructFieldRole::Erg => return Ok(()),
+            StructFieldRole::Value => {
                 SemanticErrorKind::MoveOutOfValueField(crate::semantic::ValueFieldMove {
                     path: format!("{}.{field}", path_prefix(object)),
                     owner_type,

@@ -1,4 +1,4 @@
-use crate::ast::{BinaryOp, Expr, HeldType, Role};
+use crate::ast::{BinaryOp, Expr, HeldType, Role, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
 use crate::semantic::structs::root_binding;
@@ -46,28 +46,27 @@ impl Analyzer {
             let holder = format!("an element of `{}`", path_prefix(target));
             self.reject_fresh_owner_in_view(&element, value, holder)?;
         }
-        // A struct, enum or resource stored in an element moves (ADR-0124). An element that is a
-        // view observes it, so it stays with its owner.
-        if element.reference_role.is_none() && self.argument_moves_source(value, &element) {
-            self.consume_owned_source(
-                value,
-                super::super::validation::expression_span(value),
-                OwnershipCause::ElementAssignment,
-            )?;
-        }
-        if element.reference_role.is_none()
-            && let Some((expected, found)) = self.observed_part_types(value)
-        {
-            let kind = SemanticErrorKind::IndexedElementTypeMismatch { expected, found };
-            return Err(SemanticError {
-                kind,
-                span: super::super::validation::expression_span(value),
-            });
+        if element.reference_role.is_none() {
+            self.take_into_element(&element, value)?;
         }
         self.ensure_container_held(target)?;
         self.plan_try_unwind(value);
         self.replace_owned_element(target, &element, span);
         Ok(())
+    }
+
+    /// Gives `value` to an element of the type `element`, which owns what it holds: a struct, enum
+    /// or resource moves into it (ADR-0124). A part that only observes is no source, and the type of
+    /// the element judges it.
+    /// REQ-OWN-0127
+    fn take_into_element(&mut self, element: &TypeName, value: &Expr) -> Result<(), SemanticError> {
+        let span = super::super::validation::expression_span(value);
+        if !self.is_observed_part(value) && self.argument_moves_source(value, element) {
+            self.consume_owned_source(value, span, OwnershipCause::ElementAssignment)?;
+        }
+        let Some((expected, found)) = self.observed_part_types(value) else { return Ok(()) };
+        let kind = SemanticErrorKind::IndexedElementTypeMismatch { expected, found };
+        Err(SemanticError { kind, span })
     }
 
     /// Checks the array `target` of an assignment to one of its elements: it starts from an owner

@@ -98,15 +98,17 @@ impl Analyzer {
     }
 
     /// Whether an argument or stored value moves out of its source, judged by
-    /// the declared type it is received as or, for a binding, by its own type.
+    /// the declared type it is received as or, for a binding, by its own type. A part that only
+    /// observes is asked for as well, whatever it is received as: its participant stays with
+    /// another owner, and the move rejects it.
     /// REQ-OWN-0029, REQ-COPY-0008: a struct, enum or pack that is stored or passed moves its
-    /// source and is never duplicated implicitly.
+    /// source and is never duplicated implicitly. REQ-OWN-0135
     pub(in crate::semantic) fn argument_moves_source(
         &self,
         expression: &Expr,
         declared: &TypeName,
     ) -> bool {
-        if self.type_moves_on_store(declared) {
+        if self.type_moves_on_store(declared) || self.is_observed_part(expression) {
             return true;
         }
         let Expr::Identifier { name, span, .. } = expression else { return false };

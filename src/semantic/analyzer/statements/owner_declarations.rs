@@ -138,7 +138,8 @@ impl Analyzer {
     /// REQ-OWN-0024: binding an owned aggregate to an `erg` binding moves its source.
     /// REQ-CG-0071: the binding that holds what was read of a compared place takes nothing over.
     /// REQ-OWN-0129: a binding that the program writes owns what it takes. The step of an action
-    /// that the analysis declares only passes it on.
+    /// that the analysis declares only passes it on. A part that only observes is no source: the
+    /// type of the binding judges it (REQ-OWN-0127).
     fn initialize_owner_binding(
         &mut self,
         (origin, role): (BindingOrigin, &Role),
@@ -147,7 +148,9 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         if *role == Role::Erg && origin != BindingOrigin::Read {
             // A struct or enum read from a field moves by its field path.
-            self.consume_owned_source(initializer, span, OwnershipCause::Binding)?;
+            if !self.is_observed_part(initializer) {
+                self.consume_owned_source(initializer, span, OwnershipCause::Binding)?;
+            }
             if !origin.is_generated() {
                 self.record_owned_value(initializer);
             }

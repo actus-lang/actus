@@ -132,6 +132,9 @@ verb main() {
 }
 ```
 
+The page stays with its owner, so no verb takes it out of the cell: `dat cell.value`
+and `erg cell.value` are both `E1010` (REQ-OWN-0135). `abs cell.value` observes it.
+
 ## Values of a type parameter
 
 A value of type `T` is a participant: `T` can be a type that owns a resource, so

@@ -125,6 +125,7 @@ impl Analyzer {
     /// a resource or only plain data.
     /// REQ-OWN-0083: a plain field of a type parameter's type is moved out like one of an aggregate
     /// type, which is rejected.
+    /// REQ-OWN-0135: a part whose slot only observes hands nothing over, whatever takes it.
     pub(in crate::semantic) fn consume_owned_source(
         &mut self,
         expression: &Expr,
@@ -132,7 +133,9 @@ impl Analyzer {
         cause: OwnershipCause,
     ) -> Result<(), SemanticError> {
         self.reject_move_out_of_view(expression, span)?;
-        if matches!(expression, Expr::FieldAccess { .. }) && self.moves_as_owned_value(expression) {
+        let moves =
+            matches!(expression, Expr::FieldAccess { .. }) && self.moves_as_owned_value(expression);
+        if moves || self.is_observed_part(expression) {
             return self.move_dat_argument(expression, span, cause);
         }
         self.initialize_owner(expression, span, cause)
@@ -154,11 +157,14 @@ impl Analyzer {
         self.keep_tail_value(expression);
         let index = match expression {
             // A field moves by its path only when its type is move-only.
-            Expr::FieldAccess { .. } => {
+            Expr::FieldAccess { .. } if self.moves_as_owned_value(expression) => {
                 return self.consume_owned_source(expression, span, cause);
             }
-            // An element cannot leave its array by value (bug #126).
-            Expr::Index { .. } => return self.reject_move_out_of_view(expression, span),
+            // An element cannot leave its array by value (bug #126). The place that takes the value
+            // of the block says whether a part that only observes is one for it.
+            Expr::FieldAccess { .. } | Expr::Index { .. } => {
+                return self.reject_move_out_of_view(expression, span);
+            }
             Expr::Identifier { name, span, .. } => match self.binding(name, *span) {
                 Ok(index) => index,
                 Err(_) => return Ok(()),

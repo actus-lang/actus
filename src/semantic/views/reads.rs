@@ -122,6 +122,16 @@ impl Analyzer {
         Err(SemanticError { kind: SemanticErrorKind::MoveOutOfElement(path, copyable), span })
     }
 
+    /// Whether `expression` is a field or an element whose slot only observes a participant, which
+    /// another owner keeps. A number and a `String` are values that no owner releases, so who holds
+    /// one is not asked.
+    /// REQ-OWN-0135
+    pub(in crate::semantic) fn is_observed_part(&self, expression: &Expr) -> bool {
+        matches!(expression, Expr::FieldAccess { .. } | Expr::Index { .. })
+            && self.is_observed(expression)
+            && !self.type_of(expression).is_some_and(|held| self.is_released_by_nobody(held))
+    }
+
     /// How a message names the type of a place that owns what it holds and the type of `value`,
     /// when `value` is an element or a field that only observes: its slot is written with `abs`,
     /// as in `Array[abs Page, 2]`, or it is one of the arms of a conditional that is. The value
