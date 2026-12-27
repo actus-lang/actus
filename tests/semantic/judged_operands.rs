@@ -53,7 +53,7 @@ fn a_type_parameter_with_the_name_of_an_enum_is_no_enum() {
     for (label, body, rejected) in
         [("every", every, "E1045"), ("some", some, "E1048"), ("same", same, "E1025")]
             .into_iter()
-            .chain([("variant", variant, "E1025")])
+            .chain([("variant", variant, "E1031")])
     {
         for (parameters, expected) in [("", "accepted"), ("[Mode]", rejected), ("[T]", "accepted")]
         {

@@ -105,6 +105,36 @@ fn enums_of_one_name_in_two_modules_are_two_types() {
     let _ = fs::remove_dir_all(root);
 }
 
+/// A struct of one module and an enum of another have one name: only the enum has constructors, and
+/// a module offers no constructor of a type that it does not declare.
+/// REQ-TYPE-0093
+/// GitHub issue #397
+#[test]
+fn a_constructor_belongs_to_the_module_that_declares_the_enum() {
+    let home = "\"\"\"Kind of the home owner.\"\"\"\nopen struct Kind {\n    \"\"\"Length.\"\"\"\n    length: Int,\n}\n";
+    let work = "\"\"\"Kind of the work owner.\"\"\"\nopen enum Kind {\n    \"\"\"Ack.\"\"\"\n    Ack,\n    \"\"\"Data.\"\"\"\n    Data(Int),\n}\n";
+    let main = |constructor: &str| {
+        format!(
+            "import wire_home;\nimport wire_work;\n\n\"\"\"Binds a Kind.\"\"\"\nverb main() -> Int {{\n    erg kind = {constructor};\n    return case kind {{\n        wire_work::Kind.Data(length) => length,\n        _ => 0,\n    }};\n}}\n"
+        )
+    };
+    let root = project(&main("wire_work::Kind.Data(7)"), home, work);
+    assert_eq!(run_everywhere(&root), 7);
+    let _ = fs::remove_dir_all(root);
+    for (constructor, code) in [
+        ("wire_home::Kind.Data(7)", "E1152"),
+        ("wire_home::Kind.Ack", "E1031"),
+        ("wire_home::Option[Int].Some(7)", "E1152"),
+        ("wire_home::Option[Int].None", "E1031"),
+        ("nowhere::Kind.Data(7)", "E1152"),
+    ] {
+        let root = project(&main(constructor), home, work);
+        let stderr = rejected(&root);
+        assert!(stderr.contains(&format!("error[{code}]")), "{constructor}: {stderr}");
+        let _ = fs::remove_dir_all(root);
+    }
+}
+
 /// REQ-MOD-0011, REQ-TYPE-0027
 #[test]
 fn identical_structs_of_two_modules_are_two_types_and_are_not_interchangeable() {

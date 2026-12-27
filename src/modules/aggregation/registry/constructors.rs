@@ -1,9 +1,9 @@
 //! The resolution that turns a dotted call or a field access whose target
 //! names an enum type into a constructor (ADR-0136).
 
-use crate::ast::{Expr, TypeName};
+use crate::ast::{DeclarationIdentity, Expr, TypeName};
 
-use super::declarations::DeclarationRegistry;
+use super::declarations::{DeclarationRegistry, Named};
 
 impl DeclarationRegistry {
     /// REQ-TYPE-0015: a dotted call or a field access whose target names an
@@ -16,8 +16,8 @@ impl DeclarationRegistry {
     /// same node in another form, so it keeps the identity of the expression it was.
     pub(super) fn resolve_constructor(&self, expression: &mut Expr) {
         let constructor = match expression {
-            Expr::FieldAccess { object, field, resolved_type, span, id }
-                if resolved_type.is_some() && self.names_an_enum(object) =>
+            Expr::FieldAccess { field, resolved_type, span, id, .. }
+                if resolved_type.as_ref().is_some_and(|named| self.names_an_enum(named)) =>
             {
                 Expr::Constructor {
                     enum_type: resolved_type.take().expect("checked above"),
@@ -41,13 +41,10 @@ impl DeclarationRegistry {
         expression: &mut Expr,
         enum_type: Option<TypeName>,
     ) {
-        let Expr::DottedCall { target, name, arguments, span, id, .. } = expression else {
+        let Expr::DottedCall { name, arguments, span, id, .. } = expression else {
             return;
         };
-        let Some(enum_type) = enum_type else { return };
-        if !self.names_an_enum(target) {
-            return;
-        }
+        let Some(enum_type) = enum_type.filter(|named| self.names_an_enum(named)) else { return };
         *expression = Expr::Constructor {
             enum_type,
             variant: std::mem::take(name),
@@ -58,24 +55,19 @@ impl DeclarationRegistry {
         };
     }
 
-    /// Whether `target`, the part of a dotted call or a field access before
-    /// the last dot, spells an enum type: an enum of the program, one that a
-    /// module declares and a namespace qualifies (`ns::Mode`), or one the
-    /// compiler declares itself, with or without type arguments
-    /// (`Result[Int, IoError]`). Enums are known by their simple name, as the
-    /// analysis knows them, because every declaration of a unit has a
-    /// unit-unique name (ADR-0110).
-    fn names_an_enum(&self, target: &Expr) -> bool {
-        let name = match target {
-            Expr::Identifier { name, .. } => name,
-            Expr::Index { target, .. } => {
-                let Expr::Identifier { name, .. } = target.as_ref() else { return false };
-                name
-            }
-            _ => return false,
-        };
-        let spelling = name.split('[').next().unwrap_or(name);
-        let member = spelling.rsplit("::").next().unwrap_or(spelling);
-        self.enum_names.contains(member) || crate::ast::is_builtin_enum_name(member)
+    /// Whether `named`, the type that the part before the last dot names, is an enum: one that a
+    /// module declares, or one that the language declares (`Option`). The declaration answers and
+    /// not its name, since a struct or a pack may have the name of an enum of the language or of
+    /// another module.
+    /// REQ-TYPE-0093
+    fn names_an_enum(&self, named: &TypeName) -> bool {
+        match named.resolved_identity() {
+            Some(DeclarationIdentity::Builtin { name }) => crate::ast::is_builtin_enum_name(name),
+            Some(identity) => self
+                .declarations
+                .get(&(Named::Type, identity.key()))
+                .is_some_and(|registered| registered.kind == "enum"),
+            None => false,
+        }
     }
 }

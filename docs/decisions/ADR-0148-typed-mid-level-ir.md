@@ -1213,6 +1213,16 @@ check and did not build, or changed a participant that they only observed.
   type that performed the role of the module had no cleanup of its own, and beside a
   drop contract it did not build.
 
+- A constructor written for a struct that has the name of an enum (REQ-TYPE-0093 in
+  ADR-0136, GitHub issue #397). With a `struct Option[T]` of the program,
+  `Option[Int].Some(4)` is `E1152` and `Option[Int].None` is `E1031`, as for any
+  other struct. The compiler stopped with an internal error; so it did for a struct of
+  one module and an enum of another with one name, and for the constructor of a type
+  that a module does not declare, such as `a::Option.Some(4)`. In a `verb f[Mode](..)`
+  beside an `enum Mode`, `Mode.On` is `E1031` and `Mode.Set(4)` is `E1152`. They
+  passed the check; for `f(x: 4)` the build stopped with the same error, and for an
+  `f` of the enum itself the program ran.
+
 - A part of a place that only observes it, for a field that owns (REQ-OWN-0132 in
   ADR-0046). `Own[abs Page] { v: c.v, }` and `{ v: pages[0], }` with `struct Own[T] {
   erg v: T, }` are `E1033`, as `{ v: page, }` was. They were accepted. So are, for an owned

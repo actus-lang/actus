@@ -98,6 +98,11 @@ keeps, such as the field of a `Cell[abs Side]`. The comparison uses the enum dis
 the Cranelift and LLVM backends. Enums with payloads do not support whole-value
 equality; compare their selected payloads explicitly after pattern matching.
 
+A constructor belongs to the enum that its name stands for in that place. A struct
+may have the name of an enum, also `Option` or `Result`. It has no variants, so
+`Option[Int].Some(4)` is rejected there (`E1152`), and so is `Option[Int].None`
+(`E1031`).
+
 ## A payload slot that holds nothing
 
 `Void` is the type that holds nothing. An action that either succeeds with

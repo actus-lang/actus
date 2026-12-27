@@ -62,8 +62,6 @@ pub struct DeclarationRegistry {
         BTreeMap<String, Vec<crate::ast::ImportDecl>>,
     pub(in crate::modules::aggregation::registry) index:
         BTreeMap<(String, String), Vec<DeclarationIdentity>>,
-    /// The simple names of every registered enum, whichever module declares it.
-    pub(in crate::modules::aggregation::registry) enum_names: std::collections::BTreeSet<String>,
     /// The identity keys of the declarations each bare type name has, copies
     /// excluded (REQ-TYPE-0026). A name with two keys is shared by two types.
     pub(in crate::modules::aggregation::registry) type_homes:
@@ -137,7 +135,6 @@ impl DeclarationRegistry {
         for (module, imports) in &other.imports {
             self.imports.entry(module.clone()).or_default().extend(imports.iter().cloned());
         }
-        self.enum_names.extend(other.enum_names.iter().cloned());
         for (name, homes) in &other.type_homes {
             self.type_homes.entry(name.clone()).or_default().extend(homes.iter().cloned());
         }
@@ -278,9 +275,6 @@ impl DeclarationRegistry {
             return;
         }
         let DeclarationIdentity::Declaration(path) = &identity else { return };
-        if kind == "enum" {
-            self.enum_names.insert(path.name().to_owned());
-        }
         if named == Named::Type {
             self.type_homes.entry(path.name().to_owned()).or_default().insert(key);
         }

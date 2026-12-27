@@ -51,6 +51,16 @@ expected type, and become `Expr::Constructor` before code generation
 (REQ-CG-0015). A field access whose target is a
 value stays a field access.
 
+[REQ-TYPE-0093] Whether the target names an enum is answered by the declaration
+that the name stands for in its place, never by the name. A unit may declare a
+struct or a pack with the name `Option` or `Result`, or with the name of an enum
+of another module. It has no variants, so `Option[Int].Some(4)` is then the
+method spelling (E1152), and `Option.None` reads a field that no struct has
+(E1031), as for a struct with any other name. So it is for a type parameter: in
+`verb f[Mode](abs x: Mode)` the name `Mode` is the parameter and no declared enum
+(REQ-TYPE-0081 in ADR-0148). (Added 2026-12-27, GitHub issue #397: the compiler
+stopped with an internal error.)
+
 Every dotted call that is not a constructor is the method spelling, rejected
 with E1152 and its fix (REQ-DIAG-0013, ADR-0134).
 
