@@ -333,7 +333,9 @@ A contract belongs to the one type it names. For a generic struct,
 `perform Drop for Row[Int]` runs at the end of a `Row[Int]` and not at the end of
 a `Row[Bool]`; each instance may have a contract of its own. The same holds for
 `Row[Page]`, which owns its page, and `Row[abs Page]`, which observes the page of
-another owner. A second contract for one type is rejected (`E1156`).
+another owner. A second contract for one type is rejected (`E1156`). The type is
+judged as for a performance of any other role: `perform Drop for Row[T]` names no
+type (`E1023`), and neither does `perform Drop for Row` (`E1053`).
 
 The receiver must be exclusive. The compiler rejects dropping an owner while
 it is frozen by an `abs` view or while it is lent to an `ins` call. If the

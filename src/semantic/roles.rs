@@ -338,6 +338,7 @@ impl Analyzer {
     /// REQ-CLEAN-0007: registers the cleanup contract of a type. REQ-CLEAN-0008: the contract is
     /// `verb drop(ins self: T)` and nothing else. REQ-CLEAN-0094, REQ-STD-0025: the language says
     /// how a value of one of its types ends. REQ-CLEAN-0104: a type has one contract.
+    /// REQ-CLEAN-0105: its target and its methods are judged as those of any performance.
     fn validate_drop_performance(&mut self, perform: &PerformDecl) -> Result<(), SemanticError> {
         if let Some(contents) = perform.target.boxed_contents() {
             let contents = contents.to_string();
@@ -352,6 +353,8 @@ impl Analyzer {
                 SemanticErrorKind::RoleMethod(RoleMethodError::LanguageDropContract { type_name });
             return Err(role_error(kind, perform.target.span));
         }
+        self.validate_type_reference(&perform.target)?;
+        self.validate_unique_performance_methods(perform, &mut BTreeSet::new())?;
         let Some(method) = perform.methods.iter().find(|method| method.name == "drop") else {
             return Err(role_error(
                 SemanticErrorKind::MissingRoleMethod {

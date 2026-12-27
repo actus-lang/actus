@@ -51,6 +51,14 @@ and `Row[abs Page]`. (Added 2026-12-27, GitHub issue #391: two contracts in one 
 passed the check and did not build, and of a contract of a module and one of the
 program the one of the module ran.)
 
+[REQ-CLEAN-0105] The type that a contract is for, and the methods of its block, are
+judged as those of a performance of any other role. A name that no declaration has,
+such as the `T` of `perform Drop for Row[T]`, is `E1023`: a contract belongs to one
+type, and `T` is none. A generic type without its arguments, or with another number
+of them, is `E1053`. A second method `drop` is `E1057`. A block may declare further
+verbs beside `drop`. (Added 2026-12-27, GitHub issue #395: `Row[T]` passed the check
+and its contract never ran, and the others passed it and did not build.)
+
 [REQ-CLEAN-0094] The drop contract is part of what a type says about the end of
 its owners, so it belongs to a type that a program declares. The language
 declares its own types and says how a value of each ends (REQ-CLEAN-0027): a

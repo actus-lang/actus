@@ -101,6 +101,62 @@ fn a_type_has_one_drop_contract() {
     }
 }
 
+/// The one type that a contract is for, and the methods of its block, are asked what those of any
+/// other role are asked: the two columns are one.
+/// REQ-CLEAN-0105
+/// GitHub issue #395
+#[test]
+fn a_drop_contract_is_judged_as_any_performance() {
+    let declared = "struct Two[A, B] { n: Int, } enum Side { Left, Right, } \
+                    role Look { verb gaze(ins self: Self); } ";
+    for (target, expected) in [
+        ("Page", "accepted"),
+        ("Hold[Int]", "accepted"),
+        ("Hold[Hold[Int]]", "accepted"),
+        ("Hold[T]", "E1023"),
+        ("Hold[Hold[T]]", "E1023"),
+        ("Hold[Nowhere]", "E1023"),
+        ("Nowhere", "E1023"),
+        ("T", "E1023"),
+        ("Self", "E1023"),
+        ("Look", "E1023"),
+        ("Hold", "E1053"),
+        ("Hold[Hold]", "E1053"),
+        ("Hold[Int, Int]", "E1053"),
+        ("Two[Int]", "E1053"),
+        ("Page[Int]", "E1053"),
+        ("Side[Int]", "E1053"),
+    ] {
+        for (role, method) in [("Look", "gaze"), ("Drop", "drop")] {
+            let performed = format!(
+                "{declared}perform {role} for {target} {{ verb {method}(ins self: {target}) {{ }} }} "
+            );
+            assert_statement(&performed, "", expected);
+        }
+    }
+}
+
+/// A block gives each method one body, so an owner never has two ends to choose from. Another verb
+/// of the block is no second end.
+/// REQ-CLEAN-0105
+/// GitHub issue #395
+#[test]
+fn a_drop_contract_has_one_method_of_each_name() {
+    let drop = "verb drop(ins self: Page) { }";
+    let more = "verb more(abs self: Page) -> Int { return 5; }";
+    for (methods, expected) in [
+        (format!("{drop} {drop}"), "E1057"),
+        (format!("{more} {drop} {more}"), "E1057"),
+        (format!("verb drop(abs self: Page) {{ }} {drop}"), "E1057"),
+        (format!("{drop} {more}"), "accepted"),
+        (format!("{more} {drop}"), "accepted"),
+        (drop.to_owned(), "accepted"),
+        (more.to_owned(), "E1058"),
+    ] {
+        assert_statement(&format!("perform Drop for Page {{ {methods} }} "), "", expected);
+    }
+}
+
 /// What two slots of one shape hold, once as an owner and once as an observer.
 const HOLDINGS: [(&str, &str); 7] = [
     ("Option[Page]", "Option[abs Page]"),

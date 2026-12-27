@@ -1202,6 +1202,12 @@ check and did not build, or changed a participant that they only observed.
   not build; beside the contract of a module, the one of the program was left out
   without a word.
 
+- A drop contract whose target or methods no performance may have (REQ-CLEAN-0105 in
+  ADR-0027, GitHub issue #395). With `struct Row[T]`, `perform Drop for Row[T]` and a
+  contract for an unknown type are `E1023`, one for `Row` or `Page[Int]` is `E1053`, and
+  a second method `drop` is `E1057`. The contract for `Row[T]` was accepted and never
+  ran; most of the others passed the check and did not build.
+
 - A part of a place that only observes it, for a field that owns (REQ-OWN-0132 in
   ADR-0046). `Own[abs Page] { v: c.v, }` and `{ v: pages[0], }` with `struct Own[T] {
   erg v: T, }` are `E1033`, as `{ v: page, }` was. They were accepted. So are, for an owned
