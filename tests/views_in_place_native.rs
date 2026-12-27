@@ -217,6 +217,52 @@ verb main() -> Int {
     expect_success_on_every_backend("view-elements", &format!("{ARRAYS_OF_VIEWS}{source}"));
 }
 
+/// `ref` of an element of what a parameter observes is the place of that element: of an array, of
+/// an array of views, of a nested array and of a field.
+///
+/// REQ-VIEW-0126, REQ-CG-0043, REQ-CG-0088
+/// GitHub issue #410
+#[test]
+fn a_declared_view_of_an_observed_element_is_the_place() {
+    let source = r#"
+struct Shelf { rows: Array[Array[Page, 2], 2], }
+verb viewed(abs pages: Array[abs Page, 2], abs own: Page, erg index: Int) -> Int {
+    abs view = ref pages[index];
+    return same_page(left: abs view, right: abs own) * 100 + view.count;
+}
+verb owned(abs pages: Array[Page, 2], erg index: Int) -> Int {
+    abs view = ref pages[index];
+    return same_page(left: abs view, right: abs pages[index]) * 100 + view.count;
+}
+verb nested(abs shelf: Shelf, erg index: Int) -> abs Page {
+    abs view = ref shelf.rows[1][index];
+    return view;
+}
+verb pages(erg count: Int) -> Array[Page, 2] {
+    erg made = Array[Page, 2]();
+    made[0] = page(count: count);
+    made[1] = page(count: count + 1);
+    return made;
+}
+verb main() -> Int {
+    erg one = page(count: 4);
+    erg two = page(count: 5);
+    abs both = ref two_pages(first: abs one, second: abs two);
+    if viewed(pages: abs both, own: abs two, index: 1) != 105 { return 1; }
+    erg many = pages(count: 7);
+    if owned(pages: abs many, index: 1) != 108 { return 2; }
+    erg rows = Array[Array[Page, 2], 2]();
+    rows[1] = pages(count: 9);
+    rows[0] = pages(count: 1);
+    erg shelf = Shelf { rows: rows, };
+    abs last = ref nested(shelf: abs shelf, index: 1);
+    if same_page(left: abs last, right: abs shelf.rows[1][1]) != 1 { return 3; }
+    return last.count - 10;
+}
+"#;
+    expect_success_on_every_backend("declared-elements", &format!("{ARRAYS_OF_VIEWS}{source}"));
+}
+
 /// An arm that names an element of an array of views observes the page of that element, beside
 /// an arm that names an owner, a view, a field, a cell, a payload, an element of an owner or
 /// the view that a verb gives.

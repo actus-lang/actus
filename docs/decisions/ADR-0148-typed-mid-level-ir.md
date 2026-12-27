@@ -1372,6 +1372,10 @@ or an element, at any depth. For an `erg` field it was accepted, and **runs othe
 field was taken out, so the rest of the value ended before the call and the contract of a value
 that has one never ran. The whole value now ends after the call, with its contract.
 
+**Accepted now, a view of an element of an observed array** (REQ-VIEW-0126 in ADR-0046, GitHub
+issue #410). `abs v = ref k[0];` for an `abs` parameter or binding `k`, and `ref k[0]` for a field
+written with `abs`, were `E1004`, also for a nested array and for a field that is an array.
+
 **Accepted now, a new buffer as an argument** (REQ-OWN-0038 in ADR-0129, GitHub issue #406).
 `take(r: Buffer[2], m: k)` was `E1016` for an `erg` parameter and `E1010` for a `dat` one, with
 and without the role word. The verb takes the buffer over, as it takes the result of a call.

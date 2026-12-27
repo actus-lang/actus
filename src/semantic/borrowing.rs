@@ -94,16 +94,11 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let Some((name, owner_span)) = borrow_base(expression) else { return Ok(()) };
         let Some(owner_index) = self.participant(name, *owner_span)? else { return Ok(()) };
-        let arena_reference = self.binding_arena_provenance.contains_key(&owner_index);
         let field = borrow_field(expression);
-        self.validate_borrow_target(
-            name,
-            owner_index,
-            expression,
-            field.as_deref(),
-            arena_reference,
-            span,
-        )?;
+        self.reject_view_of_a_view(expression, name, owner_index, span)?;
+        if let Some(field) = &field {
+            self.validate_borrow_field(expression, field, name, span)?;
+        }
         self.ensure_place_readable(expression, owner_index, name, *owner_span)?;
         self.add_borrow(name, field, owner_index, span);
         Ok(())
@@ -127,41 +122,26 @@ impl Analyzer {
         }
     }
 
-    fn validate_borrow_target(
+    /// Rejects `ref k` of a whole binding `k` that only observes: `k` is that view already. A part
+    /// of what `k` observes, a field or an element at any depth, is a place of its own, which a new
+    /// view observes for as long as `k` may.
+    /// REQ-VIEW-0126
+    fn reject_view_of_a_view(
         &self,
+        place: &Expr,
         name: &str,
-        owner_index: usize,
-        expression: &Expr,
-        field: Option<&str>,
-        arena_reference: bool,
+        index: usize,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        self.validate_borrow_role(owner_index, field.is_some(), arena_reference, name, span)?;
-        if let Some(field_name) = field {
-            self.validate_borrow_field(expression, field_name, name, span)?;
-        }
-        Ok(())
-    }
-
-    fn validate_borrow_role(
-        &self,
-        owner_index: usize,
-        reference_field: bool,
-        arena_reference: bool,
-        name: &str,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        if !matches!(self.model.bindings[owner_index].role, Role::Erg | Role::Dat | Role::Ins)
-            && !(arena_reference && self.model.bindings[owner_index].role == Role::Abs)
-            && !(reference_field && self.model.bindings[owner_index].role == Role::Abs)
-            && !self.binding_is_generated(owner_index)
+        if !matches!(place, Expr::Identifier { .. })
+            || self.model.bindings[index].role != Role::Abs
+            || self.binding_arena_provenance.contains_key(&index)
+            || self.binding_is_generated(index)
         {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::InvalidBorrowTarget { name: name.to_owned() },
-                span,
-            });
+            return Ok(());
         }
-        Ok(())
+        let kind = SemanticErrorKind::InvalidBorrowTarget { name: name.to_owned() };
+        Err(SemanticError { kind, span })
     }
 
     fn validate_borrow_field(

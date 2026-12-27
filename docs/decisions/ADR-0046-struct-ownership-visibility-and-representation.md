@@ -708,6 +708,29 @@ other.
 
 Newly accepted are such views.
 
+### 2026-12-27: a view of a part of what a binding observes
+
+```actus
+verb first(abs pages: Array[Page, 2]) -> Int {
+    abs page = ref pages[0];
+    return page.count;
+}
+```
+
+`pages` is observed by the verb, and so is each page in it. A page is a participant of its own,
+so naming one of them says something new; `ref pages` names nothing that `pages` does not name
+already. The declaration asked whether the place ends with a field, so `ref pages[0]` was `E1004`
+where `ref pages[0].text`, the argument, the result and the arm `pages[0]` were accepted
+(GitHub issue #410).
+
+[REQ-VIEW-0126] `ref` of a part of what an `abs` parameter or binding observes, a field or an
+element at any depth, is a view of that part wherever a view is written: in a declaration, a
+field, an argument, a result and an arm. It observes the place itself, for as long as the
+binding may. `ref k` of the whole binding makes no new view: a declaration and a field reject
+it with `E1004`.
+
+Newly accepted are such declarations and fields.
+
 ### 2026-12-10: a field handed to an `erg` parameter
 
 `seal(page: dat book.cover)` was accepted and `own(page: erg book.cover)` was

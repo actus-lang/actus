@@ -127,6 +127,8 @@ verb main() {
   while it lives. The other branches may name an owner, a field or a payload
   of the same type: the place only observes, and each branch lends its
   participant, `abs p = ref if ready { pages[0] } else { cover };`.
+- A field or an element of what an `abs` parameter or binding observes has a view of its own:
+  `abs page = ref pages[0];`. `ref pages` of the whole is `E1004`, because `pages` is that view.
 - An owner is never initialized from a `ref` view: `erg copy = ref packet;`
   is `E1019`. Take a view with `abs`, or transfer the owner with `dat`.
 - An `abs` binding of a fresh buffer (`abs scratch = ref Buffer[4];`, or the
