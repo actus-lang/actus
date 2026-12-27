@@ -49,6 +49,26 @@ pub(crate) fn validate_compilation_plan(
     analyze_compilation_plan(plan, target, backend).map(|_| ())
 }
 
+/// Judges the program that `plan` compiles alone, as [`analyze_compilation_plan`] does first:
+/// with its constants and with the verbs of its serialization contracts, and without the units
+/// that it imports.
+/// REQ-MOD-0032
+pub(crate) fn validate_plan_caller(
+    plan: &super::compilation::ModuleCompilationPlan,
+    target: &TargetSpec,
+) -> Result<(), ModuleError> {
+    analyze_plan_caller(plan, target).map(|_| ())
+}
+
+fn analyze_plan_caller(
+    plan: &super::compilation::ModuleCompilationPlan,
+    target: &TargetSpec,
+) -> Result<AnalyzedProgram, ModuleError> {
+    let targeted = filter_program(plan.caller(), target)?;
+    let model = validate_program(&targeted)?;
+    Ok(AnalyzedProgram { written: plan.caller().clone(), targeted, model })
+}
+
 /// Validates `plan` exactly as [`validate_compilation_plan`] does and keeps the
 /// semantic models of what it analyzed: the caller (which is also the root
 /// unit of the object plan) and every imported unit, each on its own. The
@@ -59,10 +79,7 @@ pub(crate) fn analyze_compilation_plan(
     target: &TargetSpec,
     backend: &str,
 ) -> Result<AnalyzedPlan, ModuleError> {
-    let caller = filter_program(plan.caller(), target)?;
-    let model = validate_program(&caller)?;
-    let mut programs =
-        vec![AnalyzedProgram { written: plan.caller().clone(), targeted: caller, model }];
+    let mut programs = vec![analyze_plan_caller(plan, target)?];
     let object_plan = plan.object_plan()?;
     for (index, unit) in object_plan.units().iter().enumerate() {
         let targeted = filter_program(unit.program(), target)?;

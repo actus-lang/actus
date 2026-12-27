@@ -1318,6 +1318,18 @@ REQ-TYPE-0095 in ADR-0136, GitHub issues #332 and #334).
   `take` that takes an `Int` (REQ-OWN-0136 in ADR-0066). The number was made for the
   verb.
 
+**Accepted now, by one judgement of a test program** (REQ-MOD-0032 in ADR-0149).
+A test that calls a verb of a `serialize` contract, `frame_encode(...)`, was `E1069`
+in `actus test` and accepted by `actus check`. It now builds and runs.
+
+**Stops the run now, where one test failed before** (REQ-MOD-0032). A fault that
+only the value of a constant shows, `bytes[LAST]` with `const LAST: Int = 9;` and an
+`Array[u8, 4]`, was found when the executable of the directory was built. The
+other directories ran, `actus test --list` listed the test, and a filter that named
+another test of the directory ran that test. It is now reported before the first
+test, by `--list` and with a filter too, as the same fault with the literal `9`
+always was.
+
 **Rejected now.** An `Ok` or an `Err` that no place receives (REQ-TYPE-0063,
 REQ-TYPE-0094). `if k > 5 { Err(k)?; }` took the result of the verb for the type of
 the value that `?` opens. It is `E1067`, and the message offers `return Err(k);`.

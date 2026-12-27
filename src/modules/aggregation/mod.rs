@@ -30,6 +30,7 @@ pub use objects::{ModuleObjectOwner, ModuleObjectPlan, ModuleObjectUnit};
 pub use parsing::parse_module;
 pub(crate) use plan::{
     AnalyzedPlan, AnalyzedProgram, analyze_compilation_plan, validate_compilation_plan,
+    validate_plan_caller,
 };
 pub use plan::{
     ModuleCompilationPlan, build_compilation_plan, build_compilation_plan_with_overlays,

@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 
 use crate::codegen::link_objects;
 use crate::configuration::{CompilerConfiguration, EntryContract};
-use crate::diagnostics::semantic_diagnostic;
 use crate::scratch::{ScratchDirectory, remove_tree};
 
 use super::collection::{DiscoveredTest, TestGroup};
@@ -45,11 +44,6 @@ fn emit_unit_object(
     let mut program = group.program.clone();
     append_entry(&mut program, tests, dispatch)?;
     let plan = group.compilation_plan.with_caller_program(program);
-    let caller =
-        crate::semantic::filter_program_for_target_checked(plan.caller(), configuration.target())
-            .map_err(|error| diagnostic(semantic_diagnostic(&error)))?;
-    crate::semantic::analyze_resolved(&caller)
-        .map_err(|error| diagnostic(semantic_diagnostic(&error)))?;
     crate::modules::validate_compilation_plan(
         &plan,
         configuration.target(),

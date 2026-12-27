@@ -13,4 +13,5 @@ pub use compilation::{
 pub(in crate::modules::aggregation) use performances::append_known_performances;
 pub(crate) use validation::{
     AnalyzedPlan, AnalyzedProgram, analyze_compilation_plan, validate_compilation_plan,
+    validate_plan_caller,
 };

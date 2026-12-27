@@ -92,7 +92,10 @@ The test runner compiles one temporary executable for each test directory,
 with a generated entry that runs the test chosen when the process starts, and
 executes it once per test as a child process. A non-zero result, timeout,
 signal, or failed compilation is a test failure; a failed compilation fails
-every selected test of its directory and reports its diagnostic once.
+every selected test of its directory and reports its diagnostic once. The
+files of every test directory with a selected test are checked first, as
+`actus check` checks them, also for `--list`: a fault in one of them stops the
+run before a test starts.
 
 ## Filters
 

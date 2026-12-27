@@ -7,7 +7,7 @@ mod resolver;
 pub(crate) use aggregation::exported_annotated_declarations;
 pub(crate) use aggregation::{
     AnalyzedPlan, AnalyzedProgram, analyze_compilation_plan, validate_compilation_plan,
-    validate_plan_scopes,
+    validate_plan_caller, validate_plan_scopes,
 };
 pub(crate) use aggregation::{DeclarationRegistry, ROOT_MODULE_PATH};
 pub use aggregation::{

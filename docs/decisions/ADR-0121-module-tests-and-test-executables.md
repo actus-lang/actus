@@ -137,7 +137,9 @@ meaning, which only the test knows.
   Before, the generated entry returned the call of the test, so the entry was
   rejected, without a line, and with it every test of the directory.
 
-**Failures and cleanup.** If an executable fails to build, its diagnostic is
+**Failures and cleanup.** The program of a test directory is judged before a test
+of it is listed or run (REQ-MOD-0032 in ADR-0149), so a fault in a test file
+stops the run. If an executable fails to build, its diagnostic is
 reported once, with the first of its tests in canonical order, and every other
 selected test of the directory fails with a line that points to it; other
 directories are not affected. The executable is shared read-only. Each test runs
