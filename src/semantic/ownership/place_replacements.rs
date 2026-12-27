@@ -40,16 +40,47 @@ impl Analyzer {
     /// there when the assignment or the read acts: after the index and the assigned value were
     /// evaluated, which can hand `container` over or end the arena that it lies in. Another part
     /// of its owner may have left, and the assigned place itself may have.
-    /// REQ-OWN-0123
+    /// REQ-OWN-0123, REQ-OWN-0131
     pub(in crate::semantic) fn ensure_container_held(
         &self,
         container: &Expr,
     ) -> Result<(), SemanticError> {
-        let Some((name, span)) = root_binding(container) else { return Ok(()) };
+        let Some((name, span)) = root_binding(container) else {
+            return match self.lender_that_left(container) {
+                Some(index) => {
+                    Err(SemanticError { kind: self.use_after_move(index), span: container.span() })
+                }
+                None => Ok(()),
+            };
+        };
         let Some(index) = self.participant(name, span)? else { return Ok(()) };
         self.ensure_arena_alive(index, name, span)?;
         self.ensure_observed_arenas_alive(&self.viewed_by(container), span)?;
         self.ensure_path_held(container, (index, name), span)
+    }
+
+    /// The participant that `place` was lent from by a call, as in `line(page: abs p).text`, when
+    /// it has left since: what stands after `place` handed it over, or the part of it that the
+    /// place lies in. `None` for a place of a value that the expression made itself.
+    /// REQ-OWN-0131, REQ-OWN-0123
+    pub(in crate::semantic) fn lender_that_left(&self, place: &Expr) -> Option<usize> {
+        let mut start = place.ungrouped();
+        while let Expr::FieldAccess { object: from, .. } | Expr::Index { target: from, .. } = start
+        {
+            start = from.ungrouped();
+        }
+        // The arm of a conditional hands its owner over to the value of the conditional.
+        if matches!(start, Expr::If { .. } | Expr::Case { .. }) && !self.is_observed(start) {
+            return None;
+        }
+        let origin = self.viewed_by(place);
+        origin.bindings().into_iter().find(|index| match &self.model.bindings[*index].ownership {
+            OwnershipState::Active => false,
+            OwnershipState::PartiallyMoved { fields } => {
+                fields.iter().any(|moved| origin.views_part(*index, moved))
+            }
+            OwnershipState::Moved | OwnershipState::Dropped => true,
+        })
     }
 
     /// Whether a part of the place `container`, whose path starts at the binding `index` with the

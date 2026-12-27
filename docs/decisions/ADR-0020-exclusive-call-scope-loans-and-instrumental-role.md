@@ -221,6 +221,30 @@ sentence; the caller writes two calls, or a copy, to give it two.
   (ADR-0126), do not conflict, and the existing E1065, E1005 and E1016 cases
   of this ADR are unchanged.
 
+### 2026-12-27: a place that an argument hands over is not observed (GitHub issue #387)
+
+The participant can leave inside an argument: `see(b: abs page.text, n: eat(b: dat
+page.text))` hands `page.text` over to `eat` before `see` acts. For a whole
+binding this was `E1016`. For a field it was accepted, because the owner of the
+field was still there, and `see` read a buffer that `eat` had released.
+
+- [REQ-OWN-0131] An action takes its participants when it acts, after its last
+  argument. A place that an argument observes with `abs` or lends with `ins` is
+  held then: neither it, nor a value that it is a part of, nor a part of it was
+  handed over while the arguments were evaluated. The call is rejected with
+  `E1016` otherwise, at any depth of the fields and of the argument that hands
+  the place over, for a verb, a role method, a call through a bound or `dynamic`
+  and an action of the language alike. A comparison is judged so too: `a ==
+  turn(side: dat a)` is `E1016` at `a`. A part of what a call lent is held as long
+  as what the call was given: `line(page: abs p).text[eat(page: dat p)]` is
+  `E1005`, as `p.text[eat(page: dat p)]` is. Another part of the owner may leave,
+  and a scalar was read where it was written.
+
+Where the argument that hands the place over is written first, the later argument
+names a place that is gone, which is `E1005`. A field of a literal and a payload
+that observe freeze the owner until the literal is whole, so what follows them
+cannot hand it over (`E1011`, `E1035`).
+
 ### 2026-12-08: the whole of a binding overlaps each of its fields (bug #213)
 
 A participant lent whole with `ins` is the owner and every field inside it.

@@ -113,7 +113,14 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
         let buffer = &arguments[0].expression;
-        if !self.is_buffer(buffer) || !self.is_readable_owner(buffer) {
+        self.validate_observed_buffer(callee, buffer)
+    }
+
+    /// Judges the buffer that `callee` observes: a place of the type `Buffer` that a participant
+    /// still holds when the action acts.
+    /// REQ-OWN-0130, REQ-OWN-0131
+    fn validate_observed_buffer(&self, callee: &str, buffer: &Expr) -> Result<(), SemanticError> {
+        if !self.is_buffer(buffer) || self.root_binding_index(buffer).is_none() {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidIntrinsicArgument {
                     callee: callee.to_owned(),
@@ -122,7 +129,27 @@ impl Analyzer {
                 span: expression_span(buffer),
             });
         }
-        Ok(())
+        self.ensure_buffer_held(callee, buffer)
+    }
+
+    /// Rejects an action that observes the buffer at the place `buffer` when an argument of the
+    /// same call handed the place over, as a verb with `abs` is rejected (`E1016`).
+    /// REQ-OWN-0131
+    pub(in crate::semantic) fn ensure_buffer_held(
+        &self,
+        callee: &str,
+        buffer: &Expr,
+    ) -> Result<(), SemanticError> {
+        if self.is_readable_owner(buffer) {
+            return Ok(());
+        }
+        Err(SemanticError {
+            kind: SemanticErrorKind::InvalidArgumentRole {
+                callee: callee.to_owned(),
+                parameter: "buffer".to_owned(),
+            },
+            span: expression_span(buffer),
+        })
     }
 
     fn validate_size_of(
@@ -190,15 +217,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
         let buffer = &arguments[0].expression;
-        if !self.is_buffer(buffer) || !self.is_readable_owner(buffer) {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::InvalidIntrinsicArgument {
-                    callee: callee.to_owned(),
-                    parameter: "buffer".to_owned(),
-                },
-                span: expression_span(buffer),
-            });
-        }
+        self.validate_observed_buffer(callee, buffer)?;
         for argument in &arguments[1..] {
             if !self.gives_integer(&argument.expression) {
                 return Err(SemanticError {
@@ -223,7 +242,7 @@ impl Analyzer {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
         let buffer = &arguments[0].expression;
         if !self.is_buffer(buffer)
-            || !self.is_readable_owner(buffer)
+            || self.root_binding_index(buffer).is_none()
             || !arguments[1..].iter().all(|argument| self.gives_integer(&argument.expression))
         {
             return Err(SemanticError {
@@ -234,7 +253,7 @@ impl Analyzer {
                 span,
             });
         }
-        Ok(())
+        self.ensure_buffer_held(callee, buffer)
     }
 
     /// Whether `expression` gives a number of an integer type, whatever form computed it.

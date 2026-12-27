@@ -238,6 +238,7 @@ impl Analyzer {
 
     /// REQ-TYPE-0036: the `Bool` that a comparison is to yield is not expected of its operands.
     /// REQ-CLEAN-0101: a comparison reads its operands, so what nothing holds ends after it.
+    /// REQ-OWN-0131: what the left side observes is still held then.
     fn visit_binary_expression(
         &mut self,
         (left, right): (&Expr, &Expr),
@@ -254,6 +255,7 @@ impl Analyzer {
             }
         });
         let valid = visited.and_then(|()| {
+            self.ensure_operand_held(*operator, left)?;
             self.validate_binary_operator(*operator, self.judged_operand(left), right)
         });
         self.expected_expression_type = expected;

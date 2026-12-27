@@ -336,14 +336,13 @@ impl Analyzer {
         }
     }
 
+    /// Whether a participant holds the place `expression`, so that an action can observe it. The
+    /// action asks when it acts: a place that an argument of the same call handed over is gone.
+    /// REQ-OWN-0131
     pub(in crate::semantic) fn is_readable_owner(&self, expression: &Expr) -> bool {
-        let Some(index) = self.root_binding_index(expression) else { return false };
-        matches!(self.model.bindings[index].role, Role::Erg | Role::Abs | Role::Dat | Role::Ins)
-            && matches!(
-                self.model.bindings[index].ownership,
-                OwnershipState::Active | OwnershipState::PartiallyMoved { .. }
-            )
-            && !self.model.bindings[index].access.is_suspended()
+        self.root_binding_index(expression).is_some_and(|index| {
+            self.holds_place(expression, index) && !self.model.bindings[index].access.is_suspended()
+        })
     }
 
     pub(in crate::semantic) fn is_exclusive_owner(&self, expression: &Expr) -> bool {
@@ -393,7 +392,9 @@ fn lent_path(expression: &Expr) -> Option<String> {
             object if passes_through_element(object) => lent_path(object),
             object => lent_path(object).map(|path| format!("{path}.{field}")),
         },
-        Expr::Index { target, .. } => lent_path(target),
+        Expr::Index { target: place, .. } | Expr::Borrow { expression: place, .. } => {
+            lent_path(place)
+        }
         _ => None,
     }
 }

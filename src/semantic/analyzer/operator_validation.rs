@@ -109,6 +109,32 @@ impl Analyzer {
         Err(operand_type_error(operator, left.span, right, (&types.0, &types.1)))
     }
 
+    /// Rejects a comparison whose right side handed over the participant that its left side
+    /// observes: `operator` reads both when it acts. A scalar was read where it was written.
+    /// REQ-OWN-0131
+    pub(super) fn ensure_operand_held(
+        &self,
+        operator: BinaryOp,
+        left: &Expr,
+    ) -> Result<(), SemanticError> {
+        let place = left.ungrouped();
+        let gone = !self.is_scalar_value(place)
+            && match self.root_binding_index(place) {
+                Some(_) => !self.is_readable_owner(place),
+                None => self.lender_that_left(place).is_some(),
+            };
+        if !gone {
+            return Ok(());
+        }
+        Err(SemanticError {
+            kind: SemanticErrorKind::InvalidArgumentRole {
+                callee: binary_operator_name(operator).to_owned(),
+                parameter: "left operand".to_owned(),
+            },
+            span: expression_span(left),
+        })
+    }
+
     /// The two sides that `operator` judges. Where control leaves an operand on every path no value
     /// arrives there, so a value that the operator takes beside the other operand stands in for it,
     /// unless the place around the operator names the type of the number. `None` where both leave

@@ -1167,6 +1167,15 @@ check and did not build, or changed a participant that they only observed.
   `E1095`, as it is for a field that is written with `abs`. It passed the check in
   a verb that nothing could call, because no such holder could be made.
 
+- A place that one argument observes and another one hands over (REQ-OWN-0131 in
+  ADR-0020, GitHub issue #387). `see(b: abs page.text, n: eat(b: dat page.text))`
+  is `E1016`, as it was for a whole binding, and so is `see(p: abs page, n: eat(b:
+  dat page.text))`. Both were accepted, and `see` read released memory. The actions
+  of the language that observe a buffer and `raw_slice` are judged so, and for a
+  whole binding they give `E1016` in place of `E1021` and `E1005`. `a == turn(side:
+  dat a)` for an enum is `E1016`, and `line(page: abs p).text[eat(page: dat p)]` is
+  `E1005`; both were accepted.
+
 **Accepted now, by the one question about a drop contract.** A holder whose type
 has no contract, beside a contract for another instance (REQ-CLEAN-0102). With
 `perform Drop for Row[Int] { ... }` a `Row[Bool]` that observes `p` may be stored

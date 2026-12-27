@@ -28,8 +28,8 @@ impl Analyzer {
         Ok(handed_value(&buffer.observed()))
     }
 
-    /// REQ-VIEW-0119: the buffer is observed after the bounds were evaluated. REQ-TYPE-0086: a bound
-    /// is a position in it, an `Int`.
+    /// REQ-VIEW-0119, REQ-OWN-0131: the buffer is observed after the bounds were evaluated.
+    /// REQ-TYPE-0086: a bound is a position in it, an `Int`.
     fn visit_raw_slice_operands(
         &mut self,
         buffer: &Expr,
@@ -58,6 +58,7 @@ impl Analyzer {
                 });
             }
         }
+        self.ensure_buffer_held("raw_slice", buffer)?;
         self.ensure_participants_alive(buffer)
     }
 }

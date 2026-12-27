@@ -5,6 +5,11 @@ value: its owner is frozen, and can be read but not changed, moved or dropped.
 `ins` lends the value for one call: its owner is suspended and cannot be used at
 all until the call returns.
 
+A verb acts after its last argument is evaluated. What it observes or is lent is
+still held then: `measure(bytes: abs page.text, extra: consume(bytes: dat
+page.text))` is rejected (`E1016`), because `page.text` is gone when `measure`
+acts. Another field of `page` may be handed over.
+
 The owner is active again when the view or the loan ends. The compiler tracks
 the origin of a returned view, and a view cannot outlive its owner.
 
