@@ -66,7 +66,7 @@ pub use errors::{
     Conditional, ConsoleFormRewrite, ConstantError, DeclaredPlace, DottedCallRewrite,
     DuplicatePerformance, EndlessInstances, EscapingFieldView, FreshViewOwner, GuardAction,
     GuardFault, HandedCapacity, HeldBranchMismatch, IntrinsicDeclarationError, LocalArenaEscape,
-    OversizedValue, PackLayoutError, RealtimeError, ReturnFault, RoleMethodError,
+    OversizedValue, PackLayoutError, RealtimeError, ReservedName, ReturnFault, RoleMethodError,
     ScalarViewTypeError, SemanticError, SemanticErrorKind, SilentGuard, UnhandledCarrier,
     UnhandledValue, UnusedBinding, ValueFieldMove, VoidPlaceFault, ZeroedElementsError, ZeroedPart,
 };

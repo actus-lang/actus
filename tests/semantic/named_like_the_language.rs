@@ -3,16 +3,15 @@
 use crate::explicit_receiver_parity::assert_outcome;
 
 /// A verb named like a type of the language leaves the constructor of the type as it is: what
-/// `Arena[64]()` and `Array[Int, 3]()` make is never taken for the result of the verb.
+/// `Buffer[4]` makes is never taken for the result of the verb. `Array`
+/// and `Arena` are no names of a verb.
 /// REQ-MOD-0031
 #[test]
 fn a_constructor_makes_its_own_type_beside_a_verb_of_its_name() {
-    let results =
-        [("Int", "3"), ("Bool", "true"), ("Buffer", "Buffer[3]"), ("String", "\"three\"")];
-    for (constructor, verb) in [("Arena[64]()", "Arena"), ("Array[Int, 3]()", "Array")] {
+    let results = [("Int", "3"), ("Bool", "true"), ("String", "\"three\"")];
+    for (constructor, verb) in [("Buffer[4]", "Buffer")] {
         for (result, value) in results {
             let given = match result {
-                "Buffer" => "println(int: buffer_length(buffer: abs held));",
                 "Bool" => "println(bool: held);",
                 "Int" => "println(int: held);",
                 _ => "println(string: abs held);",

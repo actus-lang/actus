@@ -4,7 +4,7 @@ use crate::ast::{
 
 use super::super::analyzer::Analyzer;
 use super::super::calls::VerbSignature;
-use super::super::errors::{DeclaredPlace, SemanticError, SemanticErrorKind};
+use super::super::errors::{DeclaredPlace, ReservedName, SemanticError, SemanticErrorKind};
 use crate::semantic::types::canonical_type_name;
 
 struct SignatureRegistration<'a> {
@@ -72,6 +72,11 @@ impl Analyzer {
                 kind: reserved_name_kind(registration.name, registration.params),
                 span: registration.span,
             });
+        }
+        if names_constructor(registration.name) {
+            let name = ReservedName::Constructor(registration.name.to_owned());
+            let kind = SemanticErrorKind::ReservedName(name);
+            return Err(SemanticError { kind, span: registration.span });
         }
         if let Some(existing) = self.signatures.get(registration.name) {
             if equivalent_signature(existing, &registration.signature) {
@@ -178,6 +183,13 @@ fn equivalent_signature(left: &VerbSignature, right: &VerbSignature) -> bool {
         && left.intrinsic == right.intrinsic
 }
 
+/// Whether a call `name(..)` constructs a participant of the language, so that no verb has the name:
+/// `Ok` and `Err` make a `Result`, and `Array[..]` and `Arena[..]` a value of that type.
+/// REQ-TYPE-0092
+fn names_constructor(name: &str) -> bool {
+    matches!(name, "Ok" | "Err" | "Array" | "Arena")
+}
+
 /// Builds the E1022 kind for a verb declared with a reserved name. A free
 /// `drop` carries the type of its single `ins self` parameter so the message
 /// can show the one cleanup form, `perform Drop for T`.
@@ -189,5 +201,5 @@ fn reserved_name_kind(name: &str, params: &[Param]) -> SemanticErrorKind {
         [only] if only.role == Role::Ins && only.name == "self" => Some(only.ty.name.clone()),
         _ => None,
     };
-    SemanticErrorKind::ReservedDropName { cleanup_type }
+    SemanticErrorKind::ReservedName(ReservedName::Drop { cleanup_type })
 }

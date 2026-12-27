@@ -1211,6 +1211,11 @@ check and did not build, or changed a participant that they only observed.
   `E1016`, as it is without the verb. The verb's name let it pass, and the change of
   `k` was lost.
 
+- A verb named `Ok`, `Err`, `Array` or `Arena` (REQ-TYPE-0092 in ADR-0134, GitHub
+  issue #334). It is `E1022`. With `verb Ok(erg k: Int) -> Int` a call `Ok(3)` was the
+  verb in one place and the constructor in another, and where the verb gave a
+  `Result` the compiler stopped. A verb `Array` or `Arena` ran.
+
 **Accepted now, by the one question about a drop contract.** A holder whose type
 has no contract, beside a contract for another instance (REQ-CLEAN-0102). With
 `perform Drop for Row[Int] { ... }` a `Row[Bool]` that observes `p` may be stored

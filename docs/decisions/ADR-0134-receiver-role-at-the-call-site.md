@@ -101,6 +101,18 @@ removed, so a program verb with one of the names could only change what a
 console call does. The intrinsic `flush` is the call `flush()` without an
 argument, so `flush(self: ins writer)` stays a call of the method.
 
+[REQ-TYPE-0092] (2026-12-27, GitHub issue #334) `Ok`, `Err`, `Array` and `Arena`
+name constructors of the language, and no verb may have one of these names
+(E1022). A role method may; its call names the participant that acts.
+
+A constructor makes a participant, and a verb acts on one. `Ok(3)` and
+`Array[Int, 2]()` have the form of a call, so a verb of such a name would give one
+sentence two meanings: with one verb `Ok`, `Ok(1)` was the call in one place and
+the constructor in another. `Some`, `None`, `Buffer`, `Option` and `Result` stay
+free, because no call of them alone constructs anything: a variant is written
+with its enum, `Option[Int].Some(3)`, and a buffer as `Buffer[4]`. This narrows
+REQ-MOD-0031 of ADR-0141 for these two types.
+
 ### The old form
 
 [REQ-DIAG-0013] A method spelling `receiver.verb(...)` is rejected with E1152

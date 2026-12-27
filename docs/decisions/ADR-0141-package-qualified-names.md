@@ -425,7 +425,8 @@ for good by D5 and D7 together.
   name written as a type is a struct, enum, pack or role, or the type of the
   language; a call names a verb, with written type arguments or without them;
   a capacity and a value name a constant. `Array[..]()` and `Arena[..]()`
-  construct a participant and name no verb. The method of a role may have the
+  construct a participant and name no verb, and no verb has the name `Array` or
+  `Arena` (REQ-TYPE-0092 in ADR-0134). The method of a role may have the
   name of an action of the language, such as `append`: the call that names its
   receiver with `self:` is the method, and has the result of the method.
   Declarations of two kinds may therefore share a name in one module, and a verb

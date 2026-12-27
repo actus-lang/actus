@@ -286,8 +286,9 @@ fn ownership_call_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::LoopControlOutsideLoop { .. } => {
             DiagnosticCode::LOOP_CONTROL_OUTSIDE_LOOP
         }
-        SemanticErrorKind::ReservedIntrinsicName { .. }
-        | SemanticErrorKind::ReservedDropName { .. } => DiagnosticCode::RESERVED_INTRINSIC_NAME,
+        SemanticErrorKind::ReservedIntrinsicName { .. } | SemanticErrorKind::ReservedName(_) => {
+            DiagnosticCode::RESERVED_INTRINSIC_NAME
+        }
         SemanticErrorKind::ExclusiveLoanAlias { .. }
         | SemanticErrorKind::ObservedAndHandedOver(..) => DiagnosticCode::EXCLUSIVE_LOAN_ALIAS,
         SemanticErrorKind::EscapingLoan { .. } => DiagnosticCode::ESCAPING_LOAN,

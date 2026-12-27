@@ -19,8 +19,8 @@ fn a_verb_with_the_name_of_a_type_of_the_language_leaves_the_type_as_it_is() {
     let program = "
 verb Int() -> Bool { return true; }
 verb Usize() -> Int { return 5; }
-verb Array(erg n: Int) -> Int { return n; }
-verb Arena(erg n: Int) -> Int { return n * 2; }
+verb Buffer(erg n: Int) -> Int { return n; }
+verb Result(erg n: Int) -> Int { return n * 2; }
 verb Option() -> Int { return 6; }
 verb chosen(erg a: Int) -> Option[u8] {
     return case a { 1 => Option[u8].Some(5), _ => Option[u8].None, };
@@ -31,9 +31,9 @@ verb main() -> Int {
     for erg i: Usize in 0..3 { total = total + i as Int; }
     println(int: if Int() { total + Usize() } else { 0 });
     erg cells = Array[Int, 2](); cells[1] = 4;
-    println(int: cells[1] + Array(n: 7));
+    println(int: cells[1] + Buffer(n: 7));
     erg arena = Arena[64]();
-    println(int: Arena(n: 7));
+    println(int: Result(n: 7));
     erg o = chosen(a: 1);
     println(int: case o { Option.Some(v) => v as Int, _ => 1, } + Option());
     return 0;

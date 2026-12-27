@@ -1,7 +1,7 @@
 use crate::ast::IntrinsicVerb;
 use crate::semantic::{
     ArrayCopyError, BoxedFormError, EscapingFieldView, IntrinsicDeclarationError, RealtimeError,
-    RoleMethodError, SemanticErrorKind, ZeroedElementsError, ZeroedPart,
+    ReservedName, RoleMethodError, SemanticErrorKind, ZeroedElementsError, ZeroedPart,
 };
 
 use super::extended;
@@ -441,12 +441,7 @@ fn ownership_loan_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::ReservedIntrinsicName { name } => {
             format!("`{name}` is reserved for a built-in intrinsic")
         }
-        SemanticErrorKind::ReservedDropName { cleanup_type } => {
-            let ty = cleanup_type.as_deref().unwrap_or("T");
-            format!(
-                "`drop` is reserved for the cleanup intrinsic; write the cleanup as `perform Drop for {ty} {{ verb drop(ins self: {ty}) {{ ... }} }}`"
-            )
-        }
+        SemanticErrorKind::ReservedName(name) => reserved_name_message(name),
         SemanticErrorKind::ExclusiveLoanAlias { name } => {
             format!("exclusive loan aliases resource `{name}` more than once")
         }
@@ -456,6 +451,21 @@ fn ownership_loan_message(kind: &SemanticErrorKind) -> Option<String> {
         ),
         _ => return None,
     })
+}
+
+/// Says what the name is in the language and what the program writes instead.
+fn reserved_name_message(name: &ReservedName) -> String {
+    match name {
+        ReservedName::Constructor(name) => format!(
+            "`{name}` is reserved for a constructor of the language; a verb takes another name"
+        ),
+        ReservedName::Drop { cleanup_type } => {
+            let ty = cleanup_type.as_deref().unwrap_or("T");
+            format!(
+                "`drop` is reserved for the cleanup intrinsic; write the cleanup as `perform Drop for {ty} {{ verb drop(ins self: {ty}) {{ ... }} }}`"
+            )
+        }
+    }
 }
 
 /// A numeric overrun states the limit and the requirement; any other cause

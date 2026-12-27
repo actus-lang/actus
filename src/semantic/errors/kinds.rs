@@ -160,9 +160,7 @@ pub enum SemanticErrorKind {
     ReservedIntrinsicName {
         name: String,
     },
-    ReservedDropName {
-        cleanup_type: Option<String>,
-    },
+    ReservedName(super::ReservedName),
     UnknownType {
         name: String,
     },
