@@ -183,6 +183,25 @@ fn a_type_of_the_program_and_one_of_a_module_of_one_name_coexist() {
     let _ = fs::remove_dir_all(root);
 }
 
+/// One struct that two imports reach, one through the module between them, is one declaration,
+/// and the type of the program that writes the same fields is another.
+///
+/// REQ-TYPE-0099, REQ-MOD-0011
+/// GitHub issue #404
+#[test]
+fn a_struct_that_two_imports_reach_is_declared_once() {
+    let home = "\"\"\"A page.\"\"\"\nopen struct Page { \"\"\"The count.\"\"\" n: Int, }\n\
+        \"\"\"Makes a page of the count n.\"\"\"\nopen verb page(erg n: Int) -> Page { \
+        return Page { n: n, }; }\n";
+    let work = "import wire_home;\n\"\"\"The count of a page that is observed.\"\"\"\n\
+        open verb count(abs of: wire_home::Page) -> Int { return of.n; }\n";
+    let main = "import wire_home;\nimport wire_work;\n\"\"\"The program's own.\"\"\"\n\
+        struct Page { \"\"\"The count.\"\"\" n: Int, }\n\"\"\"Adds the counts of two pages.\"\"\"\n\
+        verb main() -> Int { erg own = Page { n: 2, }; erg made = wire_home::page(n: 40); \
+        return wire_work::count(of: abs made) + own.n; }\n";
+    assert_eq!(run_everywhere(&project(main, home, work)), 42);
+}
+
 /// REQ-MOD-0012
 #[test]
 fn an_unqualified_type_that_two_opened_modules_offer_is_ambiguous_and_names_both() {

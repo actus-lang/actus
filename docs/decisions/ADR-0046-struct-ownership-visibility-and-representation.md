@@ -1034,6 +1034,15 @@ the same.
   message says what both are. Two modules may each have a type of the name,
   because they are two types (REQ-MOD-0011). A role is no type: it names what a
   participant can do, so it may have the name of the type that performs it.
+- [REQ-TYPE-0099] A struct is declared once. A second declaration of its name in one
+  file is rejected (`E1029`), also when both write the same fields: a participant is
+  of the type that one declaration makes, and equal text does not make two declarations
+  one. A struct that several imports reach is still one declaration, and two modules
+  that each declare it have two types (REQ-MOD-0011).
+
+2026-12-27, on REQ-TYPE-0099 (GitHub issue #404): `struct A { n: Int, }` written twice
+passed the check, though a second enum, pack, verb, constant or role was always
+rejected. The analysis took equal fields for the same declaration.
 
 ### 2026-12-25: a part that only observes (GitHub issue #357)
 

@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ast::{Program, StructDef, TopLevelDecl, TypeName};
+use crate::ast::{Program, StructDef, TopLevelDecl};
 
 use super::super::analyzer::Analyzer;
 use super::super::errors::{DeclaredPlace, SemanticError, SemanticErrorKind};
@@ -31,13 +31,14 @@ pub(in crate::semantic) fn reject_types_of_one_name(
 }
 
 impl Analyzer {
+    /// Registers the structs of the program. The merged program holds each declaration once,
+    /// whatever number of imports reach it, so two declarations of one name are two, also when
+    /// their fields are equal.
+    /// REQ-TYPE-0099
     pub(crate) fn register_structs(&mut self, program: &Program) -> Result<(), SemanticError> {
         for declaration in &program.declarations {
             let TopLevelDecl::Struct(definition) = declaration else { continue };
-            if let Some(existing) = self.struct_types.get(&definition.name) {
-                if same_struct_definition(existing, definition) {
-                    continue;
-                }
+            if self.struct_types.contains_key(&definition.name) {
                 return Err(SemanticError {
                     kind: SemanticErrorKind::DuplicateStructName { name: definition.name.clone() },
                     span: definition.span,
@@ -86,30 +87,4 @@ impl Analyzer {
         self.current_generic_owner = previous_owner;
         result
     }
-}
-
-fn same_struct_definition(left: &StructDef, right: &StructDef) -> bool {
-    left.is_open == right.is_open
-        && left.doc == right.doc
-        && left.name == right.name
-        && left.generic_parameters == right.generic_parameters
-        && left.metadata == right.metadata
-        && left.fields.len() == right.fields.len()
-        && left.fields.iter().zip(&right.fields).all(|(left, right)| {
-            left.doc == right.doc
-                && left.role == right.role
-                && left.name == right.name
-                && same_type_name(&left.ty, &right.ty)
-        })
-}
-
-fn same_type_name(left: &TypeName, right: &TypeName) -> bool {
-    left.name == right.name
-        && left.reference_role == right.reference_role
-        && left.arguments.len() == right.arguments.len()
-        && left
-            .arguments
-            .iter()
-            .zip(&right.arguments)
-            .all(|(left, right)| same_type_name(left, right))
 }

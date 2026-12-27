@@ -1337,6 +1337,11 @@ action and changes nothing about what it observes, so the literal is the `Int` t
 in `erg x = 4294967297;`. `ref 4294967297i64` stays accepted. `abs x = ref -(-2147483648);`
 stopped at run time and is `E1138`.
 
+**Rejected now, by the declaration of a struct** (REQ-TYPE-0099 in ADR-0046, GitHub issue
+#404). A second `struct A { n: Int, }` in one file is `E1029`, like a second declaration
+with other fields. It passed the check. A struct that two imports reach, and equal structs
+of two modules, are accepted as before.
+
 **Rejected now, by the types of a further verb** (REQ-TYPE-0098 in ADR-0014, GitHub issue
 #401). `verb more(erg k: Nowhere) { }` beside the verb of a role is `E1023` and
 `verb more(erg k: Option) { }` is `E1053`. Both passed the check and did not build. So is
