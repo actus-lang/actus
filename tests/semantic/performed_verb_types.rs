@@ -86,3 +86,43 @@ fn a_verb_that_the_role_declares_takes_the_performer_void() {
     assert_outcome("further", &block("verb more(erg k: Int) { }"), "accepted");
     assert_outcome("Void", &block("verb more(abs self: Void) { }"), "E1141");
 }
+
+/// `self` is the performer in every verb of a `perform` block, also in one that the role does not
+/// declare, whatever its role is and wherever it stands.
+/// REQ-TYPE-0101, REQ-TYPE-0032, REQ-TYPE-0089
+/// GitHub issue #409
+#[test]
+fn a_further_verb_has_the_performer_as_its_receiver() {
+    let performers = ["Page", "Row[Page]", "Row[abs Page]", "Row[Int]", "Cover"];
+    for performer in performers {
+        let blocks = |further: &str| {
+            let types = format!("{DECLARED}struct Cover {{ n: Int, }} ");
+            [
+                format!(
+                    "{types}perform See for {performer} {{ \
+                     verb see(abs self: {performer}) {{ }} {further} }}"
+                ),
+                format!(
+                    "{types}perform Drop for {performer} {{ {further} \
+                     verb drop(ins self: {performer}) {{ }} }}"
+                ),
+            ]
+        };
+        for written in performers.iter().chain(&["Int", "Option[Page]", "Array[Page, 2]"]) {
+            let code = if *written == performer { "accepted" } else { "E1059" };
+            for role in ["abs", "ins", "erg", "dat"] {
+                for further in [
+                    format!("verb more({role} self: {written}) {{ }}"),
+                    format!("verb more(erg n: Int, {role} self: {written}) {{ }}"),
+                ] {
+                    for source in blocks(&further) {
+                        assert_outcome(&source, &source, code);
+                    }
+                }
+            }
+            for source in blocks(&format!("verb more(abs page: {written}) {{ }}")) {
+                assert_outcome(&source, &source, "accepted");
+            }
+        }
+    }
+}

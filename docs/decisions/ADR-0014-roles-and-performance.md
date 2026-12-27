@@ -108,6 +108,14 @@ for Void` stays accepted, so that `Void` can stand for a type parameter with the
 `See`. The module that writes the block judges it. (Added 2026-12-27, GitHub issue #401: no type of such a verb
 was judged. An unknown one passed the check and did not build.)
 
+[REQ-TYPE-0101] `self` in a `perform` block is the performer, in every verb of the block. So a
+verb that the role does not declare writes its `self`, whatever its role is, with the type that
+the block is for, in a drop contract too; another type is `E1059`, as it is for a verb of the
+role (REQ-TYPE-0032). `Hold[Page]` is another type than `Hold[abs Page]` (REQ-TYPE-0089). A
+verb without `self` acts on no performer and stays accepted. (Added 2026-12-27, GitHub issue
+#409: `verb more(abs self: Other)` in `perform See for Page` passed the check, and no call of
+it did.)
+
 Argument from the model (added 2026-12-05, bug #191). In the action `speak`,
 the participant `self` is the value of one type, taking part in the role `abs`.
 The performance is the one definition of what the verb does to that

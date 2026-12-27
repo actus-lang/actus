@@ -168,10 +168,10 @@ impl Analyzer {
         Ok(())
     }
 
-    /// Judges the types that a verb of `perform` writes which its role does not declare. A verb
-    /// that the role declares has the types of the role, and the performer is its receiver. The
-    /// verbs of an imported `perform` are judged in the module that writes them.
-    /// REQ-TYPE-0098
+    /// Judges the types that a verb of `perform` writes which its role does not declare: `self` is
+    /// the performer there too. A verb that the role declares has the types of the role. The verbs
+    /// of an imported `perform` are judged in the module that writes them.
+    /// REQ-TYPE-0098, REQ-TYPE-0101
     fn validate_further_types(
         &mut self,
         perform: &PerformDecl,
@@ -183,7 +183,8 @@ impl Analyzer {
         let mut further = perform.methods.iter().filter(|method| !is_declared(&method.name));
         further.try_for_each(|method| {
             let types = (method.params.as_slice(), method.return_type.as_ref());
-            self.validate_signature_types(&method.name, types, &method.generic_parameters)
+            self.validate_signature_types(&method.name, types, &method.generic_parameters)?;
+            self.validate_performed_receiver(perform, method)
         })
     }
 
@@ -237,14 +238,14 @@ impl Analyzer {
         Ok(())
     }
 
-    /// REQ-TYPE-0032, REQ-TYPE-0089: the receiver of a performed method is written with the type
-    /// that the `perform` is for, and holds what that type holds.
+    /// REQ-TYPE-0032, REQ-TYPE-0089, REQ-TYPE-0101: the receiver of a verb of a `perform` is
+    /// written with the type that the `perform` is for, and holds what that type holds.
     fn validate_performed_receiver(
         &self,
         perform: &PerformDecl,
         method: &crate::ast::VerbDecl,
     ) -> Result<(), SemanticError> {
-        let receiver = method.params.first().filter(|parameter| parameter.name == "self");
+        let receiver = method.params.iter().find(|parameter| parameter.name == "self");
         let Some(receiver) = receiver else { return Ok(()) };
         if self.performer(&receiver.ty) == self.performer(&perform.target) {
             return Ok(());
