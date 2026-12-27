@@ -120,6 +120,40 @@ fn a_performance_of_the_program_and_one_of_a_module_for_one_role_and_type_are_re
     let _ = fs::remove_dir_all(root);
 }
 
+/// A contract of the program for a type whose module has one: the module's ran and the one of the
+/// program was left out.
+/// REQ-CLEAN-0104
+/// GitHub issue #391
+#[test]
+fn a_drop_contract_of_the_program_beside_the_one_of_a_module_is_rejected() {
+    let contract = |target: &str, number: i32| {
+        format!(
+            "\"\"\"Ends {target}.\"\"\"\nperform Drop for {target} {{\n    \"\"\"Writes {number}.\"\"\"\n    verb drop(ins self: {target}) {{ println(int: {number}); }}\n}}\n\n"
+        )
+    };
+    let module = format!(
+        "\"\"\"A thing.\"\"\"\nopen struct X[T] {{\n    \"\"\"Count.\"\"\"\n    v: Int,\n}}\n\n{}\"\"\"Makes an X.\"\"\"\nopen verb make() -> X[Int] {{ return X[Int] {{ v: 0 }}; }}\n",
+        contract("X[Int]", 1)
+    );
+    let main = |target: &str| {
+        format!(
+            "import a;\n\n{}\"\"\"Runs it.\"\"\"\nverb main() -> Int {{\n    erg x = a::make();\n    return x.v;\n}}\n",
+            contract(target, 2)
+        )
+    };
+    let root = project(&[("main.act", &main("a::X[Int]")), ("a/a.act", &module)]);
+    let stderr = rejected(&root);
+    assert!(
+        stderr.contains("error[E1156]")
+            && stderr.contains("role `Drop` is performed for `X[Int]` twice, in module `a`"),
+        "{stderr}"
+    );
+    let _ = fs::remove_dir_all(root);
+    let root = project(&[("main.act", &main("a::X[Bool]")), ("a/a.act", &module)]);
+    assert_eq!(run_everywhere(&root), 0);
+    let _ = fs::remove_dir_all(root);
+}
+
 /// REQ-TYPE-0028
 #[test]
 fn one_role_performed_for_two_types_is_accepted() {

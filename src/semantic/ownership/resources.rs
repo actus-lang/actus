@@ -38,7 +38,7 @@ impl Analyzer {
             return false;
         }
         let Some(asked) = self.compared_type(type_name) else { return false };
-        self.drop_contracts.iter().any(|contract| self.may_be_instance(asked.ty, *contract))
+        self.drop_contracts.keys().any(|contract| self.may_be_instance(asked.ty, *contract))
     }
 
     /// Whether `asked` is the type `instance`, or may be it where the type parameters in its

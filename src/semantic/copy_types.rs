@@ -136,7 +136,7 @@ impl Analyzer {
     fn has_instance_with_drop_contract(&self, declared: &TypeName) -> bool {
         self.performer(declared).is_some_and(|copied| {
             self.drop_contracts
-                .iter()
+                .keys()
                 .any(|contract| contract.declaration() == copied.declaration())
         })
     }

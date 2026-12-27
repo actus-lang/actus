@@ -75,6 +75,32 @@ fn a_performed_receiver_holds_what_its_type_holds() {
     }
 }
 
+/// A second contract would define the end of an owner twice. What makes two types here is what
+/// makes them for a performance of any role.
+/// REQ-CLEAN-0104
+/// GitHub issue #391
+#[test]
+fn a_type_has_one_drop_contract() {
+    let contract = |target: &str| {
+        format!("perform Drop for {target} {{ verb drop(ins self: {target}) {{ }} }} ")
+    };
+    for (first, second, expected) in [
+        ("Page", "Page", "E1156"),
+        ("Side", "Side", "E1156"),
+        ("Hold[Int]", "Hold[Int]", "E1156"),
+        ("Hold[abs Page]", "Hold[abs Page]", "E1156"),
+        ("Hold[Array[Int, TWO]]", "Hold[Array[Int, 2]]", "E1156"),
+        ("Page", "Side", "accepted"),
+        ("Hold[Int]", "Hold[Bool]", "accepted"),
+        ("Hold[Page]", "Hold[abs Page]", "accepted"),
+        ("Hold[Array[Int, 3]]", "Hold[Array[Int, 2]]", "accepted"),
+    ] {
+        let declared = "enum Side { Left, Right, } const TWO: Int = 2; ";
+        let contracts = format!("{}{}", contract(first), contract(second));
+        assert_statement(&format!("{declared}{contracts}"), "", expected);
+    }
+}
+
 /// What two slots of one shape hold, once as an owner and once as an observer.
 const HOLDINGS: [(&str, &str); 7] = [
     ("Option[Page]", "Option[abs Page]"),

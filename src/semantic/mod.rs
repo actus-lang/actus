@@ -27,6 +27,7 @@ mod ownership;
 mod packs;
 mod patterns;
 mod pending_loans;
+mod performances;
 mod print_validation;
 mod program_facts;
 mod repr;

@@ -6,8 +6,8 @@ use crate::semantic::OwnershipCause;
 
 use super::super::model::SemanticModel;
 use super::super::ownership::{ArenaParts, EndedArenas, LoopArenas, PlacedValue};
+use super::super::performances::WrittenPerformance;
 use super::super::program_facts::ForeignViewCheck;
-use super::super::roles::WrittenPerformance;
 use super::super::views::Origin;
 
 pub(crate) struct ScopeFrame {
@@ -108,8 +108,8 @@ pub(crate) struct Analyzer {
     /// What the calls of the program mean, when an analysis decided it before.
     pub(crate) receiver_decisions: super::super::methods::ReceiverDecisions,
     pub(crate) reachable_performances: BTreeSet<super::super::model::ReachablePerformance>,
-    /// The types that a drop contract is performed for (REQ-CLEAN-0007).
-    pub(crate) drop_contracts: BTreeSet<crate::ast::TypeId>,
+    /// The drop contract of each type that has one (REQ-CLEAN-0007, REQ-CLEAN-0104).
+    pub(crate) drop_contracts: BTreeMap<crate::ast::TypeId, WrittenPerformance>,
     pub(crate) binding_type_names: BTreeMap<usize, crate::ast::TypeName>,
     pub(crate) binding_dynamic_roles: BTreeMap<usize, String>,
     pub(crate) binding_arena_provenance: BTreeMap<usize, usize>,

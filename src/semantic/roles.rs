@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{
-    DeclarationIdentity, Effect, Param, PerformDecl, RoleDecl, RoleMethod, TopLevelDecl, TypeId,
-    TypeName, primitive_type,
+    DeclarationIdentity, Effect, Param, PerformDecl, RoleDecl, RoleMethod, TopLevelDecl, TypeName,
+    primitive_type,
 };
 use crate::lexer::SourceSpan;
 
@@ -11,17 +11,6 @@ use super::dynamic::role_method_signature;
 use super::errors::{
     BoxedFormError, DeclaredPlace, RoleMethodError, SemanticError, SemanticErrorKind,
 };
-use super::types::canonical_type_name;
-
-/// Where a performance is written: the type as its unit names it, the module of the program that
-/// holds a copy of the performance (`None` for a declaration of the program itself) and its span.
-/// REQ-TYPE-0028
-#[derive(Clone)]
-pub(super) struct WrittenPerformance {
-    pub(super) target: String,
-    module: Option<String>,
-    span: SourceSpan,
-}
 
 impl Analyzer {
     pub(super) fn register_roles(
@@ -170,57 +159,6 @@ impl Analyzer {
         self.validate_performance_methods(&role, perform)?;
         self.register_performed_methods(perform, role_name);
         Ok(())
-    }
-
-    /// The type `target` as the performances of the program know it: the declaration that it names
-    /// and what each of its type arguments holds. How the participant itself is held is no part of
-    /// it.
-    /// REQ-TYPE-0089
-    pub(in crate::semantic) fn performer(&self, target: &TypeName) -> Option<TypeId> {
-        self.compared_type(target).map(|held| held.ty)
-    }
-
-    /// REQ-TYPE-0028: a role is performed for a type once. A second performance of the same role
-    /// (by identity) for the same type (by identity), in this file or in another module, would
-    /// define the one action of that participant twice, so the dispatch would be ambiguous.
-    fn register_performance(
-        &mut self,
-        perform: &PerformDecl,
-        role_name: &str,
-    ) -> Result<(), SemanticError> {
-        let Some(performer) = self.performer(&perform.target) else { return Ok(()) };
-        let key = (role_name.to_owned(), performer);
-        let written = WrittenPerformance {
-            target: canonical_type_name(&perform.target),
-            module: perform.provider_module.clone(),
-            span: perform.span,
-        };
-        let Some(first) = self.performances.get(&key).cloned() else {
-            self.performances.insert(key, written);
-            return Ok(());
-        };
-        if first.span == written.span {
-            // The same declaration, reached twice.
-            return Ok(());
-        }
-        // The program's own performance is the one reported when the other is a module's.
-        let (first, second) = match (&first.module, &written.module) {
-            (None, Some(_)) => (written, first),
-            _ => (first, written),
-        };
-        let reported = if second.module.is_none() { second.span } else { first.span };
-        Err(role_error(
-            SemanticErrorKind::DuplicatePerformance(Box::new(
-                crate::semantic::DuplicatePerformance {
-                    role: key.0,
-                    target: first.target,
-                    first_module: first.module,
-                    second_module: second.module,
-                    first_span: first.span,
-                },
-            )),
-            reported,
-        ))
     }
 
     fn validate_performance_methods(
@@ -397,18 +335,9 @@ impl Analyzer {
         Ok(())
     }
 
-    fn register_performed_methods(&mut self, perform: &PerformDecl, role: &str) {
-        let Some(performer) = self.performer(&perform.target) else { return };
-        for method in &perform.methods {
-            let key = (performer, method.name.clone());
-            let roles = self.performance_methods.entry(key).or_default();
-            roles.insert(role.to_owned(), method.signature());
-        }
-    }
-
     /// REQ-CLEAN-0007: registers the cleanup contract of a type. REQ-CLEAN-0008: the contract is
     /// `verb drop(ins self: T)` and nothing else. REQ-CLEAN-0094, REQ-STD-0025: the language says
-    /// how a value of one of its types ends.
+    /// how a value of one of its types ends. REQ-CLEAN-0104: a type has one contract.
     fn validate_drop_performance(&mut self, perform: &PerformDecl) -> Result<(), SemanticError> {
         if let Some(contents) = perform.target.boxed_contents() {
             let contents = contents.to_string();
@@ -446,7 +375,7 @@ impl Analyzer {
             ));
         }
         self.validate_performed_receiver(perform, method)?;
-        self.drop_contracts.extend(self.performer(&perform.target));
+        self.register_drop_contract(perform)?;
         self.register_performed_methods(perform, "Drop");
         Ok(())
     }

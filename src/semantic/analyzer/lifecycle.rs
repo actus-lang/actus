@@ -81,7 +81,7 @@ impl Analyzer {
                 &right.method_name,
             ))
         });
-        let contracts = self.drop_contracts.iter().map(|ty| {
+        let contracts = self.drop_contracts.keys().map(|ty| {
             let owned = HeldType { ty: *ty, holding: Holding::Owned };
             canonical_type_name(&owned.type_name(SourceSpan { start: 0, end: 0 }))
         });

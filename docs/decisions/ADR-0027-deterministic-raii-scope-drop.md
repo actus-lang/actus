@@ -42,6 +42,15 @@ end of a `Row[Bool]` does nothing to a view in it. In a generic verb the
 type `Row[T]` is judged for the worst case, a `T` that the contract is performed
 for.
 
+[REQ-CLEAN-0104] A type has one drop contract. The contract is the one definition of
+how an owner of the type ends, so a second `perform Drop` for the same type, in the
+same file or in the program beside a module, is `E1156`, as a second performance of
+any other role is (REQ-TYPE-0028 in ADR-0014). Which type a contract is for is decided
+as for a performance: `Row[Int]` and `Row[Bool]` are two types, and so are `Row[Page]`
+and `Row[abs Page]`. (Added 2026-12-27, GitHub issue #391: two contracts in one file
+passed the check and did not build, and of a contract of a module and one of the
+program the one of the module ran.)
+
 [REQ-CLEAN-0094] The drop contract is part of what a type says about the end of
 its owners, so it belongs to a type that a program declares. The language
 declares its own types and says how a value of each ends (REQ-CLEAN-0027): a

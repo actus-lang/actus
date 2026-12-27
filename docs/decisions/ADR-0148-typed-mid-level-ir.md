@@ -1195,6 +1195,11 @@ check and did not build, or changed a participant that they only observed.
   appended the byte 1. `expected: 3421780262` is `E1068` too; it was compared as a
   negative number and matched nothing. `expected: 3421780262u32` runs as before.
 
+- A second drop contract for one type (REQ-CLEAN-0104 in ADR-0027, GitHub issue #391).
+  A second `perform Drop for Page` is `E1156`. In one file it passed the check and did
+  not build; beside the contract of a module, the one of the program was left out
+  without a word.
+
 **Accepted now, by the one question about a drop contract.** A holder whose type
 has no contract, beside a contract for another instance (REQ-CLEAN-0102). With
 `perform Drop for Row[Int] { ... }` a `Row[Bool]` that observes `p` may be stored
