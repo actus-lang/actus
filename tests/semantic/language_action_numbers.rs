@@ -108,6 +108,55 @@ fn a_number_of_a_checksum_or_a_frame_is_an_integer() {
     }
 }
 
+/// A literal without a suffix is an `Int` as an argument of an action of the language, so one that
+/// no `Int` holds is no such argument. The suffix gives the wider number.
+/// REQ-TYPE-0091
+/// GitHub issue #390
+#[test]
+fn a_literal_that_an_action_takes_fits_an_int() {
+    let frame = [
+        "little",
+        "version_offset",
+        "expected_version",
+        "payload_offset",
+        "payload_length",
+        "checksum_start",
+        "checksum_end",
+        "checksum_offset",
+    ];
+    let with_literal = |action: &str, parameters: &[&str], place: &str, literal: &str| {
+        let numbers = parameters
+            .iter()
+            .map(|name| format!(", {name}: {}", if *name == place { literal } else { "0" }));
+        format!("erg r = {action}{});", numbers.collect::<String>())
+    };
+    for (literal, expected) in [
+        ("2147483647", "accepted"),
+        ("-2147483648", "accepted"),
+        ("2147483648", "E1068"),
+        ("-2147483649", "E1068"),
+        ("(4294967297)", "E1068"),
+        ("0x100000001", "E1068"),
+        ("4294967297i64", "accepted"),
+        ("4294967297u64", "accepted"),
+        ("3421780262u32", "accepted"),
+    ] {
+        let byte = with_literal("append(handle: ins b", &["byte"], "byte", literal);
+        assert_statements("Int", &byte, expected);
+        for (action, parameters) in [
+            ("crc32", &["start", "end"][..]),
+            ("crc32_matches", &["start", "end", "expected"]),
+            ("validate_fixed_frame", &frame),
+        ] {
+            for place in parameters {
+                let action = format!("{action}(buffer: abs b");
+                let statement = with_literal(&action, parameters, place, literal);
+                assert_statements("Int", &statement, expected);
+            }
+        }
+    }
+}
+
 /// REQ-TYPE-0086
 #[test]
 fn a_constant_parameter_sizes_a_buffer_as_an_int() {

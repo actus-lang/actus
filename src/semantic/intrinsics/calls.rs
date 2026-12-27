@@ -208,7 +208,8 @@ impl Analyzer {
 
     /// Judges the buffer and the numbers of `crc32` and of `crc32_matches`, which takes the number
     /// that it compares too.
-    /// REQ-TYPE-0086: each number is judged by its type, and every integer is one.
+    /// REQ-TYPE-0086: each number is judged by its type, and every integer is one. REQ-TYPE-0091: a
+    /// literal without a suffix is an `Int` and has to be one.
     fn validate_crc32(
         &mut self,
         arguments: &[Argument],
@@ -228,11 +229,13 @@ impl Analyzer {
                     span: expression_span(&argument.expression),
                 });
             }
+            self.validate_default_integer_literal(&argument.expression)?;
         }
         Ok(())
     }
 
-    /// REQ-TYPE-0086: every number of the frame is judged by its type, as the range of `crc32` is.
+    /// REQ-TYPE-0086, REQ-TYPE-0091: every number of the frame is judged by its type, as the range
+    /// of `crc32` is.
     fn validate_fixed_frame(
         &mut self,
         arguments: &[Argument],
@@ -252,6 +255,9 @@ impl Analyzer {
                 },
                 span,
             });
+        }
+        for argument in &arguments[1..] {
+            self.validate_default_integer_literal(&argument.expression)?;
         }
         self.ensure_buffer_held(callee, buffer)
     }
@@ -308,6 +314,8 @@ impl Analyzer {
         TypeName { reference_role: None, ..self.spelled(held, span) }
     }
 
+    /// REQ-TYPE-0086: the byte is a number of any integer type. REQ-TYPE-0091: a literal without a
+    /// suffix is an `Int`.
     fn require_append_byte_type(
         &self,
         callee: &str,
@@ -315,7 +323,7 @@ impl Analyzer {
         expression: &Expr,
     ) -> Result<(), SemanticError> {
         if self.gives_integer(expression) {
-            return Ok(());
+            return self.validate_default_integer_literal(expression);
         }
         Err(SemanticError {
             kind: SemanticErrorKind::InvalidIntrinsicArgument {

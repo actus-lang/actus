@@ -1189,6 +1189,12 @@ check and did not build, or changed a participant that they only observed.
   arguments. It was accepted, and the contract ran once for the owner and once more for
   its copy.
 
+- A literal without a suffix that no `Int` holds, as the byte of `append` or a number of
+  `crc32`, `crc32_matches` and `validate_fixed_frame` (REQ-TYPE-0091 in ADR-0119, GitHub
+  issue #390). `append(handle: ins b, byte: 4294967297)` is `E1068`. It was accepted and
+  appended the byte 1. `expected: 3421780262` is `E1068` too; it was compared as a
+  negative number and matched nothing. `expected: 3421780262u32` runs as before.
+
 **Accepted now, by the one question about a drop contract.** A holder whose type
 has no contract, beside a contract for another instance (REQ-CLEAN-0102). With
 `perform Drop for Row[Int] { ... }` a `Row[Bool]` that observes `p` may be stored
