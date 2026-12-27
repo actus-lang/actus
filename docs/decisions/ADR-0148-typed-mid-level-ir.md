@@ -1251,6 +1251,12 @@ that a type argument makes observing is compared like a field that is written wi
 `abs` (REQ-VIEW-0125 in ADR-0046). `c.v == Side.Left` for `erg c: Cell[abs Side]` and
 `sides[0] == Side.Left` for an `Array[abs Side, 2]` were `E1025`.
 
+**Accepted now, by the callee that a call takes.** `x = tell(self: abs a);`,
+`v[0] = tell(self: abs a);` and an arm `{ tell(self: abs a) }` take the number that the
+role method `tell` gives, beside a verb `tell` that gives nothing (REQ-OWN-0134 in
+ADR-0152). They were `E1141`. The reverse, a method without a result as the value of an
+arm beside a verb that gives a number, is `E1141` in place of `E1025`.
+
 **Accepted now, by the type that a role is performed for.** `Hold[Page]` and
 `Hold[abs Page]` are two types and have performances of their own (REQ-TYPE-0089 in
 ADR-0014, GitHub issue #383). `perform See for Hold[abs Page]` beside

@@ -147,7 +147,6 @@ impl Analyzer {
         self.ensure_arena_references_inactive(index, name, span)?;
         self.ensure_placed_owners_ended(index, span)?;
         self.record_place(target);
-        self.reject_void_value(value)?;
         // The binding's type is the expected type of the value, so a
         // conditional of unsuffixed literals takes it (ADR-0119).
         let expected = self.binding_type_names[&index].clone();

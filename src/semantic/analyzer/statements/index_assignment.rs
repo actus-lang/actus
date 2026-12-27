@@ -27,7 +27,6 @@ impl Analyzer {
         self.reject_write_to_pending_place(target, "", span)?;
         self.visit_expression(target)?;
         self.visit_expression(index)?;
-        self.reject_void_value(value)?;
         let element = self.validate_index_access(target, index)?;
         // Visit the value first: an explicit `copy` is typed by its operand.
         // The element type is the expected type, so a conditional of

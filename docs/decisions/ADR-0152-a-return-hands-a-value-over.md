@@ -71,6 +71,11 @@ is handed over, so nothing here depends on the type of the result.
   definition (`crate::ast::returns_value`): the parser, the analysis, the
   record of node types and code generation give the same answer for the same
   verb.
+- [REQ-OWN-0134] (2026-12-27) Whether a call gives a value is the answer of the
+  callee that the call takes, once the call is judged, and not of another verb of
+  its name. `x = tell(self: abs a);` takes the number that the role method `tell`
+  gives, also where the module declares a verb `tell` without a result. A call that
+  is wrong in itself is reported as that, before it is said to give nothing.
 - [REQ-OWN-0108] A `return` is the act that hands a value to the caller, and it
   names the value: the statement is `return <expression>;`. A `return` without
   a value is not a statement of the language. The syntax tree cannot hold one

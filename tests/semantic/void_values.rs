@@ -260,3 +260,34 @@ fn accepts_an_arm_that_prints_and_then_yields_a_value() {
         "verb main() { erg x: Int = if true { println(int: 3); 4 } else { 2 }; println(int: x); }",
     );
 }
+
+/// REQ-OWN-0134
+#[test]
+fn rejects_a_method_without_a_result_beside_a_verb_that_gives_one() {
+    let verb = "verb note(abs k: Int) -> Int { return 1; }";
+    let call = "note(self: abs p)";
+    for body in [
+        "erg x = 1; x = @;",
+        "erg a = Array[Int, 2](); a[0] = @;",
+        "erg x = if p.x > 1 { @ } else { 2 };",
+        "erg x = if p.x > 1 { 2 } else { @ };",
+    ] {
+        let body = body.replace('@', call);
+        rejects(
+            &format!("{verb} verb main() {{ erg p = Pair {{ x: 1, }}; {body} }}"),
+            "note",
+            call,
+        );
+    }
+}
+
+/// REQ-OWN-0134
+#[test]
+fn reports_what_a_call_names_before_that_it_gives_nothing() {
+    let generic = "verb gen[T](abs n: Int) { println(int: n); }";
+    for place in ["erg x = gen(n: 3);", "erg x = 1; x = gen(n: 3);"] {
+        let (_, result) = analyze_with_prelude(&format!("{generic} verb main() {{ {place} }}"));
+        let error = result.expect_err("the type argument of the call is not known");
+        assert_eq!(actus::diagnostics::semantic_diagnostic(&error).code(), "E1052", "{place}");
+    }
+}

@@ -3,9 +3,8 @@ use crate::lexer::SourceSpan;
 
 use super::VerbSignature;
 use super::analyzer::{Analyzer, expression_span};
-use super::dispatch::{is_console_name, print_uses_label};
 use super::errors::{SemanticError, SemanticErrorKind};
-use super::signatures;
+use crate::semantic::NodeYield;
 
 /// REQ-OWN-0106: whether a call of `signature` hands nothing to the place it stands in: the
 /// signature declares no result, or `Void`.
@@ -55,72 +54,27 @@ impl Analyzer {
         })
     }
 
-    /// Whether a call of `print` or `eprint` resolves to the built-in output
-    /// intrinsic, which returns nothing, rather than to a user verb of that
-    /// name.
-    fn is_output_intrinsic_call(&self, callee: &str, arguments: &[crate::ast::Argument]) -> bool {
-        if crate::ast::is_flush_call(callee, arguments) {
-            return true;
-        }
-        if !is_console_name(callee) {
-            return false;
-        }
-        match self.signatures.get(callee) {
-            None => true,
-            Some(_) => {
-                print_uses_label(arguments)
-                    && !signatures::has_matching_named_signature(
-                        self.signatures.get(callee),
-                        arguments,
-                    )
-            }
-        }
-    }
-
-    /// The span and verb name of an expression that is a direct call to a verb
-    /// returning nothing, once the call has been resolved by its name.
-    fn void_call(&self, expression: &Expr) -> Option<(SourceSpan, String)> {
-        let Expr::Call { callee: name, arguments, .. } = expression else {
-            return None;
-        };
-        if self.is_output_intrinsic_call(name, arguments) {
-            return Some((expression_span(expression), name.clone()));
-        }
-        let signature = self
-            .call_signature_name(name)
-            .and_then(|lookup| self.signatures.get(&lookup))
-            .or_else(|| self.signatures.get(name.as_str()))?;
-        self.hands_nothing_over(signature).then(|| (expression_span(expression), name.clone()))
-    }
-
-    /// Rejects a value that is a direct call to a verb returning nothing
-    /// before type checks that would report it as an unknown type.
-    pub(in crate::semantic) fn reject_void_value(
-        &self,
-        expression: &Expr,
-    ) -> Result<(), SemanticError> {
-        match self.void_call(expression) {
-            Some((span, callee)) => {
-                Err(SemanticError { kind: SemanticErrorKind::VoidValue { callee }, span })
-            }
-            None => Ok(()),
-        }
-    }
-
     /// Rejects the unterminated last statement of a block that supplies the
     /// value of an `if` or `case` expression when it calls a verb returning
-    /// nothing. REQ-OWN-0097: a block that leaves on every path supplies none.
+    /// nothing. REQ-OWN-0097: a block that leaves on every path supplies none. REQ-OWN-0134: the
+    /// block was judged, and the record of the call says what the callee gives.
     pub(in crate::semantic) fn reject_void_block_value(
         &self,
         block: &crate::ast::Block,
     ) -> Result<(), SemanticError> {
-        match block.statements.last() {
-            Some(Stmt::Expression { expression, span, .. })
-                if !block.always_leaves() && span.end == expression_span(expression).end =>
-            {
-                self.reject_void_value(expression)
-            }
-            _ => Ok(()),
+        let Some(Stmt::Expression {
+            expression: tail @ Expr::Call { callee, id, .. }, span, ..
+        }) = block.statements.last()
+        else {
+            return Ok(());
+        };
+        let supplied = !block.always_leaves() && span.end == expression_span(tail).end;
+        if supplied && !self.instance_gives_void && self.recorded(*id) == Some(NodeYield::Nothing) {
+            return Err(SemanticError {
+                kind: SemanticErrorKind::VoidValue { callee: callee.clone() },
+                span: expression_span(tail),
+            });
         }
+        Ok(())
     }
 }
