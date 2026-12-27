@@ -207,6 +207,16 @@ verb with `ins text: String` copied the new address over the characters of the o
 value. The program stopped with a memory fault, on both back ends; for an address of
 device memory the new value was lost.
 
+[REQ-CG-0087] The value of a `Region[T]` is one address too, that of its descriptor,
+wherever the region is: in a binding, a field, an element, the payload of an enum or the
+result of a verb. A verb that is lent a region with `ins` is lent the place that holds the
+address, and a C function gets the address itself.
+
+2026-12-27, on REQ-CG-0087 (GitHub issue #403): the back ends took the place of a field,
+an element or a payload for the descriptor, and a verb copied the first bytes of the
+descriptor into its result. A region read from such a place gave a failure or the bytes of
+something else, and a new region that a verb gave to an instrument was lost.
+
 2026-12-11, on REQ-CG-0032: an `Option[abs T]` is one pointer, the address that
 the view is, for every `T` but a `Buffer` (REQ-CG-0045). It had a second form,
 with the value itself, for a `T` of two words or more that a C function

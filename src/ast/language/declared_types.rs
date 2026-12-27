@@ -117,6 +117,17 @@ impl TypeName {
         self.name == "Buffer" && declared.is_none()
     }
 
+    /// Whether the type is an owner that the language declares: a buffer, an arena, a region or a
+    /// box. Its value holds what the runtime keeps for it, so it moves when an owner takes it, and
+    /// one owner releases it. What the name names decides, as in [`TypeName::is_buffer`]. An
+    /// array and an enum of the language own what their type arguments own.
+    /// REQ-OWN-0137
+    pub(crate) fn is_language_owner(&self) -> bool {
+        let declared = self.resolved_identity().and_then(DeclarationIdentity::declared_name);
+        (matches!(self.name.as_str(), "Buffer" | "Arena" | "Region") && declared.is_none())
+            || self.boxed_contents().is_some()
+    }
+
     /// Whether the type is a scalar of the language, a value that every role holds as its own
     /// (ADR-0126).
     pub fn names_scalar(&self) -> bool {

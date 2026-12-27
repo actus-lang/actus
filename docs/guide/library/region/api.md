@@ -145,6 +145,12 @@ cannot be used or dropped again. Read and inspection operations use an `abs`
 Region view. Mutation, publication, cancellation, and close use an exclusive
 `ins` loan. Scalar indexes, counts, and window values are `erg` inputs.
 
+An assignment hands a Region over like every other owner: after `a = b;` the
+binding `a` holds the Region, a later use of `b` is `E1005`, and what `a` held
+before is released. A view of a Region is not an owner, so `a = v;` is `E1010`.
+A field, an element and an enum hold a Region in the same way, and a verb with
+an `ins` Region may give it a new one, which its caller holds after the call.
+
 The Region value carries an opaque runtime descriptor whose generation is
 checked for every operation. Views are limited to the call that created them;
 they cannot escape, overlap an exclusive loan, or remain valid after close or

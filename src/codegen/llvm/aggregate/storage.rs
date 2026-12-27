@@ -173,12 +173,7 @@ pub(super) fn initialize_aggregate_field(
         BackendEmitError(format!("LLVM aggregate field value {} is unavailable", field.value.0))
     })?;
     let destination = field_address(context, builder, address, field.offset)?;
-    if matches!(
-        field.ty,
-        BackendValueType::Aggregate { .. }
-            | BackendValueType::Enum { .. }
-            | BackendValueType::Region { .. }
-    ) {
+    if matches!(field.ty, BackendValueType::Aggregate { .. } | BackendValueType::Enum { .. }) {
         let size = unsafe {
             LLVMConstInt(LLVMInt64TypeInContext(context), u64::from(field.layout.size), 0)
         };
@@ -262,12 +257,7 @@ pub(in crate::codegen::llvm) fn emit_aggregate_field_load(
         BackendEmitError(format!("LLVM aggregate base {} is unavailable", base.0))
     })?;
     let address = field_address(context, builder, base, *offset)?;
-    if matches!(
-        ty,
-        BackendValueType::Aggregate { .. }
-            | BackendValueType::Enum { .. }
-            | BackendValueType::Region { .. }
-    ) {
+    if matches!(ty, BackendValueType::Aggregate { .. } | BackendValueType::Enum { .. }) {
         // Aggregate values are represented by their storage address in the
         // neutral contract. Preserve that address for nested indexed stores so
         // mutations update the owning aggregate instead of a detached copy.
@@ -307,7 +297,7 @@ pub(in crate::codegen::llvm) fn emit_aggregate_field_store(
     })?;
     let address = field_address(context, builder, base, *offset)?;
     let copy_layout = match ty {
-        BackendValueType::Aggregate { layout } | BackendValueType::Region { layout } => *layout,
+        BackendValueType::Aggregate { layout } => *layout,
         BackendValueType::Enum { layout } => layout.layout,
         _ => {
             let value = coerce_scalar_value(context, builder, value, *ty)?;

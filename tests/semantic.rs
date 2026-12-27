@@ -190,6 +190,8 @@ mod operator_paths;
 mod origins;
 #[path = "semantic/owned_temporaries.rs"]
 mod owned_temporaries;
+#[path = "semantic/owner_handover.rs"]
+mod owner_handover;
 #[path = "semantic/pack_field_views.rs"]
 mod pack_field_views;
 #[path = "semantic/packs.rs"]

@@ -65,6 +65,16 @@ different semantic identities, layout identities, and call-boundary contracts.
   mutation or publication operations.
 - [REQ-OWN-0070] `dat Region[T]` transfers terminal ownership through an operation that
   documents whether the capability is closed or transferred.
+- [REQ-OWN-0137] A `Buffer`, an `Arena[N]`, a `Region[T]` and a `Boxed[T]` are the owners
+  of the language. A value of one of these types, and every value that holds one, has
+  one participant who answers for it. An assignment `a = b;` hands `b` over: `a` holds
+  what `b` held, `b` is moved, and what `a` held before is released once. A view hands
+  nothing over.
+
+  2026-12-27, on REQ-OWN-0137 (GitHub issue #403): the lists that the move of an
+  assignment was judged by did not name `Region`. After `a = b;` both bindings owned one
+  region: `b` could be used and dropped, `a = v;` from a view was accepted, and the region
+  ended with the first of the two. One question answers for all four types now.
 
 [REQ-VIEW-0087] An `abs` or `ins` view cannot escape its call scope. The
 compiler must reject aliasing, use after move, publication while a view is live,

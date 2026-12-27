@@ -15,15 +15,15 @@ type Searched = BTreeSet<TypeName>;
 
 impl Analyzer {
     /// Whether a value of this type owns a cleanup obligation (ADR-0059): a
-    /// buffer, an arena, a box (REQ-STD-0018), a type with a drop contract, or an array, struct,
-    /// enum, or generic instance that contains one. A view (`abs` or `ins`
+    /// buffer, an arena, a region, a box (REQ-STD-0018), a type with a drop contract, or an array,
+    /// struct, enum, or generic instance that contains one. A view (`abs` or `ins`
     /// reference) never owns. Plain data aggregates are not resources.
     ///
     /// The search walks what a value of the type holds: the fields and payloads of a declared
     /// type, and the arguments of a type of the language, which hold its elements. An argument that no
     /// field of a declared type has the type of is held by nobody. The walk ends, since a type
     /// that holds itself is `E1044`.
-    /// REQ-CLEAN-0103
+    /// REQ-CLEAN-0103, REQ-OWN-0137
     pub(in crate::semantic) fn type_holds_resource(&self, type_name: &TypeName) -> bool {
         self.type_holds_resource_within(type_name, &mut Searched::new())
     }
@@ -182,8 +182,7 @@ impl Analyzer {
             return false;
         }
         let name = type_name.name.as_str();
-        if matches!(name, "Buffer" | "Arena")
-            || type_name.boxed_contents().is_some()
+        if type_name.is_language_owner()
             || self.has_drop_contract(type_name)
             || self.is_participant_parameter(name)
         {
@@ -224,10 +223,7 @@ impl Analyzer {
             return false;
         }
         let name = type_name.name.as_str();
-        if matches!(name, "Buffer" | "Arena")
-            || type_name.boxed_contents().is_some()
-            || self.has_drop_contract(type_name)
-        {
+        if type_name.is_language_owner() || self.has_drop_contract(type_name) {
             return true;
         }
         let (parameters, held): (_, Vec<&TypeName>) =

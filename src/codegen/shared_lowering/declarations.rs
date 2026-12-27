@@ -402,7 +402,7 @@ pub(super) fn lower_external_signature(
 /// the address itself, whose target the function works on.
 /// REQ-CG-0086
 fn passes_itself_to_c(declared: &TypeName, parameter: &BackendParameter) -> bool {
-    let at_place = matches!(parameter.passing, BackendPassingMode::ExclusiveScalarLoan { .. });
+    let at_place = parameter.passing.lent_word(parameter.ty).is_some();
     let is_address = is_one_address(declared) && declared.boxed_contents().is_none();
     at_place && (parameter.role == Role::Abs || is_address)
 }

@@ -145,10 +145,5 @@ fn coerce_array_index(
 /// of an access is the address of, and not one machine word: an enum is laid
 /// out in the array like a struct (REQ-CG-0022).
 fn is_stored_in_place(ty: BackendValueType) -> bool {
-    matches!(
-        ty,
-        BackendValueType::Aggregate { .. }
-            | BackendValueType::Region { .. }
-            | BackendValueType::Enum { .. }
-    )
+    matches!(ty, BackendValueType::Aggregate { .. } | BackendValueType::Enum { .. })
 }

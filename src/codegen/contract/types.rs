@@ -66,13 +66,29 @@ impl std::error::Error for BackendAbiError {}
 pub enum BackendValueType {
     Unit,
     Bool,
-    Integer { signed: bool, width: u8 },
-    Float { width: u8 },
+    Integer {
+        signed: bool,
+        width: u8,
+    },
+    Float {
+        width: u8,
+    },
     Pointer,
-    Aggregate { layout: BackendLayout },
-    Region { layout: BackendLayout },
-    Enum { layout: BackendEnumLayout },
-    NichePointerOption { layout: BackendLayout },
+    Aggregate {
+        layout: BackendLayout,
+    },
+    /// The address of the descriptor that the runtime keeps for a region: one word, which a
+    /// field, an element, a payload or a lent place holds (REQ-CG-0087). `layout` is that of the
+    /// word.
+    Region {
+        layout: BackendLayout,
+    },
+    Enum {
+        layout: BackendEnumLayout,
+    },
+    NichePointerOption {
+        layout: BackendLayout,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -414,7 +430,10 @@ fn validate_parameter(parameter: &BackendParameter) -> Result<(), BackendContrac
         Role::Ins => {
             matches!(&parameter.passing, BackendPassingMode::ExclusiveLoan { .. })
                 || (matches!(&parameter.passing, BackendPassingMode::Direct)
-                    && parameter.ty == BackendValueType::Pointer)
+                    && matches!(
+                        parameter.ty,
+                        BackendValueType::Pointer | BackendValueType::Region { .. }
+                    ))
                 || matches!(
                     &parameter.passing,
                     BackendPassingMode::ExclusiveScalarLoan { ty } if *ty == parameter.ty

@@ -1330,6 +1330,12 @@ another test of the directory ran that test. It is now reported before the first
 test, by `--list` and with a filter too, as the same fault with the literal `9`
 always was.
 
+**Rejected now, by the owners of the language** (REQ-OWN-0137 in ADR-0074, GitHub issue
+#403). The assignment of a region hands it over. After `a = b;` the use of `b` is `E1005`,
+`a = v;` from a view is `E1010`, `a = a;` is `E1096`, and a view of `a` or `b` that is read
+afterwards makes the assignment `E1011`. Both bindings owned one region before, and it
+ended with the first of them.
+
 **Rejected now.** An `Ok` or an `Err` that no place receives (REQ-TYPE-0063,
 REQ-TYPE-0094). `if k > 5 { Err(k)?; }` took the result of the verb for the type of
 the value that `?` opens. It is `E1067`, and the message offers `return Err(k);`.
@@ -1356,6 +1362,11 @@ never released.
 A `String` that is lent with `ins` and gets a new value holds it after the call
 (REQ-CG-0086 in ADR-0147, GitHub issue #398). `verb set(ins text: String) { text = "b"; }`
 passed the check, and the program stopped with a memory fault.
+
+A region that a field, an element, an enum or the result of a verb holds is the region
+itself (REQ-CG-0087 in ADR-0147, GitHub issue #403). `region_read(region: abs h.r, ...)`
+failed or read other bytes, and a new region that a verb gave to an `ins` parameter was
+lost.
 
 **Rejected before and after, with another diagnostic.**
 

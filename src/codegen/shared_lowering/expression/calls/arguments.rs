@@ -71,6 +71,11 @@ impl ArgumentShape<'_> {
             .or_else(|| intrinsic?.parameters.iter().position(|name| name == label))
             .unwrap_or(written)
     }
+
+    /// The value of one word that the parameter at `index` is lent the place of.
+    fn lent_word(&self, index: usize) -> Option<BackendValueType> {
+        self.modes.get(index)?.lent_word(*self.types.get(index)?)
+    }
 }
 
 /// Whether the parameter of `callee` that `argument` is given to takes a
@@ -117,7 +122,7 @@ pub(super) fn lower_arguments_for(
     for (written, argument) in arguments.iter().enumerate() {
         let index = shape.position(written, argument);
         let (value, writeback) =
-            lower_argument(provider, argument, shape, shape.modes.get(index), span, instructions)?;
+            lower_argument(provider, (argument, index), shape, span, instructions)?;
         let value = match shape.roles.get(index).and_then(Option::as_deref) {
             Some(role) => {
                 super::dynamic::to_dynamic_object(provider, value, role, span, instructions)?
@@ -145,18 +150,19 @@ pub(super) fn lower_arguments_for(
 /// REQ-CG-0027, REQ-CLEAN-0084
 fn lower_argument(
     provider: &mut SharedExpressionProvider<'_>,
-    argument: &Argument,
+    (argument, index): (&Argument, usize),
     shape: &ArgumentShape<'_>,
-    mode: Option<&BackendPassingMode>,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(BackendValueId, Option<LoanWriteback>), BackendContractError> {
+    let mode = shape.modes.get(index);
+    let lent_word = shape.lent_word(index);
     let place = expression_span(&argument.expression);
     if provider.exits.is_some_and(|exits| exits.lends_contents(place)) {
-        return lower_lent_contents(provider, argument, mode, span, instructions);
+        return lower_lent_contents(provider, argument, lent_word.is_some(), span, instructions);
     }
-    if let Some(BackendPassingMode::ExclusiveScalarLoan { ty }) = mode {
-        return loan::lower_scalar_loan_argument(provider, argument, *ty, span, instructions);
+    if let Some(ty) = lent_word {
+        return loan::lower_scalar_loan_argument(provider, argument, ty, span, instructions);
     }
     let value = match lower_place(provider, &argument.expression, instructions)? {
         Place::PackedArray(array) => {
@@ -184,12 +190,12 @@ fn lower_argument(
 fn lower_lent_contents(
     provider: &mut SharedExpressionProvider<'_>,
     argument: &Argument,
-    mode: Option<&BackendPassingMode>,
+    lends_word: bool,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(BackendValueId, Option<LoanWriteback>), BackendContractError> {
     let owner = provider.lower_expression(&argument.expression, instructions)?;
-    if let Some(BackendPassingMode::ExclusiveScalarLoan { .. }) = mode {
+    if lends_word {
         return Ok((owner, None));
     }
     let place = super::super::boxed::contents_place(provider, owner, span, instructions)?;

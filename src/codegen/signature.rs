@@ -279,7 +279,7 @@ pub(crate) fn lower_return(
     if return_type.access == ReturnAccess::Abs && aggregate {
         return Ok(BackendReturn { role: Some(Role::Abs), ty, passing: BackendReturnMode::View });
     }
-    let passing = if is_runtime_storage(&return_type.ty) {
+    let passing = if is_runtime_storage(&return_type.ty) || is_one_address(&return_type.ty) {
         BackendReturnMode::Direct
     } else {
         layout.map_or(BackendReturnMode::Direct, |layout| BackendReturnMode::ReturnSlot { layout })
@@ -327,13 +327,29 @@ fn view_return(
 }
 
 /// Whether a value of the type is one address, which its binding, field or element holds: that of
-/// the characters of a `String`, of device memory, or of the block of a box. A new value is another
-/// address, so a verb that lends such a participant with `ins` gets the place
+/// the characters of a `String`, of device memory, of the descriptor of a `Region`, or of the block
+/// of a box. A new value is another address, so a verb that lends such a participant with `ins` gets the place
 /// that holds the address, like a scalar's, and every path carries what the call left there.
-/// REQ-CG-0086, REQ-STD-0018
+/// REQ-CG-0086, REQ-CG-0087, REQ-STD-0018
 pub(crate) fn is_one_address(type_name: &TypeName) -> bool {
-    matches!(type_name.name.as_str(), "String" | "VolatileAddress" | "VolatileWriteAddress")
+    ["String", "Region", "VolatileAddress", "VolatileWriteAddress"]
+        .iter()
+        .any(|name| type_name.is_language_type(name))
         || type_name.boxed_contents().is_some()
+}
+
+impl BackendPassingMode {
+    /// The value of one word, a number or an address, that a loan of a participant of type `ty`
+    /// lends the place of. The callee reads it there and leaves there what it makes of it.
+    /// REQ-CG-0086, REQ-CG-0087
+    pub(in crate::codegen) fn lent_word(&self, ty: BackendValueType) -> Option<BackendValueType> {
+        match self {
+            Self::ExclusiveScalarLoan { ty } => Some(*ty),
+            // The place that is lent holds the address of the descriptor.
+            Self::ExclusiveLoan { .. } if matches!(ty, BackendValueType::Region { .. }) => Some(ty),
+            _ => None,
+        }
+    }
 }
 
 /// The type of a value of `type_name` in a signature, and the layout of its storage when the
@@ -393,7 +409,7 @@ fn lower_type(
 /// Whether a value of the type is the storage that the runtime keeps for it, named by its address:
 /// a new value goes into that storage, and the address stays.
 fn is_runtime_storage(type_name: &TypeName) -> bool {
-    matches!(type_name.name.as_str(), "Arena" | "Buffer" | "Region")
+    matches!(type_name.name.as_str(), "Arena" | "Buffer")
 }
 
 fn passing_for(

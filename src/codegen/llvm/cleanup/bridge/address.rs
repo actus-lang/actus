@@ -1,6 +1,4 @@
-use super::super::super::super::{
-    BackendCleanupArgument, BackendCleanupBridge, BackendCleanupOperand, BackendEmitError,
-};
+use super::super::super::super::{BackendCleanupArgument, BackendCleanupOperand, BackendEmitError};
 use llvm_sys::core::{
     LLVMBuildGEP2, LLVMBuildLoad2, LLVMConstInt, LLVMInt8TypeInContext, LLVMPointerTypeInContext,
 };
@@ -43,12 +41,12 @@ pub(super) fn cleanup_argument(
                     "LLVM failed to compute cleanup field address".to_owned(),
                 ));
             }
-            if operand.bridge != BackendCleanupBridge::BufferDrop {
+            if !operand.bridge.releases_handle() {
                 return Ok(field_address);
             }
-            // A buffer field stores the buffer handle, and the runtime releases
-            // the handle itself, not the address of the slot that holds it.
-            let handle_name = CString::new("cleanup_buffer_handle").map_err(|_| {
+            // The field stores the handle, and the runtime releases the handle
+            // itself, not the address of the slot that holds it.
+            let handle_name = CString::new("cleanup_handle").map_err(|_| {
                 BackendEmitError("LLVM cleanup handle name contains NUL".to_owned())
             })?;
             let handle = unsafe {
@@ -60,7 +58,7 @@ pub(super) fn cleanup_argument(
                 )
             };
             (!handle.is_null()).then_some(handle).ok_or_else(|| {
-                BackendEmitError("LLVM failed to load the cleanup buffer handle".to_owned())
+                BackendEmitError("LLVM failed to load the cleanup handle".to_owned())
             })
         }
     }

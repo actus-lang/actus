@@ -1,4 +1,4 @@
-use crate::ast::{Block, Expr, HeldType, Holding, Place, Stmt};
+use crate::ast::{Block, Expr, HeldType, Holding, Place, Stmt, TypeName};
 use crate::lexer::SourceSpan;
 use crate::parser::expression_span;
 use crate::semantic::OwnershipCause;
@@ -221,21 +221,12 @@ impl Analyzer {
             })
     }
 
-    /// Whether an owner of the type `held` moves: a struct, an enum, a pack, a type of the
-    /// language that holds something, or a type parameter, which a generic verb is checked with
-    /// once for the worst case, an aggregate that holds a resource (ADR-0126).
-    /// REQ-OWN-0037, REQ-COPY-0008, REQ-COPY-0032
+    /// Whether an owner of the type `held` moves, as an owner of the same type that a binding, a
+    /// field or a call takes does.
+    /// REQ-OWN-0037, REQ-OWN-0137, REQ-COPY-0008, REQ-COPY-0032
     fn is_moved_type(&self, held: HeldType, span: SourceSpan) -> bool {
-        if held.ty.declaration().identity().is_type_parameter() {
-            return !self.is_numeric_parameter_type(held);
-        }
-        let name = self.spelled(held, span).name;
-        matches!(
-            held.language_name(),
-            Some("Buffer" | "Arena" | "Array" | crate::ast::BOXED_TYPE_NAME)
-        ) || self.struct_types.contains_key(&name)
-            || self.enum_types.contains_key(&name)
-            || self.pack_types.contains_key(&name)
+        let owned = TypeName { reference_role: None, ..self.spelled(held, span) };
+        self.type_moves_on_store(&owned)
     }
 
     pub(in crate::semantic) fn plan_try_unwind(&mut self, expression: &Expr) {

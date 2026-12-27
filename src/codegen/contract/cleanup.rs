@@ -23,6 +23,15 @@ pub enum BackendCleanupBridge {
     PerformanceDrop,
 }
 
+impl BackendCleanupBridge {
+    /// Whether what ends is the runtime's storage behind a handle: a field or an element holds
+    /// the handle, one word, and the runtime releases what the word names.
+    /// REQ-CG-0087
+    pub(in crate::codegen) fn releases_handle(self) -> bool {
+        matches!(self, Self::BufferDrop | Self::RegionDrop)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BackendCleanupArgument {
     Value,
