@@ -287,9 +287,58 @@ fn a_view_observes_a_literal_that_an_int_or_its_suffix_holds() {
     }
 }
 
+/// `~` acts on a value that has its type already, so a literal under it is an `Int` or what its
+/// suffix says, wherever the operator stands. A place of another type compares the types.
+/// REQ-TYPE-0100, REQ-TYPE-0065
+/// GitHub issue #408
+#[test]
+fn a_literal_under_a_bitwise_not_is_an_int() {
+    for taken in [
+        "erg x = #;",
+        "erg x: Int = #;",
+        "erg x = 1 + #;",
+        "erg x = # & 255;",
+        "erg x = -#;",
+        "erg x = (#) as i64;",
+        "erg x = if t { # } else { 1 };",
+        "erg x = case t { true => #, _ => 1, };",
+        "erg x = 1; x = #;",
+        "abs x = ref #;",
+        "look(x: ref #);",
+        "take(x: #);",
+        "any(x: #);",
+        "println(int: #);",
+        "if # == 1 { take(x: 1); }",
+    ] {
+        for literal in
+            ["~4294967297", "~(4294967297)", "~~2147483648", "~-2147483649", "~0xFFFFFFFF"]
+        {
+            assert_rejected(&observing(&taken.replace('#', literal)), OUT_OF_RANGE);
+        }
+        for literal in ["~2147483647", "~-2147483648", "~(-(2147483648))", "~~5"] {
+            assert_accepted(&observing(&taken.replace('#', literal)));
+        }
+    }
+    for (statement, code) in [
+        ("erg x: i64 = ~4294967297;", "E1027"),
+        ("erg x: u8 = ~4294967297;", "E1027"),
+        ("wide(x: ~4294967297);", "E1025"),
+        ("erg x = ~300u8;", OUT_OF_RANGE),
+    ] {
+        assert_rejected(&observing(statement), code);
+    }
+    assert_rejected("const K: Int = ~4294967297; verb main() { }", OUT_OF_RANGE);
+    for statement in
+        ["erg x = ~4294967297i64;", "erg x: i64 = ~4294967297i64;", "wide(x: ref ~4294967297i64);"]
+    {
+        assert_accepted(&observing(statement));
+    }
+}
+
 fn observing(statement: &str) -> String {
     format!(
         "verb look(abs x: Int) {{ }} verb wide(abs x: i64) {{ }} verb any[T](abs x: T) {{ }} \
+         verb take(erg x: Int) {{ }} \
          verb run(erg t: Bool) {{ {statement} }} verb main() {{ run(t: true); }}"
     )
 }

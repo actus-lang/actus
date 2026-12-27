@@ -61,7 +61,7 @@ impl Analyzer {
             }
             Expr::Borrow { expression, .. } => {
                 self.visit_operand_of_one_type(expression)?;
-                self.validate_observed_literal(expression)
+                self.validate_literal_without_type(expression)
             }
             Expr::Try { expression, span, .. } => self.visit_try_expression(expression, *span),
             Expr::Call { .. } => self.visit_call_expression(expression),

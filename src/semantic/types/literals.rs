@@ -64,6 +64,8 @@ impl Analyzer {
     /// Visits the operand of a unary operator. `-N` is one value: the literal alone may be out
     /// of range (`128i8`) while `-N` fits, so a typed integer literal under `-` is not checked
     /// by itself; the whole negated literal is checked afterwards.
+    /// `~` gives its operand no type.
+    /// REQ-TYPE-0100
     /// REQ-CG-0050: a suffixed literal under `-` is judged here and gets its record here.
     pub(crate) fn visit_unary_operand(
         &mut self,
@@ -78,7 +80,11 @@ impl Analyzer {
             self.settle(operand);
             return Ok(());
         }
-        self.visit_operand_of_one_type(operand)
+        self.visit_operand_of_one_type(operand)?;
+        match operator {
+            crate::ast::UnaryOp::BitwiseNot => self.validate_literal_without_type(operand),
+            _ => Ok(()),
+        }
     }
 
     /// An unsuffixed integer literal with no expected type is an `Int`; reject values outside it.
@@ -95,14 +101,14 @@ impl Analyzer {
         self.written_literal_fits(expression, &TypeName::builtin("Int", Vec::new(), None, span))
     }
 
-    /// Judges the literal `observed` that a `ref` observes: a view gives no type to what it observes,
-    /// so a literal without a suffix is an `Int` there. A place that expects a view of another type
-    /// compares the two types and reports that.
-    /// REQ-TYPE-0097
-    pub(crate) fn validate_observed_literal(&self, observed: &Expr) -> Result<(), SemanticError> {
+    /// Judges the literal `taken` that a `ref` observes or a `~` acts on: neither gives it a type, so
+    /// a literal without a suffix is an `Int` there. A place that expects another type of the whole
+    /// expression compares the two types and reports that.
+    /// REQ-TYPE-0097, REQ-TYPE-0100
+    pub(crate) fn validate_literal_without_type(&self, taken: &Expr) -> Result<(), SemanticError> {
         match &self.expected_expression_type {
             Some(expected) if expected.name != "Int" => Ok(()),
-            _ => self.validate_default_integer_literal(observed),
+            _ => self.validate_default_integer_literal(taken),
         }
     }
 

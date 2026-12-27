@@ -264,6 +264,14 @@ without a suffix after `ref` is an `Int`, and one that no `Int` holds is `E1068`
 the two types: `abs x: i64 = ref 4294967297;` is `E1027`. (Added 2026-12-27, GitHub issue
 #400. The view of such a literal showed its lower bits, the number 1.)
 
+[REQ-TYPE-0100] `~` is an action, and its operand is a value before the action starts. So a
+literal without a suffix under `~` is the `Int` that REQ-TYPE-0065 says, and one that no `Int`
+holds is `E1068`: in `erg x = ~4294967297;`, `f(k: ~4294967297)`, `1 + ~4294967297`,
+`~-4294967297`, `~4294967297 as i64` and in an arm. `~4294967297i64` is an `i64`. A place of
+another type than `Int` compares the two types first: `erg x: i64 = ~4294967297;` is `E1027`.
+(Added 2026-12-27, GitHub issue #408. The literal was cut to 32 bits before the action, so the
+first binding held -2.)
+
 Newly rejected: a computed number, a literal with a suffix and `size_of` of another
 integer type than `Int` as a length or a bound, and `println(value: x)` with a
 computed number of 128 bits, which did not build. Newly accepted:
