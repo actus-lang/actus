@@ -1208,6 +1208,11 @@ check and did not build, or changed a participant that they only observed.
   a second method `drop` is `E1057`. The contract for `Row[T]` was accepted and never
   ran; most of the others passed the check and did not build.
 
+- A role named `Drop`, in a program or in a module (REQ-CLEAN-0106 in ADR-0027, GitHub
+  issue #396). It is `E1055`: the language declares it. It was accepted, also unused. A
+  type that performed the role of the module had no cleanup of its own, and beside a
+  drop contract it did not build.
+
 - A part of a place that only observes it, for a field that owns (REQ-OWN-0132 in
   ADR-0046). `Own[abs Page] { v: c.v, }` and `{ v: pages[0], }` with `struct Own[T] {
   erg v: T, }` are `E1033`, as `{ v: page, }` was. They were accepted. So are, for an owned

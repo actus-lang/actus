@@ -98,10 +98,10 @@ pub struct PerformDecl {
 }
 
 impl PerformDecl {
-    /// Whether it is the drop contract of its target (REQ-CLEAN-0007): the role is the `Drop` of
-    /// the language, and not a role that a module declares with this name.
+    /// Whether it is the drop contract of its target (REQ-CLEAN-0007). No unit declares a role
+    /// with this name (REQ-CLEAN-0106).
     pub fn is_drop_contract(&self) -> bool {
-        self.role_type.is_none() && self.role_name == "Drop"
+        self.role_name == "Drop"
     }
 
     /// The name of the role in a native symbol: the identity name of a role that

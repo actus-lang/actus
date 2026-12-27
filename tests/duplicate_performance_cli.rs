@@ -154,6 +154,27 @@ fn a_drop_contract_of_the_program_beside_the_one_of_a_module_is_rejected() {
     let _ = fs::remove_dir_all(root);
 }
 
+/// A module declares no role `Drop` either, also when a second module has one and when the program
+/// uses none of them.
+/// REQ-CLEAN-0106
+/// GitHub issue #396
+#[test]
+fn a_module_that_declares_the_role_drop_is_rejected() {
+    let role = "\"\"\"A role.\"\"\"\nopen role Drop {\n    \"\"\"Ends.\"\"\"\n    verb drop(ins self: Self);\n}\n";
+    let main = "import a;\nimport r;\n\n\"\"\"Runs it.\"\"\"\nverb main() -> Int { return 0; }\n";
+    let empty = "\"\"\"Does nothing.\"\"\"\nopen verb idle() { }\n";
+    for (first, second, file) in [(empty, role, "r.act"), (role, role, "a.act")] {
+        let root = project(&[("main.act", main), ("a/a.act", first), ("r/r.act", second)]);
+        let stderr = rejected(&root);
+        assert!(
+            stderr.contains(&format!("{file}: error[E1055]"))
+                && stderr.contains("the language declares the role `Drop`"),
+            "{stderr}"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+}
+
 /// REQ-TYPE-0028
 #[test]
 fn one_role_performed_for_two_types_is_accepted() {

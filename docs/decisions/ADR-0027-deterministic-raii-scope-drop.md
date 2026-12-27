@@ -59,6 +59,13 @@ of them, is `E1053`. A second method `drop` is `E1057`. A block may declare furt
 verbs beside `drop`. (Added 2026-12-27, GitHub issue #395: `Row[T]` passed the check
 and its contract never ran, and the others passed it and did not build.)
 
+[REQ-CLEAN-0106] The language declares the role `Drop`. A role that a program or a
+module declares with this name is `E1055`, used or unused and whatever its methods
+are: with a second role of the name, `perform Drop` would mean the end of an owner in
+one place and an action like any other in the next. A struct or an enum may have the
+name. (Added 2026-12-27, GitHub issue #396: such a role was accepted, and a type that
+performed it in place of the language's one had no cleanup of its own.)
+
 [REQ-CLEAN-0094] The drop contract is part of what a type says about the end of
 its owners, so it belongs to a type that a program declares. The language
 declares its own types and says how a value of each ends (REQ-CLEAN-0027): a

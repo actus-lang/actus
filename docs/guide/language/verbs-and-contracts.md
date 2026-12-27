@@ -182,7 +182,8 @@ remaining cleanup/use state. These are the same ownership rules used by free
 verbs; `perform` does not create an exception to them.
 
 For deterministic resource cleanup, the built-in `Drop` performance requires
-an exclusive receiver:
+an exclusive receiver. The language declares the role `Drop`, so a program
+performs it without declaring it; a `role Drop` of its own is `E1055`:
 
 ```actus compiles
 import { open std::io };

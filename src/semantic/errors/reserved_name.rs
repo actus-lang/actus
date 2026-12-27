@@ -8,4 +8,6 @@ pub enum ReservedName {
     /// REQ-CLEAN-0009 (`E1022`): a free verb `drop`, with the type of its receiver when it has the
     /// one parameter `ins self`.
     Drop { cleanup_type: Option<String> },
+    /// REQ-CLEAN-0106 (`E1055`): a role with the name of a role that the language declares.
+    Role(String),
 }

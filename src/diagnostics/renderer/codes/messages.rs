@@ -465,6 +465,10 @@ fn reserved_name_message(name: &ReservedName) -> String {
                 "`drop` is reserved for the cleanup intrinsic; write the cleanup as `perform Drop for {ty} {{ verb drop(ins self: {ty}) {{ ... }} }}`"
             )
         }
+        ReservedName::Role(name) => format!(
+            "the language declares the role `{name}`; a program performs it and declares its own \
+             roles under other names"
+        ),
     }
 }
 

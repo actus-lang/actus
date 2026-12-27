@@ -3,7 +3,7 @@ use crate::lexer::{LexError, LexErrorKind};
 use crate::parser::ParseErrorCode;
 use crate::semantic::{
     ArenaHolderError, ArrayCopyError, BoxedFormError, ConstantError, IntrinsicDeclarationError,
-    RealtimeError, ReturnFault, RoleMethodError, SemanticErrorKind,
+    RealtimeError, ReservedName, ReturnFault, RoleMethodError, SemanticErrorKind,
 };
 
 use super::packing;
@@ -265,6 +265,15 @@ fn realtime_code(error: &RealtimeError) -> DiagnosticCode {
     }
 }
 
+fn reserved_name_code(name: &ReservedName) -> DiagnosticCode {
+    match name {
+        ReservedName::Constructor(_) | ReservedName::Drop { .. } => {
+            DiagnosticCode::RESERVED_INTRINSIC_NAME
+        }
+        ReservedName::Role(_) => DiagnosticCode::DUPLICATE_ROLE_NAME,
+    }
+}
+
 fn ownership_call_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
     Some(match kind {
         SemanticErrorKind::InvalidAbsReturnOrigin { .. } => {
@@ -286,9 +295,8 @@ fn ownership_call_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::LoopControlOutsideLoop { .. } => {
             DiagnosticCode::LOOP_CONTROL_OUTSIDE_LOOP
         }
-        SemanticErrorKind::ReservedIntrinsicName { .. } | SemanticErrorKind::ReservedName(_) => {
-            DiagnosticCode::RESERVED_INTRINSIC_NAME
-        }
+        SemanticErrorKind::ReservedIntrinsicName { .. } => DiagnosticCode::RESERVED_INTRINSIC_NAME,
+        SemanticErrorKind::ReservedName(name) => reserved_name_code(name),
         SemanticErrorKind::ExclusiveLoanAlias { .. }
         | SemanticErrorKind::ObservedAndHandedOver(..) => DiagnosticCode::EXCLUSIVE_LOAN_ALIAS,
         SemanticErrorKind::EscapingLoan { .. } => DiagnosticCode::ESCAPING_LOAN,

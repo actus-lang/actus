@@ -1,15 +1,15 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{
-    DeclarationIdentity, Effect, Param, PerformDecl, RoleDecl, RoleMethod, TopLevelDecl, TypeName,
-    primitive_type,
+    DeclarationId, DeclarationIdentity, Effect, Param, PerformDecl, RoleDecl, RoleMethod,
+    TopLevelDecl, TypeName, primitive_type,
 };
 use crate::lexer::SourceSpan;
 
 use super::analyzer::{Analyzer, type_contains_float};
 use super::dynamic::role_method_signature;
 use super::errors::{
-    BoxedFormError, DeclaredPlace, RoleMethodError, SemanticError, SemanticErrorKind,
+    BoxedFormError, DeclaredPlace, ReservedName, RoleMethodError, SemanticError, SemanticErrorKind,
 };
 
 impl Analyzer {
@@ -19,6 +19,10 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         for declaration in &program.declarations {
             let TopLevelDecl::Role(role) = declaration else { continue };
+            if let Some(name) = name_of_a_language_role(role) {
+                let name = ReservedName::Role(name.to_owned());
+                return Err(role_error(SemanticErrorKind::ReservedName(name), role.span));
+            }
             self.declared_types.declare(role.identity, &role.name);
             if self.role_types.insert(role.name.clone(), role.clone()).is_some() {
                 return Err(role_error(
@@ -414,6 +418,16 @@ impl Analyzer {
         self.compared_type(declared)
             .is_some_and(|declared| self.compared_type(performed) == Some(declared))
     }
+}
+
+/// The name of `role` when the language declares a role of this name. `Drop` is the one: how an owner
+/// ends is part of the language, so no unit gives the name another contract. The name is the one
+/// that the module of the role declares, however another module writes it.
+/// REQ-CLEAN-0106
+fn name_of_a_language_role(role: &RoleDecl) -> Option<&str> {
+    let declared = role.identity.and_then(DeclarationId::declaration_parts);
+    let name = declared.map_or(role.name.as_str(), |(_, _, name)| name);
+    (name == "Drop").then_some(name)
 }
 
 fn effects_within_role_contract(contract: &[Effect], implementation: &[Effect]) -> bool {

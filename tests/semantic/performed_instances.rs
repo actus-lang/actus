@@ -157,6 +157,29 @@ fn a_drop_contract_has_one_method_of_each_name() {
     }
 }
 
+/// The language declares `Drop`: a second role of the name is one too many, whatever it asks for and
+/// whether or not something performs it. The name of a type is no name of a role.
+/// REQ-CLEAN-0106
+/// GitHub issue #396
+#[test]
+fn no_unit_declares_the_role_that_ends_an_owner() {
+    let contract = "perform Drop for Page { verb drop(ins self: Page) { } } ";
+    for (declared, expected) in [
+        ("role Drop { verb drop(ins self: Self); } ", "E1055"),
+        ("role Drop { verb go(abs self: Self) -> Int; } ", "E1055"),
+        ("role Drop { } ", "E1055"),
+        ("role Dropped { verb drop(ins self: Self); } ", "accepted"),
+        ("struct Drop { n: Int, } ", "accepted"),
+        ("enum Drop { Now, Later, } ", "accepted"),
+        ("", "accepted"),
+    ] {
+        assert_statement(declared, "", expected);
+        assert_statement(&format!("{declared}{contract}"), "", expected);
+    }
+    let bound = "role Drop { verb drop(ins self: Self); } verb f[T: Drop](abs t: T) { } ";
+    assert_statement(bound, "", "E1055");
+}
+
 /// What two slots of one shape hold, once as an owner and once as an observer.
 const HOLDINGS: [(&str, &str); 7] = [
     ("Option[Page]", "Option[abs Page]"),
