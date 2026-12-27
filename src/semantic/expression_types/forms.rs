@@ -73,7 +73,7 @@ impl Analyzer {
                 handed_value(&carrier.ty.arguments().first()?.type_name(span))
             }
             Expr::StructLit { resolved_type, .. } => handed_value(resolved_type.as_ref()?),
-            Expr::Constructor { enum_type, .. } => handed_value(enum_type),
+            Expr::Constructor { .. } => handed_value(self.constructed_type(expression)?),
             Expr::FieldAccess { object, field, .. } => self.field_yield(part(object)?, field, span),
             Expr::Index { target, .. } => self.element_yield(part(target)?, span),
             Expr::If { .. } | Expr::Case { .. } | Expr::Call { .. } | Expr::DottedCall { .. } => {

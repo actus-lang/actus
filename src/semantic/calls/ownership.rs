@@ -118,10 +118,6 @@ impl Analyzer {
             }
             return self.move_struct_field(object, field, span, cause);
         }
-        if matches!(expression, Expr::Call { callee, .. } if matches!(callee.as_str(), "Ok" | "Err"))
-        {
-            return Ok(());
-        }
         // The result of a written copy is a new owned value that no binding
         // holds, so there is nothing to move (ADR-0126).
         if let Expr::Call { callee, arguments, .. } = expression

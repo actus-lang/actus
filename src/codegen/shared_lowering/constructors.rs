@@ -17,19 +17,24 @@ pub(super) fn lower_constructor(
     expression: &Expr,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let Expr::Constructor { variant: method, arguments, enum_type, span, .. } = expression else {
-        return Err(unsupported(expression_span(expression), "constructor expected"));
+    let Expr::Constructor {
+        variant: method, arguments, enum_type: Some(result_type), span, ..
+    } = expression
+    else {
+        return Err(unsupported(
+            expression_span(expression),
+            "constructor of a known type expected",
+        ));
     };
-    let result_type = enum_type.clone();
     match result_type.language_enum() {
         Some(LanguageEnum::Option) => {
-            lower_option_constructor(provider, &result_type, method, arguments, *span, instructions)
+            lower_option_constructor(provider, result_type, method, arguments, *span, instructions)
         }
         Some(LanguageEnum::Result) => {
-            lower_result_constructor(provider, &result_type, method, arguments, *span, instructions)
+            lower_result_constructor(provider, result_type, method, arguments, *span, instructions)
         }
         None => {
-            lower_named_unit_enum(provider, &result_type, method, arguments, *span, instructions)
+            lower_named_unit_enum(provider, result_type, method, arguments, *span, instructions)
         }
     }
 }

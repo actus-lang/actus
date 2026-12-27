@@ -8,4 +8,7 @@ pub enum ReturnFault {
     MissingValue,
     /// REQ-OWN-0107 (`E1172`): a `return` in a verb that returns nothing.
     InVerbWithoutResult,
+    /// REQ-TYPE-0094 (`E1067`): `Err(k)?` in place of `return Err(k);`. The `?` opens a `Result`,
+    /// and nothing says what its `Ok` holds.
+    ErrorBeforeTry,
 }

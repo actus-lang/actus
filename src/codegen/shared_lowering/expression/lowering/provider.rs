@@ -317,10 +317,13 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
         if let Expr::Constructor {
-            variant: method, arguments, enum_type: result_type, span, ..
+            variant: method,
+            arguments,
+            enum_type: Some(result_type),
+            span,
+            ..
         } = expression
             && result_type.language_enum() == Some(crate::ast::LanguageEnum::Result)
-            && matches!(method.as_str(), "Ok" | "Err")
             && arguments.len() == 1
         {
             let payload = self.lower_expression(&arguments[0].expression, instructions)?;

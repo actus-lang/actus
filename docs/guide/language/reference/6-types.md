@@ -176,8 +176,34 @@ verb read_value() -> Result[Int, ReadError] {
 }
 ```
 
-Variant construction uses `Type[Arguments].Variant(...)` for a known generic
-type or `Result.Ok(...)`/`Result.Err(...)` where inference has enough context.
+Variant construction uses `Type[Arguments].Variant(...)`. `Ok(...)` and `Err(...)`
+may leave the type out where the place that receives the value names it: a declared
+type, a field, a parameter, an assignment or the result of the verb. Where no place
+does, as before a `?` or in a statement that drops the value, the type is written
+(`E1067`).
+
+```actus compiles
+enum ReadError {
+    Failed,
+}
+
+struct Reading {
+    value: Result[Int, ReadError],
+    tries: Int,
+}
+
+verb read(erg ready: Bool) -> Result[Int, ReadError] {
+    if !ready {
+        return Err(ReadError.Failed);
+    }
+    return Ok(7);
+}
+
+verb retried(erg ready: Bool) -> Result[Reading, ReadError] {
+    return Ok(Reading { value: Ok(3), tries: read(ready: ready)?, });
+}
+```
+
 Pattern matching extracts payloads. `?` propagates a compatible `Err` from a
 fallible expression.
 

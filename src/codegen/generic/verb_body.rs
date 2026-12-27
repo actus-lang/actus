@@ -388,7 +388,7 @@ fn specialize_constructor(expression: &Expr, substitution: &TypeSubstitution) ->
         argument.name = Some(slot.clone());
     }
     Expr::Constructor {
-        enum_type: substitution.apply(enum_type),
+        enum_type: enum_type.as_ref().map(|enum_type| substitution.apply(enum_type)),
         variant: variant.clone(),
         arguments,
         parentheses: *parentheses,

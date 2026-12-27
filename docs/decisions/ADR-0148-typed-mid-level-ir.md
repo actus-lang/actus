@@ -217,7 +217,9 @@ evaluation order is the order of the graph.
 `Ok`, `Err`, `Some`, `None`, literal and generic argument at the place it
 takes part in and records it per expression; the MIR builder reads it. This
 replaces `src/codegen/result_constructors` and the literal typing of code
-generation.
+generation. For `Ok` and `Err` this is done since 2026-12-27 (REQ-TYPE-0094 in
+ADR-0136): the analysis writes the type it found into the program that it judged,
+and the module is deleted.
 
 [R9] **Ownership, views, loans and cleanup on the MIR.** A forward dataflow
 computes the states of [The model] per local and field path, reports the
@@ -828,8 +830,10 @@ no control at all, when every path leaves. A record says which.
   `Ok` and `Err` written without their type (REQ-TYPE-0015) take the type of the
   same place: in `Two { r: Ok(3), b: p(x: 1)?, }` the field `r` says which
   `Result` the value is, and the `?` in the field after it changes nothing about
-  that. Before, such a literal was `E1067`, while the same literal without the
-  `?` was accepted.
+  that. For an argument the place is the parameter of the callee that the call
+  takes, a verb, a role method or the instance of a generic verb, whose types may
+  follow from another argument, also from one that is a step of its own. Before,
+  such a constructor was `E1067`, while the same one without the `?` was accepted.
   Before, `z = z + if c { p(x: 1)? } else { 3 };` with a `z` of type `u8`, and
   the same with an `if` in the arm of an `if`, were `E1025` (GitHub issue #350).
 - [REQ-TYPE-0064] An unsuffixed floating literal that is the value of an arm
@@ -1298,6 +1302,34 @@ the type `Hold[abs Page]` was `E1069` with a performance for it alone. A
 `perform See for Hold[abs Page]` whose method is written with `abs self: Hold[Page]`
 is `E1059`. It was accepted, and answered a call for a `Hold[Page]`.
 
+**Accepted now, by the place that receives an `Ok` or an `Err`** (REQ-TYPE-0094 and
+REQ-TYPE-0095 in ADR-0136, GitHub issues #332 and #334).
+
+- One that is given to a place whose type a declaration does not say by itself:
+  `erg q = load(self: abs a); q = Ok(9);` beside a verb `load`, and
+  `V[Page] { r: Ok(p), }` with `struct V[T] { r: Result[abs T, Int], }`. It was judged
+  at the type of another place, or at none.
+- One before a `?` or an arm that leaves, in an argument of a role method, of a
+  generic verb or of a verb that shares its name (REQ-TYPE-0079). It was `E1067`.
+- `erg b = wrap(item: k + 1); b = Ok(6);` with a generic verb `wrap`. It passed the
+  check and did not build.
+- The call `Ok(self: abs a)` of a role method with this name.
+- `take(self: abs a, k: abs 5)` with a role method that takes a `u8` beside a verb
+  `take` that takes an `Int` (REQ-OWN-0136 in ADR-0066). The number was made for the
+  verb.
+
+**Rejected now.** An `Ok` or an `Err` that no place receives (REQ-TYPE-0063,
+REQ-TYPE-0094). `if k > 5 { Err(k)?; }` took the result of the verb for the type of
+the value that `?` opens. It is `E1067`, and the message offers `return Err(k);`.
+`(if c { Ok(5) } else { Err(6) })?` is `E1067` too. With the type written both run as
+before.
+
+**Judged by the action, not by the first letter of its name** (REQ-TYPE-0096 in
+ADR-0136). A verb `Pick` was taken for a constructor by the steps before the
+analysis. `Pick(a: tell(k: 1), b: if c { return 4; } else { 2 })` now evaluates its
+arguments as `pick(...)` does and prints the same number, and an argument that
+`pick` rejects is rejected for `Pick`.
+
 **Prints another number.** An `ins` number that a verb passes on without the word
 comes back changed (REQ-OWN-0133 in ADR-0060, GitHub issue #385). With
 `verb go(ins k: Int) { bump(k: k); }` the program printed the number as it was before
@@ -1315,6 +1347,14 @@ passed the check, and the program stopped with a memory fault.
 
 **Rejected before and after, with another diagnostic.**
 
+- A dropped `Ok(1);`. It was `E1120`, as if a `Result` were lost, and is `E1067`: no
+  place says which `Result` it would be (REQ-TYPE-0094).
+- An `Ok` or an `Err` whose payload has another type is `E1043`, like every
+  constructor (REQ-TYPE-0087). `actus test` and the editor said `E1025`.
+- `Ok()` and `Ok(1, 2)` for a place of the type `Result[Int, Int]` were `E1015` and
+  are `E1041`, as REQ-TYPE-0057 in ADR-0154 says for every constructor. `Ok(self: 3)`
+  was `E1042` and is `E1069`: with the label `self` it calls a role method
+  (REQ-TYPE-0095), and no role has one of this name.
 - A diagnostic that prints the identity of a type prints `builtin::<name>`
   for every name of the list. `meta repr(C) struct P { x: u7, }` gave
   ``E1134 ... unsupported C ABI type `unknown::u7` `` and now gives

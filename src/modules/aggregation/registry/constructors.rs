@@ -20,7 +20,7 @@ impl DeclarationRegistry {
                 if resolved_type.as_ref().is_some_and(|named| self.names_an_enum(named)) =>
             {
                 Expr::Constructor {
-                    enum_type: resolved_type.take().expect("checked above"),
+                    enum_type: resolved_type.take(),
                     variant: std::mem::take(field),
                     arguments: Vec::new(),
                     parentheses: false,
@@ -46,8 +46,32 @@ impl DeclarationRegistry {
         };
         let Some(enum_type) = enum_type.filter(|named| self.names_an_enum(named)) else { return };
         *expression = Expr::Constructor {
-            enum_type,
+            enum_type: Some(enum_type),
             variant: std::mem::take(name),
+            arguments: std::mem::take(arguments),
+            parentheses: true,
+            span: *span,
+            id: *id,
+        };
+    }
+
+    /// REQ-TYPE-0094: `Ok(..)` and `Err(..)` without a type and without a path are the constructors
+    /// of a `Result` whose type is the one of their place. A verb cannot have these names; a role
+    /// method can, and the call of one writes the participant that acts, `Ok(self: abs task)`.
+    /// REQ-CG-0048: the constructor keeps the identity of the call it was.
+    pub(super) fn resolve_contextual_constructor(expression: &mut Expr) {
+        let Expr::Call { callee, resolved_type: None, generic_arguments, arguments, span, id } =
+            expression
+        else {
+            return;
+        };
+        let acts = arguments.first().is_some_and(|first| first.name.as_deref() == Some("self"));
+        if !matches!(callee.as_str(), "Ok" | "Err") || !generic_arguments.is_empty() || acts {
+            return;
+        }
+        *expression = Expr::Constructor {
+            enum_type: None,
+            variant: std::mem::take(callee),
             arguments: std::mem::take(arguments),
             parentheses: true,
             span: *span,

@@ -1,5 +1,6 @@
 use super::state::Analyzer;
 use crate::ast::Program;
+use crate::semantic::enums::constructors::write_constructed_types;
 use crate::semantic::expression_types::{ProgramTypes, TypeFault};
 use crate::semantic::implied_releases::{WrittenRelease, rejected_release, write_releases};
 use crate::semantic::methods::ReceiverDecisions;
@@ -198,6 +199,11 @@ pub(crate) fn analyze_accepted(
 /// only once the statements stand is the fault of one of them, and a fault that it finds after
 /// a short form whose statements are not written yet is judged again once they stand
 /// (`fault_of_the_judged_program`).
+///
+/// REQ-VIEW-0109: the payload of `Ok(if k > 0 { x } else { y })` observes what the conditional
+/// chooses where the place gives the constructor a `Result` that holds a view. The analysis finds
+/// that place, so it writes the type, and the program is rewritten and judged as one that names it.
+/// A constructor is written once.
 fn analyze_with(
     accepted: bool,
     program: &Program,
@@ -213,7 +219,13 @@ fn analyze_with(
         crate::semantic::assert_distinct_places(&judged);
         let analyzer =
             Analyzer { accepted, receiver_decisions: decisions.clone(), ..Analyzer::new() };
-        let (result, short) = analyzer.analyze(&judged);
+        let (result, unwritten) = analyzer.analyze(&judged);
+        if !unwritten.observing_constructors.is_empty() {
+            write_constructed_types(&mut judged, &unwritten.observing_constructors);
+            judged = crate::semantic::normalize_generated_locals(&judged);
+            continue;
+        }
+        let short = unwritten.short_forms;
         earlier = match result {
             Ok(mut found) if short.is_empty() => {
                 found.model.implied_releases =
@@ -242,6 +254,7 @@ fn analyze_with(
     }
     crate::semantic::expression_types::write_literal_types(&mut judged, &found.types);
     crate::semantic::calls::write_inferred_loans(&mut judged, &found.inferred_loans);
+    write_constructed_types(&mut judged, &found.constructed_types);
     let analysis = Analysis { program: judged, model: found.model, types: found.types };
     analysis.assert_records_agree();
     Ok(analysis)

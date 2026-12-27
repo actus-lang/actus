@@ -56,6 +56,12 @@ call, or referenced by source code.
 Nested calls and branch-valued expressions remain
 explicit until a later normalization profile defines their evaluation order.
 
+[REQ-OWN-0136] A scalar argument of a call is evaluated where it stands, without a
+generated local, when a role method has the name of the called verb. Such a name
+says which action the call takes only with the type of its receiver, which nothing
+knows before the analysis, and the type of the number follows from the action. A
+call of a role method alone was so already. (Added 2026-12-27.)
+
 An argument is held in a generated local only when nothing that is evaluated
 before it acts; behind a call, for example, it is evaluated where it stands
 (ADR-0133, REQ-CG-0038).

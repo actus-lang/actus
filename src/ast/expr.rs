@@ -107,10 +107,14 @@ pub enum Expr {
     /// analysis turns it into this node once its target names an enum type
     /// (REQ-TYPE-0015). A constructor is not an action and has no roles: it
     /// assembles a value from its payload.
+    ///
+    /// `Ok(1)` and `Err(2)`, which the parser records as calls, are constructors of a `Result`
+    /// whose type is the one of their place (REQ-TYPE-0094).
     Constructor {
         /// The enum type with its type arguments, spelled as written
-        /// (`ns::Outcome[Int]` keeps its module path) and resolved.
-        enum_type: TypeName,
+        /// (`ns::Outcome[Int]` keeps its module path) and resolved. `None` for an `Ok` or an
+        /// `Err` that names no type; the analysis finds the type and writes it here.
+        enum_type: Option<TypeName>,
         variant: String,
         /// The payload; a variant without one has no arguments.
         arguments: Vec<Argument>,

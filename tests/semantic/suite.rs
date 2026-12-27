@@ -485,7 +485,8 @@ fn rejects_ambiguous_and_mismatched_short_result_constructors() {
         "enum IoError { Failed, } verb broken() -> Result[Int, IoError] { return Ok(\"bad\"); }",
     )
     .expect_err("the Ok payload must match Result's success type");
-    assert!(
-        matches!(mismatched.kind, SemanticErrorKind::TypeMismatch { callee, .. } if callee == "Ok")
-    );
+    assert!(matches!(
+        mismatched.kind,
+        SemanticErrorKind::EnumVariantArgumentTypeMismatch { variant, .. } if variant == "Ok"
+    ));
 }

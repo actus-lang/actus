@@ -94,10 +94,11 @@ impl Analyzer {
             Expr::StructLit { name, fields, resolved_type, .. } => {
                 self.views_in_literal(name, resolved_type.as_ref(), fields)
             }
-            Expr::Constructor { enum_type, variant, arguments, .. } => {
-                self.views_in_payload(enum_type, variant, arguments)
+            Expr::Constructor { variant, arguments, .. } => {
+                let built = self.judged_type_of(value);
+                self.views_in_payload(built, variant, arguments)
             }
-            Expr::Call { callee, arguments, .. } => self.views_in_call(value, callee, arguments),
+            Expr::Call { arguments, .. } => self.views_in_call(value, arguments),
             Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
         }
     }
@@ -204,7 +205,7 @@ impl Analyzer {
         self.unheld()
     }
 
-    fn views_in_call(&self, call: &Expr, callee: &str, arguments: &[Argument]) -> Origin {
+    fn views_in_call(&self, call: &Expr, arguments: &[Argument]) -> Origin {
         if let Some(signature) = self.call_signature(call.id()) {
             return participants(signature, arguments)
                 .map(|(role, _, value)| match role {
@@ -214,11 +215,8 @@ impl Analyzer {
                 .collect::<Origin>()
                 .given_by(call.span(), self.gives_any_place(signature));
         }
-        match (callee, self.spelled_type(call)) {
-            ("Ok" | "Err", Some(result)) => self.views_in_payload(&result, callee, arguments),
-            // An action of the language holds what its participants hold.
-            _ => arguments.iter().map(|argument| self.views_in(&argument.expression)).collect(),
-        }
+        // An action of the language holds what its participants hold.
+        arguments.iter().map(|argument| self.views_in(&argument.expression)).collect()
     }
 
     /// The views that the literal of the struct or the pack `name` puts into its fields. A field

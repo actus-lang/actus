@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-use crate::ast::{Expr, NodeId};
+use crate::ast::{Expr, NodeId, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::calls::VerbSignature;
 use crate::semantic::views::{ArmValue, ConditionalOrigin};
@@ -39,6 +39,12 @@ pub(in crate::semantic) struct JudgedNodes {
     pub(in crate::semantic) call_signatures: BTreeMap<NodeId, VerbSignature>,
     /// The arguments that take part in their call as `ins` without the word (REQ-OWN-0133).
     pub(in crate::semantic) inferred_loans: BTreeSet<NodeId>,
+    /// The type that its place gave each judged constructor that names none (REQ-TYPE-0094).
+    pub(in crate::semantic) constructed_types: BTreeMap<NodeId, TypeName>,
+    /// Those of `constructed_types` whose `Result` holds a view and whose payload is a conditional:
+    /// its arms observe what they choose, which the rewriting before the analysis can write only
+    /// where the type of the constructor is written (REQ-VIEW-0109).
+    pub(in crate::semantic) observing_constructors: BTreeMap<NodeId, TypeName>,
     /// The arena that each judged placement puts its value into.
     pub(in crate::semantic) placed_arenas: BTreeMap<NodeId, usize>,
     /// The identities of the borrows that were taken while the read of a part of a value that

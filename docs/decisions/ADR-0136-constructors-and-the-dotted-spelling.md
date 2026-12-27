@@ -45,11 +45,35 @@ records `target.name` without arguments as a field access.
 names an enum type (a declared enum, a generic enum such as `Outcome[Int]`,
 `Option[T]` or `Result[T, E]`, with or without a module path) becomes a
 constructor, `Expr::Constructor`, with the type, the variant and the
-arguments; a variant without a payload has no arguments. The contextual
-`Ok(x)` and `Err(e)` stay calls through analysis, which resolves them from the
-expected type, and become `Expr::Constructor` before code generation
-(REQ-CG-0015). A field access whose target is a
-value stays a field access.
+arguments; a variant without a payload has no arguments. A field access whose
+target is a value stays a field access.
+
+[REQ-TYPE-0094] `Ok(value)` and `Err(value)` without a type are constructors of a
+`Result` too, and the place that receives the value says which `Result` it is: a
+declared type, the place of an assignment, a field, a payload slot, a parameter of
+the callee that the call takes, the result of the verb, or an arm whose
+conditional such a place receives. There the constructor is the one with that type
+written, in what is judged, what is built and what a message says. A place that
+expects no `Result` gives it no type: a `?`, a statement that drops the value, an
+operator, a binding without a type. It is then `E1067`. (Changed 2026-12-27: they
+stayed calls of a verb `Ok` through the analysis.)
+
+The argument from the model: a `Result` has room for one of two participants, and
+`Ok(value)` hands one of them over. What the other could have been is a statement
+about the place, not about the value, so the place makes it. A `?` opens the
+`Result` and keeps one participant; it receives no `Result` and says nothing about
+one. `Err(fault)?` therefore names no type, and what it means has a form of its own:
+`return Err(fault);`, where the result of the verb is the place.
+
+[REQ-TYPE-0095] A role method may have the name `Ok` or `Err` (REQ-TYPE-0092 in
+ADR-0134). Its call writes the participant that acts, `Ok(self: abs task)`. A
+constructor has no participant that acts, so the label `self` tells the two apart,
+and nothing else does.
+
+[REQ-TYPE-0096] The first letter of a name says nothing about what the name stands
+for. A verb `Load` and a verb `load` are judged and built in the same way: the
+declaration says that it is an action, and its roles what happens to each
+participant.
 
 [REQ-TYPE-0093] Whether the target names an enum is answered by the declaration
 that the name stands for in its place, never by the name. A unit may declare a
@@ -86,8 +110,7 @@ constructors) builds `Expr::Constructor` directly.
    a name is an enum as the analysis always did: by the simple name of an
    enum of the program, one that a namespace qualifies, or one of the
    compiler's own (`Option`, `Result`, `SerializationError`). The contextual
-   `Ok(x)` and `Err(e)` become constructors in `normalize_program`, which
-   already knows the expected type.
+   `Ok(x)` and `Err(e)` become constructors here too (REQ-TYPE-0094).
 
 2. Remove the method-call path from the analyzer and code generation, and
    rename the remaining syntax node `Expr::DottedCall`: the parser, the
@@ -287,3 +310,23 @@ What the analysis settled about it is true in every position, so no position
 may be passed over on the way to the program. The check accepts `Buffer[SIZE]`
 with a constant `SIZE: Int`, which it rejected (GitHub issue #247, REQ-TYPE-0078
 in ADR-0058). No other verdict changes.
+
+## 2026-12-27: one judgement of `Ok` and `Err`
+
+`Ok(x)` and `Err(e)` were typed twice: by the analysis at the place where it judged
+them, and before it by a pass of code generation that looked for the type of the
+place by the names of bindings and verbs. Where the two disagreed, `check` judged a
+program that the build did not make. `erg b = wrap(item: k + 1); b = Ok(6);` passed
+`check` and was not built, and a role method `put` beside a verb `put` gave
+`put(self: abs a, r: dat Ok(5))` the type of the verb's parameter.
+
+The declarations resolve the two words now, the analysis finds the type once
+(REQ-TYPE-0094) and writes it into the program that it judged, and every later phase
+reads it there. The pass of code generation is deleted.
+
+One question comes before the judgement. Before the analysis the compiler writes the
+steps of a statement and, where a slot observes what a conditional chooses, a `ref`
+at each arm (REQ-VIEW-0109). `Ok(if k > 0 { x } else { y })` for a place of the type
+`Result[abs Page, Int]` needs the `ref`, and the slot is known only when the place is.
+The analysis writes the type there first and judges the program again. This ends with
+the rewriting before the analysis (step M5 of ADR-0148).

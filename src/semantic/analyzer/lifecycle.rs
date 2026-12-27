@@ -2,6 +2,7 @@ use super::super::errors::SemanticError;
 use super::Analyzer;
 use crate::ast::{HeldType, Holding, Program};
 use crate::lexer::SourceSpan;
+use crate::semantic::enums::constructors::ConstructedTypes;
 use crate::semantic::implied_releases::ShortForms;
 use crate::semantic::structs::reject_types_of_one_name;
 use crate::semantic::types::canonical_type_name;
@@ -12,6 +13,17 @@ pub(super) struct Judgement {
     pub(super) types: crate::semantic::expression_types::ProgramTypes,
     /// The arguments whose omitted role is `ins` (REQ-OWN-0133).
     pub(super) inferred_loans: crate::semantic::calls::InferredLoans,
+    /// The types of the constructors that name none (REQ-TYPE-0094).
+    pub(super) constructed_types: ConstructedTypes,
+}
+
+/// What an analysis found that the program has to write before it is judged for good.
+pub(super) struct Unwritten {
+    /// What the short forms of the conditionals mean (REQ-OWN-0111).
+    pub(super) short_forms: ShortForms,
+    /// The types of the constructors whose payload observes what a conditional chooses
+    /// (REQ-VIEW-0109).
+    pub(super) observing_constructors: ConstructedTypes,
 }
 
 impl Analyzer {
@@ -20,14 +32,17 @@ impl Analyzer {
     }
 
     /// Analyses `program` and returns its model, or the first fault, together with what the
-    /// analysis found of the short forms of its conditionals up to there (REQ-OWN-0111).
+    /// analysis found up to there that is to be written.
     pub(super) fn analyze(
         mut self,
         program: &Program,
-    ) -> (Result<Judgement, SemanticError>, ShortForms) {
+    ) -> (Result<Judgement, SemanticError>, Unwritten) {
         let judged = self.judge(program);
-        let short = std::mem::take(&mut self.short_forms);
-        (judged.and_then(|()| self.finish()), short)
+        let mut observing_constructors = std::mem::take(&mut self.observing_constructors);
+        observing_constructors.retain(|_, constructors| !constructors.is_empty());
+        let short_forms = std::mem::take(&mut self.short_forms);
+        let unwritten = Unwritten { short_forms, observing_constructors };
+        (judged.and_then(|()| self.finish()), unwritten)
     }
 
     /// Runs every check of `program` up to the first fault.
@@ -60,12 +75,13 @@ impl Analyzer {
     fn finish(mut self) -> Result<Judgement, SemanticError> {
         let types = std::mem::take(&mut self.recording).into_kept();
         let inferred_loans = std::mem::take(&mut self.inferred_loans);
+        let constructed_types = std::mem::take(&mut self.constructed_types);
         let model = self.finalize_model();
         crate::semantic::check_program([&model.unit_facts])?;
         crate::semantic::reject_zeroed_instances(std::iter::once(&model))?;
         #[cfg(debug_assertions)]
         model.assert_history_agrees();
-        Ok(Judgement { model, types, inferred_loans })
+        Ok(Judgement { model, types, inferred_loans, constructed_types })
     }
 
     fn finalize_model(mut self) -> super::super::model::SemanticModel {

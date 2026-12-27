@@ -155,8 +155,11 @@ fn generated_decoder(
     statements.push(version_guard(contract, statement_span(span, statements.len()), ids));
     statements.push(checksum_guard(contract, statement_span(span, statements.len()), ids));
     append_decoder_assignments(&mut statements, capacity, span, ids);
+    let decoded =
+        type_name_with_identity(source_type, contract.source_type.resolved_identity(), span);
+    let value = identifier("decoded", span, ids);
     statements.push(Stmt::Return {
-        value: short_result_constructor("Ok", identifier("decoded", span, ids), span, ids),
+        value: result_ok(&decoded, value, span, ids),
         span,
         id: ids.fresh(),
     });
@@ -174,14 +177,7 @@ fn generated_decoder(
         ],
         return_type: Some(ReturnType {
             access: ReturnAccess::Owned,
-            ty: result_type_with_value(
-                &type_name_with_identity(
-                    source_type,
-                    contract.source_type.resolved_identity(),
-                    span,
-                ),
-                span,
-            ),
+            ty: result_type_with_value(&decoded, span),
             span,
         }),
         body: Block { statements, span, id: ids.fresh() },

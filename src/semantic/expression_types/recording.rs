@@ -57,11 +57,15 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let judged = self.record_nodes(judge);
         self.keep_short_forms(owner.id);
+        let observing = std::mem::take(&mut self.nodes.observing_constructors);
+        self.observing_constructors.entry(owner.id).or_default().extend(observing);
         let body = judged?;
         self.keep_parameter_values(owner, &body);
         self.recording.kept.keep(owner, body);
         let lent = std::mem::take(&mut self.nodes.inferred_loans);
         self.inferred_loans.entry(owner.id).or_default().extend(lent);
+        let constructed = std::mem::take(&mut self.nodes.constructed_types);
+        self.constructed_types.entry(owner.id).or_default().extend(constructed);
         Ok(())
     }
 

@@ -201,13 +201,15 @@ impl DeclaredParts {
 
     /// How the payload slot that each of `arguments` of a constructor fills takes its value.
     /// REQ-TYPE-0057: a slot of the type `Void` takes no argument, so the arguments fill the
-    /// other slots.
+    /// other slots. An `Ok` or an `Err` without a type takes its payload over: the analysis finds
+    /// its type, and writes it where a payload has to observe (REQ-TYPE-0094).
     pub(super) fn payload_uses(
         &self,
-        enum_type: &TypeName,
+        enum_type: Option<&TypeName>,
         variant: &str,
         arguments: &[Argument],
     ) -> Vec<PartUse> {
+        let Some(enum_type) = enum_type else { return vec![PartUse::Owned; arguments.len()] };
         let holds_view = enum_type.arguments.iter().any(|part| part.reference_role.is_some());
         let payload = self.payloads.get(&(enum_type.name.clone(), variant.to_owned()));
         let slots = payload.map_or(&[][..], |payload| &payload.slots);

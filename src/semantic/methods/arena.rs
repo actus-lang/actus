@@ -162,21 +162,12 @@ impl Analyzer {
                 .and_then(|index| self.binding_arena_provenance.get(&index).copied())
                 .into_iter()
                 .collect(),
-            Expr::Call { callee, arguments, span, id, .. } => {
-                match self.nodes.placed_arenas.get(id) {
-                    Some(arena) => BTreeSet::from([*arena]),
-                    None if matches!(callee.as_str(), "Ok" | "Err") => {
-                        let result = self.type_of(expression);
-                        let result = result.map(|held| self.spelled(held, *span));
-                        result.map_or_else(BTreeSet::new, |result| {
-                            self.payload_arena_provenances(&result, callee, arguments)
-                        })
-                    }
-                    None => BTreeSet::new(),
-                }
+            Expr::Call { id, .. } => {
+                self.nodes.placed_arenas.get(id).copied().into_iter().collect()
             }
-            Expr::Constructor { enum_type, variant, arguments, .. } => {
-                self.payload_arena_provenances(enum_type, variant, arguments)
+            Expr::Constructor { variant, arguments, .. } => {
+                let built = self.judged_type_of(expression);
+                self.payload_arena_provenances(built, variant, arguments)
             }
             Expr::Grouping { expression, .. }
             | Expr::Borrow { expression, .. }
@@ -208,12 +199,11 @@ pub(in crate::semantic) fn written_label(expression: &Expr) -> String {
             format!("{}.{field}", written_label(object))
         }
         Expr::Constructor { enum_type, variant, arguments, .. } => {
-            let enum_type = canonical_type_name(enum_type);
-            if arguments.is_empty() {
-                format!("{enum_type}.{variant}")
-            } else {
-                format!("{enum_type}.{variant}(..)")
-            }
+            let named = enum_type.as_ref();
+            let named =
+                named.map_or_else(String::new, |ty| format!("{}.", canonical_type_name(ty)));
+            let payload = if arguments.is_empty() { "" } else { "(..)" };
+            format!("{named}{variant}{payload}")
         }
         Expr::Call { callee, .. } => format!("{callee}(..)"),
         Expr::StructLit { name, .. } => format!("{name} {{ .. }}"),

@@ -78,91 +78,10 @@ impl Analyzer {
             }
             return Ok(Some(handed_value(&normalized_type_name)));
         }
-        if matches!(callee, "Ok" | "Err") && !self.signatures.contains_key(callee) {
-            return self.visit_result_constructor(callee, arguments, span).map(Some);
-        }
         if self.signatures.contains_key(callee) {
             return Ok(None);
         }
         self.visit_intrinsic_call_with_types(callee, arguments, span, generic_arguments)
-    }
-
-    /// Analyses a contextual `Ok` or `Err`, built at the `Result` type that its place expects.
-    /// REQ-TYPE-0057, REQ-DIAG-0031: a payload of the type `Void` holds nothing and takes no
-    /// argument; one written for it is rejected (E1141).
-    fn visit_result_constructor(
-        &mut self,
-        constructor: &str,
-        arguments: &[Argument],
-        span: SourceSpan,
-    ) -> Result<Handed, SemanticError> {
-        let Some(result_type) = self
-            .expected_expression_type
-            .clone()
-            .filter(|type_name| type_name.name == "Result" && type_name.arguments.len() == 2)
-        else {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::UnresolvedResultConstructor {
-                    constructor: constructor.to_owned(),
-                },
-                span,
-            });
-        };
-        let payload_type = &result_type.arguments[usize::from(constructor == "Err")];
-        let holds = !payload_type.holds_nothing();
-        let names = crate::semantic::enums::payload_slots::argument_names(arguments);
-        let stood_for = self.judged_slots(&names, &[("0", holds)]).unwrap_or_default();
-        match (arguments, stood_for.as_slice()) {
-            ([], []) if !holds => {}
-            ([argument], [Some(_)]) if holds => {
-                self.fill_result_payload(constructor, payload_type, argument)?;
-            }
-            ([argument], [Some(_)]) => {
-                self.visit_expression(&argument.expression)?;
-                // The instance of a generic verb: see `validate_variant_argument`.
-                if !self.instance_gives_void {
-                    return Err(SemanticError {
-                        kind: SemanticErrorKind::VoidPlace(
-                            crate::semantic::VoidPlaceFault::SlotArgument {
-                                constructor: format!("Result.{constructor}"),
-                                slot: "0".to_owned(),
-                            },
-                        ),
-                        span: argument_span(argument),
-                    });
-                }
-            }
-            _ => {
-                return Err(SemanticError {
-                    kind: SemanticErrorKind::WrongArgumentCount { callee: constructor.to_owned() },
-                    span,
-                });
-            }
-        }
-        Ok(handed_value(&result_type))
-    }
-
-    /// Judges the payload `argument` of a contextual `Ok` or `Err`, which is written like the
-    /// argument of a call.
-    /// REQ-TYPE-0087
-    fn fill_result_payload(
-        &mut self,
-        constructor: &str,
-        slot: &crate::ast::TypeName,
-        argument: &Argument,
-    ) -> Result<(), SemanticError> {
-        let Some((expected, found)) = self.fill_payload_slot(constructor, slot, argument)? else {
-            return Ok(());
-        };
-        Err(SemanticError {
-            kind: SemanticErrorKind::TypeMismatch {
-                callee: constructor.to_owned(),
-                parameter: "payload".to_owned(),
-                expected,
-                found,
-            },
-            span: argument_span(argument),
-        })
     }
 
     /// Analyses every argument expression against its parameter type, without the first `judged`

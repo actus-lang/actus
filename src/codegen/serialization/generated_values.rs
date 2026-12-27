@@ -190,7 +190,7 @@ pub(super) fn result_err(
         value_type,
         "Err",
         Expr::Constructor {
-            enum_type: TypeName::builtin("SerializationError", Vec::new(), None, span),
+            enum_type: Some(TypeName::builtin("SerializationError", Vec::new(), None, span)),
             variant: variant.to_owned(),
             arguments: Vec::new(),
             parentheses: false,
@@ -202,22 +202,6 @@ pub(super) fn result_err(
     )
 }
 
-pub(super) fn short_result_constructor(
-    method: &str,
-    value: Expr,
-    span: SourceSpan,
-    ids: &mut NodeIds,
-) -> Expr {
-    Expr::Call {
-        callee: method.to_owned(),
-        resolved_type: None,
-        generic_arguments: Vec::new(),
-        arguments: vec![inferred_argument(value)],
-        span,
-        id: ids.fresh(),
-    }
-}
-
 pub(super) fn result_constructor(
     value_type: &TypeName,
     method: &str,
@@ -226,12 +210,12 @@ pub(super) fn result_constructor(
     ids: &mut NodeIds,
 ) -> Expr {
     Expr::Constructor {
-        enum_type: crate::ast::TypeName::builtin(
+        enum_type: Some(TypeName::builtin(
             "Result",
             vec![value_type.clone(), type_name("SerializationError", span)],
             None,
             span,
-        ),
+        )),
         variant: method.to_owned(),
         arguments: vec![argument(None, Role::Erg, value)],
         parentheses: true,

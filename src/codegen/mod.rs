@@ -5,12 +5,12 @@ mod constants;
 mod contract;
 #[cfg(feature = "cranelift")]
 pub mod cranelift;
+mod declared_code;
 mod generic;
 mod linker;
 #[cfg(feature = "llvm")]
 pub mod llvm;
 mod model;
-mod result_constructors;
 mod select_safe;
 mod serialization;
 mod shared_lowering;
@@ -42,6 +42,7 @@ pub use contract::{
     validate_edge_arguments,
 };
 
+pub(crate) use declared_code::normalize_program;
 pub use linker::{LinkerPlan, NativeLinkError, link_object, link_objects};
 pub use model::{
     LoweredCleanupInstruction, LoweredCleanupPlan, LoweredLoopUnwindPlan, LoweredUnwindPlan,
@@ -65,4 +66,3 @@ pub(crate) use symbols::{canonical_slot_order, vtable_symbol};
 pub(crate) use generic::expand_generic_instances;
 pub(crate) use generic::specialize_program;
 pub(crate) use generic::specialized_symbol_bindings;
-pub(crate) use result_constructors::normalize_program;

@@ -4,6 +4,7 @@ use crate::ast::{Capability, Effect, EnumDef, ReturnAccess, RoleDecl, StructDef}
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
 
+use super::super::enums::constructors::ConstructedTypes;
 use super::super::model::SemanticModel;
 use super::super::ownership::{ArenaParts, EndedArenas, LoopArenas, PlacedValue};
 use super::super::performances::WrittenPerformance;
@@ -67,6 +68,10 @@ pub(crate) struct Analyzer {
     pub(in crate::semantic) short_forms: crate::semantic::implied_releases::ShortForms,
     /// The omitted `ins` roles of the owners that were judged (REQ-OWN-0133).
     pub(in crate::semantic) inferred_loans: crate::semantic::calls::InferredLoans,
+    /// The types of the constructors that name none, by the owner that is judged.
+    pub(in crate::semantic) constructed_types: ConstructedTypes,
+    /// Those whose payload has to observe what it chooses (`JudgedNodes::observing_constructors`).
+    pub(in crate::semantic) observing_constructors: ConstructedTypes,
     /// The releases that the short form of the conditionals of the owner that is judged means: the
     /// arms that get a `drop` statement (REQ-OWN-0111).
     pub(crate) arm_releases: Vec<crate::semantic::implied_releases::ArmRelease>,

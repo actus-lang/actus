@@ -417,7 +417,9 @@ fn resolved_shape(declarations: &str, body: &str) -> String {
         panic!("expected an owner declaration")
     };
     match initializer {
-        crate::ast::Expr::Constructor { enum_type, variant, arguments, .. } => {
+        crate::ast::Expr::Constructor {
+            enum_type: Some(enum_type), variant, arguments, ..
+        } => {
             format!("constructor {enum_type}.{variant}/{}", arguments.len())
         }
         crate::ast::Expr::FieldAccess { field, .. } => format!("field {field}"),
@@ -489,7 +491,8 @@ fn an_enum_that_a_namespace_qualifies_is_a_constructor() {
     let crate::ast::Stmt::OwnerDecl { initializer, .. } = &verb.body.statements[0] else {
         panic!("expected an owner declaration")
     };
-    let crate::ast::Expr::Constructor { enum_type, variant, .. } = initializer else {
+    let crate::ast::Expr::Constructor { enum_type: Some(enum_type), variant, .. } = initializer
+    else {
         panic!("a qualified enum is a constructor, got {initializer:?}")
     };
     assert_eq!((enum_type.name.as_str(), variant.as_str()), ("ParseError", "Bad"));

@@ -142,7 +142,7 @@ impl Rewriting for ObservedParts<'_> {
                 }
             }
             Expr::Constructor { enum_type, variant, arguments, .. } => {
-                let uses = self.declared.payload_uses(enum_type, variant, arguments);
+                let uses = self.declared.payload_uses(enum_type.as_ref(), variant, arguments);
                 for (argument, part_use) in arguments.iter_mut().zip(uses) {
                     if matches!(part_use, PartUse::Participant) {
                         observe_chosen(&mut argument.expression, ids);
@@ -156,7 +156,7 @@ impl Rewriting for ObservedParts<'_> {
 
 /// Whether `expression` is a conditional value: a `case`, or an `if` with an
 /// `else`, that yields a value.
-pub(super) fn is_conditional_value(expression: &Expr) -> bool {
+pub(in crate::semantic) fn is_conditional_value(expression: &Expr) -> bool {
     match expression {
         Expr::Case { .. } => true,
         Expr::If { else_branch, .. } => match else_branch {

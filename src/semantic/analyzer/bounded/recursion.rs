@@ -324,7 +324,7 @@ fn arguments_cost(
 /// Whether `callee` makes a value of the language itself, which is not a call.
 /// REQ-EFF-0010
 fn is_constructor(callee: &str) -> bool {
-    callee.starts_with("Array[") || callee.starts_with("Arena[") || matches!(callee, "Ok" | "Err")
+    callee.starts_with("Array[") || callee.starts_with("Arena[")
 }
 
 /// REQ-EFF-0004, BUG-0204: the cost of a call is the contract of the

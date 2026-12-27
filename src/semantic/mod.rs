@@ -58,9 +58,7 @@ pub use cleanup::{
 };
 use distinct_places::assert_distinct_places;
 pub(crate) use dotted_calls::{dotted_call_reached_analysis, report_dotted_calls};
-pub(crate) use enums::payload_slots::{
-    argument_names, declared_slots, slots_stood_for, sub_patterns,
-};
+pub(crate) use enums::payload_slots::{argument_names, slots_stood_for, sub_patterns};
 pub use errors::{
     ArenaHolderError, ArrayCopyError, BoxedFormError, BranchConstruct, BranchReleaseFault,
     Conditional, ConsoleFormRewrite, ConstantError, DeclaredPlace, DottedCallRewrite,

@@ -78,7 +78,7 @@ impl UseCollector {
                 self.arguments(arguments);
             }
             Expr::Constructor { enum_type, arguments, .. } => {
-                self.type_name(enum_type);
+                self.optional_type(enum_type.as_ref());
                 self.arguments(arguments);
             }
             Expr::StructLit { name, type_arguments, resolved_type, fields, span, .. } => {

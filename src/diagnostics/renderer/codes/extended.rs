@@ -360,6 +360,12 @@ fn type_result_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::Return(ReturnFault::MissingValue) => {
             "verb must return a value on every path".to_owned()
         }
+        SemanticErrorKind::Return(ReturnFault::ErrorBeforeTry) => {
+            "cannot infer `Err` here: `?` opens a \
+            `Result`, and nothing says what its `Ok` holds; write `return Err(...);` to leave the \
+            verb with the error, or `Result[T, E].Err(...)?`"
+                .to_owned()
+        }
         SemanticErrorKind::Return(ReturnFault::InVerbWithoutResult) => {
             crate::diagnostics::renderer::render::RETURN_WITHOUT_RESULT_MESSAGE.to_owned()
         }

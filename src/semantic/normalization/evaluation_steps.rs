@@ -245,14 +245,11 @@ impl Steps<'_, '_> {
                 self.context.declared.field_uses((name, *span), type_arguments, fields)
             }
             Expr::Constructor { enum_type, variant, arguments, .. } => {
-                self.context.declared.payload_uses(enum_type, variant, arguments)
+                self.context.declared.payload_uses(enum_type.as_ref(), variant, arguments)
             }
-            Expr::Call { callee, arguments, .. }
-                if !callee.starts_with(|first: char| first.is_ascii_uppercase()) =>
-            {
+            Expr::Call { callee, arguments, .. } => {
                 self.context.declared.argument_uses(callee, arguments)
             }
-            Expr::Call { arguments, .. } => vec![PartUse::Owned; arguments.len()],
             _ => vec![PartUse::Scalar; expression.evaluated_parts().len()],
         }
     }

@@ -1,6 +1,6 @@
 //! The forms in which a program writes a value part by part where it is made.
 
-use super::{Argument, Expr, StructFieldInit, TypeName};
+use super::{Argument, Expr, StructFieldInit};
 
 /// A value that is written part by part.
 #[derive(Clone, Copy, Debug)]
@@ -11,7 +11,7 @@ pub enum WrittenValue<'a> {
     /// An array constructor, whose elements are all zero.
     ZeroedArray,
     /// A variant of an enum with its payload.
-    Variant { enum_type: &'a TypeName, variant: &'a str, arguments: &'a [Argument] },
+    Variant { variant: &'a str, arguments: &'a [Argument] },
 }
 
 impl Expr {
@@ -32,8 +32,8 @@ impl Expr {
             Expr::Call { resolved_type: Some(made), .. } if made.is_language_type("Array") => {
                 Some(WrittenValue::ZeroedArray)
             }
-            Expr::Constructor { enum_type, variant, arguments, .. } => {
-                Some(WrittenValue::Variant { enum_type, variant, arguments })
+            Expr::Constructor { variant, arguments, .. } => {
+                Some(WrittenValue::Variant { variant, arguments })
             }
             _ => None,
         }

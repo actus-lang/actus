@@ -70,6 +70,8 @@ mod constant_reads;
 mod constructor_call_graph;
 #[path = "semantic/constructor_resolution.rs"]
 mod constructor_resolution;
+#[path = "semantic/contextual_constructor_types.rs"]
+mod contextual_constructor_types;
 #[path = "semantic/contract_messages.rs"]
 mod contract_messages;
 #[path = "semantic/dotted_call_resolution.rs"]

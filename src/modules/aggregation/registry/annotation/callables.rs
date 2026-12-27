@@ -233,7 +233,10 @@ impl DeclarationRegistry {
                 self.annotate_expr(scope, left);
                 self.annotate_expr(scope, right);
             }
-            Expr::Call { .. } => self.annotate_call(scope, expression),
+            Expr::Call { .. } => {
+                self.annotate_call(scope, expression);
+                Self::resolve_contextual_constructor(expression);
+            }
             Expr::DottedCall { .. } => self.annotate_dotted_call(scope, expression),
             Expr::Constructor { .. } => self.annotate_constructor(scope, expression),
             Expr::StructLit { .. } => self.annotate_struct_literal(scope, expression),
@@ -307,7 +310,7 @@ impl DeclarationRegistry {
 
     fn annotate_constructor(&self, scope: Scope<'_>, expression: &mut crate::ast::Expr) {
         let Expr::Constructor { enum_type, arguments, .. } = expression else { unreachable!() };
-        self.resolve_scoped_type_name(scope, enum_type);
+        enum_type.iter_mut().for_each(|enum_type| self.resolve_scoped_type_name(scope, enum_type));
         for argument in arguments {
             self.annotate_expr(scope, &mut argument.expression);
         }

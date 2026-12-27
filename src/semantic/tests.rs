@@ -284,8 +284,9 @@ fn owners_made_by_the_analysis(program: &crate::ast::Program) -> usize {
 #[test]
 fn the_analysis_returns_the_program_it_judged_after_its_rewrites() {
     let written = parse_source(
-        "verb parse() -> Result[Int, Int] { return Ok(1); } \
-         verb main() -> Result[Int, Int] { erg sum: Int = parse()? + parse()?; return Ok(sum); }",
+        "verb parse() -> Result[Int, Int] { return Result[Int, Int].Ok(1); } \
+         verb main() -> Result[Int, Int] { erg sum: Int = parse()? + parse()?; \
+         return Result[Int, Int].Ok(sum); }",
     );
     let analysis = super::analyze_program(&written).expect("the program is accepted");
 

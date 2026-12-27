@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use crate::ast::{Argument, Expr, IntrinsicVerb, TypeName};
 use crate::lexer::SourceSpan;
 
@@ -195,6 +197,69 @@ impl Analyzer {
         }
         let written = written.as_ref().map(|type_name| type_name.arguments.as_slice());
         self.returned_type(signature, written, arguments)
+    }
+
+    /// The type that `call`, which is not judged yet, expects of each of its arguments, in the
+    /// order they are written: the one that the parameter has in the callee that the call takes,
+    /// with the type arguments that the call writes, or that its arguments and `place`, the type
+    /// expected of its result, give. `None` for an argument whose type the call leaves open.
+    /// REQ-TYPE-0079, REQ-TYPE-0084
+    pub(in crate::semantic) fn expected_arguments(
+        &self,
+        call: &Expr,
+        place: &dyn Fn() -> Option<TypeName>,
+    ) -> Option<Vec<Option<TypeName>>> {
+        let Expr::Call { callee, resolved_type, generic_arguments, arguments, span, .. } = call
+        else {
+            return None;
+        };
+        let written =
+            written_type_application(callee, resolved_type.as_ref(), generic_arguments, *span);
+        let methods = arguments.first().filter(|_| written.is_none());
+        let receiver = methods.map(|receiver| self.copied_participant(receiver));
+        let method = receiver.and_then(|receiver| {
+            self.receiver_method_signature(callee, std::slice::from_ref(&receiver), *span)
+        });
+        if let Some(method) = method {
+            return self.expected_by(&method, None, call, place);
+        }
+        let spelled = written.as_ref().map_or(callee.as_str(), |type_name| &type_name.name);
+        let signature = self.signatures.get(&self.call_signature_name(spelled)?)?;
+        let written = written.as_ref().map(|type_name| type_name.arguments.as_slice());
+        self.expected_by(signature, written, call, place)
+    }
+
+    /// `argument`, or the participant that it copies: a written `copy` has the type of what it
+    /// copies, and offers none before it is judged.
+    fn copied_participant(&self, argument: &Argument) -> Argument {
+        let copied = match argument.expression.ungrouped() {
+            Expr::Call { callee, arguments, .. }
+                if self.should_use_scalar_copy_intrinsic(callee, arguments) =>
+            {
+                &arguments[0].expression
+            }
+            other => other,
+        };
+        Argument { expression: copied.clone(), ..argument.clone() }
+    }
+
+    /// What `signature`, with the type arguments `written` or the ones that `call` gives, expects
+    /// of the arguments of `call`.
+    fn expected_by(
+        &self,
+        signature: &super::VerbSignature,
+        written: Option<&[TypeName]>,
+        call: &Expr,
+        place: &dyn Fn() -> Option<TypeName>,
+    ) -> Option<Vec<Option<TypeName>>> {
+        let Expr::Call { callee, arguments, span, .. } = call else { return None };
+        let places = self.bind_arguments(callee, signature, arguments, *span).ok()?;
+        let given = match signature.generic_parameters.is_empty() {
+            true => BTreeMap::new(),
+            false => self.given_type_arguments(signature, written, arguments, place().as_ref()),
+        };
+        let expected = |place: usize| signature.settled_type(&signature.params[place].2, &given);
+        Some(places.into_iter().map(expected).collect())
     }
 
     /// REQ-TYPE-0008: a local `copy` declaration keeps precedence. REQ-TYPE-0009: a one-argument

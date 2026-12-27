@@ -240,7 +240,7 @@ impl Walker {
                 self.arguments(arguments);
             }
             Expr::Constructor { enum_type, arguments, .. } => {
-                self.name("constructor", enum_type);
+                enum_type.iter().for_each(|ty| self.name("constructor", ty));
                 self.arguments(arguments);
             }
             Expr::StructLit { type_arguments, resolved_type, fields, .. } => {

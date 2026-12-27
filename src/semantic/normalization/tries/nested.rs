@@ -246,11 +246,7 @@ fn is_conditional_with_try(expression: &Expr) -> bool {
 /// Whether the parts of `expression` are the fields of a struct literal or
 /// the payload of a constructor.
 fn holds_field_values(expression: &Expr) -> bool {
-    match expression {
-        Expr::StructLit { .. } | Expr::Constructor { .. } => true,
-        Expr::Call { .. } => is_constructor_call(expression),
-        _ => false,
-    }
+    matches!(expression, Expr::StructLit { .. } | Expr::Constructor { .. })
 }
 
 /// Rewrites `l && r` and `l || r` whose right operand holds a `?` into the
@@ -288,24 +284,12 @@ fn split_chosen_operands(expression: &mut Expr, ids: &mut NodeIds) {
     }
 }
 
-/// Whether `expression` is a call that names a constructor (`Msg.Data(...)`,
-/// `Option[T].Some(...)`, named in PascalCase), which takes its payload by
-/// value.
-fn is_constructor_call(expression: &Expr) -> bool {
-    matches!(expression, Expr::Call { callee, .. }
-        if callee.starts_with(|first: char| first.is_ascii_uppercase()))
-}
-
 /// Whether a `?` in a part of `expression` is rewritten. The arguments of a
 /// verb or a method are places that their roles bind, and a value produced in
 /// place of one is rejected with or without a `?`, so a `?` there is left for
 /// the analyzer to judge as it is. The operand of a `?` is rewritten with the `?`.
 fn rewrites_parts(expression: &Expr) -> bool {
-    match expression {
-        Expr::Call { .. } => is_constructor_call(expression),
-        Expr::Try { .. } => false,
-        _ => true,
-    }
+    !matches!(expression, Expr::Call { .. } | Expr::Try { .. })
 }
 
 /// The parts of `expression` in which a `?` is rewritten, in evaluation order.

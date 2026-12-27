@@ -1,7 +1,7 @@
-use crate::ast::{BinaryOp, Expr, HeldType, TypeName, UnaryOp};
+use crate::ast::{BinaryOp, Expr, HeldType, LanguageEnum, TypeName, UnaryOp};
 use crate::lexer::SourceSpan;
 
-use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::errors::{ReturnFault, SemanticError, SemanticErrorKind};
 use super::Analyzer;
 use super::rules::{
     expected_unary_type, integer_literal, parse_integer_magnitude, unary_operator_name,
@@ -63,10 +63,7 @@ impl Analyzer {
             Expr::Try { expression, span, .. } => self.visit_try_expression(expression, *span),
             Expr::Call { .. } => self.visit_call_expression(expression),
             Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
-            Expr::Constructor { enum_type, variant, arguments, parentheses, span, id } => {
-                let written = parentheses.then_some(arguments.as_slice());
-                self.validate_enum_constructor(enum_type, variant, written, (*span, *id))
-            }
+            Expr::Constructor { .. } => self.visit_constructor(expression),
             Expr::StructLit { name, type_arguments, resolved_type, fields, span, .. } => self
                 .visit_struct_literal(name, type_arguments, resolved_type.as_ref(), fields, *span),
             Expr::FieldAccess { .. } | Expr::Index { .. } => self.visit_place_read(expression),
@@ -304,10 +301,26 @@ impl Analyzer {
         expression: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        self.visit_consumed_expression(expression)?;
+        self.visit_try_operand(expression)?;
         self.validate_try_expression(expression, span)?;
         self.reject_escaping_error(expression)?;
         self.consume_try_operand(expression, span)
+    }
+
+    /// Judges the operand of a `?`, which opens a `Result` and gives it no type. The error that a
+    /// verb leaves with in `Err(k)?` is what `return Err(k);` says, so the message offers that.
+    /// REQ-TYPE-0063, REQ-TYPE-0094
+    fn visit_try_operand(&mut self, operand: &Expr) -> Result<(), SemanticError> {
+        let returned = self.current_return_type_name.as_ref();
+        let returns = returned.is_some_and(|ty| ty.language_enum() == Some(LanguageEnum::Result));
+        let error = matches!(operand.ungrouped(),
+            Expr::Constructor { enum_type: None, variant, .. } if variant == "Err");
+        if error && returns {
+            let span = operand.ungrouped().span();
+            let kind = SemanticErrorKind::Return(ReturnFault::ErrorBeforeTry);
+            return Err(SemanticError { kind, span });
+        }
+        self.visit_consumed_expression(operand)
     }
 
     fn visit_struct_literal(

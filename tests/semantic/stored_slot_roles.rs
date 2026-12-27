@@ -32,7 +32,7 @@ const PLACES: [(&str, &str, &str); 11] = [
     ("Int", "erg h = Option[PLACE].Some(value); drop(h); drop(own); return 0;", "E1043"),
     ("PLACE", "drop(own); return value;", "E1026"),
     ("Result[PLACE, Fault]", "drop(own); return give(value: dat value)?;", "E1026"),
-    ("Result[PLACE, Fault]", "drop(own); return Ok(value);", "E1025"),
+    ("Result[PLACE, Fault]", "drop(own); return Ok(value);", "E1043"),
 ];
 
 /// A verb that owns a `value` of one type and receives it in a place of the type `place`.

@@ -440,5 +440,6 @@ fn return_fault_code(fault: ReturnFault) -> DiagnosticCode {
     match fault {
         ReturnFault::MissingValue => DiagnosticCode::MISSING_RETURN_VALUE,
         ReturnFault::InVerbWithoutResult => DiagnosticCode::RETURN_WITHOUT_RESULT,
+        ReturnFault::ErrorBeforeTry => DiagnosticCode::UNRESOLVED_RESULT_CONSTRUCTOR,
     }
 }

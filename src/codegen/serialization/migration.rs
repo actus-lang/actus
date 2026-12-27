@@ -358,18 +358,18 @@ fn return_block(variant: &str, span: SourceSpan, ids: &mut NodeIds) -> Block {
 
 fn result_err(variant: &str, span: SourceSpan, ids: &mut NodeIds) -> Expr {
     Expr::Constructor {
-        enum_type: result_type(span),
+        enum_type: Some(result_type(span)),
         variant: "Err".to_owned(),
         arguments: vec![argument(
             None,
             Role::Erg,
             Expr::Constructor {
-                enum_type: crate::ast::TypeName::builtin(
+                enum_type: Some(crate::ast::TypeName::builtin(
                     "SerializationError",
                     Vec::new(),
                     None,
                     span,
-                ),
+                )),
                 variant: variant.to_owned(),
                 arguments: Vec::new(),
                 parentheses: false,
@@ -385,7 +385,7 @@ fn result_err(variant: &str, span: SourceSpan, ids: &mut NodeIds) -> Expr {
 
 fn result_ok(value: u64, span: SourceSpan, ids: &mut NodeIds) -> Expr {
     Expr::Constructor {
-        enum_type: result_type(span),
+        enum_type: Some(result_type(span)),
         variant: "Ok".to_owned(),
         arguments: vec![argument(None, Role::Erg, integer(value, Some("u32"), span, ids))],
         parentheses: true,

@@ -27,8 +27,9 @@ impl Analyzer {
             return None;
         }
         following.iter().enumerate().find_map(|(index, reader)| {
+            let step = Step { name, before_reader: &following[..index] };
             let place = || self.type_received_by(reader, &following[index + 1..], arm);
-            received_values(reader).into_iter().find_map(|value| self.type_at(value, name, &place))
+            received_values(reader).into_iter().find_map(|value| self.type_at(value, &step, &place))
         })
     }
 
@@ -62,11 +63,11 @@ impl Analyzer {
     fn type_at(
         &self,
         value: &Expr,
-        step: &str,
+        step: &Step<'_>,
         place: &dyn Fn() -> Option<TypeName>,
     ) -> Option<TypeName> {
         match value {
-            Expr::Identifier { name, .. } => (name == step).then(place)?,
+            Expr::Identifier { name, .. } => (name == step.name).then(place)?,
             Expr::Grouping { expression, .. }
             | Expr::Unary { expression, .. }
             | Expr::Borrow { expression, .. } => self.type_at(expression, step, place),
@@ -77,22 +78,22 @@ impl Analyzer {
                 self.field_type_at((name, resolved_type.as_ref()), fields, step)
             }
             Expr::Constructor { enum_type, variant, arguments, .. } => {
-                self.payload_type_at((enum_type, variant), arguments, step)
+                let built = enum_type.clone().or_else(place)?;
+                self.payload_type_at((&built, variant), arguments, step)
             }
-            Expr::Call { callee, arguments, .. } if matches!(callee.as_str(), "Ok" | "Err") => {
-                let payload = || place()?.arguments.get(usize::from(callee == "Err")).cloned();
-                self.type_at(&arguments.first()?.expression, step, &payload)
-            }
-            Expr::Call { callee, arguments, span, .. } => {
-                let signature = self.signatures.get(&self.call_signature_name(callee)?)?;
-                let places = self.bind_arguments(callee, signature, arguments, *span).ok()?;
-                arguments.iter().zip(places).find_map(|(argument, place)| {
-                    let ty = &signature.params[place].2;
-                    let declared = || (!ty.names_type_parameter()).then(|| ty.clone());
-                    self.type_at(&argument.expression, step, &declared)
+            Expr::Call { arguments, .. } => {
+                let written = step.with_steps_before_reader(value);
+                let expected = self.expected_arguments(&written, place);
+                let expected = expected.unwrap_or_else(|| vec![None; arguments.len()]);
+                arguments.iter().zip(expected).find_map(|(argument, expected)| {
+                    self.type_at(&argument.expression, step, &|| expected.clone())
                 })
             }
-            _ => None,
+            // What the place expects is the result of the form, and not what its parts are.
+            _ => {
+                let parts = value.evaluated_parts();
+                parts.into_iter().find_map(|part| self.type_at(part, step, &|| None))
+            }
         }
     }
 
@@ -100,7 +101,7 @@ impl Analyzer {
         &self,
         (name, resolved): (&str, Option<&TypeName>),
         fields: &[StructFieldInit],
-        step: &str,
+        step: &Step<'_>,
     ) -> Option<TypeName> {
         fields.iter().find_map(|field| {
             let named = || TypeName::builtin(name.to_owned(), Vec::new(), None, field.span);
@@ -116,7 +117,7 @@ impl Analyzer {
         &self,
         (enum_type, variant): (&TypeName, &str),
         arguments: &[Argument],
-        step: &str,
+        step: &Step<'_>,
     ) -> Option<TypeName> {
         let definition = self.enum_types.get(&enum_type.name)?;
         let variant = definition.variants.iter().find(|declared| declared.name == variant)?;
@@ -140,14 +141,50 @@ impl Analyzer {
     }
 }
 
-/// The values that `statement` hands to a place, which may give a literal in them its type.
+/// A step whose value is judged.
+struct Step<'a> {
+    /// The generated local that holds the value.
+    name: &'a str,
+    /// The statements between the step and the one that reads it, which the analysis has not
+    /// judged: the steps of what the program writes beside the value.
+    before_reader: &'a [Stmt],
+}
+
+impl Step<'_> {
+    /// `reader` as the program wrote it, with the values of the later steps where they are read: a
+    /// participant beside the step may say which action takes part, and what its types are.
+    fn with_steps_before_reader(&self, reader: &Expr) -> Expr {
+        let mut written = reader.clone();
+        self.put_steps_back(&mut written);
+        written
+    }
+
+    fn put_steps_back(&self, expression: &mut Expr) {
+        if let Expr::Identifier { name: read, .. } = expression {
+            let value = self.before_reader.iter().find_map(|statement| match statement {
+                Stmt::OwnerDecl { origin, name, initializer, .. }
+                    if origin.is_generated() && name == read =>
+                {
+                    Some(initializer.clone())
+                }
+                _ => None,
+            });
+            let Some(value) = value else { return };
+            *expression = value;
+        }
+        expression.evaluated_parts_mut().into_iter().for_each(|part| self.put_steps_back(part));
+    }
+}
+
+/// The values that `statement` evaluates itself, in which it may read a step.
 fn received_values(statement: &Stmt) -> Vec<&Expr> {
     match statement {
         Stmt::OwnerDecl { initializer: value, .. }
         | Stmt::Assignment { value, .. }
         | Stmt::CompoundAssignment { value, .. }
         | Stmt::Return { value, .. }
-        | Stmt::Expression { expression: value, .. } => vec![value],
+        | Stmt::Expression { expression: value, .. }
+        | Stmt::If { condition: value, .. } => vec![value],
         Stmt::ForRange { start, end, .. } => vec![start, end],
         _ => Vec::new(),
     }

@@ -7,12 +7,6 @@ const DECLARED: &str = "struct Page { b: Buffer, n: Int, } struct Eye { abs p: P
     enum SeenSome { A(Option[abs Page]), Z, } \
     verb see(abs p: Page) -> abs Page { return p; }";
 
-/// The code of a participant that a contextual `Ok` does not take: it is judged as the argument of a
-/// call.
-fn contextual(code: &'static str) -> &'static str {
-    if code == "E1043" { "E1025" } else { code }
-}
-
 /// A payload that observes takes every participant of its type, and one that owns takes an owner,
 /// for the enum of a program, for `Option` and for a `Result` in a payload alike.
 /// REQ-TYPE-0087
@@ -38,10 +32,9 @@ fn a_payload_slot_takes_a_participant_as_it_is_declared() {
     ] {
         let slots = observing.map(|slot| (slot, observed)).into_iter();
         let slots = slots.chain(owning.map(|slot| (slot, owned)));
-        for (slot, expected) in slots.chain([
-            ("SeenOk.A(Ok({}))", contextual(observed)),
-            ("KeptOk.A(Ok({}))", contextual(owned)),
-        ]) {
+        for (slot, expected) in
+            slots.chain([("SeenOk.A(Ok({}))", observed), ("KeptOk.A(Ok({}))", owned)])
+        {
             let made = slot.replace("{}", participant);
             let source = format!(
                 "{DECLARED} verb keep(abs views: Array[abs Page, 2]) {{ \
@@ -81,7 +74,7 @@ fn a_float_literal_takes_the_type_of_its_slot() {
                 "E1033",
             ),
             ("erg made = Part.A({}); drop(made);", "E1043"),
-            ("erg made = PartOk.A(Ok({})); drop(made);", "E1025"),
+            ("erg made = PartOk.A(Ok({})); drop(made);", "E1043"),
             ("erg made = Option[f32].Some({}); drop(made);", "E1043"),
             (
                 "erg made = Array[f32, 2](); made[1] = {}; println(int: if made[1] == 0.5f32 { 1 } else { 2 });",
@@ -107,7 +100,7 @@ fn a_type_parameter_with_the_name_of_a_type_fills_no_slot_of_that_type() {
         for (made, code) in [
             ("Own { p: x, }", "E1033"),
             ("Kept.A(x)", "E1043"),
-            ("KeptOk.A(Ok(x))", "E1025"),
+            ("KeptOk.A(Ok(x))", "E1043"),
             ("Seen.A(x)", "E1043"),
         ] {
             let source = format!(

@@ -10,6 +10,13 @@ fn normalized(source: &str) -> Program {
     normalize_program(&program)
 }
 
+/// The program that the analysis judged: it writes the type of its place at every contextual
+/// constructor. REQ-TYPE-0094
+fn judged(source: &str) -> Program {
+    let analysis = crate::semantic::analyze_resolved(&normalized(source));
+    analysis.expect("the program is accepted").program
+}
+
 fn verb_named<'a>(program: &'a Program, name: &str) -> &'a crate::ast::VerbDecl {
     program
         .declarations
@@ -24,7 +31,7 @@ fn verb_named<'a>(program: &'a Program, name: &str) -> &'a crate::ast::VerbDecl 
 /// REQ-TYPE-0015
 #[test]
 fn a_contextual_ok_and_err_become_constructors() {
-    let program = normalized(
+    let program = judged(
         "verb good() -> Result[Int, Int] { return Ok(1); } \
          verb bad() -> Result[Int, Int] { return Err(2); }",
     );
@@ -33,7 +40,8 @@ fn a_contextual_ok_and_err_become_constructors() {
         else {
             panic!("`{name}` returns a value")
         };
-        let Expr::Constructor { enum_type, variant: found, arguments, .. } = value else {
+        let Expr::Constructor { enum_type: Some(enum_type), variant: found, arguments, .. } = value
+        else {
             panic!("`{name}` returns a constructor, got {value:?}")
         };
         assert_eq!(enum_type.to_string(), "Result[Int, Int]");
@@ -73,8 +81,13 @@ fn arm_constructors(expression: &Expr) -> Vec<String> {
         None => {}
     }
     for statement in blocks.into_iter().flat_map(|block| &block.statements) {
-        if let Stmt::Expression { expression: Expr::Constructor { enum_type, .. }, .. }
-        | Stmt::Return { value: Expr::Constructor { enum_type, .. }, .. } = statement
+        if let Stmt::Expression {
+            expression: Expr::Constructor { enum_type: Some(enum_type), .. },
+            ..
+        }
+        | Stmt::Return {
+            value: Expr::Constructor { enum_type: Some(enum_type), .. }, ..
+        } = statement
         {
             found.push(enum_type.to_string());
         }
@@ -87,13 +100,13 @@ fn arm_constructors(expression: &Expr) -> Vec<String> {
 /// REQ-TYPE-0015, REQ-CG-0015, BUG-0224
 #[test]
 fn the_arms_of_an_if_value_build_constructors_of_its_expected_type() {
-    let program = normalized(
+    let program = judged(
         "verb pick(erg c: Bool) -> Result[Int, Int] { \
-         erg x: Result[u8, Int] = if c { return Ok(7); } else { Ok(3) }; \
+         erg x: Result[u8, Int] = if c { return Ok(7); } else { Ok(3) }; drop(x); \
          return if c { Ok(5) } else if c { Err(2) } else { Ok(1) }; }",
     );
     let statements = &verb_named(&program, "pick").body.statements;
-    let [Stmt::OwnerDecl { initializer, .. }, Stmt::Return { value: returned, .. }] =
+    let [Stmt::OwnerDecl { initializer, .. }, _, Stmt::Return { value: returned, .. }] =
         statements.as_slice()
     else {
         panic!("`pick` binds and returns an `if` value: {statements:?}")
@@ -135,7 +148,7 @@ fn a_return_in_a_conditional_value_arm_passes_the_check_of_the_normalized_progra
 #[test]
 fn a_return_in_a_case_arm_builds_a_constructor_of_the_verbs_type() {
     let program =
-        normalized(&returning_arm_program("case c { true => { return Ok(7); }, false => Ok(3), }"));
+        judged(&returning_arm_program("case c { true => { return Ok(7); }, false => Ok(3), }"));
     let statements = &verb_named(&program, "pick").body.statements;
     let Some(Stmt::OwnerDecl { initializer: Expr::Case { branches, .. }, .. }) = statements.first()
     else {
@@ -145,13 +158,14 @@ fn a_return_in_a_case_arm_builds_a_constructor_of_the_verbs_type() {
         .iter()
         .filter_map(|branch| match &branch.body {
             crate::ast::CaseBody::Block(block) => match block.statements.last() {
-                Some(Stmt::Return { value: Expr::Constructor { enum_type, .. }, .. }) => {
-                    Some(enum_type.to_string())
-                }
+                Some(Stmt::Return {
+                    value: Expr::Constructor { enum_type: Some(enum_type), .. },
+                    ..
+                }) => Some(enum_type.to_string()),
                 _ => None,
             },
             crate::ast::CaseBody::Expression(expression) => match expression.as_ref() {
-                Expr::Constructor { enum_type, .. } => Some(enum_type.to_string()),
+                Expr::Constructor { enum_type: Some(enum_type), .. } => Some(enum_type.to_string()),
                 _ => None,
             },
         })
@@ -166,9 +180,10 @@ fn assigned_constructors(program: &Program) -> Vec<String> {
         .statements
         .iter()
         .filter_map(|statement| match statement {
-            Stmt::Assignment { value: Expr::Constructor { enum_type, .. }, .. } => {
-                Some(enum_type.to_string())
-            }
+            Stmt::Assignment {
+                value: Expr::Constructor { enum_type: Some(enum_type), .. },
+                ..
+            } => Some(enum_type.to_string()),
             _ => None,
         })
         .collect()
@@ -195,10 +210,8 @@ fn a_value_assigned_to_an_unannotated_binding_is_built_at_the_type_of_its_initia
          erg f = if true {{ pick(c: true) }} else {{ pick(c: false) }}; f = Err(4); \
          drop(a); drop(b); drop(d); drop(e); drop(f); return 0; }}"
     );
-    let program = normalized(&source);
+    let program = judged(&source);
     assert_eq!(assigned_constructors(&program), ["Result[Int, Int]"; 5]);
-    let analysis = crate::semantic::analyze_resolved(&program);
-    assert!(analysis.is_ok(), "{:?}", analysis.err());
 }
 
 /// A value assigned to a field, and the value of a field in a struct literal, are built at the
@@ -206,7 +219,7 @@ fn a_value_assigned_to_an_unannotated_binding_is_built_at_the_type_of_its_initia
 /// REQ-TYPE-0015, REQ-CG-0015, BUG-0227
 #[test]
 fn a_value_assigned_to_a_field_is_built_at_the_type_of_the_field() {
-    let program = normalized(
+    let program = judged(
         "struct H { erg r: Result[Int, Int], } struct G[T] { erg r: Result[T, Int], } \
          verb main() -> Int { erg h = H { r: Err(1) }; h.r = Ok(5); \
          erg g = G[u8] { r: Ok(1) }; g.r = Err(2); return 0; }",
@@ -219,7 +232,9 @@ fn a_value_assigned_to_a_field_is_built_at_the_type_of_the_field() {
         .filter_map(|statement| match statement {
             Stmt::OwnerDecl { initializer: Expr::StructLit { fields, .. }, .. } => {
                 match &fields[0].value {
-                    Expr::Constructor { enum_type, .. } => Some(enum_type.to_string()),
+                    Expr::Constructor { enum_type: Some(enum_type), .. } => {
+                        Some(enum_type.to_string())
+                    }
                     other => panic!("the field holds a constructor: {other:?}"),
                 }
             }
@@ -227,6 +242,4 @@ fn a_value_assigned_to_a_field_is_built_at_the_type_of_the_field() {
         })
         .collect::<Vec<_>>();
     assert_eq!(literal_fields, ["Result[Int, Int]", "Result[u8, Int]"]);
-    let analysis = crate::semantic::analyze_resolved(&program);
-    assert!(analysis.is_ok(), "{:?}", analysis.err());
 }

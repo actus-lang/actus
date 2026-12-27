@@ -297,7 +297,10 @@ fn describe_box_argument(expression: &Expr) -> String {
         Expr::Index { .. } => "an element".to_owned(),
         Expr::Call { callee, .. } => format!("the result of `{callee}`"),
         Expr::StructLit { name, .. } => format!("the pack `{name}`"),
-        Expr::Constructor { enum_type, variant, .. } => format!("`{enum_type}.{variant}`"),
+        Expr::Constructor { enum_type: Some(enum_type), variant, .. } => {
+            format!("`{enum_type}.{variant}`")
+        }
+        Expr::Constructor { variant, .. } => format!("`{variant}`"),
         _ => "an expression".to_owned(),
     }
 }

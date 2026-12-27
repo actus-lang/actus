@@ -135,15 +135,28 @@ fn source_names(program: &crate::ast::Program) -> BTreeSet<String> {
     names
 }
 
+/// The parameters of the verbs, by name. A name that a role method has too says which action a call
+/// takes only with the type of its receiver, so a verb that shares it is left out.
+/// REQ-OWN-0136
 fn signatures(program: &crate::ast::Program) -> SignatureMap {
-    program
-        .declarations
-        .iter()
-        .filter_map(|declaration| match declaration {
-            TopLevelDecl::Verb(verb) => Some((verb.name.clone(), parameter_specs(&verb.params))),
-            _ => None,
-        })
-        .collect()
+    let mut verbs = SignatureMap::new();
+    let mut methods = BTreeSet::new();
+    for declaration in &program.declarations {
+        match declaration {
+            TopLevelDecl::Verb(verb) => {
+                verbs.insert(verb.name.clone(), parameter_specs(&verb.params));
+            }
+            TopLevelDecl::Perform(perform) => {
+                methods.extend(perform.methods.iter().map(|method| method.name.as_str()));
+            }
+            TopLevelDecl::Role(role) => {
+                methods.extend(role.methods.iter().map(|method| method.name.as_str()));
+            }
+            _ => {}
+        }
+    }
+    verbs.retain(|name, _| !methods.contains(name.as_str()));
+    verbs
 }
 
 fn constant_names(program: &crate::ast::Program) -> BTreeSet<String> {

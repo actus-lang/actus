@@ -88,7 +88,7 @@ fn a_type_parameter_with_the_name_of_a_type_is_no_result_of_that_type() {
         ("Page", "return if more { page() } else { page() };", "E1026"),
         ("Option[Page]", "return found();", "E1026"),
         ("Option[Page]", "return Option[Page].Some(page());", "E1043"),
-        ("Result[Page, Int]", "return Ok(page());", "E1025"),
+        ("Result[Page, Int]", "return Ok(page());", "E1043"),
         ("Result[Int, Page]", "return failed();", "E1026"),
         ("Result[Int, Page]", "return failed()?;", "E1025"),
         ("Result[Int, Page]", "return Ok(failed()?);", "E1025"),

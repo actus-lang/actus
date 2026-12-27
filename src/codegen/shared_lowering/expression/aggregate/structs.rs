@@ -130,7 +130,7 @@ pub(in crate::codegen::shared_lowering::expression) fn observed_parts(
             .map(|field| provider.layouts.field_for(literal, &field.name))
             .map(|slot| slot.is_some_and(|slot| slot.indirect))
             .collect(),
-        Expr::Constructor { enum_type, variant, arguments, .. } => {
+        Expr::Constructor { enum_type: Some(enum_type), variant, arguments, .. } => {
             let slots = provider.enum_variant_payload_fields(enum_type, variant);
             let slots = slots.unwrap_or_default();
             let holding = slots.iter().map(|slot| (slot.name.as_str(), !slot.ty.holds_nothing()));

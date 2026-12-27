@@ -142,14 +142,27 @@ impl Analyzer {
         arguments: &[Argument],
     ) -> Option<TypeName> {
         let returned = signature.return_type_name.as_ref()?;
-        let bindings = match written {
-            Some(written) => written_bindings(signature, written),
-            None => self.infer_generic_bindings(signature, arguments, None),
-        };
+        let bindings = self.given_type_arguments(signature, written, arguments, None);
         let open = |parameter: &GenericParam| !bindings.contains_key(&parameter.name);
         match signature.generic_parameters.iter().any(open) {
             true => None,
             false => Some(signature.held_result(substitute_type(returned, &bindings))),
+        }
+    }
+
+    /// What a call of `signature` that is not judged yet gives its type parameters: the type
+    /// arguments `written`, or what its arguments and the type `expected` of its result say.
+    /// REQ-TYPE-0084
+    pub(in crate::semantic) fn given_type_arguments(
+        &self,
+        signature: &VerbSignature,
+        written: Option<&[TypeName]>,
+        arguments: &[Argument],
+        expected: Option<&TypeName>,
+    ) -> BTreeMap<String, TypeName> {
+        match written {
+            Some(written) => written_bindings(signature, written),
+            None => self.infer_generic_bindings(signature, arguments, expected),
         }
     }
 
@@ -245,6 +258,28 @@ impl Analyzer {
             intrinsic: signature.intrinsic,
         })
     }
+}
+
+impl VerbSignature {
+    /// `declared`, the type of a parameter, with the types `given` to the type parameters of the
+    /// verb; `None` when it names one that is given none.
+    /// REQ-TYPE-0084
+    pub(in crate::semantic) fn settled_type(
+        &self,
+        declared: &TypeName,
+        given: &BTreeMap<String, TypeName>,
+    ) -> Option<TypeName> {
+        let open = |parameter: &GenericParam| {
+            !given.contains_key(&parameter.name) && names(declared, &parameter.name)
+        };
+        (!self.generic_parameters.iter().any(open)).then(|| substitute_type(declared, given))
+    }
+}
+
+/// Whether `type_name` is, or is made of, the type parameter `parameter`.
+fn names(type_name: &TypeName, parameter: &str) -> bool {
+    type_name.name == parameter
+        || type_name.arguments.iter().any(|argument| names(argument, parameter))
 }
 
 /// What the type arguments `written` give the type parameters of `signature`.

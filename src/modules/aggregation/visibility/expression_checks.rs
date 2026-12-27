@@ -375,7 +375,7 @@ fn check_constructor(
     context: &VisibilityContext<'_>,
 ) -> Result<(), ModuleError> {
     let Expr::Constructor { enum_type, arguments, span, .. } = expression else { unreachable!() };
-    check_type(enum_type, context, *span)?;
+    enum_type.iter().try_for_each(|enum_type| check_type(enum_type, context, *span))?;
     for argument in arguments {
         check_expr_with_context(&argument.expression, context)?;
     }
