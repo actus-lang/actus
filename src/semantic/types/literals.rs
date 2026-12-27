@@ -95,6 +95,17 @@ impl Analyzer {
         self.written_literal_fits(expression, &TypeName::builtin("Int", Vec::new(), None, span))
     }
 
+    /// Judges the literal `observed` that a `ref` observes: a view gives no type to what it observes,
+    /// so a literal without a suffix is an `Int` there. A place that expects a view of another type
+    /// compares the two types and reports that.
+    /// REQ-TYPE-0097
+    pub(crate) fn validate_observed_literal(&self, observed: &Expr) -> Result<(), SemanticError> {
+        match &self.expected_expression_type {
+            Some(expected) if expected.name != "Int" => Ok(()),
+            _ => self.validate_default_integer_literal(observed),
+        }
+    }
+
     /// Checks that the integer literal `expression` fits the integer type `expected`, which the
     /// place that receives it gives it. A floating literal fits every floating type
     /// (REQ-CG-0058).

@@ -238,3 +238,58 @@ fn a_sign_and_a_suffix_keep_the_type_of_a_literal() {
         assert_eq!(code_at(place, "i8", "-129").as_deref(), Some(OUT_OF_RANGE), "{place}");
     }
 }
+
+/// A view gives no type to what it observes, so a literal after `ref` is an `Int`, wherever the
+/// view is taken.
+/// REQ-TYPE-0097
+/// GitHub issue #400
+#[test]
+fn a_literal_that_a_view_observes_is_an_int() {
+    for (taken, literal, code) in [
+        ("abs x = ref #;", "4294967297", OUT_OF_RANGE),
+        ("abs x = ref #;", "2147483648", OUT_OF_RANGE),
+        ("abs x = ref #;", "-2147483649", OUT_OF_RANGE),
+        ("abs x = ref #;", "(-4294967297)", OUT_OF_RANGE),
+        ("abs x = ref #;", "0xFFFFFFFF", OUT_OF_RANGE),
+        ("abs x = ref #;", "-(-2147483648)", "E1138"),
+        ("abs x: Int = ref #;", "4294967297", OUT_OF_RANGE),
+        ("abs x = ref if t { # } else { 1 };", "4294967297", OUT_OF_RANGE),
+        ("abs x = ref case t { true => #, _ => 1, };", "-4294967297", OUT_OF_RANGE),
+        ("for erg i in 0..2 { abs x = ref #; }", "4294967297", OUT_OF_RANGE),
+        ("look(x: ref #);", "4294967297", OUT_OF_RANGE),
+        ("any(x: ref #);", "4294967297", OUT_OF_RANGE),
+        ("println(value: ref #);", "4294967297", OUT_OF_RANGE),
+        ("abs x: i64 = ref #;", "4294967297", "E1027"),
+        ("abs x: u8 = ref #;", "300", "E1027"),
+        ("wide(x: ref #);", "4294967297", "E1025"),
+    ] {
+        let statement = taken.replace('#', literal);
+        assert_rejected(&observing(&statement), code);
+    }
+}
+
+/// REQ-TYPE-0097
+/// GitHub issue #400
+#[test]
+fn a_view_observes_a_literal_that_an_int_or_its_suffix_holds() {
+    for statement in [
+        "abs x = ref 2147483647;",
+        "abs x = ref -2147483648;",
+        "abs x: Int = ref -(2147483648);",
+        "abs x = ref 4294967297i64;",
+        "abs x: i64 = ref 4294967297i64;",
+        "abs x = ref if t { 4294967297i64 } else { 1i64 };",
+        "abs x = ref 4294967297 as i64;",
+        "wide(x: ref 4294967297i64);",
+        "look(x: ref 5);",
+    ] {
+        assert_accepted(&observing(statement));
+    }
+}
+
+fn observing(statement: &str) -> String {
+    format!(
+        "verb look(abs x: Int) {{ }} verb wide(abs x: i64) {{ }} verb any[T](abs x: T) {{ }} \
+         verb run(erg t: Bool) {{ {statement} }} verb main() {{ run(t: true); }}"
+    )
+}

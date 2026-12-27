@@ -59,7 +59,10 @@ impl Analyzer {
                 self.settle_literal(expression, Some(target));
                 Ok(())
             }
-            Expr::Borrow { expression, .. } => self.visit_operand_of_one_type(expression),
+            Expr::Borrow { expression, .. } => {
+                self.visit_operand_of_one_type(expression)?;
+                self.validate_observed_literal(expression)
+            }
             Expr::Try { expression, span, .. } => self.visit_try_expression(expression, *span),
             Expr::Call { .. } => self.visit_call_expression(expression),
             Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),

@@ -257,6 +257,13 @@ byte. `raw_slice` and `copy`: GitHub issue #394. `copy(value: 4294967297)` was 1
 view with that `start` began at the byte 1. `copy(value: 4294967297i64)` copies the
 number.)
 
+[REQ-TYPE-0097] A view takes the type of what it observes and gives it none. So a literal
+without a suffix after `ref` is an `Int`, and one that no `Int` holds is `E1068`: in
+`abs x = ref 4294967297;`, in `look(x: ref 4294967297)` and in an arm after `ref`.
+`ref 4294967297i64` observes an `i64`. A place that expects a view of another type compares
+the two types: `abs x: i64 = ref 4294967297;` is `E1027`. (Added 2026-12-27, GitHub issue
+#400. The view of such a literal showed its lower bits, the number 1.)
+
 Newly rejected: a computed number, a literal with a suffix and `size_of` of another
 integer type than `Int` as a length or a bound, and `println(value: x)` with a
 computed number of 128 bits, which did not build. Newly accepted:
