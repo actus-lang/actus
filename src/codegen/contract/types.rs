@@ -410,8 +410,11 @@ fn validate_parameter(parameter: &BackendParameter) -> Result<(), BackendContrac
                 | BackendPassingMode::RuntimeBridge { .. }
                 | BackendPassingMode::ExclusiveScalarLoan { .. }
         ),
+        // A C function gets the address that a lent participant is.
         Role::Ins => {
             matches!(&parameter.passing, BackendPassingMode::ExclusiveLoan { .. })
+                || (matches!(&parameter.passing, BackendPassingMode::Direct)
+                    && parameter.ty == BackendValueType::Pointer)
                 || matches!(
                     &parameter.passing,
                     BackendPassingMode::ExclusiveScalarLoan { ty } if *ty == parameter.ty

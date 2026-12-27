@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::ast::{
-    ExternalVerbDecl, IntrinsicVerb, PerformDecl, Program, TopLevelDecl, TypeName, VerbDecl,
+    ExternalVerbDecl, IntrinsicVerb, PerformDecl, Program, Role, TopLevelDecl, TypeName, VerbDecl,
 };
 
 use super::dynamic_dispatch::DynamicDispatch;
@@ -9,11 +9,11 @@ use super::errors::unsupported;
 use super::parameter_metadata::{CalleeParameters, build_parameter_metadata};
 use super::performance;
 use super::{
-    BackendContractError, BackendExternal, BackendLayoutProvider, BackendPassingMode,
-    BackendSignature, BackendSymbolBindings, BackendValueType, SymbolIdentity, SymbolKind,
-    lower_parameter, lower_return,
+    BackendContractError, BackendExternal, BackendLayoutProvider, BackendParameter,
+    BackendPassingMode, BackendSignature, BackendSymbolBindings, BackendValueType, SymbolIdentity,
+    SymbolKind, lower_parameter, lower_return,
 };
-use crate::codegen::lower_verb_signature;
+use crate::codegen::{is_one_address, lower_verb_signature};
 
 pub(crate) struct SharedDeclarations<'program> {
     pub(crate) verbs: Vec<&'program VerbDecl>,
@@ -379,10 +379,8 @@ pub(super) fn lower_external_signature(
         .map(|parameter| lower_parameter(parameter, layouts))
         .collect::<Result<Vec<_>, _>>()?;
     if is_c_function(external) {
-        // A C function takes every enum that carries nothing as its number.
-        let observed = parameters.iter_mut().filter(|one| one.role == crate::ast::Role::Abs);
-        for parameter in observed {
-            if let BackendPassingMode::ExclusiveScalarLoan { .. } = parameter.passing {
+        for (declared, parameter) in external.params.iter().zip(&mut parameters) {
+            if passes_itself_to_c(&declared.ty, parameter) {
                 parameter.passing = BackendPassingMode::Direct;
             }
         }
@@ -391,12 +389,22 @@ pub(super) fn lower_external_signature(
     // A C function that returns `-> abs Buffer` returns the handle itself; only a verb of an
     // Actus unit fills the header slot of its caller.
     if is_c_function(external)
-        && return_value.role == Some(crate::ast::Role::Abs)
+        && return_value.role == Some(Role::Abs)
         && return_value.ty == BackendValueType::Pointer
     {
         return_value.passing = crate::codegen::BackendReturnMode::Direct;
     }
     Ok(BackendSignature { symbol, parameters, return_value })
+}
+
+/// Whether a C function takes the value of a parameter that a verb takes at its place: an observed
+/// enum that carries nothing is its number, and a lent `String` or address of device memory is
+/// the address itself, whose target the function works on.
+/// REQ-CG-0086
+fn passes_itself_to_c(declared: &TypeName, parameter: &BackendParameter) -> bool {
+    let at_place = matches!(parameter.passing, BackendPassingMode::ExclusiveScalarLoan { .. });
+    let is_address = is_one_address(declared) && declared.boxed_contents().is_none();
+    at_place && (parameter.role == Role::Abs || is_address)
 }
 
 /// Whether `external` is a C function, not a verb of another unit. A declaration written as

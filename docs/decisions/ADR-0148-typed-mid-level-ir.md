@@ -1309,6 +1309,10 @@ contract is one of an instance (REQ-CLEAN-0102, GitHub issue #375). `o = y;`,
 the value that stood there, as they do for a type without type arguments. It was
 never released.
 
+A `String` that is lent with `ins` and gets a new value holds it after the call
+(REQ-CG-0086 in ADR-0147, GitHub issue #398). `verb set(ins text: String) { text = "b"; }`
+passed the check, and the program stopped with a memory fault.
+
 **Rejected before and after, with another diagnostic.**
 
 - A diagnostic that prints the identity of a type prints `builtin::<name>`

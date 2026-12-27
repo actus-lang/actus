@@ -193,6 +193,20 @@ compiler runs on, so a program for a 32-bit target read the payload of
 `Result[Region[T], RegionError]` four bytes after the place where a bridge of
 the target writes it.
 
+[REQ-CG-0086] The value of a `String`, a `VolatileAddress[T]`, a
+`VolatileWriteAddress[T]` and a `Boxed[T]` is one address. A participant that is
+lent with `ins` comes back as the verb leaves it, and a new value of such a type is
+another address. So the verb is lent the place that holds the address, the
+binding, the field or the element of its owner, and never what the address names. A C
+function has no place of its owner to change: a `String` and an address of device
+memory reach it as the address itself, and it works on what is there.
+
+2026-12-27, on REQ-CG-0086 (GitHub issue #398): only a box was lent so. A `String`
+and an address of device memory were lent as the address, and `text = "b";` in a
+verb with `ins text: String` copied the new address over the characters of the old
+value. The program stopped with a memory fault, on both back ends; for an address of
+device memory the new value was lost.
+
 2026-12-11, on REQ-CG-0032: an `Option[abs T]` is one pointer, the address that
 the view is, for every `T` but a `Buffer` (REQ-CG-0045). It had a second form,
 with the value itself, for a `T` of two words or more that a C function

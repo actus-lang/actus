@@ -11,6 +11,24 @@ verb fill(ins output: Buffer) -> Int {
 }
 ```
 
+The owner holds what the verb leaves, also when the verb gives the participant a new
+value as a whole. What the participant held before ends there.
+
+```actus compiles
+verb label(ins text: String, abs count: Int) {
+    text = if count == 1 { "one line" } else { "more lines" };
+}
+
+verb main() -> Int {
+    erg text: String = "none";
+    label(text: ins text, count: 1);
+    println(string: abs text);
+    return 0;
+}
+```
+
+The program prints `one line`.
+
 Only one conflicting `ins` loan may be active for a place. An `ins` loan cannot
 be created from an `abs` view, stored in a longer-lived value, returned, or
 passed as an owning `erg` or terminal `dat` argument.

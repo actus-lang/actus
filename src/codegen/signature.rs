@@ -279,7 +279,7 @@ pub(crate) fn lower_return(
     if return_type.access == ReturnAccess::Abs && aggregate {
         return Ok(BackendReturn { role: Some(Role::Abs), ty, passing: BackendReturnMode::View });
     }
-    let passing = if is_opaque_runtime_type(&return_type.ty) {
+    let passing = if is_runtime_storage(&return_type.ty) {
         BackendReturnMode::Direct
     } else {
         layout.map_or(BackendReturnMode::Direct, |layout| BackendReturnMode::ReturnSlot { layout })
@@ -326,8 +326,19 @@ fn view_return(
     })
 }
 
-/// The type and the stored layout of a value of `type_name` in a signature: a
-/// box is one pointer (REQ-STD-0018), and so is an `Option` of a view (REQ-CG-0032).
+/// Whether a value of the type is one address, which its binding, field or element holds: that of
+/// the characters of a `String`, of device memory, or of the block of a box. A new value is another
+/// address, so a verb that lends such a participant with `ins` gets the place
+/// that holds the address, like a scalar's, and every path carries what the call left there.
+/// REQ-CG-0086, REQ-STD-0018
+pub(crate) fn is_one_address(type_name: &TypeName) -> bool {
+    matches!(type_name.name.as_str(), "String" | "VolatileAddress" | "VolatileWriteAddress")
+        || type_name.boxed_contents().is_some()
+}
+
+/// The type of a value of `type_name` in a signature, and the layout of its storage when the
+/// signature names the storage instead of the value. A value that is one address goes over as
+/// itself ([`is_one_address`]), and so does an `Option` of a view (REQ-CG-0032).
 fn lower_type(
     type_name: &TypeName,
     layouts: &impl BackendLayoutProvider,
@@ -338,12 +349,10 @@ fn lower_type(
         })?;
         return Ok((BackendValueType::Region { layout }, Some(layout)));
     }
-    if is_opaque_runtime_type(type_name) {
+    if is_runtime_storage(type_name) {
         return Ok((BackendValueType::Pointer, layouts.layout_for(type_name)));
     }
-    if type_name.boxed_contents().is_some() {
-        // A box is one pointer, passed and returned as a value;
-        // an `ins` parameter takes the place that holds it, like a scalar's.
+    if is_one_address(type_name) {
         return Ok((BackendValueType::Pointer, None));
     }
     let scalar = match type_name.name.as_str() {
@@ -364,7 +373,6 @@ fn lower_type(
     }
     if let Some(layout) = layouts.enum_layout_for(type_name) {
         if layout.niche_pointer {
-            // A view or none is one pointer, passed and returned as a value, like a box.
             return Ok((BackendValueType::NichePointerOption { layout: layout.layout }, None));
         }
         if layout.is_tag() {
@@ -382,11 +390,10 @@ fn lower_type(
     Ok((ty, Some(layout)))
 }
 
-fn is_opaque_runtime_type(type_name: &TypeName) -> bool {
-    matches!(
-        type_name.name.as_str(),
-        "Arena" | "Buffer" | "String" | "Region" | "VolatileAddress" | "VolatileWriteAddress"
-    )
+/// Whether a value of the type is the storage that the runtime keeps for it, named by its address:
+/// a new value goes into that storage, and the address stays.
+fn is_runtime_storage(type_name: &TypeName) -> bool {
+    matches!(type_name.name.as_str(), "Arena" | "Buffer" | "Region")
 }
 
 fn passing_for(

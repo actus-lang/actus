@@ -270,7 +270,64 @@ verb main() -> Int {
     }
 }
 
-/// Runs `source` with the register block of `tests/fixtures/ffi/volatile_registers.c`.
+/// GitHub issue #398: a verb that is lent an address of device memory gives it another one. The
+/// store after the call reaches the other block, and the first block keeps its value. A C function
+/// is handed the address itself.
+/// REQ-CG-0086
+#[cfg(target_os = "linux")]
+#[test]
+fn a_lent_address_that_is_replaced_names_the_other_register_block() {
+    let source = r#"
+import { open std::volatile };
+
+meta repr(C)
+meta volatile
+struct Registers {
+    status: u32,
+    data: u32,
+}
+
+unsafe extern "C" verb readable_registers() -> VolatileAddress[Registers];
+unsafe extern "C" verb writable_registers() -> VolatileWriteAddress[Registers];
+unsafe extern "C" verb readable_other_registers() -> VolatileAddress[Registers];
+unsafe extern "C" verb writable_other_registers() -> VolatileWriteAddress[Registers];
+
+verb choose(ins at: VolatileWriteAddress[Registers], ins from: VolatileAddress[Registers]) {
+    at = writable_other_registers();
+    from = readable_other_registers();
+}
+
+meta effect("volatile")
+meta capability("volatile.write")
+verb exchange() -> Result[u32, VolatileError] {
+    erg from = readable_registers();
+    erg at = writable_registers();
+    for erg turn in 0..2 {
+        if turn == 1 { choose(at: ins at, from: ins from); }
+    }
+    volatile_write_u32[Registers, 0](address: ins at, value: 5u32)?;
+    erg chosen = volatile_read_u32[Registers, 0](address: abs from)?;
+    erg first = readable_registers();
+    erg kept = volatile_read_u32[Registers, 0](address: abs first)?;
+    return Ok(chosen * 10u32 + kept);
+}
+
+meta effect("volatile")
+meta capability("volatile.write")
+verb main() -> Int {
+    erg exchanged = exchange();
+    return case dat exchanged {
+        Result.Ok(seen) => if seen == 57u32 { 42 } else { 1 },
+        Result.Err(_) => 2,
+    };
+}
+"#;
+    for backend in NATIVE_BACKENDS {
+        assert_eq!(run_with_registers(source, backend), Some(42), "{backend}");
+    }
+}
+
+/// Runs `source` with the register blocks of `tests/fixtures/ffi/volatile_registers.c`.
 #[cfg(target_os = "linux")]
 fn run_with_registers(source: &str, backend: &str) -> Option<i32> {
     let root = std::env::temp_dir().join(format!("actus-volatile-run-{}", unique_suffix()));

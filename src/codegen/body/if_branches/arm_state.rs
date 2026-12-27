@@ -10,7 +10,6 @@
 //! statement.
 
 use crate::ast::{Block, IfBranch};
-use crate::codegen::BackendValueType;
 use crate::codegen::body::loops::CarriedBinding;
 use crate::codegen::body::loops::carried::{
     collect_assignment_names, collect_else_assignment_names, collect_else_ins_argument_names,
@@ -20,6 +19,7 @@ use crate::codegen::body::{
     BackendBlockParameter, BackendEdgeArgument, BackendExpressionProvider, BackendValueId,
     BodyLowering,
 };
+use crate::codegen::{BackendValueType, is_one_address};
 use crate::lexer::SourceSpan;
 
 /// The values of the carried names at the end of an arm, in the order of the
@@ -28,7 +28,7 @@ pub(super) type ArmState = Vec<BackendValueId>;
 
 impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
     /// The participants declared outside the `if` that one of its branches
-    /// assigns, and the scalars and boxes that one lends as `ins`, in name
+    /// assigns, and the scalars and addresses that one lends as `ins`, in name
     /// order. The branches of an `else if` chain are all searched, and what is
     /// written inside a branch at any depth. The rule is one for an `if`
     /// statement and an `if` value, inside a loop and outside: a name that no
@@ -76,11 +76,11 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             .collect()
     }
 
-    /// The names of `names` that are bound to one word: a scalar or a box. A
+    /// The names of `names` that are bound to one word: a scalar or an address. A
     /// word that a verb borrows with `ins` is bound to a new value after the
     /// call, which the statement that merges its branches has to carry; any
     /// other participant keeps the value it has.
-    /// REQ-CG-0010, REQ-STD-0020
+    /// REQ-CG-0010, REQ-CG-0086, REQ-STD-0020
     pub(in crate::codegen::body) fn scalar_names(&self, names: Vec<String>) -> Vec<String> {
         names
             .into_iter()
@@ -90,14 +90,11 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             .collect()
     }
 
-    /// Whether `value` is a scalar, or a box, which is the address of its
-    /// block: a binding of one holds the word itself.
+    /// Whether `value` is a scalar, or one address such as a `String` or a box: a binding of one
+    /// holds the word itself.
     pub(super) fn is_one_word(&self, value: BackendValueId) -> bool {
-        let boxed = || {
-            let type_name = self.provider.nominal_type(value);
-            type_name.is_some_and(|type_name| type_name.boxed_contents().is_some())
-        };
-        self.provider.value_type(value).is_some_and(is_scalar_type) || boxed()
+        self.provider.value_type(value).is_some_and(is_scalar_type)
+            || self.provider.nominal_type(value).is_some_and(|held| is_one_address(&held))
     }
 
     /// The current values of the `carried` names.

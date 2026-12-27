@@ -58,7 +58,7 @@ pub use signature::{
     BackendSignature, lower_verb, lower_verb_signature, lower_verb_with_cleanup,
     lower_verb_with_expressions,
 };
-pub(crate) use signature::{lower_parameter, lower_return};
+pub(crate) use signature::{is_one_address, lower_parameter, lower_return};
 pub use symbols::{BackendSymbolBindings, SymbolError, SymbolIdentity, SymbolKind, SymbolRegistry};
 pub(crate) use symbols::{canonical_slot_order, vtable_symbol};
 

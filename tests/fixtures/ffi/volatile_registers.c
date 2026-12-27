@@ -20,3 +20,12 @@ static struct volatile_address writable = {0x41564F4Cu, registers, 8, 4, 8, 4, 1
 struct volatile_address *readable_registers(void) { return &readable; }
 
 struct volatile_address *writable_registers(void) { return &writable; }
+
+static volatile uint32_t other_registers[2] = {8, 50};
+
+static struct volatile_address other_readable = {0x41564F4Cu, other_registers, 8, 4, 8, 4, 0};
+static struct volatile_address other_writable = {0x41564F4Cu, other_registers, 8, 4, 8, 4, 1};
+
+struct volatile_address *readable_other_registers(void) { return &other_readable; }
+
+struct volatile_address *writable_other_registers(void) { return &other_writable; }

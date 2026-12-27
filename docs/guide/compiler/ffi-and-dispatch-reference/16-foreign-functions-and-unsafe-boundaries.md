@@ -28,6 +28,11 @@ Rules for an external bridge:
 The standard library uses this pattern: private `unsafe extern "C"` bridges,
 public typed wrappers, and facade-controlled exports.
 
+A parameter `ins text: String`, `ins at: VolatileWriteAddress[T]`, `ins data: Buffer` or
+`ins window: Region[T]` reaches the C function as one pointer, the one that the participant
+is. The function may change what the pointer names. It cannot give the participant another
+pointer, which an Actus verb can.
+
 ### Returned values: the caller's result slot
 
 The value a foreign verb returns is a participant handed to the caller, and the
