@@ -1366,6 +1366,10 @@ before.
 so was every fresh value for an `erg` or `dat` parameter without a role word before an
 argument that can leave.
 
+**Accepted now, a new buffer as an argument** (REQ-OWN-0038 in ADR-0129, GitHub issue #406).
+`take(r: Buffer[2], m: k)` was `E1016` for an `erg` parameter and `E1010` for a `dat` one, with
+and without the role word. The verb takes the buffer over, as it takes the result of a call.
+
 **Judged by the action, not by the first letter of its name** (REQ-TYPE-0096 in
 ADR-0136). A verb `Pick` was taken for a constructor by the steps before the
 analysis. `Pick(a: tell(k: 1), b: if c { return 4; } else { 2 })` now evaluates its

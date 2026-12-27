@@ -36,6 +36,7 @@ accepted. A fresh owned value is produced by:
 - an enum constructor, with or without a payload, including `Ok(...)` and
   `Err(...)`;
 - an array literal;
+- a buffer literal, `Buffer[2]`;
 - a call whose result is owned, that is, a declared result without `abs`, of a
   verb and of a role method alike: `eat(p: dat again(self: abs s))`;
 - `copy(value: abs x)`;
@@ -55,6 +56,10 @@ happen, and the way out releases what the statement had made, once.
 binding of its own before the part that leaves, and it judged the read of that binding like
 an owner that the program names. So the call was E1016 without a role word. A field of a
 value that nobody holds, such as `mk().p`, had the same fault.
+
+2026-12-27, on REQ-OWN-0038 (GitHub issue #406): the list had no buffer literal, and an argument
+`Buffer[2]` was E1016 for `erg` and E1010 for `dat`. The literal makes a new buffer. No binding
+holds it, so no participant loses it when the verb takes it over, which is what the rule asks.
 
 The role stays written at the call, as every role is.
 

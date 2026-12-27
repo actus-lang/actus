@@ -26,7 +26,7 @@ parameter moves like a resource.
 
 An expression that produces a fresh owned value is accepted as the argument
 without a binding (ADR-0129): a struct or pack literal, an enum constructor, an
-array constructor, a call of a verb or a role method whose declared result is owned
+array constructor, a buffer literal such as `Buffer[4]`, a call of a verb or a role method whose declared result is owned
 (not `abs`), `copy(value: abs x)`. Nobody else holds the value, so the callee owns it and releases it at its
 own exits; the caller releases nothing. Such a value needs no role word, also when a later
 argument can leave with `return`, `break`, `continue` or a `?` in an arm; the call then does not

@@ -82,3 +82,17 @@ verb end(erg r: Result[Int, Int]) -> Int { return case r { Result.Ok(n) => n, Re
     let call = "if k > 5 { end(r: tried(k: k)) } else { end(r: tried(k: k)) + looped(k: 1) }";
     assert_runs("loop", body, call, "-1 0 -1 -2 -3 35 -1 107");
 }
+
+/// A new buffer that a verb takes over ends once: in the verb, or on the way out when the argument
+/// behind it leaves.
+/// REQ-OWN-0038, REQ-OWN-0039, REQ-CLEAN-0091
+/// GitHub issue #406
+#[test]
+fn a_new_buffer_ends_once_on_both_ways() {
+    let take =
+        "verb take(@ b: Buffer, erg m: Int) -> Int { return buffer_length(buffer: abs b) + m; }
+verb any[T](@ b: T, erg m: Int) -> Int { return m; }";
+    assert_runs("stays", take, "take(b: Buffer[2], m: take(b: (Buffer[k]), m: k))", "8 16");
+    let leaves = format!("take(b: Buffer[2], m: any(b: Buffer[3], m: {LEAVES}))");
+    assert_runs("leaves", take, &leaves, "5 70");
+}

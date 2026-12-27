@@ -302,7 +302,7 @@ impl Analyzer {
             && (self.makes_fresh_owner(value) || self.reads_fresh_value(borrowed_value(value)))
     }
 
-    /// REQ-VIEW-0098, REQ-OWN-0098: whether `value` makes a fresh owner: a buffer literal, a fresh owned value
+    /// REQ-VIEW-0098, REQ-OWN-0098: whether `value` makes a fresh owner: a fresh owned value
     /// (ADR-0129), the value of a placement or the result of a role method declared to return an
     /// owned value. `ref` and parentheses are seen through. A `?` never reaches here: the statement is rewritten first,
     /// so its payload is a generated `erg` local that owns it (`nested_tries`).
@@ -311,7 +311,6 @@ impl Analyzer {
             Expr::Borrow { expression, .. } | Expr::Grouping { expression, .. } => {
                 self.makes_fresh_owner(expression)
             }
-            Expr::BufferLiteral { .. } => true,
             // The arena tells where the value lies, not who owns it.
             Expr::Call { callee, .. } if self.is_placement(callee) => true,
             other => self.is_fresh_owned_value(other),

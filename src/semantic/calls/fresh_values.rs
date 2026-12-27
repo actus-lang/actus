@@ -12,8 +12,8 @@ use super::VerbSignature;
 
 impl Analyzer {
     /// Whether `expression`, which the analysis has judged, produces a fresh owned value: a struct
-    /// or pack literal, an enum constructor, an array constructor, a call of a verb or a role
-    /// method whose declared result is owned, or a written `copy`. An `if` or `case` is not one,
+    /// or pack literal, an enum constructor, an array constructor, a buffer literal, a call of a
+    /// verb or a role method whose declared result is owned, or a written `copy`. An `if` or `case` is not one,
     /// because code generation does not lower it in argument position. A view, a name and a field
     /// or element read out of an owner are not.
     /// REQ-OWN-0038: a fresh owned value is accepted as an `erg` or `dat` argument. REQ-OWN-0040:
@@ -22,8 +22,7 @@ impl Analyzer {
     pub(in crate::semantic) fn is_fresh_owned_value(&self, expression: &Expr) -> bool {
         match expression {
             Expr::Grouping { expression, .. } => self.is_fresh_owned_value(expression),
-            Expr::StructLit { .. } => true,
-            Expr::Constructor { .. } => true,
+            Expr::StructLit { .. } | Expr::Constructor { .. } | Expr::BufferLiteral { .. } => true,
             Expr::Call { callee, arguments, id, .. } => {
                 self.should_use_scalar_copy_intrinsic(callee, arguments)
                     || callee.split_once('[').is_some_and(|(head, _)| head == "Array")
@@ -95,7 +94,6 @@ impl Analyzer {
             Expr::Case { .. } => "case expression".to_owned(),
             Expr::Call { callee, .. } => self.describe_call(expression, callee),
             Expr::StringLiteral { .. } => "string literal".to_owned(),
-            Expr::BufferLiteral { .. } => "buffer literal".to_owned(),
             Expr::Binary { .. } | Expr::Unary { .. } | Expr::Cast { .. } => {
                 "operator expression".to_owned()
             }

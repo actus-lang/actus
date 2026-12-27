@@ -83,3 +83,27 @@ fn a_participant_that_the_program_names_writes_its_role() {
     assert_alike("dat", "take(r: @, m: #)", &named[..1], "E1016");
     assert_alike("abs", "take(r: @, m: #)", &FRESH[..2], "E1016");
 }
+
+/// A buffer literal makes a new buffer that nobody holds, so a verb takes it over like the result
+/// of a call, and an arm that makes one is judged like an arm with a call.
+/// REQ-OWN-0038, REQ-OWN-0040
+/// GitHub issue #406
+#[test]
+fn a_new_buffer_is_taken_over_like_the_result_of_a_call() {
+    let made = [("Buffer", "Buffer[2]"), ("Buffer", "(Buffer[k])"), ("Buffer", "buffer()")];
+    for role in ["erg", "dat"] {
+        for call in ["take(r: @, m: #)", "take(r: ROLE @, m: #)", "same(r: @, m: #)"] {
+            assert_alike(role, &call.replace("ROLE", role), &made, "accepted");
+        }
+        assert_alike(role, "take_last(l: 1, r: @, s: @, m: #)", &made, "accepted");
+    }
+    for role in ["abs", "ins"] {
+        assert_alike(role, "take(r: @, m: #)", &made, "E1016");
+    }
+    let arms =
+        ["Buffer[2]", "buffer()"].map(|arm| format!("if k > 1 {{ {arm} }} else {{ {arm} }}"));
+    for arm in &arms {
+        assert_alike("erg", "take(r: @, m: #)", &[("Buffer", arm)], "E1016");
+        assert_alike("dat", "take(r: dat @, m: 1)", &[("Buffer", arm)], "E1010");
+    }
+}
