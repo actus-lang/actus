@@ -1206,6 +1206,11 @@ check and did not build, or changed a participant that they only observed.
   field, the field of a `Cell[abs Buffer]` and an arm of a conditional that gives such a
   part; both were accepted, and the owner was released twice.
 
+- An omitted `ins` at a role method that shares its name with a verb of the unit
+  (REQ-OWN-0061 in ADR-0060). `add(self: abs a, k: k)` for a role method `add` is
+  `E1016`, as it is without the verb. The verb's name let it pass, and the change of
+  `k` was lost.
+
 **Accepted now, by the one question about a drop contract.** A holder whose type
 has no contract, beside a contract for another instance (REQ-CLEAN-0102). With
 `perform Drop for Row[Int] { ... }` a `Row[Bool]` that observes `p` may be stored
@@ -1253,6 +1258,11 @@ ADR-0014, GitHub issue #383). `perform See for Hold[abs Page]` beside
 the type `Hold[abs Page]` was `E1069` with a performance for it alone. A
 `perform See for Hold[abs Page]` whose method is written with `abs self: Hold[Page]`
 is `E1059`. It was accepted, and answered a call for a `Hold[Page]`.
+
+**Prints another number.** An `ins` number that a verb passes on without the word
+comes back changed (REQ-OWN-0133 in ADR-0060, GitHub issue #385). With
+`verb go(ins k: Int) { bump(k: k); }` the program printed the number as it was before
+`bump`; it now prints what `bump` made of it, as `bump(k: ins k)` always did.
 
 **Runs otherwise.** A replaced value ends with its contract, also where the
 contract is one of an instance (REQ-CLEAN-0102, GitHub issue #375). `o = y;`,

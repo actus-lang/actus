@@ -247,6 +247,28 @@ fn rejects_inference_for_buffers_and_external_calls() {
     assert!(dat.argument_roles.is_empty(), "dat bindings are not inferred as abs");
 }
 
+/// REQ-OWN-0059, REQ-OWN-0061, REQ-OWN-0063
+#[test]
+fn a_role_method_is_not_inferred_beside_a_verb_of_its_name() {
+    let types = "struct A { n: Int, } struct B { n: Int, } role Adder { verb add(abs self: Self, ins k: Int); } perform Adder for A { verb add(abs self: A, ins k: Int) { k = k + self.n; } }";
+    let calls = [
+        ("performed", "verb go(abs a: A, ins k: Int) { add(self: abs a, k: @k); }"),
+        ("bound", "verb go[T: Adder](abs a: T, ins k: Int) { add(self: abs a, k: @k); }"),
+        ("dynamic", "verb go(abs a: dynamic Adder, ins k: Int) { add(self: abs a, k: @k); }"),
+    ];
+    let verbs =
+        ["", "verb add(abs self: B, ins k: Int) { }", "verb add() -> Bool { return true; }"];
+    for (form, call) in calls {
+        for verb in verbs {
+            let written = format!("{types} {verb} {}", call.replace('@', "ins "));
+            analyze_source(&written).unwrap_or_else(|error| panic!("{form}: {error:?}"));
+            let omitted = format!("{types} {verb} {}", call.replace('@', ""));
+            let error = analyze_source(&omitted).expect_err(form);
+            assert_eq!(semantic_diagnostic(&error).code(), "E1016", "{form} beside `{verb}`");
+        }
+    }
+}
+
 /// REQ-VIEW-0083
 #[test]
 fn preserves_inferred_roles_across_branch_loop_and_cleanup_boundaries() {

@@ -37,6 +37,8 @@ pub(in crate::semantic) struct JudgedNodes {
     /// The signature that each judged call of the program took: of a verb, a role method, a C
     /// function or the instance of a generic verb.
     pub(in crate::semantic) call_signatures: BTreeMap<NodeId, VerbSignature>,
+    /// The arguments that take part in their call as `ins` without the word (REQ-OWN-0133).
+    pub(in crate::semantic) inferred_loans: BTreeSet<NodeId>,
     /// The arena that each judged placement puts its value into.
     pub(in crate::semantic) placed_arenas: BTreeMap<NodeId, usize>,
     /// The identities of the borrows that were taken while the read of a part of a value that

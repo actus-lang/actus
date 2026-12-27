@@ -60,6 +60,8 @@ impl Analyzer {
         let body = judged?;
         self.keep_parameter_values(owner, &body);
         self.recording.kept.keep(owner, body);
+        let lent = std::mem::take(&mut self.nodes.inferred_loans);
+        self.inferred_loans.entry(owner.id).or_default().extend(lent);
         Ok(())
     }
 

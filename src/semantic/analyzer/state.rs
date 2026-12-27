@@ -65,6 +65,8 @@ pub(crate) struct Analyzer {
     pub(in crate::semantic) nodes: super::judged_nodes::JudgedNodes,
     /// What the short forms mean of the conditionals of the owners that were judged.
     pub(in crate::semantic) short_forms: crate::semantic::implied_releases::ShortForms,
+    /// The omitted `ins` roles of the owners that were judged (REQ-OWN-0133).
+    pub(in crate::semantic) inferred_loans: crate::semantic::calls::InferredLoans,
     /// The releases that the short form of the conditionals of the owner that is judged means: the
     /// arms that get a `drop` statement (REQ-OWN-0111).
     pub(crate) arm_releases: Vec<crate::semantic::implied_releases::ArmRelease>,

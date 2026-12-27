@@ -499,8 +499,9 @@ Static local calls support a narrow ownership inference profile. When a call
 argument omits its role, the compiler may infer `abs` only from an `abs`
 binding and `ins` only from an `ins` binding that is active and mutable. The
 inference is resolved before ownership validation and native lowering. It does
-not apply to `erg` or `dat`, dynamic or external calls, aggregates, buffers,
-resources, or ambiguous expressions. Explicit `abs value` and `ins value`
+not apply to `erg` or `dat`, role methods, dynamic or external calls, aggregates, buffers,
+resources, or ambiguous expressions. An inferred `ins` lends the binding as the written
+one does: the change that the callee makes is there after the call (REQ-OWN-0133). Explicit `abs value` and `ins value`
 remain valid and are the source-level opt-out when the ownership intent should
 be visible. An unsafe omission uses the stable `E1016` argument-role diagnostic.
 

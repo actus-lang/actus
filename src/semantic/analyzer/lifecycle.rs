@@ -6,6 +6,14 @@ use crate::semantic::implied_releases::ShortForms;
 use crate::semantic::structs::reject_types_of_one_name;
 use crate::semantic::types::canonical_type_name;
 
+/// What the analysis of an accepted program found.
+pub(super) struct Judgement {
+    pub(super) model: super::super::model::SemanticModel,
+    pub(super) types: crate::semantic::expression_types::ProgramTypes,
+    /// The arguments whose omitted role is `ins` (REQ-OWN-0133).
+    pub(super) inferred_loans: crate::semantic::calls::InferredLoans,
+}
+
 impl Analyzer {
     pub(super) fn new() -> Self {
         Self::default()
@@ -16,13 +24,7 @@ impl Analyzer {
     pub(super) fn analyze(
         mut self,
         program: &Program,
-    ) -> (
-        Result<
-            (super::super::model::SemanticModel, crate::semantic::expression_types::ProgramTypes),
-            SemanticError,
-        >,
-        ShortForms,
-    ) {
+    ) -> (Result<Judgement, SemanticError>, ShortForms) {
         let judged = self.judge(program);
         let short = std::mem::take(&mut self.short_forms);
         (judged.and_then(|()| self.finish()), short)
@@ -55,19 +57,15 @@ impl Analyzer {
     }
 
     /// The model of a program that `judge` accepted, after the checks of the whole program.
-    fn finish(
-        mut self,
-    ) -> Result<
-        (super::super::model::SemanticModel, crate::semantic::expression_types::ProgramTypes),
-        SemanticError,
-    > {
+    fn finish(mut self) -> Result<Judgement, SemanticError> {
         let types = std::mem::take(&mut self.recording).into_kept();
+        let inferred_loans = std::mem::take(&mut self.inferred_loans);
         let model = self.finalize_model();
         crate::semantic::check_program([&model.unit_facts])?;
         crate::semantic::reject_zeroed_instances(std::iter::once(&model))?;
         #[cfg(debug_assertions)]
         model.assert_history_agrees();
-        Ok((model, types))
+        Ok(Judgement { model, types, inferred_loans })
     }
 
     fn finalize_model(mut self) -> super::super::model::SemanticModel {

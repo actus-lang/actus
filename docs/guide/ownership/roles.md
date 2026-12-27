@@ -41,7 +41,8 @@ mean the same as the calls above: each reads the number and leaves `count` as
 it was. The roles written above are accepted and only read it too. `ins` is
 different: it lends the caller's binding for an update in place, so it is
 written for a scalar as well, except that an `ins` binding passed on to an
-`ins` parameter is inferred. A participant always writes its role, also a view
+`ins` parameter of a verb of the same module is inferred. Written or inferred, the
+binding comes back changed. A role method always takes the word `ins`. A participant always writes its role, also a view
 passed on and a value of a type parameter.
 
 Roles do not mean mutability alone. `erg` owns and may mutate; `ins` lends

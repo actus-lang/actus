@@ -4,7 +4,6 @@ use crate::lexer::SourceSpan;
 use super::VerbSignature;
 use super::analyzer::{Analyzer, JudgedNode};
 use super::errors::{SemanticError, SemanticErrorKind};
-use super::model::{ArgumentRoleFact, ArgumentRoleSource};
 use super::shapes::argument_span;
 use super::state::OwnershipState;
 use crate::semantic::expression_types::{Handed, NodeYield, handed_value};
@@ -205,8 +204,13 @@ impl Analyzer {
         self.validate_effects(callee, signature, role_method.map(|called| &called.target), span)?;
         let discarded = std::mem::replace(&mut self.discarded_expression, false);
         let parameter_indices = self.bind_arguments(callee, signature, arguments, span)?;
-        let resolved_arguments =
-            self.resolve_argument_roles(callee, arguments, &parameter_indices, signature, span);
+        let resolved_arguments = self.resolve_argument_roles(
+            callee,
+            arguments,
+            &parameter_indices,
+            (signature, role_method.is_some()),
+            span,
+        );
         let enclosing =
             self.begin_pending_call_loans(&resolved_arguments, &parameter_indices, signature)?;
         let judged = usize::from(role_method.is_some_and(|called| called.receiver_judged));
@@ -222,24 +226,7 @@ impl Analyzer {
             self.validate_call_argument(callee, argument, *parameter_index, signature)?;
             self.record_lent_contents(argument, &signature.params[*parameter_index]);
         }
-        self.validate_argument_aliases(&resolved_arguments, &parameter_indices, signature)?;
-        self.validate_given_arenas(&resolved_arguments, &parameter_indices, signature)?;
-        self.move_transferred_arguments(
-            callee,
-            &resolved_arguments,
-            &parameter_indices,
-            signature,
-        )?;
-        self.release_observed_values(&resolved_arguments, &parameter_indices, signature, span);
-        self.register_call_result_views(&resolved_arguments, &parameter_indices, signature)?;
-        self.reject_bits_handed_on(&resolved_arguments, &parameter_indices, signature)?;
-        self.execute_exclusive_loans(
-            callee,
-            &resolved_arguments,
-            &parameter_indices,
-            signature,
-            span,
-        )?;
+        self.act_on_participants(callee, &resolved_arguments, &parameter_indices, signature, span)?;
         let handed = match &signature.return_type_name {
             Some(result) => handed_value(&signature.held_result(result.clone())),
             None => Some(NodeYield::Nothing),
@@ -247,6 +234,25 @@ impl Analyzer {
         self.discarded_expression = discarded;
         self.reject_discarded_result(callee, signature, span)?;
         Ok(handed)
+    }
+
+    /// What the call of `callee`, whose arguments were judged, does to its participants: it takes
+    /// the ones that it is given, observes the others and gives back the ones that it is lent.
+    fn act_on_participants(
+        &mut self,
+        callee: &str,
+        arguments: &[Argument],
+        parameter_indices: &[usize],
+        signature: &VerbSignature,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        self.validate_argument_aliases(arguments, parameter_indices, signature)?;
+        self.validate_given_arenas(arguments, parameter_indices, signature)?;
+        self.move_transferred_arguments(callee, arguments, parameter_indices, signature)?;
+        self.release_observed_values(arguments, parameter_indices, signature, span);
+        self.register_call_result_views(arguments, parameter_indices, signature)?;
+        self.reject_bits_handed_on(arguments, parameter_indices, signature)?;
+        self.execute_exclusive_loans(callee, arguments, parameter_indices, signature, span)
     }
 
     /// A statement does not discard the result of a verb that says it must be used.
@@ -268,127 +274,6 @@ impl Analyzer {
             }
             _ => Ok(()),
         }
-    }
-
-    /// REQ-OWN-0062: an explicit role is kept as written. REQ-OWN-0063: a role that cannot be proven is
-    /// left omitted, so the role validation rejects the call.
-    fn resolve_argument_roles(
-        &mut self,
-        callee: &str,
-        arguments: &[Argument],
-        parameter_indices: &[usize],
-        signature: &VerbSignature,
-        call_span: SourceSpan,
-    ) -> Vec<Argument> {
-        arguments
-            .iter()
-            .zip(parameter_indices)
-            .map(|(argument, parameter_index)| {
-                let expected_role = &signature.params[*parameter_index].1;
-                if let Some(role) = &argument.role {
-                    self.record_argument_role(
-                        callee,
-                        &signature.params[*parameter_index].0,
-                        role.clone(),
-                        ArgumentRoleSource::Explicit,
-                        call_span,
-                        argument,
-                    );
-                    return argument.clone();
-                }
-                let inferred = self.infer_argument_role(
-                    callee,
-                    argument,
-                    *parameter_index,
-                    expected_role,
-                    signature,
-                );
-                let Some(role) = inferred else { return argument.clone() };
-                let mut resolved = argument.clone();
-                resolved.role = Some(role.clone());
-                resolved.role_resolution = crate::ast::ArgumentRoleResolution::Inferred;
-                self.record_argument_role(
-                    callee,
-                    &signature.params[*parameter_index].0,
-                    role,
-                    ArgumentRoleSource::Inferred,
-                    call_span,
-                    &resolved,
-                );
-                resolved
-            })
-            .collect()
-    }
-
-    /// REQ-OWN-0059: only a static call of a local verb with an `abs` or `ins` parameter is inferred.
-    /// REQ-OWN-0060: `erg` and `dat` are never inferred. REQ-OWN-0061: nor through dynamic dispatch or an
-    /// external call.
-    fn infer_argument_role(
-        &self,
-        callee: &str,
-        argument: &Argument,
-        parameter_index: usize,
-        expected_role: &Role,
-        signature: &VerbSignature,
-    ) -> Option<Role> {
-        if !self.local_signatures.contains(callee)
-            || signature.external
-            || signature
-                .dynamic_params
-                .get(parameter_index)
-                .is_some_and(|mode| *mode != crate::ast::DispatchMode::Static)
-        {
-            return None;
-        }
-        match expected_role {
-            Role::Abs if self.infer_abs_argument(argument) => Some(Role::Abs),
-            Role::Ins if self.infer_ins_argument(argument) => Some(Role::Ins),
-            _ => None,
-        }
-    }
-
-    /// REQ-VIEW-0083: an omitted `abs` role is inferred for a readable `abs` binding of a scalar
-    /// type only. REQ-OWN-0061, REQ-OWN-0089: a view of a participant is never inferred; it
-    /// writes its role (ADR-0151).
-    fn infer_abs_argument(&self, argument: &Argument) -> bool {
-        matches!(argument.expression, crate::ast::Expr::Identifier { .. })
-            && self.is_borrow_argument(&argument.expression)
-            && self
-                .root_binding_index(&argument.expression)
-                .is_some_and(|index| self.binding_is_scalar(index))
-    }
-
-    /// REQ-VIEW-0084: an omitted `ins` role is inferred for an active, mutable `ins` binding only.
-    /// REQ-OWN-0061: never for an aggregate or a buffer.
-    fn infer_ins_argument(&self, argument: &Argument) -> bool {
-        let Some(root) = self.root_binding_index(&argument.expression) else { return false };
-        self.model.bindings[root].role == Role::Ins
-            && matches!(argument.expression, crate::ast::Expr::Identifier { .. })
-            && (self.binding_is_scalar(root)
-                || self
-                    .binding_type_names
-                    .get(&root)
-                    .is_some_and(|ty| ty.is_language_type("String")))
-            && self.is_exclusive_owner(&argument.expression)
-    }
-
-    fn record_argument_role(
-        &mut self,
-        callee: &str,
-        parameter: &str,
-        role: Role,
-        source: ArgumentRoleSource,
-        call_span: SourceSpan,
-        argument: &Argument,
-    ) {
-        self.model.argument_roles.push(ArgumentRoleFact {
-            callee: callee.to_owned(),
-            parameter: parameter.to_owned(),
-            role,
-            source,
-            call_span,
-            argument_span: argument_span(argument),
-        });
     }
 
     pub(super) fn validate_call_argument(

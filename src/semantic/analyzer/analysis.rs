@@ -208,16 +208,17 @@ fn analyze_with(
     let mut written: Vec<WrittenRelease> = Vec::new();
     // The fault of the program as it stood before the statements written last.
     let mut earlier = None;
-    let (model, types) = loop {
+    let found = loop {
         judged.assert_node_identities("after the rewriting before analysis");
         crate::semantic::assert_distinct_places(&judged);
         let analyzer =
             Analyzer { accepted, receiver_decisions: decisions.clone(), ..Analyzer::new() };
         let (result, short) = analyzer.analyze(&judged);
         earlier = match result {
-            Ok((mut model, types)) if short.is_empty() => {
-                model.implied_releases = written.into_iter().map(|entry| entry.release).collect();
-                break (model, types);
+            Ok(mut found) if short.is_empty() => {
+                found.model.implied_releases =
+                    written.into_iter().map(|entry| entry.release).collect();
+                break found;
             }
             Ok(_) => None,
             Err(error) if short.is_empty() || earlier.is_some() => {
@@ -239,8 +240,9 @@ fn analyze_with(
             span,
         });
     }
-    crate::semantic::expression_types::write_literal_types(&mut judged, &types);
-    let analysis = Analysis { program: judged, model, types };
+    crate::semantic::expression_types::write_literal_types(&mut judged, &found.types);
+    crate::semantic::calls::write_inferred_loans(&mut judged, &found.inferred_loans);
+    let analysis = Analysis { program: judged, model: found.model, types: found.types };
     analysis.assert_records_agree();
     Ok(analysis)
 }
