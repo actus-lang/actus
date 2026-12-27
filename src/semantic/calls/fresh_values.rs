@@ -33,6 +33,22 @@ impl Analyzer {
         }
     }
 
+    /// Whether nobody holds the value of `expression`: it is a fresh owned value, or a field of a
+    /// value that nothing holds (ADR-0125).
+    pub(in crate::semantic) fn belongs_to_nobody(&self, expression: &Expr) -> bool {
+        self.is_fresh_owned_value(expression) || Self::reads_temporary(expression)
+    }
+
+    /// Whether `expression` is the read of a binding that the analysis made for a value that belongs
+    /// to nobody else. The statement makes the value, so its argument is judged like the value.
+    /// REQ-OWN-0138
+    pub(super) fn reads_step_of_fresh_value(&self, expression: &Expr) -> bool {
+        matches!(expression, Expr::Identifier { .. })
+            && self
+                .root_binding_index(expression)
+                .is_some_and(|root| self.steps_of_fresh_values.contains(&root))
+    }
+
     /// Whether a call of `signature` may observe the value of `expression`, which nothing holds:
     /// a fresh owned value, when the call gives nothing that can still observe it.
     /// REQ-OWN-0105

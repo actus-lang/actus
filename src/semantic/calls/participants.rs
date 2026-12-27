@@ -18,13 +18,15 @@ impl Analyzer {
     /// a binding, or a field or element place of one, whose type is not a
     /// scalar and which is not a fresh owned value. The argument's own type
     /// decides; a type parameter is not known to be a scalar, so a binding of
-    /// type `T` is a participant.
+    /// type `T` is a participant. REQ-OWN-0138: a binding that the analysis made
+    /// for a value of the statement names nobody.
     pub(in crate::semantic) fn names_participant(&self, expression: &Expr) -> bool {
         match expression {
             Expr::Grouping { expression, .. } => self.names_participant(expression),
             Expr::Identifier { .. } | Expr::FieldAccess { .. } | Expr::Index { .. } => {
                 self.root_binding_index(expression).is_some()
                     && !self.is_fresh_owned_value(expression)
+                    && !self.reads_step_of_fresh_value(expression)
                     && self.type_of(expression).is_some_and(|held| !self.is_scalar_type(held))
             }
             _ => false,

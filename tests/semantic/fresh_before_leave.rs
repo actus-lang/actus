@@ -1,0 +1,85 @@
+//! A fresh owned value that a verb takes over belongs to nobody else, so its argument writes no
+//! role (REQ-OWN-0038). An argument behind it that can leave the verb or the loop changes nothing
+//! about that (REQ-OWN-0138 in ADR-0129).
+use crate::explicit_receiver_parity::assert_outcome;
+
+const DECLARED: &str = "struct P { n: Int, } struct H { erg p: P, } enum Fault { Bad, } \
+role Eat { verb eat(erg self: Self, erg m: Int) -> Int; } \
+perform Eat for P { verb eat(erg self: P, erg m: Int) -> Int { return self.n + m; } } \
+verb mk(erg n: Int) -> P { return P { n: n, }; } verb mkh() -> H { return H { p: mk(n: 1), }; } \
+verb buffer() -> Buffer { return Buffer[2]; } \
+verb ask(erg n: Int) -> Result[Int, Fault] { return Ok(n); } \
+verb seen(abs p: P) -> abs P { return p; }";
+
+/// The last arguments of a call: one that stays, and one for each way to leave.
+const LAST: [&str; 6] = [
+    "k",
+    "if k > 5 { return Ok(9); } else { k }",
+    "if k > 5 { ask(n: k)? } else { k }",
+    "if k > 5 { break; } else { k }",
+    "if k > 5 { k } else { continue; }",
+    "case k { 7 => { return Ok(8); }, _ => 2, }",
+];
+
+/// Judges each of `forms`, a call or its argument, with every last argument; `expected` is the
+/// outcome of all of them.
+fn assert_alike(role: &str, call: &str, forms: &[(&str, &str)], expected: &str) {
+    for (ty, form) in forms {
+        for last in LAST {
+            let call = call.replace('@', form).replace('#', last);
+            let source = format!(
+                "{DECLARED} verb take({role} r: {ty}, erg m: Int) -> Int {{ return m; }} \
+                 verb take_last(erg l: Int, {role} r: {ty}, {role} s: {ty}, erg m: Int) -> Int \
+                 {{ return l + m; }} verb same[X]({role} r: X, erg m: Int) -> Int {{ return m; }} \
+                 verb plus(erg a: Int, erg b: Int) -> Int {{ return a + b; }} \
+                 verb go(erg k: Int, abs v: P) -> Result[Int, Fault] {{ erg p = mk(n: 2); \
+                 for erg i in 0..1 {{ erg r = {call}; return Ok(r); }} return Ok(p.n); }} \
+                 verb main() {{ }}"
+            );
+            assert_outcome(&format!("{role} {ty}: {call}"), &source, expected);
+        }
+    }
+}
+
+const FRESH: [(&str, &str); 9] = [
+    ("P", "P { n: 1, }"),
+    ("P", "mk(n: 1)"),
+    ("P", "(mk(n: 1))"),
+    ("P", "mkh().p"),
+    ("Buffer", "buffer()"),
+    ("Option[Int]", "Option[Int].Some(3)"),
+    ("Option[Buffer]", "Option[Buffer].Some(buffer())"),
+    ("Result[Int, Fault]", "ask(n: 3)"),
+    ("Array[P, 2]", "Array[P, 2]()"),
+];
+
+/// REQ-OWN-0138
+/// GitHub issue #399
+#[test]
+fn a_fresh_owner_writes_no_role_before_an_argument_that_leaves() {
+    for role in ["erg", "dat"] {
+        for call in [
+            "take(r: @, m: #)",
+            "take_last(l: 1, r: @, s: @, m: #)",
+            "same(r: @, m: #)",
+            "plus(a: take(r: @, m: 1), b: #)",
+            "plus(a: 1, b: take(r: @, m: #))",
+        ] {
+            assert_alike(role, call, &FRESH, "accepted");
+        }
+    }
+    assert_alike("erg", "eat(self: @, m: #)", &FRESH[..4], "accepted");
+}
+
+/// What the program names keeps its rule, whatever follows it: an owner is handed over with its
+/// role, and a view hands nothing over.
+/// REQ-OWN-0138, REQ-OWN-0078, REQ-OWN-0040, REQ-OWN-0041
+/// GitHub issue #399
+#[test]
+fn a_participant_that_the_program_names_writes_its_role() {
+    let named = [("P", "p"), ("P", "if k > 1 { mk(n: 1) } else { mk(n: 2) }")];
+    assert_alike("erg", "take(r: @, m: #)", &named, "E1016");
+    assert_alike("erg", "take(r: erg @, m: #)", &[("P", "v"), ("P", "seen(p: abs p)")], "E1016");
+    assert_alike("dat", "take(r: @, m: #)", &named[..1], "E1016");
+    assert_alike("abs", "take(r: @, m: #)", &FRESH[..2], "E1016");
+}

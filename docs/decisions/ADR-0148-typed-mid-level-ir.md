@@ -1342,6 +1342,11 @@ the value that `?` opens. It is `E1067`, and the message offers `return Err(k);`
 `(if c { Ok(5) } else { Err(6) })?` is `E1067` too. With the type written both run as
 before.
 
+**Accepted now, whatever a later argument does** (REQ-OWN-0138 in ADR-0129, GitHub issue
+#399). `take(r: P { n: 1, }, m: if k > 5 { return 9; } else { k })` was `E1016` at `r`, and
+so was every fresh value for an `erg` or `dat` parameter without a role word before an
+argument that can leave.
+
 **Judged by the action, not by the first letter of its name** (REQ-TYPE-0096 in
 ADR-0136). A verb `Pick` was taken for a constructor by the steps before the
 analysis. `Pick(a: tell(k: 1), b: if c { return 4; } else { 2 })` now evaluates its

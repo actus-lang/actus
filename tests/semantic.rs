@@ -120,6 +120,8 @@ mod field_read_objects;
 mod float_negation;
 #[path = "semantic/for_range_types.rs"]
 mod for_range_types;
+#[path = "semantic/fresh_before_leave.rs"]
+mod fresh_before_leave;
 #[path = "semantic/fresh_view_fields.rs"]
 mod fresh_view_fields;
 #[path = "semantic/generics.rs"]

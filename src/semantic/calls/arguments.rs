@@ -294,10 +294,7 @@ impl Analyzer {
         // a field of a value that nothing holds (ADR-0125), whose move is
         // checked where it is made; a binding keeps the checks of its ownership
         // state below.
-        if self.is_scalar_value_expression(expression)
-            || self.is_fresh_owned_value(expression)
-            || Self::reads_temporary(expression)
-        {
+        if self.is_scalar_value_expression(expression) || self.belongs_to_nobody(expression) {
             return true;
         }
         // A view is not an owner, so an `erg` parameter cannot take it over.

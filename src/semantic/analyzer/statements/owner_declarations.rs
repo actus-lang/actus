@@ -70,8 +70,7 @@ impl Analyzer {
         let binding_index = self.bind_owner_binding(role, name, span)?;
         self.model.bindings[binding_index].origin = origin;
         if generated {
-            let written = crate::semantic::methods::written_label(initializer);
-            self.written_names.insert(binding_index, written);
+            self.record_step(initializer, binding_index);
         }
         self.record_owner_metadata(
             role,
@@ -84,6 +83,17 @@ impl Analyzer {
         self.record_held_value(role, initializer, binding_index)?;
         self.register_unhandled_candidate(role, name, binding_index, initializer, span);
         Ok(())
+    }
+
+    /// Keeps what the program wrote in the place of the binding that the analysis made for
+    /// `initializer`, and whether the value of the binding belongs to nobody else.
+    /// REQ-DIAG-0030, REQ-OWN-0138
+    fn record_step(&mut self, initializer: &Expr, binding_index: usize) {
+        let written = crate::semantic::methods::written_label(initializer);
+        self.written_names.insert(binding_index, written);
+        if self.belongs_to_nobody(initializer) {
+            self.steps_of_fresh_values.insert(binding_index);
+        }
     }
 
     /// The type that a binding declares, with the capacities of its arrays as numbers.

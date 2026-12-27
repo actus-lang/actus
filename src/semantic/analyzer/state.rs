@@ -209,6 +209,10 @@ pub(crate) struct Analyzer {
     pub(crate) used_bindings: std::cell::RefCell<BTreeSet<usize>>,
     /// What the program wrote in the place of each binding that the analysis made (REQ-DIAG-0030).
     pub(crate) written_names: BTreeMap<usize, String>,
+    /// The bindings that the analysis made for a value that belongs to nobody else, because a later
+    /// part of the statement can leave (REQ-OWN-0138). Their read is that value, not a participant
+    /// that the program names.
+    pub(crate) steps_of_fresh_values: BTreeSet<usize>,
     /// The limits of calls and of depth that a callee of the bounded verb being analysed does not
     /// declare, with the callee (REQ-EFF-0011).
     pub(crate) undeclared_limits: std::cell::RefCell<Vec<(&'static str, String)>>,

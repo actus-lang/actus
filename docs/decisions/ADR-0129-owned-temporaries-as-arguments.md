@@ -45,6 +45,17 @@ accepted. A fresh owned value is produced by:
 argument (ADR-0124). The caller keeps nothing of it and releases nothing; the
 callee owns it and releases it at its own exits (ADR-0125).
 
+[REQ-OWN-0138] What another argument does changes nothing about this one. In
+`take(r: P { n: 1, }, m: if k > 5 { return 9; } else { k })` the value belongs to nobody
+when the second argument is evaluated, so it needs no role, as without the `return`. If the
+argument leaves, with `return`, `break`, `continue` or a `?` in an arm, the action does not
+happen, and the way out releases what the statement had made, once.
+
+2026-12-27, on REQ-OWN-0138 (GitHub issue #399): the analysis binds such a value to a
+binding of its own before the part that leaves, and it judged the read of that binding like
+an owner that the program names. So the call was E1016 without a role word. A field of a
+value that nobody holds, such as `mk().p`, had the same fault.
+
 The role stays written at the call, as every role is.
 
 ### An `if` or `case` argument is a follow-up
