@@ -183,7 +183,7 @@ impl Analyzer {
         let mut further = perform.methods.iter().filter(|method| !is_declared(&method.name));
         further.try_for_each(|method| {
             let types = (method.params.as_slice(), method.return_type.as_ref());
-            self.validate_signature_types(&method.name, types, &method.generic_parameters)?;
+            self.validate_signature_types(&method.name, types, &[])?;
             self.validate_performed_receiver(perform, method)
         })
     }

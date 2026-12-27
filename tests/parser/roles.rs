@@ -1,6 +1,6 @@
 use actus::ast::{DispatchMode, Role, TopLevelDecl};
-use actus::lexer::scan;
-use actus::parser::parse;
+use actus::lexer::{TokenKind, scan};
+use actus::parser::{ParseErrorKind, parse};
 
 #[test]
 fn parses_role_method_contracts_with_receiver_roles() {
@@ -59,4 +59,40 @@ fn parses_dynamic_dispatch_parameter_type() {
     assert_eq!(verb.params[0].dispatch, DispatchMode::Dynamic);
     assert_eq!(verb.params[0].ty.name, "Writer");
     assert_eq!(verb.params[1].dispatch, DispatchMode::Static);
+}
+
+/// A verb of a `perform` block is an action of its performer: like a verb of a role it has no type
+/// parameters, whether the role declares it or not. A free verb may have them.
+/// REQ-PARSE-0008
+/// GitHub issue #411
+#[test]
+fn a_verb_of_a_role_or_of_a_performance_has_no_type_parameters() {
+    let blocks = [
+        "role See { verb NAME(abs self: Self) -> Int; }",
+        "perform See for Page { verb NAME(abs self: Page) -> Int { return 4; } }",
+        "open perform See for Page { verb NAME(abs self: Page) -> Int { return 4; } }",
+        "perform See for Hold[Page] { verb NAME(dat k: Int) -> Int { return k; } }",
+        "perform See for Page { verb first() { } meta must_use(\"why\") verb NAME() -> Int { return 4; } }",
+        "perform Drop for Page { verb drop(ins self: Page) { } verb NAME(abs self: Page) { } }",
+        "perform Drop for Page { verb NAME(ins self: Page) { } }",
+    ];
+    let bracket = ParseErrorKind::UnexpectedToken {
+        expected: "`(`".to_owned(),
+        found: TokenKind::LeftBracket,
+    };
+    let free = "verb NAME(abs page: Page) -> Int { return 4; }";
+    for parameters in ["[T]", "[T: See]", "[T, U]", "[N: Usize]", "[Boxed]", "[]"] {
+        for block in blocks {
+            let plain = block.replace("NAME", "see");
+            parse(scan(&plain).0).expect(&plain);
+            let generic = block.replace("NAME", &format!("see{parameters}"));
+            let error = parse(scan(&generic).0).expect_err(&generic);
+            assert_eq!(error.kind, bracket, "{generic}");
+            assert_eq!(generic.find("see["), Some(error.span.start - 3), "{generic}");
+        }
+        if parameters != "[Boxed]" {
+            let free = free.replace("NAME", &format!("see{parameters}"));
+            parse(scan(&free).0).expect(&free);
+        }
+    }
 }

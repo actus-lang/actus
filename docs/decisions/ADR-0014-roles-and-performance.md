@@ -116,6 +116,15 @@ verb without `self` acts on no performer and stays accepted. (Added 2026-12-27, 
 #409: `verb more(abs self: Other)` in `perform See for Page` passed the check, and no call of
 it did.)
 
+[REQ-PARSE-0008] A verb of a `perform` block has no type parameters, like a verb of a role: a
+`[` after its name is `E0003` at the `[`, in a drop contract and for the verb that the role
+declares too. The block says what one performer does, and the call finds the verb by that
+performer: `more(self: abs p)` names the participant and nothing else. A type that the caller
+fills in belongs to no performer. An action over such a type is a free verb,
+`verb more[T](abs page: Page, dat k: T)`, and a call names its type, `more[Int](..)`. (Added
+2026-12-27, GitHub issue #411: such a verb passed the check, no call of it was accepted, and a
+program that held one did not build.)
+
 Argument from the model (added 2026-12-05, bug #191). In the action `speak`,
 the participant `self` is the value of one type, taking part in the role `abs`.
 The performance is the one definition of what the verb does to that

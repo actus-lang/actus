@@ -158,13 +158,7 @@ impl Analyzer {
                 continue;
             }
             self.current_performance_target = Some(canonical_type_name(&perform.target));
-            let parameters = method.generic_parameters.clone();
-            self.current_generic_owner = (!parameters.is_empty()).then(|| method.name.clone());
-            self.judge_owner(&owner, |analyzer| {
-                analyzer
-                    .with_generic_scope(&parameters, |analyzer| analyzer.analyze_verb_body(method))
-            })?;
-            self.current_generic_owner = None;
+            self.judge_owner(&owner, |analyzer| analyzer.analyze_verb_body(method))?;
             self.current_performance_target = None;
         }
         Ok(())

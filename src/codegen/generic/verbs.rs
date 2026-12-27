@@ -48,10 +48,7 @@ pub(crate) fn specialize_program(
                 let methods = perform
                     .methods
                     .iter()
-                    .map(|method| match method.generic_parameters.is_empty() {
-                        true => specialize_calls_in(method, &calls),
-                        false => Ok(method.clone()),
-                    })
+                    .map(|method| specialize_calls_in(method, &calls))
                     .collect::<Result<_, _>>()?;
                 declarations
                     .push(TopLevelDecl::Perform(PerformDecl { methods, ..perform.clone() }));

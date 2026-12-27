@@ -1357,6 +1357,11 @@ these four built when nothing used the parameter.
 that a `perform` block for `Page` holds beside those of its role writes its `self` as `Page`.
 `verb more(abs self: Other)` there is `E1059`; it passed the check and could not be called.
 
+**Rejected now, by the block it stands in** (REQ-PARSE-0008 in ADR-0014, GitHub issue #411). A
+verb of a `perform` block has no type parameters: `verb more[T](abs self: Page, dat k: T)` there
+is `E0003` at the `[`, as it is in a role. It passed the check, no call of it was accepted, and
+the program did not build. Write it as a free verb.
+
 **Rejected now, by the owners of the language** (REQ-OWN-0137 in ADR-0074, GitHub issue
 #403). The assignment of a region hands it over. After `a = b;` the use of `b` is `E1005`,
 `a = v;` from a view is `E1010`, `a = a;` is `E1096`, and a view of `a` or `b` that is read

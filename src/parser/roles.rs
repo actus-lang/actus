@@ -4,6 +4,15 @@ use crate::lexer::{SourceSpan, TokenKind};
 use super::{ParseError, Parser};
 use crate::parser::state::identifier_text;
 
+/// Where a verb with a body is written.
+#[derive(Clone, Copy)]
+pub(super) enum VerbPlace {
+    /// Between the declarations of a module: a free verb, which may have type parameters.
+    Module { is_open: bool },
+    /// In a `perform` block: an action of the performer.
+    Performance,
+}
+
 impl Parser {
     pub(super) fn parse_role_decl(
         &mut self,
@@ -95,7 +104,11 @@ impl Parser {
             let method_doc = method_doc.or_else(|| self.take_doc_string_group());
             self.reject_duplicate_metadata(&metadata)?;
             self.reject_intrinsic_metadata(&metadata)?;
-            methods.push(self.parse_verb_with_metadata(false, metadata, method_doc)?);
+            methods.push(self.parse_verb_with_metadata(
+                VerbPlace::Performance,
+                metadata,
+                method_doc,
+            )?);
         }
         let end = self.expect_simple(TokenKind::RightBrace, "`}`")?.span.end;
         Ok(PerformDecl {

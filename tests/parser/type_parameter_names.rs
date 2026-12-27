@@ -60,8 +60,6 @@ fn every_declaration_with_type_parameters_keeps_the_rule() {
     let declarations = [
         "verb f[NAME](dat x: NAME) -> NAME { return x; }",
         "verb f[NAME: Usize]() -> Int { return NAME as Int; }",
-        "role R { verb r(abs self: Self); } struct S { n: Int, } \
-         perform R for S { verb r[NAME](abs self: S) { } }",
         "unsafe extern \"C\" verb f[NAME](abs x: Region[NAME]) -> Int;",
         "struct S[NAME] { held: NAME, }",
         "struct S[NAME: Usize] { cells: Array[Int, NAME], }",

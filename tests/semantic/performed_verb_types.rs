@@ -54,12 +54,10 @@ fn a_further_verb_of_a_performance_names_types_like_a_free_verb() {
 /// REQ-TYPE-0098
 /// GitHub issue #401
 #[test]
-fn the_result_and_the_type_parameters_of_a_further_verb_are_judged_too() {
+fn the_result_of_a_further_verb_is_judged_too() {
     for (further, code) in [
         ("verb more(dat k: Nowhere) -> Nowhere { return k; }", "E1023"),
         ("verb more(dat k: Row) -> Row { return k; }", "E1053"),
-        ("verb more[T](erg k: T, erg n: U) { }", "E1052"),
-        ("verb more[T](erg k: T, erg n: Row[T]) { }", "accepted"),
         ("verb more(dat k: Page) -> Page { return k; }", "accepted"),
     ] {
         for source in places(further) {

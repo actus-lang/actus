@@ -1,4 +1,5 @@
 use super::contracts;
+use super::roles::VerbPlace;
 use crate::ast::{DispatchMode, LimitlessScope, MetaAttribute, Param, Program, Role, VerbDecl};
 use crate::lexer::{SourceSpan, Token, TokenKind};
 use std::collections::{BTreeMap, BTreeSet};
@@ -163,10 +164,14 @@ impl Parser {
         })
     }
 
-    fn parse_verb_signature(&mut self) -> Result<VerbSignature, ParseError> {
+    /// REQ-PARSE-0008: a verb of a `perform` block has no type parameters.
+    fn parse_verb_signature(&mut self, place: VerbPlace) -> Result<VerbSignature, ParseError> {
         let name_token = self.take_callable_name("verb name")?;
         let name = identifier_text(&name_token.kind);
-        let generic_parameters = self.parse_generic_parameters()?;
+        let generic_parameters = match place {
+            VerbPlace::Module { .. } => self.parse_generic_parameters()?,
+            VerbPlace::Performance => Vec::new(),
+        };
         self.expect_simple(TokenKind::LeftParen, "`(`")?;
         let params = self.parse_params()?;
         self.expect_simple(TokenKind::RightParen, "`)`")?;
@@ -376,12 +381,12 @@ impl Parser {
     /// nothing every `return` is (REQ-OWN-0107).
     pub(super) fn parse_verb_with_metadata(
         &mut self,
-        is_open: bool,
+        place: VerbPlace,
         metadata: Vec<MetaAttribute>,
         doc: Option<String>,
     ) -> Result<VerbDecl, ParseError> {
         let start = self.expect_keyword(TokenKind::Verb, "`verb`")?.span.start;
-        let signature = self.parse_verb_signature()?;
+        let signature = self.parse_verb_signature(place)?;
         let returns_value =
             crate::ast::returns_value(signature.return_type.as_ref().map(|result| &result.ty));
         let outer_returns_value = std::mem::replace(&mut self.verb_returns_value, returns_value);
@@ -392,7 +397,7 @@ impl Parser {
         let contract = self.parse_contract(doc.as_deref(), span)?;
 
         Ok(VerbDecl {
-            is_open,
+            is_open: matches!(place, VerbPlace::Module { is_open: true }),
             doc,
             contract,
             metadata,

@@ -300,9 +300,10 @@ result was reported as the unknown type `2` (`E1023`).
 
 - [REQ-TYPE-0066] A type parameter does not have the name of a type of the
   language, whether it stands for a type or for a constant (`N: Usize`). This
-  holds for every declaration that takes type parameters: a verb, a verb of a
-  `perform`, an external verb, a struct and an enum. The declaration is rejected
-  with `E0031` at the name.
+  holds for every declaration that takes type parameters: a verb, an external
+  verb, a struct and an enum. The declaration is rejected with `E0031` at the
+  name. (Changed 2026-12-27, GitHub issue #411: a verb of a `perform` was in this
+  list. It has no type parameters now, REQ-PARSE-0008 in ADR-0014.)
 
 A type of the language is a type that the compiler declares itself and that no
 source file has: the integer types from `u8` to `i128`, `Int`, `Usize`, `f32`,

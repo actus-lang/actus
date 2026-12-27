@@ -77,6 +77,9 @@ generic function cannot hide a move, a view, or a loan behind the type
 parameter. Nested generic calls are checked after their concrete arguments are
 known and before native code is emitted.
 
+A verb with type parameters is a free verb. A verb of a `role` or of a `perform` block belongs
+to its performer and has none (`E0003` at the `[`).
+
 When `T` is a view, as in `consume[abs Page]`, the parameter takes a view and no
 owner: the callee would not release a page that it only observes. An owner given
 to it, `consume[abs Page](value: dat page)`, is rejected with `E1025`. Hand the

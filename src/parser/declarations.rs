@@ -2,6 +2,7 @@ use crate::ast::{ExternalVerbDecl, ForeignAbi, TopLevelDecl};
 use crate::lexer::{SourceSpan, Token, TokenKind};
 
 use super::{ParseError, ParseErrorCode, ParseErrorKind, Parser};
+use crate::parser::roles::VerbPlace;
 use crate::parser::state::identifier_text;
 
 /// The signature of a verb declared without a body.
@@ -26,7 +27,8 @@ impl Parser {
             return Ok(declaration);
         }
         self.parse_unknown_keyword()?;
-        let declaration = self.parse_verb_with_metadata(false, Vec::new(), doc)?;
+        let declaration =
+            self.parse_verb_with_metadata(VerbPlace::Module { is_open: false }, Vec::new(), doc)?;
         Ok(vec![TopLevelDecl::Verb(declaration)])
     }
 
@@ -332,7 +334,12 @@ impl Parser {
             return Ok(TopLevelDecl::Perform(self.parse_perform_decl(true, doc)?));
         }
         if self.check_simple(&TokenKind::Verb) {
-            return Ok(TopLevelDecl::Verb(self.parse_verb_with_metadata(true, Vec::new(), doc)?));
+            let place = VerbPlace::Module { is_open: true };
+            return Ok(TopLevelDecl::Verb(self.parse_verb_with_metadata(
+                place,
+                Vec::new(),
+                doc,
+            )?));
         }
         if self.check_simple(&TokenKind::Const) {
             return Ok(TopLevelDecl::Constant(self.parse_constant(true, doc)?));
