@@ -1183,6 +1183,12 @@ check and did not build, or changed a participant that they only observed.
   released twice, or never for a `dat` parameter, and through a role bound the
   compiler stopped.
 
+- `meta copy` on a generic declaration that has a drop contract for one of its
+  instances (REQ-COPY-0033 in ADR-0124, GitHub issue #389). `meta copy struct Row[T] {
+  count: Int, }` with `perform Drop for Row[Int]` is `E1146`, as it was without type
+  arguments. It was accepted, and the contract ran once for the owner and once more for
+  its copy.
+
 **Accepted now, by the one question about a drop contract.** A holder whose type
 has no contract, beside a contract for another instance (REQ-CLEAN-0102). With
 `perform Drop for Row[Int] { ... }` a `Row[Bool]` that observes `p` may be stored

@@ -102,10 +102,11 @@ impl Analyzer {
     /// deterministic.
     /// REQ-COPY-0009, REQ-COPY-0010: `meta copy` is accepted only when every field and payload is a
     /// copy type. REQ-COPY-0011: otherwise the declaration is rejected with `E1146`.
+    /// REQ-COPY-0033: so is a declaration with a drop contract for one of its instances.
     pub(in crate::semantic) fn validate_copy_declarations(&self) -> Result<(), SemanticError> {
         for (declared, fields) in self.copy_declarations() {
             let (name, span) = (declared.name.as_str(), declared.span);
-            if self.has_drop_contract(&declared) {
+            if self.has_instance_with_drop_contract(&declared) {
                 return Err(copy_error(name, "it has a drop contract".to_owned(), span));
             }
             for field in fields {
@@ -127,6 +128,17 @@ impl Analyzer {
             }
         }
         Ok(())
+    }
+
+    /// Whether a drop contract is performed for a type of the declaration `declared`, whatever its
+    /// type arguments are: `meta copy` is written once and holds for every instance.
+    /// REQ-COPY-0033
+    fn has_instance_with_drop_contract(&self, declared: &TypeName) -> bool {
+        self.performer(declared).is_some_and(|copied| {
+            self.drop_contracts
+                .iter()
+                .any(|contract| contract.declaration() == copied.declaration())
+        })
     }
 
     /// Every struct, enum and pack declared `meta copy` with its fields, in

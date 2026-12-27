@@ -88,7 +88,8 @@ type:
 
 A `Buffer`, an `Arena`, an `abs` view, a struct, an enum or a pack that is
 not `meta copy`, and a generic parameter are not copy types, and a declaration that
-has a drop contract (`perform Drop`) cannot be `meta copy`. The declaration is
+has a drop contract (`perform Drop`) cannot be `meta copy`. A contract for one instance of
+a generic type, such as `perform Drop for Row[Int]`, is enough. The declaration is
 rejected with [`E1146`](../../language/diagnostics/E1146.md)
 and the message names the field that prevents it.
 

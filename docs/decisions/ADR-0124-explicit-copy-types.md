@@ -117,6 +117,14 @@ contract, an `abs` or `ins` view, or a non-copy struct, enum or pack cannot be
 `meta copy`; the declaration is rejected with a new code, `E1146`, that names
 the field which prevents it.
 
+[REQ-COPY-0033] `meta copy` is written once for a generic declaration and holds
+for every choice of its type arguments, so a drop contract for any one of them
+prevents it: `meta copy struct Row[T] { count: Int, }` beside
+`perform Drop for Row[Int]` is `E1146`. The contract says how the one owner of a
+`Row[Int]` ends. A copy would be a second owner of what the first one releases, and
+the contract would run for both. (Added 2026-12-27, GitHub issue #389: only a
+contract for the declaration without type arguments was looked for.)
+
 ### The copy is written
 
 [REQ-COPY-0012] A copy type is still moved by every operation listed above. It
