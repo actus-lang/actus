@@ -1200,6 +1200,12 @@ check and did not build, or changed a participant that they only observed.
   not build; beside the contract of a module, the one of the program was left out
   without a word.
 
+- A part of a place that only observes it, for a field that owns (REQ-OWN-0132 in
+  ADR-0046). `Own[abs Page] { v: c.v, }` and `{ v: pages[0], }` with `struct Own[T] {
+  erg v: T, }` are `E1033`, as `{ v: page, }` was. They were accepted. So are, for an owned
+  field, the field of a `Cell[abs Buffer]` and an arm of a conditional that gives such a
+  part; both were accepted, and the owner was released twice.
+
 **Accepted now, by the one question about a drop contract.** A holder whose type
 has no contract, beside a contract for another instance (REQ-CLEAN-0102). With
 `perform Drop for Row[Int] { ... }` a `Row[Bool]` that observes `p` may be stored

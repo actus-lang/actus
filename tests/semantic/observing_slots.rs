@@ -84,6 +84,37 @@ fn a_slot_of_a_type_parameter_freezes_what_it_observes() {
     }
 }
 
+/// A field that owns takes no part of a place that only observes it, whichever type it has and
+/// whichever arm of a conditional gives the part.
+/// REQ-OWN-0132
+#[test]
+fn a_field_that_owns_takes_no_part_that_is_only_observed() {
+    let page = "erg c = Cell[abs Page] { v: p, };";
+    let text = "erg b = Buffer[4]; erg c = Cell[abs Buffer] { v: b, };";
+    for (kept, part) in [(page, "c.v"), (page, "pages[0]"), (text, "c.v"), (text, "texts[0]")] {
+        let (owned, fresh) = if kept == page { ("Page", "mk()") } else { ("Buffer", "Buffer[4]") };
+        let observed = format!("abs {owned}");
+        for source in [
+            part.to_owned(),
+            format!("({part})"),
+            format!("if q {{ {part} }} else {{ {part} }}"),
+            format!("if q {{ {part} }} else {{ {fresh} }}"),
+            format!("case q {{ true => {fresh}, false => {part}, }}"),
+        ] {
+            for slot in
+                [format!("Own[{owned}]"), format!("Own[{observed}]"), format!("Cell[{owned}]")]
+            {
+                let body = format!("{kept} erg h = {slot} {{ v: {source}, }};");
+                assert_eq!(outcome(&body), "E1033", "{body}");
+            }
+        }
+        let body = format!("{kept} erg h = Cell[{observed}] {{ v: {part}, }};");
+        assert_eq!(outcome(&body), "accepted", "{body}");
+        let body = format!("erg h = Own[{owned}] {{ v: {fresh}, }};");
+        assert_eq!(outcome(&body), "accepted", "{body}");
+    }
+}
+
 /// A generic verb builds a holder that observes when it is given a view, and cannot assign to its
 /// slot what somebody else owns.
 /// REQ-VIEW-0124, REQ-OWN-0129

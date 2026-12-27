@@ -1200,3 +1200,20 @@ writes it, and the field written with `abs` took none that was observed as an el
 Still rejected: `eat(p: dat page)` while `c` lives (`E1011`), `Cell[abs Page] { v: mk(), }`
 (`E1160`) and `c.v = other;` (`E1095`). A field written with `erg` owns what it
 takes, so `Own[abs Page] { v: page, }` stays `E1033`.
+
+- [REQ-OWN-0132] A field that owns takes no part of a place that only observes it
+  (`E1033`). The field `v` of a `Cell[abs Page]` and an element of an
+  `Array[abs Page, 2]` have an owner somewhere else, so they cannot give their page to
+  another struct. A field that is written with `erg` owns whatever its type argument
+  says, so a literal of `Own[abs Page]` with a field `erg v: T` takes neither a page
+  nor a view of one; the field that observes is written without a role or with `abs`.
+  An arm of a conditional gives what it would give alone. (Added 2026-12-27.)
+
+```text
+struct Own[T] { erg v: T, }      erg c = Cell[abs Page] { v: page, };
+erg o = Own[abs Page] { v: c.v, };              E1033; was accepted as an owner of a view
+erg o = Own[Page] { v: if q { c.v } else { mk() }, };
+                                                E1033; was accepted, `page` was released twice
+erg t = Text { v: seen.v, };                    `erg v: Buffer` from a Cell[abs Buffer]:
+                                                E1033; was accepted, released twice
+```

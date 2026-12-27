@@ -1,9 +1,7 @@
 use crate::semantic::OwnershipCause;
 use std::collections::BTreeSet;
 
-use crate::ast::{
-    Expr, StructDef, StructField, StructFieldInit, StructFieldRole, TypeName, lookup_builtin_type,
-};
+use crate::ast::{Expr, StructDef, StructField, StructFieldInit, StructFieldRole, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
@@ -160,7 +158,8 @@ impl Analyzer {
     /// and is settled by the field.
     /// REQ-TYPE-0069: a computed value and a literal with a suffix have a type of their own.
     /// REQ-CG-0085, REQ-VIEW-0124: a field that observes takes an owner and every view of its type,
-    /// and one that owns takes no view.
+    /// and one that owns takes no view. REQ-OWN-0132: whatever the type argument says, nobody gives a
+    /// field that is written with `erg` a participant that is only observed.
     /// REQ-TYPE-0081
     pub(crate) fn validate_field_value_type(
         &self,
@@ -173,17 +172,19 @@ impl Analyzer {
         if !observes {
             self.reject_view_in_slot(expected_type, value, span)?;
         }
-        // How a value of a type of the language without slots is held, its move judges.
-        let plain = expected_type.arguments.is_empty()
-            && lookup_builtin_type(&expected_type.name).is_some();
-        let expected = self.compared_type(expected_type).map(|held| held.holding);
-        let held_alike = || self.lent_type(value).is_none_or(|held| expected == Some(held.holding));
-        let takes =
-            self.value_has_type(expected_type, value) && (observes || plain || held_alike());
+        // A number and a `String` are values that no owner releases, so who holds one is not asked.
+        let valued = self
+            .type_of(value)
+            .is_some_and(|held| self.is_scalar_type(held) || held.is_language_type("String"));
+        let owned = expected_type.reference_role.is_none() && !self.is_observed(value);
+        let takes = self.value_has_type(expected_type, value) && (observes || valued || owned);
         if takes || literal_takes_type(&expected_type.name, value) {
             return self.validate_expected_literal(value, expected_type);
         }
-        let (expected, found) = self.mismatched_type_names(expected_type, value);
+        // A field that owns asks for an owner, also where its type argument is a view.
+        let asked = TypeName { reference_role: None, ..expected_type.clone() };
+        let asked = if observes || !self.is_observed(value) { expected_type } else { &asked };
+        let (expected, found) = self.mismatched_type_names(asked, value);
         Err(SemanticError {
             kind: SemanticErrorKind::StructFieldTypeMismatch {
                 struct_name: struct_name.to_owned(),
