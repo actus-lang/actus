@@ -8,6 +8,9 @@ role Eat { verb eat(erg self: Self, erg m: Int) -> Int; } \
 perform Eat for P { verb eat(erg self: P, erg m: Int) -> Int { return self.n + m; } } \
 verb mk(erg n: Int) -> P { return P { n: n, }; } verb mkh() -> H { return H { p: mk(n: 1), }; } \
 verb buffer() -> Buffer { return Buffer[2]; } \
+struct D { p: P, erg b: Buffer, a: Array[P, 2], h: H, erg e: H, o: Option[Int], } \
+verb mkd() -> D { return D { p: mk(n: 1), b: buffer(), a: Array[P, 2](), h: mkh(), e: mkh(), \
+o: Option[Int].Some(1), }; } verb parts() -> Array[P, 2] { return Array[P, 2](); } \
 verb ask(erg n: Int) -> Result[Int, Fault] { return Ok(n); } \
 verb seen(abs p: P) -> abs P { return p; }";
 
@@ -106,4 +109,41 @@ fn a_new_buffer_is_taken_over_like_the_result_of_a_call() {
         assert_alike("erg", "take(r: @, m: #)", &[("Buffer", arm)], "E1016");
         assert_alike("dat", "take(r: dat @, m: 1)", &[("Buffer", arm)], "E1010");
     }
+}
+
+/// A call observes a part of a new value where it lies, so the part is judged alike whether an
+/// argument behind it leaves or not: a value field, an `erg` field and an element, at any depth.
+/// What takes a value field out stays `E1010`.
+/// REQ-OWN-0138, REQ-OWN-0084
+/// GitHub issue #407
+#[test]
+fn a_part_of_a_new_value_is_observed_before_an_argument_that_leaves() {
+    let parts = [
+        ("P", "mkd().p"),
+        ("P", "(mkd()).p"),
+        ("P", "(mkd().p)"),
+        ("Buffer", "mkd().b"),
+        ("H", "mkd().h"),
+        ("P", "mkd().h.p"),
+        ("H", "mkd().e"),
+        ("P", "mkd().e.p"),
+        ("P", "mkd().a[1]"),
+        ("P", "mkd().a[k - k]"),
+        ("P", "parts()[1]"),
+        ("Array[P, 2]", "mkd().a"),
+        ("Option[Int]", "mkd().o"),
+        (
+            "P",
+            "D { p: mk(n: 1), b: buffer(), a: parts(), h: mkh(), e: mkh(), o: Option[Int].None, }.p",
+        ),
+    ];
+    for call in [
+        "take(r: abs @, m: #)",
+        "take_last(l: 1, r: abs @, s: abs @, m: #)",
+        "same(r: abs @, m: #)",
+        "plus(a: 1, b: take(r: abs @, m: #))",
+    ] {
+        assert_alike("abs", call, &parts, "accepted");
+    }
+    assert_alike("erg", "take(r: @, m: #)", &parts[..1], "E1010");
 }

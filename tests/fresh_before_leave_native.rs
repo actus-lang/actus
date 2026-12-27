@@ -96,3 +96,25 @@ verb any[T](@ b: T, erg m: Int) -> Int { return m; }";
     let leaves = format!("take(b: Buffer[2], m: any(b: Buffer[3], m: {LEAVES}))");
     assert_runs("leaves", take, &leaves, "5 70");
 }
+
+/// What a call observes stays in its value, and the whole value ends once on both ways, with its
+/// contract: `book()` ends with -9, after the page that it holds.
+/// REQ-OWN-0138, REQ-CLEAN-0091, REQ-CLEAN-0101
+/// GitHub issue #407
+#[test]
+fn the_whole_value_of_an_observed_part_ends_once_on_both_ways() {
+    let body = r#"struct Book { first: Page, erg last: Page, n: Int, row: Array[Page, 2], }
+perform Drop for Book { verb drop(ins self: Book) { println(int: 0 - self.n); } }
+verb book() -> Book {
+    erg row = Array[Page, 2]();
+    row[0] = page(n: 3);
+    row[1] = page(n: 4);
+    return Book { first: page(n: 1), last: page(n: 2), n: 9, row: row, };
+}
+verb look(abs p: Page, erg m: Int, @ q: Page) -> Int { return p.n * 10 + m + p.b[0] as Int; }"#;
+    for (part, stays) in [("first", "14"), ("last", "25"), ("row[1]", "47")] {
+        let call = format!("look(p: abs book().{part}, m: {LEAVES}, q: page(n: 5))");
+        let expected = format!("0 0 -5 -9 -4 -3 -2 -1 {stays} 0 0 -9 -4 -3 -2 -1 70");
+        assert_runs("part", body, &call, &expected);
+    }
+}

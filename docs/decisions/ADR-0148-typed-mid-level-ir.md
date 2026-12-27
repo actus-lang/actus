@@ -1366,6 +1366,12 @@ before.
 so was every fresh value for an `erg` or `dat` parameter without a role word before an
 argument that can leave.
 
+**Accepted now, a part of a new value that a call observes** (REQ-OWN-0138, GitHub issue
+#407). `look(r: abs mk().p, m: if k > 5 { return 9; } else { k })` was `E1010` for a value field
+or an element, at any depth. For an `erg` field it was accepted, and **runs otherwise**: the
+field was taken out, so the rest of the value ended before the call and the contract of a value
+that has one never ran. The whole value now ends after the call, with its contract.
+
 **Accepted now, a new buffer as an argument** (REQ-OWN-0038 in ADR-0129, GitHub issue #406).
 `take(r: Buffer[2], m: k)` was `E1016` for an `erg` parameter and `E1010` for a `dat` one, with
 and without the role word. The verb takes the buffer over, as it takes the result of a call.

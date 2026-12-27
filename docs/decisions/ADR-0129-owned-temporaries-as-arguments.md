@@ -50,12 +50,19 @@ callee owns it and releases it at its own exits (ADR-0125).
 `take(r: P { n: 1, }, m: if k > 5 { return 9; } else { k })` the value belongs to nobody
 when the second argument is evaluated, so it needs no role, as without the `return`. If the
 argument leaves, with `return`, `break`, `continue` or a `?` in an arm, the action does not
-happen, and the way out releases what the statement had made, once.
+happen, and the way out releases what the statement had made, once. A part that a call observes,
+as in `look(r: abs mk().p, m: ..)`, stays in its value: the statement holds the whole value of
+`mk()`, whatever `p` is declared as, and the whole value ends, once, with its contract.
 
 2026-12-27, on REQ-OWN-0138 (GitHub issue #399): the analysis binds such a value to a
 binding of its own before the part that leaves, and it judged the read of that binding like
 an owner that the program names. So the call was E1016 without a role word. A field of a
 value that nobody holds, such as `mk().p`, had the same fault.
+
+2026-12-27, on REQ-OWN-0138 (GitHub issue #407): for an `abs` parameter the analysis took the
+part out of its value and held it alone. A value field cannot leave, so the call was E1010, and
+an `erg` field left a value whose contract then never ran. The role of the argument is `abs`:
+the action observes, and what it only observes is not taken from anyone.
 
 2026-12-27, on REQ-OWN-0038 (GitHub issue #406): the list had no buffer literal, and an argument
 `Buffer[2]` was E1016 for `erg` and E1010 for `dat`. The literal makes a new buffer. No binding
