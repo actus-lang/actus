@@ -157,6 +157,36 @@ fn a_literal_that_an_action_takes_fits_an_int() {
     }
 }
 
+/// A bound of `raw_slice` and the value of `copy` are such a literal too. The suffix, or the type of
+/// a binding, gives a wider number to copy.
+/// REQ-TYPE-0091
+/// GitHub issue #394
+#[test]
+fn a_literal_that_is_copied_or_bounds_a_view_fits_an_int() {
+    for (literal, expected) in [
+        ("2147483647", "accepted"),
+        ("-2147483648", "accepted"),
+        ("2147483648", "E1068"),
+        ("-2147483649", "E1068"),
+        ("(4294967297)", "E1068"),
+        ("0x100000001", "E1068"),
+    ] {
+        for statement in [
+            "abs v = ref raw_slice(buffer: abs b, start: @, length: 1);",
+            "abs v = ref raw_slice(buffer: abs b, start: 0, length: @);",
+            "erg y = copy(value: @);",
+            "erg y = copy(value: abs @);",
+            "println(value: copy(value: copy(value: @)));",
+            "erg y = copy(value: @) as i64;",
+        ] {
+            assert_statements("Int", &statement.replace('@', literal), expected);
+        }
+    }
+    for value in ["4294967297i64", "abs x", "x", "x + 4294967297"] {
+        assert_statements("i64", &format!("erg y: i64 = copy(value: {value});"), "accepted");
+    }
+}
+
 /// REQ-TYPE-0086
 #[test]
 fn a_constant_parameter_sizes_a_buffer_as_an_int() {

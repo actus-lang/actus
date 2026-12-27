@@ -29,7 +29,7 @@ impl Analyzer {
     }
 
     /// REQ-VIEW-0119, REQ-OWN-0131: the buffer is observed after the bounds were evaluated.
-    /// REQ-TYPE-0086: a bound is a position in it, an `Int`.
+    /// REQ-TYPE-0086, REQ-TYPE-0091: a bound is a position in it, an `Int`, and so is a literal.
     fn visit_raw_slice_operands(
         &mut self,
         buffer: &Expr,
@@ -57,6 +57,7 @@ impl Analyzer {
                     span: expression_span(bound),
                 });
             }
+            self.validate_default_integer_literal(bound)?;
         }
         self.ensure_buffer_held("raw_slice", buffer)?;
         self.ensure_participants_alive(buffer)

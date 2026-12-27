@@ -87,7 +87,8 @@ loan. If a callee needs one of those meanings, declare that contract explicitly.
 
 `raw_slice(buffer: abs b, start: s, length: n)` observes the bytes of `b` from
 `start` for `length` bytes. The buffer takes part in the role `abs`, and
-`start` and `length` are values, each an `Int`. The result is not a new owner: it is a view of
+`start` and `length` are values, each an `Int`: a literal that no `Int` holds is
+`E1068` (REQ-TYPE-0091). The result is not a new owner: it is a view of
 `b`, exactly like the result of a verb declared `-> abs Buffer` (ADR-0146,
 ADR-0021). Hold it in an `abs` binding, which takes it with `ref`:
 

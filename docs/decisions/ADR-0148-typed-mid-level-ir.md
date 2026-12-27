@@ -1194,6 +1194,8 @@ check and did not build, or changed a participant that they only observed.
   issue #390). `append(handle: ins b, byte: 4294967297)` is `E1068`. It was accepted and
   appended the byte 1. `expected: 3421780262` is `E1068` too; it was compared as a
   negative number and matched nothing. `expected: 3421780262u32` runs as before.
+  So it is for `copy(value: 4294967297)`, which was 1, and for the `start` and the
+  `length` of `raw_slice` (GitHub issue #394).
 
 - A second drop contract for one type (REQ-CLEAN-0104 in ADR-0027, GitHub issue #391).
   A second `perform Drop for Page` is `E1156`. In one file it passed the check and did

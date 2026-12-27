@@ -274,6 +274,7 @@ impl Analyzer {
     /// REQ-COPY-0015, REQ-COPY-0024, REQ-COPY-0025: a pack that is not `meta copy` is rejected and
     /// an array is a copy type when its elements are. REQ-COPY-0020, REQ-COPY-0021, REQ-COPY-0022:
     /// the copy of a scalar is an owned value. REQ-COPY-0028: a scalar needs no `abs` to be copied.
+    /// REQ-TYPE-0091: a literal without a suffix is an `Int`.
     fn validate_copy(
         &mut self,
         arguments: &[Argument],
@@ -304,6 +305,7 @@ impl Analyzer {
         if !self.type_is_copy(&copied) {
             return Err(uncopied(Some(copied), &argument.expression));
         }
+        self.validate_default_integer_literal(&argument.expression)?;
         Ok(handed_value(&copied))
     }
 

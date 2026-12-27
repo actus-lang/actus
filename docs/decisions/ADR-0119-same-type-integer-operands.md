@@ -246,13 +246,16 @@ no `Int`. The value of a constant parameter is a `Usize`, so `N` sizes a buffer 
 `Buffer[N as Int]`.
 
 [REQ-TYPE-0091] So a literal without a suffix that no `Int` holds is `E1068` for the
-byte of `append` and for every number of `crc32`, `crc32_matches` and
-`validate_fixed_frame`, as it is for a length, an index and a number that the console
+byte of `append`, for every number of `crc32`, `crc32_matches` and
+`validate_fixed_frame`, for the start and the length of `raw_slice` and for the value of
+`copy`, as it is for a length, an index and a number that the console
 writes. A wider number has the suffix of its type: `expected: 3421780262u32` compares
 with that checksum. (Added 2026-12-27, GitHub issue #390.
 `append(handle: ins b, byte: 4294967297)` appended the byte 1, the lower bits of the
 literal, and `crc32(buffer: abs b, start: 0, end: 4294967297)` was the checksum of one
-byte.)
+byte. `raw_slice` and `copy`: GitHub issue #394. `copy(value: 4294967297)` was 1, and a
+view with that `start` began at the byte 1. `copy(value: 4294967297i64)` copies the
+number.)
 
 Newly rejected: a computed number, a literal with a suffix and `size_of` of another
 integer type than `Int` as a length or a bound, and `println(value: x)` with a
