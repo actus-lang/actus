@@ -74,3 +74,46 @@ fn a_performed_receiver_holds_what_its_type_holds() {
         assert_statement(&contract, "", expected);
     }
 }
+
+/// What two slots of one shape hold, once as an owner and once as an observer.
+const HOLDINGS: [(&str, &str); 7] = [
+    ("Option[Page]", "Option[abs Page]"),
+    ("Hold[Page]", "Hold[abs Page]"),
+    ("Result[Page, Int]", "Result[abs Page, Int]"),
+    ("Result[Int, Page]", "Result[Int, abs Page]"),
+    ("Array[Page, 2]", "Array[abs Page, 2]"),
+    ("Hold[Option[Page]]", "Hold[Option[abs Page]]"),
+    ("Option[Hold[Page]]", "Option[Hold[abs Page]]"),
+];
+
+/// Performs a role that declares `declared` with a method that has `performed` in its place, once
+/// as a parameter and once as the result.
+fn assert_performed_slot(declared: &str, performed: &str, expected: &str) {
+    let parameter = format!(
+        "{DECLARED}role Meet {{ verb meet(abs self: Self, abs o: {declared}) -> Int; }} \
+         perform Meet for Page {{ verb meet(abs self: Page, abs o: {performed}) -> Int \
+         {{ return 1; }} }} verb main() -> Int {{ return 0; }}"
+    );
+    assert_outcome(&format!("{declared} met by {performed}"), &parameter, expected);
+    let result = format!(
+        "{DECLARED}role Give {{ verb give(abs self: Self) -> {declared}; }} \
+         verb never(abs p: Page) -> {performed} {{ return never(p: abs p); }} \
+         perform Give for Page {{ verb give(abs self: Page) -> {performed} \
+         {{ return never(p: abs self); }} }} verb main() -> Int {{ return 0; }}"
+    );
+    assert_outcome(&format!("{declared} given as {performed}"), &result, expected);
+}
+
+/// A caller of the role knows what the role declares and nothing else, so a performed method holds
+/// the same in every slot of its parameters and of its result.
+/// REQ-TYPE-0090
+/// GitHub issue #388
+#[test]
+fn a_performed_method_holds_what_the_role_declares() {
+    for (owns, observes) in HOLDINGS {
+        assert_performed_slot(owns, observes, "E1059");
+        assert_performed_slot(observes, owns, "E1059");
+        assert_performed_slot(owns, owns, "accepted");
+        assert_performed_slot(observes, observes, "accepted");
+    }
+}

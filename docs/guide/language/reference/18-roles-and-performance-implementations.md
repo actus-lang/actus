@@ -37,6 +37,9 @@ perform Reader for Cursor {
 
 The implementation must provide every role method and preserve names, receiver
 roles, parameter roles, parameter types, return types, and failure types.
+What a type argument holds is part of the type: a method that gives
+`Option[abs Page]` does not perform a role that declares `Option[Page]`, whose
+callers release the page that they receive.
 Missing methods, unknown roles, duplicate methods, and mismatched receivers are
 semantic errors.
 

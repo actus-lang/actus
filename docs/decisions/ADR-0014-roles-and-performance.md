@@ -81,6 +81,22 @@ see(self: abs seen);   seen: Hold[abs Page], See performed for it alone
 The same holds for a drop contract (REQ-CLEAN-0102): `perform Drop for Hold[Page]`
 does not run at the end of a `Hold[abs Page]`, whose page has another owner.
 
+[REQ-TYPE-0090] A performed method takes and gives what its role declares. Each
+parameter and the result name the same type, and what the type arguments of that type
+hold is the same at every depth: `Option[abs Page]` does not stand where the role
+writes `Option[Page]`, nor the reverse (`E1059`, GitHub issue #388). A caller that
+reaches the method through a role bound or a `dynamic` value knows the role alone. It
+releases the page that `-> Option[Page]` gives it, so a method that gives a view of a
+page there would have the page released twice; and it leaves the release of a page that
+it hands over with `dat option: Option[Page]` to the method, so a method that only
+observes it would lose the page.
+
+```text
+role Make { verb make(abs self: Self) -> Option[Page]; }
+perform Make for Page { verb make(abs self: Page) -> Option[abs Page] { ... } }
+    E1059; was accepted, and the page was released twice
+```
+
 Argument from the model (added 2026-12-05, bug #191). In the action `speak`,
 the participant `self` is the value of one type, taking part in the role `abs`.
 The performance is the one definition of what the verb does to that

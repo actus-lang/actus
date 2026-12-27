@@ -451,6 +451,10 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Whether the performed method `implementation` has the parameters and the result of `required`,
+    /// the method that the role declares: a caller that knows the role alone hands over and
+    /// receives what the role says.
+    /// REQ-TYPE-0090
     fn method_matches(&self, required: &RoleMethod, implementation: &crate::ast::VerbDecl) -> bool {
         required.name == implementation.name
             && required.params.len() == implementation.params.len()
@@ -459,27 +463,25 @@ impl Analyzer {
                     left.role == right.role
                         && left.dispatch == right.dispatch
                         && left.name == right.name
-                        && (index == 0 || names_one_type(&left.ty, &right.ty))
+                        && (index == 0 || self.holds_the_same(&left.ty, &right.ty))
                 },
             )
             && required.return_type.as_ref().zip(implementation.return_type.as_ref()).map_or(
                 required.return_type.is_none() && implementation.return_type.is_none(),
-                |(left, right)| left.access == right.access && names_one_type(&left.ty, &right.ty),
+                |(left, right)| {
+                    left.access == right.access && self.holds_the_same(&left.ty, &right.ty)
+                },
             )
             && implementation.params.first().is_some_and(|parameter| parameter.name == "self")
     }
-}
 
-/// Whether two declarations name the same type: the program spells each type in one way
-/// (REQ-TYPE-0026).
-fn names_one_type(left: &TypeName, right: &TypeName) -> bool {
-    left.name == right.name
-        && left.arguments.len() == right.arguments.len()
-        && left
-            .arguments
-            .iter()
-            .zip(&right.arguments)
-            .all(|(left, right)| names_one_type(left, right))
+    /// Whether a performed method writes the type `performed` where its role writes `declared`: one
+    /// declaration, whose type arguments hold the same at every depth.
+    /// REQ-TYPE-0090
+    fn holds_the_same(&self, declared: &TypeName, performed: &TypeName) -> bool {
+        self.compared_type(declared)
+            .is_some_and(|declared| self.compared_type(performed) == Some(declared))
+    }
 }
 
 fn effects_within_role_contract(contract: &[Effect], implementation: &[Effect]) -> bool {

@@ -1176,6 +1176,13 @@ check and did not build, or changed a participant that they only observed.
   dat a)` for an enum is `E1016`, and `line(page: abs p).text[eat(page: dat p)]` is
   `E1005`; both were accepted.
 
+- A performed method whose parameter or result holds something else than its role
+  declares (REQ-TYPE-0090 in ADR-0014, GitHub issue #388). `-> Option[abs Page]` for a
+  role that writes `-> Option[Page]` is `E1059`, at every depth of the type arguments,
+  and so is the reverse. It was accepted: through a `dynamic` value the page was
+  released twice, or never for a `dat` parameter, and through a role bound the
+  compiler stopped.
+
 **Accepted now, by the one question about a drop contract.** A holder whose type
 has no contract, beside a contract for another instance (REQ-CLEAN-0102). With
 `perform Drop for Row[Int] { ... }` a `Row[Bool]` that observes `p` may be stored
