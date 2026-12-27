@@ -167,14 +167,14 @@ impl Analyzer {
     }
 
     /// Whether a comparison that is not of two integers, a logical operator or a shift takes
-    /// participants of the types `left` and `right`. A type is compared by its declaration, and an
-    /// observed value with an observed one.
-    /// REQ-TYPE-0081
+    /// participants of the types `left` and `right`. A type is compared by its declaration. An
+    /// operator observes both sides, so it is not asked who holds them.
+    /// REQ-TYPE-0081, REQ-VIEW-0125
     fn operand_types_match(&self, operator: BinaryOp, (left, right): (HeldType, HeldType)) -> bool {
         match operator {
             BinaryOp::LogicalAnd | BinaryOp::LogicalOr => left.is_bool() && right.is_bool(),
             BinaryOp::Equals | BinaryOp::NotEquals => {
-                left == right
+                left.same_type(right)
                     && (left.is_float() || left.is_bool() || self.is_payload_free_enum(left))
             }
             operator if operator.is_relational() => left == right && left.is_float(),

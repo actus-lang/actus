@@ -1,6 +1,7 @@
 //! A slot that observes takes an owner and a view of its type, however the slot is declared
 //! (ADR-0046, GitHub issue #382): a field written with `abs`, and a field of a type parameter
 //! that is given `abs Page`.
+use crate::explicit_receiver_parity::assert_outcome;
 use actus::lexer::scan;
 use actus::parser::parse;
 use actus::semantic::analyze;
@@ -81,6 +82,41 @@ fn a_slot_of_a_type_parameter_freezes_what_it_observes() {
         ("erg h = Cell[Page] { v: p, }; eat(p: dat p);", "E1005"),
     ] {
         assert_eq!(outcome(body), code, "{body}");
+    }
+}
+
+/// A comparison observes both of its sides, so a slot that a type argument makes observing takes
+/// part as a field that is written with `abs` does. What makes two types different stays so.
+/// REQ-VIEW-0125
+#[test]
+fn a_slot_that_observes_is_compared_as_a_field_written_with_abs() {
+    for (holder, place) in [
+        ("erg h = Mark { v: s, };", "h.v"),
+        ("erg h = Cell[abs Side] { v: s, };", "h.v"),
+        ("erg h = Nest[abs Side] { c: Cell[abs Side] { v: s, }, };", "h.c.v"),
+    ] {
+        for (comparison, expected) in [
+            ("# == Side.Left", "accepted"),
+            ("Side.Left != #", "accepted"),
+            ("# == s", "accepted"),
+            ("s == #", "accepted"),
+            ("# == #", "accepted"),
+            ("(#) == (Mark { v: s, }).v", "accepted"),
+            ("# == Turn.Left", "E1025"),
+            ("# == 0", "E1025"),
+            ("# < Side.Right", "E1025"),
+            ("# == hand(s: dat s)", "E1011"),
+        ] {
+            let source = format!(
+                "enum Side {{ Left, Right, }} enum Turn {{ Left, Right, }} \
+                 struct Mark {{ abs v: Side, }} struct Cell[T] {{ v: T, }} \
+                 struct Nest[T] {{ c: Cell[T], }} \
+                 verb hand(dat s: Side) -> Side {{ return s; }} \
+                 verb main() {{ erg s = Side.Left; {holder} erg same = {}; }}",
+                comparison.replace('#', place)
+            );
+            assert_outcome(&format!("{holder} {comparison}"), &source, expected);
+        }
     }
 }
 

@@ -1217,3 +1217,13 @@ erg o = Own[Page] { v: if q { c.v } else { mk() }, };
 erg t = Text { v: seen.v, };                    `erg v: Buffer` from a Cell[abs Buffer]:
                                                 E1033; was accepted, released twice
 ```
+
+- [REQ-VIEW-0125] An operator that compares two participants observes both, so it does
+  not ask who owns them: a slot that observes is compared with every value that a field
+  written with `abs` is compared with. (Added 2026-12-27.)
+
+```text
+enum Side { Left, Right, }       erg c = Cell[abs Side] { v: side, };
+c.v == Side.Left                 accepted; was E1025, `abs Side` beside `Side`
+sides[0] != c.v                  accepted for an Array[abs Side, 2], as before
+```

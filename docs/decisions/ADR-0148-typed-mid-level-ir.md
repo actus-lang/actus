@@ -1241,6 +1241,11 @@ was `E1033`, and so was `Seen { v: pages[0], }` for a field `abs v: Page` and an
 `Array[abs Page, 2]`. In a generic verb `Cell[T] { v: value, }` with `abs Page` for
 `T` passed the check and did not build.
 
+**Accepted now, by what an operator does.** `==` and `!=` observe both operands, so a slot
+that a type argument makes observing is compared like a field that is written with
+`abs` (REQ-VIEW-0125 in ADR-0046). `c.v == Side.Left` for `erg c: Cell[abs Side]` and
+`sides[0] == Side.Left` for an `Array[abs Side, 2]` were `E1025`.
+
 **Accepted now, by the type that a role is performed for.** `Hold[Page]` and
 `Hold[abs Page]` are two types and have performances of their own (REQ-TYPE-0089 in
 ADR-0014, GitHub issue #383). `perform See for Hold[abs Page]` beside

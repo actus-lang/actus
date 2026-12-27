@@ -93,7 +93,8 @@ verb main() {
 ```
 
 Unit-only enums support `==` and `!=` when both operands have the same enum
-type. The comparison uses the enum discriminant and is lowered consistently by
+type. A comparison only observes, so an operand may be a value that another owner
+keeps, such as the field of a `Cell[abs Side]`. The comparison uses the enum discriminant and is lowered consistently by
 the Cranelift and LLVM backends. Enums with payloads do not support whole-value
 equality; compare their selected payloads explicitly after pattern matching.
 

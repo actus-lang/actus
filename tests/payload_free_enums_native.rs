@@ -152,3 +152,41 @@ verb main() -> Int {
 ";
     assert_prints("tag-payloads", &format!("{MODE}{source}"), "9 1 3 31 73 213 1");
 }
+
+/// A comparison reads the tag of an enum that a type argument makes observed, on either side and
+/// beside a value, an owner and another observer. The owner is usable afterwards.
+/// REQ-VIEW-0125, REQ-CG-0069
+#[test]
+fn an_observed_enum_without_payloads_is_compared_by_its_tag() {
+    let source = "
+enum Side { Left, Right, }
+struct Mark { abs v: Side, }
+struct Cell[T] { v: T, }
+struct Nest[T] { c: Cell[T], }
+verb bit(erg b: Bool) -> Int { return if b { 1 } else { 0 }; }
+verb same(abs s: Side) -> abs Side { return s; }
+verb row(abs sides: Array[abs Side, 2], abs c: Cell[abs Side]) -> Int {
+    return bit(b: sides[0] == Side.Left) * 10 + bit(b: sides[1] != c.v);
+}
+verb guarded(abs c: Cell[abs Side], erg n: Int) -> Int {
+    return case n { 1 if c.v == Side.Right => 7, _ => 8, };
+}
+verb main() -> Int {
+    erg l = Side.Left; erg r = Side.Right;
+    {
+        erg c = Cell[abs Side] { v: l, };
+        erg n = Nest[abs Side] { c: Cell[abs Side] { v: r, }, };
+        erg m = Mark { v: r, };
+        println(int: bit(b: c.v == Side.Left) * 10 + bit(b: Side.Left == n.c.v));
+        println(int: bit(b: c.v != l) * 10 + bit(b: r == n.c.v));
+        println(int: bit(b: m.v == n.c.v) * 10 + bit(b: c.v == m.v));
+        println(int: bit(b: same(s: abs r) == n.c.v) * 10 + bit(b: c.v == same(s: abs r)));
+        println(int: guarded(c: abs n.c, n: 1) * 10 + guarded(c: abs c, n: 1));
+    }
+    l = Side.Right;
+    println(int: bit(b: l == Side.Right));
+    return 0;
+}
+";
+    assert_prints("tag-comparisons", source, "10 1 10 10 78 1");
+}
