@@ -472,6 +472,24 @@ tag stays what it is, and an address would tell nothing more.
   or a `Result` of such a view is laid out like one of the enum itself, and
   `None` is told apart from every variant.
 
+An element of an `Array[abs Page, N]` observes a page, as an `abs` field does. The
+element was laid out like the page instead: from the second element on, the program
+read another place than the one that is observed, unless the page was as large as one
+address. What was read was taken for the element, not for the page, so
+`abs v = ref if c { page } else { pages[0] };` passed the check and did not build
+(2026-12-27, GitHub issue #402).
+
+- [REQ-CG-0088] An element that holds a view is stored like a field or a payload that
+  holds one: as the address of the place that it observes, for a `Buffer` as the
+  header, and for an enum without payloads as the tag. An array of views is one such
+  element after the other. What reads the element, in an arm of a conditional too,
+  observes the place that the view observes, and copies nothing out of it.
+
+```text
+abs v = ref if c { page } else { pages[0] };
+page = abs, observes P1   pages[0] = abs, observes P2   v = abs, observes P1 or P2 itself
+```
+
 ## 2026-12-24: a box that an arm makes is a fresh owner
 
 `abs page: Page = ref if c { make(count: 1)? } else { make(count: 2)? };` with

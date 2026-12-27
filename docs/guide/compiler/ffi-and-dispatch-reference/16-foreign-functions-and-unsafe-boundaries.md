@@ -85,11 +85,13 @@ void checked_half(void *result, int32_t value) {
 }
 ```
 
-### Views in fields and payloads
+### Views in fields, payloads and elements
 
-A field or a payload that holds a view of a `Buffer` holds the view's header:
-three words, the address of the first byte, the length and the
-capacity. Any other view is one word, the address of what it observes. A C
+A field, a payload or an array element that holds a view of a `Buffer` holds the view's
+header: three words, the address of the first byte, the length and the
+capacity. A view of an enum without payloads is the tag. Any other view is one word, the
+address of what it observes, so an `Array[abs Page, 2]` is two addresses in C,
+`const struct page *pages[2]`, and an `Array[abs Buffer, 2]` is two headers. A C
 declaration of a struct or an enum writes the header in the place of the view,
 so a struct of an `abs` field `bytes: Buffer` and an `Int` has 32 bytes on a
 64-bit target, and `Option[abs Buffer]` has its tag at 0 and its header at 8.

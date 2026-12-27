@@ -107,3 +107,30 @@ fn a_block_arm_of_an_observed_case_freezes_the_owner_that_it_names() {
                 drop(a);";
     crate::explicit_receiver_parity::assert_outcome(used, &in_run(used), "accepted");
 }
+
+/// A view of an element of an array of views or of `own` freezes `own` for as long as it
+/// lives, and an owner takes no page out of such an element.
+///
+/// REQ-CG-0088, REQ-VIEW-0002, REQ-VIEW-0094
+/// GitHub issue #402
+#[test]
+fn an_arm_that_names_an_element_view_freezes_the_owner_beside_it() {
+    let program = |body: &str| {
+        format!(
+            "struct Page {{ n: Int, }} verb look(abs pages: Array[abs Page, 2], erg flag: Bool) \
+             {{ erg own = Page {{ n: 1, }}; {body} }} verb main() {{ }}"
+        )
+    };
+    let view = "abs view = ref if flag { pages[0] } else { own };";
+    let ended = program(&format!("{{ {view} println(int: view.n); }} own.n = 2; drop(own);"));
+    let (tokens, _) = actus::lexer::scan(&ended);
+    let parsed = actus::parser::parse(tokens).expect("the program should parse");
+    actus::semantic::analyze(&parsed).expect("the view has ended with its block");
+    for (body, code) in [
+        (format!("{view} drop(own); println(int: view.n);"), "E1009"),
+        (format!("{view} own.n = 2; println(int: view.n);"), "E1035"),
+        ("erg taken = if flag { pages[0] } else { own };".to_owned(), "E1027"),
+    ] {
+        assert_eq!(rejection(&program(&body)).0, code, "{body}");
+    }
+}

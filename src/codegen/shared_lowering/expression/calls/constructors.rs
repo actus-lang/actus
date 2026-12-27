@@ -12,7 +12,8 @@ pub(super) fn lower_array_constructor(
 ) -> Result<BackendValueId, BackendContractError> {
     validate_array_constructor(type_name, span)?;
     let capacity = parse_capacity(type_name, span)?;
-    let element_layout = provider.layouts.layout_for(&type_name.arguments[0]).ok_or_else(|| {
+    let element = &type_name.arguments[0];
+    let element_layout = provider.layouts.element_layout_for(element).ok_or_else(|| {
         super::super::super::errors::unsupported(span, "array element has no neutral layout")
     })?;
     let size = element_layout.size.checked_mul(capacity).ok_or_else(|| {

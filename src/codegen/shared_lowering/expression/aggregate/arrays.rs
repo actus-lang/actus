@@ -7,6 +7,8 @@ use crate::lexer::SourceSpan;
 
 use super::super::super::SharedExpressionProvider;
 use super::super::super::errors::unsupported;
+use super::super::super::scalar_types::slot_types;
+use super::super::heap_blocks::read_view_header;
 use super::super::packed::BitRun;
 use super::fields::{Place, lower_place};
 
@@ -53,7 +55,7 @@ impl ElementPlace {
     ) -> Option<BackendValueType> {
         match self {
             Self::Buffer { .. } => None,
-            Self::Array(location) => Some(location.element_type),
+            Self::Array(location) => Some(location.value_type),
             Self::Pack(run, _) => Some(run.ty()),
         }
     }
@@ -105,7 +107,7 @@ impl ElementPlace {
                 index: location.index,
                 aggregate_layout: location.aggregate_layout,
                 element_layout: location.element_layout,
-                element_type: location.element_type,
+                element_type: location.stored_type,
                 value,
                 capacity: location.capacity,
                 big_endian: false,
@@ -152,7 +154,10 @@ pub(super) fn lower_array_element_assignment(
         release_replaced_element(provider, location, span, instructions);
     }
     place.write(provider, value, span, instructions)?;
-    if matches!(element_type, Some(BackendValueType::Aggregate { .. })) {
+    let holds_aggregate = |place: &ArrayElementLocation| {
+        matches!(place.stored_type, BackendValueType::Aggregate { .. })
+    };
+    if matches!(&place, ElementPlace::Array(location) if holds_aggregate(location)) {
         super::super::cleanup::release_moved_storage(provider, value, span, instructions);
     }
     Ok(())
@@ -181,36 +186,52 @@ pub(in crate::codegen::shared_lowering::expression) struct ArrayElementLocation 
     aggregate_layout: BackendLayout,
     element_layout: BackendLayout,
     element_type_name: TypeName,
-    element_type: BackendValueType,
+    /// What the element stores, and what its value is when it is read ([`slot_types`]).
+    stored_type: BackendValueType,
+    value_type: BackendValueType,
     capacity: u32,
 }
 
 impl ArrayElementLocation {
+    /// The value of the element. A view that the element holds is the place that it observes, as
+    /// for a field and a payload, and that place is no part of the array.
+    /// REQ-CG-0088
     fn load(
         &self,
         provider: &mut SharedExpressionProvider<'_>,
         span: SourceSpan,
         instructions: &mut Vec<BackendInstruction>,
     ) -> BackendValueId {
-        let result = provider.allocate_value(self.element_type);
-        provider.remember_nominal_type(result, self.element_type_name.clone());
-        if matches!(
-            self.element_type,
-            BackendValueType::Aggregate { .. } | BackendValueType::Enum { .. }
-        ) {
-            provider.remember_aggregate_place(result);
-        }
+        let result = provider.allocate_value(self.stored_type);
         instructions.push(BackendInstruction::ArrayElementLoad {
             result,
             base: self.base,
             index: self.index,
             aggregate_layout: self.aggregate_layout,
             element_layout: self.element_layout,
-            element_type: self.element_type,
+            element_type: self.stored_type,
             capacity: self.capacity,
             big_endian: false,
             span,
         });
+        let is_view = self.element_type_name.reference_role.is_some();
+        let result = match self.stored_type {
+            BackendValueType::Aggregate { layout } if is_view => {
+                read_view_header(provider, result, layout, span, instructions)
+            }
+            _ => {
+                provider.remember_value(result, self.value_type);
+                result
+            }
+        };
+        provider.remember_nominal_type(result, self.element_type_name.clone());
+        let is_aggregate = matches!(
+            self.value_type,
+            BackendValueType::Aggregate { .. } | BackendValueType::Enum { .. }
+        );
+        if is_aggregate && !is_view {
+            provider.remember_aggregate_place(result);
+        }
         result
     }
 }
@@ -232,11 +253,10 @@ fn lower_array_element_location(
         .ok_or_else(|| unsupported(span, "array base has no neutral layout"))?;
     let element_layout = provider
         .layouts
-        .layout_for(&element_type_name)
+        .element_layout_for(&element_type_name)
         .ok_or_else(|| unsupported(span, "array element has no neutral layout"))?;
-    let element_type =
-        super::super::super::scalar_types::backend_value_type(provider.layouts, &element_type_name)
-            .ok_or_else(|| unsupported(span, "array element has no backend type"))?;
+    let (stored_type, value_type) = slot_types(provider.layouts, &element_type_name, false)
+        .ok_or_else(|| unsupported(span, "array element has no backend type"))?;
     validate_array_layouts(aggregate_layout, element_layout, capacity, span)?;
     let Some(BackendValueType::Integer { signed, .. }) = provider.value_type(index) else {
         return Err(unsupported(span, "array index must be an integer"));
@@ -254,7 +274,8 @@ fn lower_array_element_location(
         aggregate_layout,
         element_layout,
         element_type_name,
-        element_type,
+        stored_type,
+        value_type,
         capacity,
     })
 }

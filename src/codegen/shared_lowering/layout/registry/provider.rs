@@ -7,6 +7,10 @@ impl BackendLayoutProvider for ProgramLayouts<'_> {
         self.type_layout(type_name, &mut Vec::new())
     }
 
+    fn element_layout_for(&self, type_name: &TypeName) -> Option<BackendLayout> {
+        self.payload_storage_layout(type_name, &mut Vec::new())
+    }
+
     fn is_pack(&self, type_name: &TypeName) -> bool {
         self.packs.contains_key(self.normalize_type_name(type_name).name.as_str())
     }

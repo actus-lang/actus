@@ -1387,6 +1387,16 @@ itself (REQ-CG-0087 in ADR-0147, GitHub issue #403). `region_read(region: abs h.
 failed or read other bytes, and a new region that a verb gave to an `ins` parameter was
 lost.
 
+An element of an `Array[abs Page, 2]` is the view that it holds (REQ-CG-0088 in ADR-0146,
+GitHub issue #402). `pages[1]` of such an array that a C function gives read another
+place, or stopped with a memory fault, when a page is not as large as one address, and an
+`Array[abs Buffer, 2]` read no header.
+
+**Builds now, by the place that an arm observes** (REQ-CG-0088). An arm that names an
+element of an `Array[abs Page, 2]` beside an arm that names a page or a view of one,
+`ref if c { page } else { pages[0] }`, passed the check and did not build. So was such an
+element beside a field, a payload, an element of an owner or the view that a verb gives.
+
 **Rejected before and after, with another diagnostic.**
 
 - A dropped `Ok(1);`. It was `E1120`, as if a `Result` were lost, and is `E1067`: no

@@ -10,6 +10,13 @@ use super::{
 pub trait BackendLayoutProvider {
     fn layout_for(&self, type_name: &TypeName) -> Option<BackendLayout>;
 
+    /// The storage of an element of type `type_name` in an array: what a view of a value stores
+    /// when the element is one, and the value otherwise.
+    /// REQ-CG-0088
+    fn element_layout_for(&self, type_name: &TypeName) -> Option<BackendLayout> {
+        self.layout_for(type_name)
+    }
+
     fn field_for(&self, _type_name: &TypeName, _field: &str) -> Option<BackendFieldLayout> {
         None
     }

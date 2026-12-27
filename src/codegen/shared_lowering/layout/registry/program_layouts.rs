@@ -188,7 +188,7 @@ impl<'program> ProgramLayouts<'program> {
             return None;
         };
         let capacity = capacity.name.parse::<u32>().ok()?;
-        let element = self.type_layout(element, visiting)?;
+        let element = self.payload_storage_layout(element, visiting)?;
         let size = element.size.checked_mul(capacity)?;
         Some(BackendLayout {
             size: Self::align_up(size, element.alignment)?,
@@ -302,8 +302,9 @@ impl<'program> ProgramLayouts<'program> {
         Some(BackendLayout { size: Self::align_up(size, alignment)?, alignment })
     }
 
-    /// REQ-VIEW-0018: the storage of an enum payload of type `type_name`: a
-    /// view, or any other payload by value.
+    /// The storage of an enum payload or of an array element of type `type_name`: a view, or any
+    /// other value by itself.
+    /// REQ-VIEW-0018, REQ-CG-0088
     pub(super) fn payload_storage_layout(
         &self,
         type_name: &TypeName,
