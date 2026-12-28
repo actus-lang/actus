@@ -259,6 +259,35 @@ impl DeclaredParts {
         };
         arguments.iter().enumerate().map(takes).collect()
     }
+
+    /// The arguments of a call that `callee` observes where they lie. A number is read before the
+    /// call, and so is a field whose name says in every struct that it is one.
+    /// REQ-OWN-0139
+    pub(super) fn observed_arguments<'a>(
+        &self,
+        callee: &str,
+        arguments: &'a [Argument],
+    ) -> Vec<&'a Expr> {
+        let intrinsic = match self.verb(callee) {
+            Some(_) => None,
+            None => lookup_call_intrinsic(callee),
+        };
+        if intrinsic.is_some_and(|intrinsic| !intrinsic.observes_new_buffer()) {
+            return Vec::new();
+        }
+        let uses = self.argument_uses(callee, arguments).into_iter();
+        let observed = uses.zip(arguments).filter(|(part_use, _)| *part_use == PartUse::Observed);
+        observed
+            .map(|(_, argument)| &argument.expression)
+            .filter(|observed| !self.reads_number_field(observed))
+            .collect()
+    }
+
+    fn reads_number_field(&self, place: &Expr) -> bool {
+        let Expr::FieldAccess { field, .. } = place else { return false };
+        let slots = || self.fields.values().filter_map(|fields| fields.slots.get(field));
+        slots().next().is_some() && slots().all(|(_, part_use)| *part_use == PartUse::Scalar)
+    }
 }
 
 /// How a parameter that takes a participant takes `argument`.

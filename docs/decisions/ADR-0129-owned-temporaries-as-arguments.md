@@ -162,3 +162,10 @@ from (REQ-CLEAN-0040).
   (REQ-OWN-0138).
 
 A new buffer, `Buffer[4]`, is observed the same way.
+
+- [REQ-OWN-0140] `buffer_length` and `crc32` observe a buffer as a verb with an `abs`
+  parameter does, with the role written. The buffer may be new, as in `buffer_length(buffer: abs Buffer[3])`, or a
+  part of a new value, as in `crc32(buffer: abs rows()[1].b, start: 0, end: 2)`. The buffer, or
+  the whole value that it is a part of, is active during the action and ends after it. (Added
+  2026-12-28, GitHub issue #421: both asked for a place that a participant holds, `E1021`, but took such a buffer
+  when a later part of the statement could leave.)

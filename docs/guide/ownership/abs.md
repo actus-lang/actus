@@ -24,6 +24,9 @@ be observed without a binding (ADR-0129): `area(of: abs make())`. The verb that 
 the call owns the value, and it ends with the call. A call that gives a view, or a
 value that holds one, observes no fresh value, because the view would outlive it. What
 the other arguments do, such as leaving with `return` or `?`, changes nothing about that.
+`buffer_length(buffer: abs Buffer[3])` and `crc32` observe a new buffer in the same way, and
+`area(of: abs (if tall { towers() } else { huts() })[1])` observes an element of the array that
+the conditional chooses. The value around what a call observes ends whole, after the call.
 
 A view can also be held by a struct, an `Option` or a `Result`. Such a value may
 be returned only when every view in it comes from an `abs` parameter of the verb,

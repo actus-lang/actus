@@ -98,6 +98,7 @@ impl Analyzer {
         }
         let shifted = held.0.is_some_and(HeldType::is_integer);
         if shifted {
+            left.written.map_or(Ok(()), |left| self.validate_shifted_literal(left))?;
             self.reject_count_below_zero(operator, right, &types.0)?;
         }
         if (shifted && self.validate_literal_shift_count(operator, right, &types.0)?)
@@ -107,6 +108,16 @@ impl Analyzer {
         }
         let right = expression_span(right);
         Err(operand_type_error(operator, left.span, right, (&types.0, &types.1)))
+    }
+
+    /// Judges the number that a shift moves. The count has a type of its own and says nothing about
+    /// the number, so a literal without a suffix is what the place takes and otherwise an `Int`.
+    /// REQ-TYPE-0103
+    fn validate_shifted_literal(&self, shifted: &Expr) -> Result<(), SemanticError> {
+        match shifted.is_plain_integer_literal() {
+            true => self.validate_literal_without_type(shifted),
+            false => Ok(()),
+        }
     }
 
     /// Rejects a comparison whose right side handed over the participant that its left side

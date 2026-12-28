@@ -35,7 +35,7 @@ impl Analyzer {
                 self.validate_buffer_length(arguments, callee, call).map(|()| made("Int", span))
             }
             IntrinsicKind::Crc32 | IntrinsicKind::Crc32Matches => {
-                self.validate_crc32(arguments, callee, call).map(|()| made("Int", span))
+                self.validate_crc32(kind, arguments, call).map(|()| made("Int", span))
             }
             IntrinsicKind::ValidateFixedFrame => {
                 self.validate_fixed_frame(arguments, callee, call).map(|()| made("Int", span))
@@ -91,14 +91,32 @@ impl Analyzer {
         call: JudgedNode,
     ) -> Result<(), SemanticError> {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, call)?;
-        let buffer = &arguments[0].expression;
-        self.validate_observed_buffer(callee, buffer)
+        self.validate_observed_buffer(IntrinsicKind::BufferLength, arguments[0], call.span)
     }
 
-    /// Judges the buffer that `callee` observes: a place of the type `Buffer` that a participant
-    /// still holds when the action acts.
-    /// REQ-OWN-0130, REQ-OWN-0131
-    fn validate_observed_buffer(&self, callee: &str, buffer: &Expr) -> Result<(), SemanticError> {
+    /// Judges the buffer that the action `kind` at `span` observes: a place of the type `Buffer`
+    /// that a participant still holds when the action acts, or a buffer that nothing holds and that
+    /// ends after the action, itself or with the value that it is a part of. The call writes the
+    /// role of such a buffer, as the call of a verb does.
+    /// REQ-OWN-0105, REQ-OWN-0130, REQ-OWN-0131, REQ-OWN-0140
+    fn validate_observed_buffer(
+        &mut self,
+        kind: IntrinsicKind,
+        observed: &Argument,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        let callee = kind.spec().name;
+        let buffer = &observed.expression;
+        if kind.observes_new_buffer() && self.is_buffer(buffer) && self.yields_fresh_owner(buffer) {
+            if observed.role != Some(Role::Abs) {
+                return Err(SemanticError {
+                    kind: SemanticErrorKind::invalid_argument_role(callee, "buffer"),
+                    span: expression_span(buffer),
+                });
+            }
+            self.release_observed(buffer.ungrouped(), span);
+            return Ok(());
+        }
         if !self.is_buffer(buffer) || self.root_binding_index(buffer).is_none() {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidIntrinsicArgument {
@@ -198,13 +216,13 @@ impl Analyzer {
     /// literal without a suffix is an `Int` and has to be one.
     fn validate_crc32(
         &mut self,
+        kind: IntrinsicKind,
         arguments: &[Argument],
-        callee: &str,
         call: JudgedNode,
     ) -> Result<(), SemanticError> {
+        let callee = kind.spec().name;
         let arguments = self.bind_intrinsic_arguments(callee, arguments, call)?;
-        let buffer = &arguments[0].expression;
-        self.validate_observed_buffer(callee, buffer)?;
+        self.validate_observed_buffer(kind, arguments[0], call.span)?;
         for argument in &arguments[1..] {
             if !self.gives_integer(&argument.expression) {
                 return Err(SemanticError {

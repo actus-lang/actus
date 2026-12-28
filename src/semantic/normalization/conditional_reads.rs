@@ -16,7 +16,12 @@
 //! taken as well, so an arm that names an owner of the verb only lends it to
 //! the observer: the arm is written `ref p` (REQ-VIEW-0109).
 
-use crate::ast::{Block, CaseBody, Expr, IfBranch, NodeIds, Program, Rewriting, Stmt};
+use std::collections::BTreeSet;
+
+use crate::ast::{
+    Block, CaseBody, Expr, IfBranch, NodeId, NodeIds, Program, Rewriting, Stmt, TopLevelDecl,
+    VerbDecl,
+};
 use crate::lexer::SourceSpan;
 
 use super::declared_parts::DeclaredParts;
@@ -26,15 +31,85 @@ use crate::semantic::calls::shapes::expression_span;
 
 /// REQ-CG-0036: gives every read of a conditional value in the verbs of
 /// `program` to the arms of the conditional.
-pub(super) fn distribute_reads(program: &mut Program) {
-    program.rewrite(&mut ConditionalReads);
+/// REQ-OWN-0139: but an element that a call observes stays a read of the value that is chosen.
+pub(super) fn distribute_reads(program: &mut Program, declared: &DeclaredParts) {
+    let distribute_in = |verb: &mut VerbDecl| {
+        let mut observed = ObservedElements { declared, elements: BTreeSet::new() };
+        verb.rewrite_body(&mut observed);
+        verb.rewrite_body(&mut ConditionalReads { chosen_first: observed.elements });
+    };
+    for declaration in &mut program.declarations {
+        match declaration {
+            TopLevelDecl::Verb(verb) => distribute_in(verb),
+            TopLevelDecl::Perform(perform) => perform.methods.iter_mut().for_each(distribute_in),
+            _ => {}
+        }
+    }
 }
 
-struct ConditionalReads;
+/// Finds the elements of conditional values that the calls of a verb observe.
+struct ObservedElements<'a> {
+    declared: &'a DeclaredParts,
+    elements: BTreeSet<NodeId>,
+}
+
+impl Rewriting for ObservedElements<'_> {
+    fn expression(&mut self, expression: &mut Expr, _ids: &mut NodeIds) {
+        let Expr::Call { callee, arguments, .. } = expression else { return };
+        let observed = self.declared.observed_arguments(callee, arguments);
+        self.elements.extend(observed.into_iter().filter_map(chosen_element));
+    }
+}
+
+/// The element of a conditional value on the path `place`, when the arms agree on who holds the
+/// value: each of them makes it, or each of them names one that has an owner. The value of other
+/// arms ends on one path and not on the other, so no step can hold it.
+/// REQ-OWN-0139
+fn chosen_element(place: &Expr) -> Option<NodeId> {
+    match place {
+        Expr::FieldAccess { object, .. } => chosen_element(object),
+        Expr::Index { target, id, .. } => {
+            let mut value = target.as_ref();
+            while let Expr::FieldAccess { object, .. } = value {
+                value = object;
+            }
+            match is_conditional_value(value) {
+                true => arms_agree(value).then_some(*id),
+                false => chosen_element(target),
+            }
+        }
+        _ => None,
+    }
+}
+
+fn arms_agree(conditional: &Expr) -> bool {
+    let mut arms = conditional.clone();
+    observe_chosen(&mut arms, &mut NodeIds::default());
+    let (mut lent, mut made) = (false, false);
+    count_arms(&mut arms, &mut |observes| match observes {
+        true => lent = true,
+        false => made = true,
+    });
+    lent != made
+}
+
+fn count_arms(conditional: &mut Expr, found: &mut dyn FnMut(bool)) {
+    each_value(conditional, &mut |arm| match is_conditional_value(arm) {
+        true => count_arms(arm, found),
+        false => found(matches!(arm, Expr::Borrow { .. })),
+    });
+}
+
+struct ConditionalReads {
+    /// The elements that are read from the value that is chosen, once a step holds it.
+    chosen_first: BTreeSet<NodeId>,
+}
 
 impl Rewriting for ConditionalReads {
     fn expression(&mut self, expression: &mut Expr, ids: &mut NodeIds) {
-        distribute(expression, ids);
+        if !matches!(expression, Expr::Index { id, .. } if self.chosen_first.contains(id)) {
+            distribute(expression, ids);
+        }
         if let Expr::Borrow { expression, .. } = expression {
             observe_chosen(expression, ids);
         }
@@ -106,13 +181,11 @@ fn read_slot(expression: &mut Expr) -> Option<&mut Expr> {
     }
 }
 
-/// Whether `expression` reads an element of a conditional value, and its index
-/// acts.
+/// Whether `expression` reads an element of a conditional value that was not given to its arms,
+/// because its index acts or a call observes the element.
+/// REQ-CG-0036, REQ-OWN-0139
 pub(super) fn reads_chosen_element(expression: &Expr) -> bool {
-    match expression {
-        Expr::Index { target, index, .. } => is_conditional_value(target) && !is_pure_scalar(index),
-        _ => false,
-    }
+    matches!(expression, Expr::Index { target, .. } if is_conditional_value(target))
 }
 
 /// Whether evaluating `expression` reads such an element, so that a step binds the value that is

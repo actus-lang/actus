@@ -91,7 +91,9 @@ Unary `-` also applies to `f32` and `f64`. A negative float literal such as
 `-1.5f64` or `-0.0f64` is one constant, and `-x` on a float binding is IEEE 754
 negation: it flips the sign and never traps. `-%` requires an integer operand. A
 literal without a suffix under `~` or `-%` is an `Int` before the operator acts, so
-`-%4294967297` is `E1068`; `-%2147483648` is the smallest `Int` (REQ-TYPE-0102).
+`-%4294967297` is `E1068`; `-%2147483648` is the smallest `Int` (REQ-TYPE-0102). The
+count of a shift gives the number that it moves no type either: `4294967297 << 2u32` is
+`E1068`, and `4294967297i64 << 2u32` is an `i64` (REQ-TYPE-0103).
 The operand of `-` is a number: an integer, a float, or a value of a type
 parameter with the bound `Numeric`. Any other operand, such as a `Bool`, a
 variant of an enum, a buffer or a struct, is `E1025` (ADR-0119).

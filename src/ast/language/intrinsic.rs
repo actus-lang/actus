@@ -60,6 +60,13 @@ pub struct IntrinsicSpec {
 }
 
 impl IntrinsicKind {
+    /// Whether the action observes a buffer that the statement makes, or one in a value that it
+    /// makes, as a verb with an `abs` parameter does. The other actions on a buffer take a place.
+    /// REQ-OWN-0140
+    pub const fn observes_new_buffer(self) -> bool {
+        matches!(self, Self::BufferLength | Self::Crc32)
+    }
+
     pub const fn spec(self) -> IntrinsicSpec {
         match self {
             Self::Append => IntrinsicSpec {

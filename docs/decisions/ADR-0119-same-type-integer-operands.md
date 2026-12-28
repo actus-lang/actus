@@ -278,6 +278,13 @@ no `Int` holds is `E1068`, as in `erg x = -%4294967297;`. The one literal beside
 the program writes that number with it, as it does with `-2147483648`. (Added 2026-12-27, GitHub
 issue #415. The literal was cut to 32 bits before the action, so `-%4294967297` was -1.)
 
+[REQ-TYPE-0103] A shift acts on its left operand, and the count is a number of its own that
+gives it no type. So a literal without a suffix on the left is the `Int` that REQ-TYPE-0065
+says, and one that no `Int` holds is `E1068`, as in `println(int: 4294967297 << 2u32)` and
+`(4294967297 >> 1u32) as i64`. `4294967297i64 << 2u32` shifts an `i64`. A place of another type
+than `Int` compares the two types first: `erg x: i64 = 4294967297 << 2u32;` is `E1027`.
+(Added 2026-12-28, GitHub issue #417. The literal was cut to 32 bits before the action, so the shift gave 4.)
+
 Newly rejected: a computed number, a literal with a suffix and `size_of` of another
 integer type than `Int` as a length or a bound, and `println(value: x)` with a
 computed number of 128 bits, which did not build. Newly accepted:

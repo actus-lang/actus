@@ -298,6 +298,18 @@ value that is chosen, once that is bound to a view of its own, on the path that
 reaches it: in the arm, in the right operand of `&&` or `||`, or in the condition
 of the `else if` that it stands in.
 
+[REQ-OWN-0139] A call that observes an element observes it where it lies, and the value
+around it stays whole and active until the action ends. A conditional chooses that value
+before the action, so in `look(o: abs (if c { arr() } else { arr() })[1])` a step of the
+statement holds what the arm made, the call observes the element in it, and the value ends
+once, after the call. Arms that name owners lend them to the step as
+`abs v = ref if c { p } else { q };` does: the owners stay readable, and they are frozen until
+the scope of the statement ends. The arms agree on who holds the value: when one names an owner and another makes a
+value, the value would end on one path only, and no element of it is observed (`E1010`). A
+number is no participant and is read in the arm (REQ-CG-0036). (Added 2026-12-28,
+GitHub issue #420: the element was read in the arm, which would have moved it out of its array, so the call was
+`E1010`, although it was accepted with an index that acts.)
+
 What the analysis finds at a place of a verb, the exits of a scope, a release, what
 a conditional observes, the instance that a call reaches, is found again by
 that place. Two places that a rewriting made alike would share one answer.

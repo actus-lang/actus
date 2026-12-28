@@ -335,6 +335,51 @@ fn a_literal_under_a_bitwise_not_is_an_int() {
     }
 }
 
+/// The count says nothing about the type of the value that is shifted, so a literal on the left is
+/// an `Int` or what its suffix says, wherever the shift stands. A place of another type compares
+/// the types.
+/// REQ-TYPE-0103, REQ-TYPE-0065
+/// GitHub issue #417
+#[test]
+fn a_literal_that_is_shifted_is_an_int() {
+    for taken in [
+        "erg x = #;",
+        "erg x: Int = #;",
+        "erg x = 1 + (#);",
+        "erg x = (#) as i64;",
+        "erg x = if t { # } else { 1 };",
+        "erg x = 1; x = #;",
+        "look(x: ref #);",
+        "take(x: #);",
+        "any(x: #);",
+        "println(int: #);",
+        "if (#) == 1 { take(x: 1); }",
+    ] {
+        for literal in [
+            "4294967297 << 2u32",
+            "(4294967297) >> 1u32",
+            "2147483648 << 1u32",
+            "0xFFFFFFFF >> 1u32",
+        ] {
+            assert_rejected(&observing(&taken.replace('#', literal)), OUT_OF_RANGE);
+        }
+        for literal in ["2147483647 >> 1u32", "(-(2147483648)) >> 1u32", "5 << 2u32"] {
+            assert_accepted(&observing(&taken.replace('#', literal)));
+        }
+    }
+    for (statement, code) in [
+        ("erg x: i64 = 4294967297 << 2u32;", "E1027"),
+        ("wide(x: 4294967297 << 2u32);", "E1025"),
+        ("erg x = 300u8 << 2u32;", OUT_OF_RANGE),
+        ("erg x = --2147483648 >> 1u32;", "E1138"),
+    ] {
+        assert_rejected(&observing(statement), code);
+    }
+    for statement in ["erg x = 4294967297i64 << 2u32;", "erg x: i64 = 4294967297i64 >> 2u32;"] {
+        assert_accepted(&observing(statement));
+    }
+}
+
 /// `-%` takes its operand as `~` does. The one literal that no `Int` holds and that it takes is
 /// 2147483648, whose negation is the smallest `Int`.
 /// REQ-TYPE-0102, REQ-TYPE-0065

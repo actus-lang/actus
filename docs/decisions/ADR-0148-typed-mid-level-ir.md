@@ -1589,6 +1589,18 @@ without `ref`. `look(t: abs (ref page()).tag)` was `E1016` and is accepted like 
 **Runs otherwise:** an arm of `case dat` that takes nothing (`Act.Send(_)`, `Act.Count(n)` with a
 scalar, `Act.Idle`) runs the contract at its end, as an arm `_` did. It was left out.
 
+**Accepted now, an element of the value that a conditional chooses** (REQ-OWN-0139 in ADR-0133).
+`look(o: abs (if c { arr() } else { arr() })[1])`, the same with `case`, and a field of the element
+were `E1010`, and were accepted with an index that can leave. Arms of which one names an owner and
+another makes a value stay rejected.
+
+**Accepted now, a new buffer** (REQ-OWN-0140 in ADR-0129). `buffer_length(buffer: abs Buffer[3])`, a
+buffer that a call gives and a part of a new value were `E1021`, for `crc32` too.
+
+**Rejected now, the number that a shift moves** (REQ-TYPE-0103 in ADR-0119). `4294967297 << 2u32` is
+`E1068` where the place expects no other type than `Int`. It was 4. `--2147483648 >> 1u32`
+is `E1138`, as without the shift; the program stopped with an integer overflow.
+
 **Accepted now, an index that can leave** (REQ-OWN-0138, GitHub issue #414).
 `ma().a[if k > 5 { return 9; } else { k }].n` was `E1010` for a value field or an element `a`, and
 it is accepted, as it is with `[k]`. For an `erg` field it was accepted, and it **runs otherwise**
