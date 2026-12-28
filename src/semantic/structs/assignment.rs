@@ -173,11 +173,11 @@ impl Analyzer {
             )?;
         }
         self.ensure_container_held(object)?;
-        self.plan_try_unwind(value);
+        self.plan_try_unwind(value)?;
         if matches!(struct_field.role, StructFieldRole::Abs | StructFieldRole::Ins) {
             return Ok(TypeName { reference_role: Some(Role::Abs), ..expected });
         }
-        self.replace_owned_field(object, field, &expected, span);
+        self.replace_owned_field(object, field, &expected, span)?;
         Ok(expected)
     }
 
@@ -234,8 +234,7 @@ impl Analyzer {
             None => self.validate_pack_value((pack, field), &field_definition.ty, value, span)?,
         }
         self.ensure_container_held(object)?;
-        self.plan_try_unwind(value);
-        Ok(())
+        self.plan_try_unwind(value)
     }
 
     /// Records the arena that the field `object.field` holds after the assignment of `value`: an

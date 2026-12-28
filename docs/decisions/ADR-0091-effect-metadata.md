@@ -109,8 +109,8 @@ the verb answers for it as for a call that it writes.
   `E1130`.
 
 What does not end runs nothing. An owner that moved out ends in the verb that received it. An owner
-that gave a part away is no whole value any more: its own drop contract does not run (ADR-0046), and
-the contracts of the parts that it still holds do.
+that gave a part away has no drop contract of its own (REQ-CLEAN-0107 in ADR-0027), and the contracts
+of the parts that it still holds run.
 
 **What a release costs in each budget.** One call of each drop contract that it runs, with
 what the contract declares, as REQ-EFF-0011 counts a call:

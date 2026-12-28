@@ -21,7 +21,10 @@ Releasing a value runs the `Drop` performance of its own type first, then
 releases each field it still owns in reverse declaration order, recursively.
 A `Buffer` frees its storage. An enum such as `Option[Buffer]` releases the
 payload of its active variant only, and an array releases its elements, last
-element first. `drop(x)` runs the same release where it is written.
+element first. `drop(x)` runs the same release where it is written. The performance
+takes the whole value, so a field that was moved out of such an owner is given a
+new value before the owner ends (`E1175`), as shown in
+[partial moves](moves-and-reuse.md#partial-moves-of-an-owner).
 
 Assigning to an owner, to a field (`config.name = Buffer[8];`, also through an
 `ins` loan) or to an array element (`slots[i] = Buffer[8];`) releases the value

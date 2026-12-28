@@ -1571,6 +1571,24 @@ judged alike, and a holder that a `case` over such a value gives is `E1018`. The
 check: the part was copied or taken out, and the contract of the whole value never ran. Bind the
 value with `erg` first. A call that observes `mk().p` is accepted as before.
 
+**Rejected now, an owner with a drop contract that ends without a part** (REQ-CLEAN-0107 in
+ADR-0027, new code `E1175`). With `perform Drop for Page`, `verb part(dat page: Page) -> Buffer {
+return page.text; }` ended `page` without its contract. So did every other end: a scope, `?`, `break`,
+`continue`, `drop`, an assignment, a value that nothing holds (`make().text`), and a field with a
+contract inside an owner without one. Give the part a new value before the end, or hand over the
+whole. In a generic verb a `Row[T]` is judged for a `T` that has the contract (REQ-CLEAN-0102).
+
+**Rejected now, a payload taken out of an enum with a drop contract** (REQ-CLEAN-0107). `case dat act
+{ Act.Send(bytes) => .., }` ended `act` without its contract. Observe the payload with `case act`.
+**Runs otherwise, a part of a new value that `ref` names** (REQ-OWN-0105 in ADR-0129).
+`look(t: abs ref page().tag)`, `ref page().tag;`, `(ref page().bytes)[0]` and `(ref page()).n` took the
+part out of the value: the drop contract of the page did not run, and an element,
+`look(b: abs ref page().rows[1])`, was released twice. The whole page ends once, after the action, as
+without `ref`. `look(t: abs (ref page()).tag)` was `E1016` and is accepted like `page().tag`.
+
+**Runs otherwise:** an arm of `case dat` that takes nothing (`Act.Send(_)`, `Act.Count(n)` with a
+scalar, `Act.Idle`) runs the contract at its end, as an arm `_` did. It was left out.
+
 **Accepted now, an index that can leave** (REQ-OWN-0138, GitHub issue #414).
 `ma().a[if k > 5 { return 9; } else { k }].n` was `E1010` for a value field or an element `a`, and
 it is accepted, as it is with `[k]`. For an `erg` field it was accepted, and it **runs otherwise**

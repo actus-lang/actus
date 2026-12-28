@@ -128,36 +128,39 @@ impl Analyzer {
     /// field that the expression moved (`c.b = grow(b: dat c.b)`) holds
     /// nothing any more and is not released. The field is owned again
     /// afterwards; the paths inside it that were moved are skipped by its
-    /// release, and so is its own drop contract.
+    /// release, and a value with a drop contract is whole there.
     /// REQ-CLEAN-0035, REQ-CLEAN-0037: records the release of the value a field held.
     /// REQ-CLEAN-0038, REQ-CLEAN-0039: a moved field releases nothing, a partly moved one releases
-    /// the rest.
+    /// the rest. REQ-CLEAN-0107: the value that the assignment ends is whole when it has a contract.
     pub(in crate::semantic) fn replace_owned_field(
         &mut self,
         object: &Expr,
         field: &str,
         field_type: &TypeName,
         span: SourceSpan,
-    ) {
-        let Some(index) = self.root_binding_index(object) else { return };
+    ) -> Result<(), SemanticError> {
+        let Some(index) = self.root_binding_index(object) else { return Ok(()) };
         let moved_fields = match field_path(object, field) {
             Some(path) => match self.restore_moved_path(index, &path, span) {
                 Some(inside) => inside,
-                None => return,
+                None => return Ok(()),
             },
             // A field of an array element: nothing can be moved out of an
             // element, so the field is always owned.
             None => Vec::new(),
         };
+        let place = format!("{}.{field}", self.written_path(object));
+        self.ensure_place_ends_whole(&place, field_type, &moved_fields, span)?;
         if !self.type_owns_released_resource(field_type) {
-            return;
+            return Ok(());
         }
-        let Some(owner_type) = self.place_type(object) else { return };
+        let Some(owner_type) = self.place_type(object) else { return Ok(()) };
         self.model.place_replacements.push(PlaceReplacement {
             span,
             binding_index: index,
             place: ReplacedPlace::Field { owner_type, field: field.to_owned(), moved_fields },
         });
+        Ok(())
     }
 
     /// Records that the assignment at `span` to an element of `target`, an

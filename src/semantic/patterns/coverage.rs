@@ -61,7 +61,7 @@ impl Analyzer {
             self.restore_binding_states(&joined_state, &joined);
         }
         self.join_arenas(arenas, Some(case.id));
-        self.leave_scope();
+        self.leave_scope(true)?;
         self.refreeze_holder_borrows(span);
         Ok(())
     }
@@ -106,7 +106,7 @@ impl Analyzer {
             origin = origin.with(yields);
             let handed = self.join_arm(&mut value, branch, value_used || value_tail)?;
             valueless_arm |= !branch.body.always_leaves() && handed.is_none();
-            self.leave_scope();
+            self.leave_scope(!branch.body.always_leaves())?;
             branch_results.extend((!leaves).then(|| self.arm_end(arm, branch_count)));
         }
         let arenas = self.join_held_views(views);
@@ -269,7 +269,7 @@ impl Analyzer {
         }
         let leaves = returning && (nested || !branch.body.always_leaves());
         if leaves && !nested {
-            self.plan_return_unwind(branch.span);
+            self.plan_return_unwind(branch.span)?;
         }
         Ok(leaves)
     }

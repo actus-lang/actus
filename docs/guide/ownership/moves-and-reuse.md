@@ -114,6 +114,36 @@ once: at the end of its scope, or at an explicit `drop(config)`, which releases
 only the fields that were not moved. The moved fields belong to their new
 owners and are never released a second time.
 
+An owner whose type performs `Drop` is whole when it ends, because its contract
+takes the whole value as `ins self`. A field may leave it, but it gets a new
+value before the owner ends; otherwise the end is
+[`E1175`](../../language/diagnostics/E1175.md) (ADR-0027):
+
+```actus compiles
+struct Page {
+    erg text: Buffer,
+    number: Int,
+}
+
+perform Drop for Page {
+    verb drop(ins self: Page) {
+        println(int: self.number);
+    }
+}
+
+verb text_of(dat page: Page) -> Buffer {
+    erg rest = page;
+    erg text = rest.text;
+    rest.text = Buffer[1];
+    return text;
+}
+
+verb main() {
+    erg text = text_of(page: dat Page { text: Buffer[4], number: 7, });
+    println(int: buffer_length(buffer: abs text));
+}
+```
+
 An assignment gives a partially moved owner a whole new value: it releases the
 fields the owner still owns, once, and stores the new value, so the owner is
 whole again (ADR-0132). Two `erg` fields can be swapped in steps or with one
@@ -137,7 +167,8 @@ verb main() {
 
 An `erg` field of a value that no binding holds, such as the result of a call,
 is handed over in the same way: `release(held: dat load().first)` takes the
-field and releases the rest of the value. What a call returns as an `abs` view
+field and releases the rest of the value, unless the value performs `Drop`
+(`E1175`): bind it first. What a call returns as an `abs` view
 gives nothing away (`E1010`).
 
 Only an `erg` field can be moved out. A field without a role is a value field,

@@ -155,7 +155,8 @@ from (REQ-CLEAN-0040).
 
 - [REQ-OWN-0105] A fresh owned value may take part as `abs`, with its role
   written. The verb that writes the call owns it, and it is released after the
-  call, the last of several first.
+  call, the last of several first. `ref` before the value or before a part of it changes nothing:
+  `look(t: abs ref page().tag)` takes no part out, and the whole page ends after the call.
 - A call that gives a view, or a value that holds one, observes no fresh value:
   what it gives would outlive the value. It stays E1016, also before an argument that leaves
   (REQ-OWN-0138).

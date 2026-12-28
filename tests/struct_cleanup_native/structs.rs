@@ -120,13 +120,14 @@ fn a_partially_moved_local_releases_only_the_fields_it_still_owns() {
     );
 }
 
-/// REQ-CLEAN-0019
+/// REQ-CLEAN-0019, REQ-CLEAN-0107
+/// GitHub issue #419
 #[test]
-fn a_partially_moved_owner_with_a_drop_contract_skips_its_own_drop() {
+fn an_owner_whose_part_was_put_back_runs_its_own_drop() {
     check(
         "partial-contract",
-        &format!("{DUO} sink_tracker(t: dat u.b); println(int: 9);"),
-        "2\n9\n1\n",
+        &format!("{DUO} sink_tracker(t: dat u.b); u.b = Tracker {{ id: 3, }}; println(int: 9);"),
+        "2\n9\n0\n3\n1\n",
     );
 }
 

@@ -117,7 +117,9 @@ impl Analyzer {
     }
 
     /// REQ-VIEW-0070: a view ends with its caller scope. REQ-VIEW-0071: its owner thaws once every view ends.
-    pub(super) fn leave_scope(&mut self) {
+    /// REQ-CLEAN-0107: an owner with a drop contract is whole where its scope ends. `is_reached` is
+    /// false when every path leaves the scope before its end, or stays in a `loop` for ever.
+    pub(super) fn leave_scope(&mut self, is_reached: bool) -> Result<(), SemanticError> {
         let frame = self.scopes.pop().expect("scope stack cannot be empty");
         // A view ends with its block: the owner it froze is released by its own
         // binding index, never by name, so an owner of the same name in another
@@ -142,7 +144,10 @@ impl Analyzer {
                 );
             }
         }
-        let plan = self.plan_scope_cleanup(self.scopes.len(), &frame);
+        let end = SourceSpan::new(frame.span.end.saturating_sub(1), frame.span.end);
+        let plan =
+            self.plan_scope_cleanup((self.scopes.len(), is_reached.then_some(end)), &frame)?;
         self.model.cleanup_plans.push(plan);
+        Ok(())
     }
 }

@@ -124,8 +124,7 @@ impl Analyzer {
         expected_type: Option<&crate::ast::TypeName>,
     ) -> Result<(), SemanticError> {
         self.visit_expression_with_expected(initializer, expected_type)?;
-        self.plan_try_unwind(initializer);
-        Ok(())
+        self.plan_try_unwind(initializer)
     }
 
     /// REQ-STD-0020: an `abs` binding may observe the contents of a box.

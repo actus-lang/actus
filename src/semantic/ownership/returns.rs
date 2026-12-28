@@ -40,8 +40,7 @@ impl Analyzer {
             return Err(error);
         }
         self.take_returned_value(expression, statement_span)?;
-        self.plan_return_unwind(statement_span);
-        Ok(())
+        self.plan_return_unwind(statement_span)
     }
 
     /// Takes the returned value out of the verb: an owned result leaves its binding or its

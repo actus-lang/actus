@@ -118,7 +118,9 @@ the ownership state after the assigned expression, like the other lists:
 - [REQ-CLEAN-0038] a field that was moved out before
   (`sink(b: dat c.b); c.b = Buffer[4];`, or `c.b = grow(b: dat c.b)`) holds
   nothing, so nothing is released, and the assignment makes the field owned
-  again; the owner is whole again once no moved path is left;
+  again; the owner is whole again once no moved path is left. An owner with a drop
+  contract gets back every part that left before it ends (REQ-CLEAN-0107 in
+  ADR-0027);
 - [REQ-OWN-0123] an assignment to a field or an element, and the read of an
   element, take part with the value that contains the place when they act, after
   the index and the assigned value were evaluated. A container that was handed
@@ -126,9 +128,10 @@ the ownership state after the assigned expression, like the other lists:
   (`b[1] = eat(b: dat b)`, `E1005`; `E1006` for one that was dropped), and so
   does one whose arena ended (`E1079`). Another part of the owner may have left,
   and the assigned field itself may have;
-- [REQ-CLEAN-0039] a field of which a part was moved out releases the rest
-  without running its own drop contract, as a partially moved owner does, and
-  is whole again;
+- [REQ-CLEAN-0039] a field of which a part was moved out releases the rest,
+  as a partially moved owner does, and is whole again. A field whose type has a
+  drop contract ends whole, so the assignment is `E1175` until the part is put
+  back (REQ-CLEAN-0107 in ADR-0027; until 2026-12-28 the contract did not run);
 - [REQ-OWN-0034] an assignment into a value that was moved out
   (`c.inner.b = ...` after `c.inner` moved) is a use after move;
 - an array element is always owned, at a constant and at a run-time index
@@ -733,7 +736,9 @@ Only a read that yields a scalar (`pair().count`) released the value it read.
 - [REQ-CLEAN-0090] A field read of a value that nothing holds, such as the
   result of a call or a struct literal, that yields an owner takes it out of
   that value. The rest of the value is
-  released as a partly moved owner (REQ-CLEAN-0019) when the read is evaluated.
+  released as a partly moved owner (REQ-CLEAN-0019) when the read is evaluated. A
+  value with a drop contract gives no part away, because it ends there and nothing
+  can put the part back (`E1175`, REQ-CLEAN-0107 in ADR-0027).
   What the read yields is an owner like the result of a call: a binding, an
   assignment, a field, a payload or an `erg` or `dat` argument receives it, and
   a statement that discards it releases it with the rest. What may be read is decided as for a value that a binding holds: an

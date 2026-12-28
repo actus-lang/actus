@@ -17,6 +17,7 @@ pub(super) fn extended_semantic_message(kind: &SemanticErrorKind) -> Option<Stri
         .or_else(|| packing::message(kind))
         .or_else(|| super::branch_release::message(kind))
         .or_else(|| super::released_contracts::message(kind))
+        .or_else(|| super::whole_owners::message(kind))
         .or_else(|| scalar_view::message(kind))
         .or_else(|| console_form::message(kind))
         .or_else(|| dotted_call::message(kind))

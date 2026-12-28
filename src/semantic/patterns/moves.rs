@@ -14,20 +14,23 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let Expr::Identifier { name, span, .. } = subject else { return Ok(()) };
         let binding_index = self.binding(name, *span)?;
+        let type_name = self.binding_type_names.get(&binding_index).cloned();
+        let ends_by_contract = type_name.as_ref().is_some_and(|ty| self.has_drop_contract(ty));
+        if ends_by_contract && let Some(type_name) = &type_name {
+            self.ensure_arm_keeps_whole(name, type_name, pattern)?;
+        }
+        // A wildcard branch consumes the subject without naming a variant: the branch releases it
+        // by its active variant (ADR-0125). So does a branch that leaves an owner with a drop
+        // contract whole, since the contract takes the whole owner.
+        if (ends_by_contract || matches!(pattern, Pattern::Wildcard { .. }))
+            && let Some(type_name) = type_name
+            && self.type_owns_released_resource(&type_name)
+        {
+            let whole = ("_".to_owned(), String::new());
+            self.register_payload_cleanup(binding_index, type_name.name, whole.0, whole.1);
+            return Ok(());
+        }
         let Pattern::Variant { enum_name, variant, payload, span, id, .. } = pattern else {
-            // A wildcard branch consumes the subject without naming a variant:
-            // the branch releases it by its active variant (ADR-0125).
-            if matches!(pattern, Pattern::Wildcard { .. })
-                && let Some(type_name) = self.binding_type_names.get(&binding_index).cloned()
-                && self.type_owns_released_resource(&type_name)
-            {
-                self.register_payload_cleanup(
-                    binding_index,
-                    type_name.name,
-                    "_".to_owned(),
-                    String::new(),
-                );
-            }
             return Ok(());
         };
 

@@ -8,6 +8,7 @@ mod returns;
 mod taken_parts;
 mod temporaries;
 mod validation;
+mod whole_owners;
 
 pub(in crate::semantic) use arena_paths::ArenaBranches;
 pub(crate) use arena_paths::{ArenaParts, PlacedValue};

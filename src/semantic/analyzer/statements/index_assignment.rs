@@ -50,7 +50,7 @@ impl Analyzer {
             self.take_into_element(&element, value)?;
         }
         self.ensure_container_held(target)?;
-        self.plan_try_unwind(value);
+        self.plan_try_unwind(value)?;
         self.replace_owned_element(target, &element, span);
         Ok(())
     }

@@ -2,6 +2,7 @@ use crate::ast::{BindingOrigin, Role, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::{Analyzer, ScopeFrame};
+use super::errors::{SemanticError, SemanticErrorKind};
 use super::model::{Binding, SemanticModel};
 use super::state::OwnershipState;
 
@@ -27,8 +28,8 @@ pub enum CleanupAction {
         binding_index: usize,
     },
     /// Releases what a partially moved owner still owns at this exit: every
-    /// owned field except the paths in `moved_fields` (ADR-0046). The owner's
-    /// own drop contract does not run, because it no longer holds a whole value.
+    /// owned field except the paths in `moved_fields` (ADR-0046). The owner has no
+    /// drop contract of its own: one that has is whole here (REQ-CLEAN-0107).
     DropRemainingFields {
         binding_index: usize,
         moved_fields: Vec<String>,
@@ -230,7 +231,13 @@ impl Analyzer {
     /// for it; tools and back ends see only real releases.
     /// REQ-CLEAN-0082: the fresh owner an `abs` binding holds is released where an owner declared
     /// in the binding's place would be, once, at every exit of its scope.
-    pub(super) fn plan_scope_cleanup(&self, depth: usize, frame: &ScopeFrame) -> ScopeCleanup {
+    /// REQ-CLEAN-0107: an owner with a drop contract is whole at the exit, whose place is `exit`;
+    /// `None` is the end of a scope that no path reaches, where no owner ends.
+    pub(super) fn plan_scope_cleanup(
+        &self,
+        (depth, exit): (usize, Option<SourceSpan>),
+        frame: &ScopeFrame,
+    ) -> Result<ScopeCleanup, SemanticError> {
         let mut actions = frame
             .borrow_ids
             .iter()
@@ -257,6 +264,11 @@ impl Analyzer {
             .copied()
             .filter(|index| self.is_live_owner(*index))
             .collect::<Vec<_>>();
+        if let Some(exit) = exit {
+            for owner in &live_owners {
+                self.ensure_binding_ends_whole(*owner, exit)?;
+            }
+        }
         actions.extend(owner_releases(frame, &live_owners, &self.model.bindings));
         actions.extend(
             live_owners
@@ -268,7 +280,7 @@ impl Analyzer {
                 })
                 .map(|index| CleanupAction::ResetArena { binding_index: *index }),
         );
-        ScopeCleanup { depth, span: frame.span, actions }
+        Ok(ScopeCleanup { depth, span: frame.span, actions })
     }
 
     /// REQ-CLEAN-0011, REQ-CLEAN-0012, REQ-CLEAN-0053: an owner that still holds a resource at this
@@ -343,15 +355,16 @@ impl Analyzer {
     /// REQ-CLEAN-0022, REQ-CLEAN-0023: the exit list of a `return` or a `?` releases the live
     /// owners of every scope being left, innermost first.
     /// REQ-CLEAN-0059, REQ-CLEAN-0065: a returned owner is left out; the plan is the one of a scope end.
-    pub(super) fn plan_return_unwind(&mut self, span: SourceSpan) {
+    pub(super) fn plan_return_unwind(&mut self, span: SourceSpan) -> Result<(), SemanticError> {
         let plans = self
             .scopes
             .iter()
             .enumerate()
             .rev()
-            .map(|(index, frame)| self.plan_scope_cleanup(index + 1, frame))
-            .collect();
+            .map(|(index, frame)| self.plan_scope_cleanup((index + 1, Some(span)), frame))
+            .collect::<Result<_, _>>()?;
         self.model.return_unwind_plans.push(UnwindPlan { span, scopes: plans });
+        Ok(())
     }
 
     /// REQ-CLEAN-0022: the exit list of a `break` or a `continue` releases the live owners of the
@@ -362,13 +375,11 @@ impl Analyzer {
         &mut self,
         kind: LoopExitKind,
         keyword: &str,
-        span: crate::lexer::SourceSpan,
-    ) -> Result<(), super::errors::SemanticError> {
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
         let Some(&boundary) = self.loop_boundaries.last() else {
-            return Err(super::errors::SemanticError {
-                kind: super::errors::SemanticErrorKind::LoopControlOutsideLoop {
-                    keyword: keyword.to_owned(),
-                },
+            return Err(SemanticError {
+                kind: SemanticErrorKind::LoopControlOutsideLoop { keyword: keyword.to_owned() },
                 span,
             });
         };
@@ -376,8 +387,10 @@ impl Analyzer {
             .iter()
             .enumerate()
             .rev()
-            .map(|(offset, frame)| self.plan_scope_cleanup(boundary + offset + 1, frame))
-            .collect();
+            .map(|(offset, frame)| {
+                self.plan_scope_cleanup((boundary + offset + 1, Some(span)), frame)
+            })
+            .collect::<Result<_, _>>()?;
         self.model.loop_unwind_plans.push(LoopUnwindPlan { span, kind, scopes: plans });
         Ok(())
     }

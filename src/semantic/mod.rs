@@ -59,13 +59,13 @@ pub(crate) use enums::payload_slots::sub_patterns;
 pub use errors::{
     ArenaHolderError, ArrayCopyError, BoxedFormError, BranchConstruct, BranchReleaseFault,
     Conditional, ConsoleFormRewrite, ConstantError, DeclaredPlace, DottedCallRewrite,
-    DuplicatePerformance, EndedValue, EndlessInstances, EscapingFieldView, FreshViewOwner,
-    GuardAction, GuardFault, HandedCapacity, HeldBranchMismatch, IntrinsicDeclarationError,
-    LocalArenaEscape, OversizedValue, PackLayoutError, PartObserver, RealtimeError, ReleaseFault,
-    ReleasedContract, ReleasesBeyondBudget, ReservedName, ReturnFault, RoleMethodError,
-    ScalarViewTypeError, SemanticError, SemanticErrorKind, SilentGuard, UnhandledCarrier,
-    UnhandledValue, UnheldObservation, UnheldPart, UnusedBinding, ValueFieldMove, VoidPlaceFault,
-    ZeroedElementsError, ZeroedPart,
+    DuplicatePerformance, EndedOwner, EndedValue, EndedWithoutPart, EndlessInstances,
+    EscapingFieldView, FreshViewOwner, GuardAction, GuardFault, HandedCapacity, HeldBranchMismatch,
+    IntrinsicDeclarationError, LocalArenaEscape, OversizedValue, PackLayoutError, PartObserver,
+    RealtimeError, ReleaseFault, ReleasedContract, ReleasesBeyondBudget, ReservedName, ReturnFault,
+    RoleMethodError, ScalarViewTypeError, SemanticError, SemanticErrorKind, SilentGuard,
+    UnhandledCarrier, UnhandledValue, UnheldObservation, UnheldPart, UnusedBinding, ValueFieldMove,
+    VoidPlaceFault, ZeroedElementsError, ZeroedPart,
 };
 pub use expression_types::{
     Agreement, BodyTypes, NodeYield, ProgramTypes, TypeFault, TypeFaultKind,

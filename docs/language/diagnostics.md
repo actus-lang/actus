@@ -79,6 +79,7 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1172` | `return` in a verb that declares no result, or `Void`: the verb hands nothing to its caller and ends at the end of its body; remove the `return` and choose what runs with `if` and `else` (REQ-OWN-0107) |
 | `E1173` | Use of an owner after an `if` or a `case` that handed it over on one path and released it on another, in the explicit form or the short form: no path holds it there (REQ-OWN-0116) |
 | `E1174` | View that is kept of an array field of a pack whose elements are bits of the storage and no array in memory: in an `abs` binding, field or payload, as a `-> abs` result, by a `case` of the field, or by a call whose result can hold it; the message names the field and the pack (REQ-VIEW-0120) |
+| `E1175` | Owner with a drop contract that ends without one of its parts: at the end of a scope, `return`, `?`, `break`, `continue`, `drop` or an assignment, in a value that nothing holds, or in the arm of a `case dat` that binds an owned payload; the message names the owner, the part and the type of the contract (REQ-CLEAN-0107) |
 | `E1090` | Cast between types that are not both integer types |
 | `E1091` | Integer literal in a cast is outside the range of the target type |
 | `E1116`–`E1118` | Dynamic role dispatch and constant declaration validation |

@@ -24,7 +24,8 @@ impl Analyzer {
         self.validate_bounded_contract(verb)?;
         self.validate_missing_return(verb)?;
         self.reject_unused_unhandled()?;
-        self.leave_scope();
+        self.ensure_unheld_values_end_whole()?;
+        self.leave_scope(!verb.body.always_leaves())?;
         self.end_verb_cleanup();
         Ok(())
     }

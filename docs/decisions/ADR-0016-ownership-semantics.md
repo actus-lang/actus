@@ -87,7 +87,8 @@ is valid only when all reachable paths have compatible ownership and access
 states.
 
 [REQ-CLEAN-0001] Unmoved owned payloads are cleaned up in deterministic
-reverse declaration order. Nested struct cleanup preserves the hierarchy and
+reverse declaration order. An enum with a drop contract ends whole in the arm
+(REQ-CLEAN-0107 in ADR-0027). Nested struct cleanup preserves the hierarchy and
 skips exactly the paths already transferred, preventing leaks and double
 drops.
 

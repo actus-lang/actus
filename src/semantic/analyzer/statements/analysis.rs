@@ -166,9 +166,8 @@ impl Analyzer {
             keeps_storage = self.give_arena((index, name), value, span)?;
             self.replace_arena(index, replaced_arena);
         }
-        self.plan_try_unwind(value);
-        self.replace_owned_value(index, keeps_storage, span);
-        Ok(())
+        self.plan_try_unwind(value)?;
+        self.replace_owned_value(index, keeps_storage, span)
     }
 
     /// Moves the source of a move-only value that an assignment stores into the owner
@@ -230,9 +229,13 @@ impl Analyzer {
         self.type_moves_on_store(&owned)
     }
 
-    pub(in crate::semantic) fn plan_try_unwind(&mut self, expression: &Expr) {
-        if let Expr::Try { span, .. } = expression {
-            self.plan_return_unwind(*span);
+    pub(in crate::semantic) fn plan_try_unwind(
+        &mut self,
+        expression: &Expr,
+    ) -> Result<(), SemanticError> {
+        match expression {
+            Expr::Try { span, .. } => self.plan_return_unwind(*span),
+            _ => Ok(()),
         }
     }
 
@@ -351,7 +354,6 @@ impl Analyzer {
         }
         // The failure exit of a `?` statement is planned under the span of
         // the `?` expression, as every other `?` exit is (ADR-0125).
-        self.plan_try_unwind(expression);
-        Ok(())
+        self.plan_try_unwind(expression)
     }
 }

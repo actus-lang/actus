@@ -109,7 +109,7 @@ impl Analyzer {
 
     /// Records that `operand`, which the action at `span` only observes and which nothing holds,
     /// ends after the action. An action that observes a part takes nothing out of the value that
-    /// the part is in, so the whole value ends then.
+    /// the part is in, so the whole value ends then, also when the action names the part with `ref`.
     /// REQ-OWN-0105, REQ-CLEAN-0101
     pub(in crate::semantic) fn release_observed(&mut self, operand: &Expr, span: SourceSpan) {
         let value = TemporaryRead::of(operand).map_or(operand, |read| read.value);
@@ -279,7 +279,9 @@ fn made_value_span(expression: &Expr) -> Option<SourceSpan> {
     }
 }
 
-/// The read of a field or an element of a value that no binding holds.
+/// The read of a field or an element of a value that no binding holds. `ref` names the part and
+/// takes nothing out of the value, so it is seen through like parentheses.
+/// REQ-OWN-0105
 struct TemporaryRead<'a> {
     /// The value that the path starts from: `pair()` in `pair().a.id`.
     value: &'a Expr,
@@ -290,12 +292,12 @@ struct TemporaryRead<'a> {
 impl<'a> TemporaryRead<'a> {
     /// `None` when the path starts at a binding or anything else.
     fn of(expression: &'a Expr) -> Option<Self> {
-        let (base, field) = match expression.ungrouped() {
+        let (base, field) = match borrowed_value(expression) {
             Expr::FieldAccess { object, field, .. } => (object, Some(field)),
             Expr::Index { target, .. } => (target, None),
             _ => return None,
         };
-        match base.ungrouped() {
+        match borrowed_value(base) {
             Expr::FieldAccess { .. } | Expr::Index { .. } => {
                 let Self { value, path } = Self::of(base)?;
                 let path = path.zip(field).map(|(path, field)| format!("{path}.{field}"));

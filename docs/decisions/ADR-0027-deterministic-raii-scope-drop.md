@@ -94,7 +94,37 @@ an owned drop.
 destination; the source is removed from the caller's cleanup plan.
 
 [REQ-CLEAN-0013] Partially moved structures drop only the fields that remain
-owned.
+owned. Such a structure has no drop contract, and no part of it with a contract
+of its own lacks one of its parts (REQ-CLEAN-0107).
+
+[REQ-CLEAN-0107] An owner whose type has a drop contract is whole where it ends.
+The end is an action: the owner takes part in `drop(ins self: ..)`, which borrows
+all of it and gives it back, and its fields end after that. When a part was
+handed over, the contract would act on a value of which something belongs to
+another owner, so there is no participant `self` for it. A part that has left is
+therefore given a new value before the owner ends, and the owner that ends
+without it is `E1175`. The rule holds
+
+- at every end: the end of a scope, `return`, `?`, `break`, `continue`, an explicit
+  `drop`, the assignment of a new value to the owner or to the place that holds it,
+  and the end of a value that no participant holds (`make().part` of a value with a
+  contract takes the part out of a value that ends there);
+- for the owner itself and for every value inside it that has a contract, through
+  fields and boxes. A part that leaves a struct without a contract leaves the
+  rest to end as REQ-CLEAN-0013 says, and a value with a contract may leave as a
+  whole;
+- for the payload of an enum with a contract: the arm of a `case dat` holds the
+  owner and ends it. A pattern that binds a participant takes it out and nothing can
+  put a payload back, so it is `E1175`. An arm that binds only scalars, views or
+  `_` leaves the owner whole, and the contract runs at the end of the arm.
+
+The end of a scope that no path reaches is no end. An owner stays active in a `loop`
+that nothing leaves, so no contract acts on it and a part may be missing.
+
+A part that only takes part as `abs` or `ins` never leaves. (Added 2026-12-28,
+GitHub issue #419: such an owner ended without its contract, although REQ-CLEAN-0005 schedules it at the end
+of the scope. The code that hands a part on was accepted and the contract was
+silently left out.)
 
 [REQ-CLEAN-0014] Scope cleanup respects access state. An owner cannot be
 dropped while it is `Frozen` by a live view or `Suspended` by an active `ins`

@@ -260,12 +260,12 @@ impl Analyzer {
         }
         let leaves = returning && (nested || !block.always_leaves());
         if leaves && !nested {
-            self.plan_return_unwind(block.span);
+            self.plan_return_unwind(block.span)?;
         }
         let origin = self.block_origin(block)?;
         // The owners declared in the branch are released where the branch ends, by its own exit
         // list, so a path that never runs the branch never releases them.
-        self.leave_scope();
+        self.leave_scope(!block.always_leaves())?;
         Ok((leaves, origin))
     }
 

@@ -12,6 +12,7 @@ const TYPES: &str = "struct Holder { erg c: Cell, n: Int, }
 struct Two { erg a: Cell, erg b: Cell, }
 struct Nest { erg t: Two, erg c: Cell, }
 enum Pair { Both(Cell, Cell), One(Cell), Empty, }
+enum Loose { Both(Cell, Cell), One(Cell), Empty, }
 perform Drop for Pair { CONTRACT }
 ";
 
@@ -19,7 +20,7 @@ perform Drop for Pair { CONTRACT }
 /// that the body writes itself.
 type Form = (&'static str, &'static str, &'static str, usize, usize);
 
-const FORMS: [Form; 17] = [
+const FORMS: [Form; 18] = [
     ("", "", "erg c = Cell { n: 1 }; return 1;", 1, 0),
     ("", "", "erg c = Cell { n: 1 }; drop(c); return 1;", 1, 0),
     ("", "", "erg c = Cell { n: 1 }; c = Cell { n: 2 }; return 1;", 2, 0),
@@ -55,12 +56,21 @@ const FORMS: [Form; 17] = [
         3,
         0,
     ),
-    // The arm takes the value apart: no whole `Pair` ends.
+    // An arm that takes nothing ends the whole value.
     (
         "",
         "",
         "erg p = Pair.Both(Cell { n: 1 }, Cell { n: 2 }); \
-         return case dat p { Pair.Both(a, _) => a.n, Pair.One(b) => b.n, Pair.Empty => 0, };",
+         return case dat p { Pair.Both(_, _) => 1, Pair.One(_) => 2, Pair.Empty => 0, };",
+        3,
+        0,
+    ),
+    // The arm takes a value without a contract apart.
+    (
+        "",
+        "",
+        "erg p = Loose.Both(Cell { n: 1 }, Cell { n: 2 }); \
+         return case dat p { Loose.Both(a, _) => a.n, Loose.One(b) => b.n, Loose.Empty => 0, };",
         2,
         0,
     ),

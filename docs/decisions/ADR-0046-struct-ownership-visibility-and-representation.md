@@ -85,7 +85,8 @@ An `erg` field is an explicitly owned mutable subresource.
 - [REQ-OWN-0022] Moving an `erg` field marks that field path as moved and
   leaves unrelated fields live.
 - [REQ-CLEAN-0019] A struct with partially moved `erg` fields has a partial
-  cleanup plan; it must never drop the moved field twice.
+  cleanup plan; it must never drop the moved field twice. A struct with a drop
+  contract has none: it is whole where it ends (REQ-CLEAN-0107 in ADR-0027).
 - [REQ-OWN-0023] A frozen or suspended containing owner cannot mutate, move,
   or drop an `erg` field.
 

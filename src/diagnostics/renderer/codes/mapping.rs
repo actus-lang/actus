@@ -239,6 +239,7 @@ fn ownership_binding_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         }
         SemanticErrorKind::MoveOutOfElement(..) => DiagnosticCode::INVALID_DAT_ARGUMENT,
         SemanticErrorKind::MoveOutOfValueField(..) => DiagnosticCode::INVALID_DAT_ARGUMENT,
+        SemanticErrorKind::EndedWithoutPart(_) => DiagnosticCode::OWNER_ENDED_WITHOUT_PART,
         SemanticErrorKind::PartOfUnheldValue(observed) => match observed.observer {
             PartObserver::Binding(_) => DiagnosticCode::INVALID_DAT_ARGUMENT,
             PartObserver::Slot(_) => DiagnosticCode::FRESH_OWNER_IN_VIEW_FIELD,

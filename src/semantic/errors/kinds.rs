@@ -51,6 +51,7 @@ pub enum SemanticErrorKind {
     },
     MoveOutOfElement(String, bool), // an aggregate read out of an element (`true`: copy type)
     MoveOutOfValueField(super::ValueFieldMove), // REQ-OWN-0084 (`E1010`)
+    EndedWithoutPart(super::EndedWithoutPart), // REQ-CLEAN-0107 (`E1175`)
     MisplacedTry(String),           // a `?` that cannot return early from this place (bug #130)
     ZeroOnDropFieldMove {
         owner: String,

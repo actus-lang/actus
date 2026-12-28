@@ -99,10 +99,10 @@ fn a_block_arm_is_read_like_the_expression_that_ends_it() {
         ),
         (
             "block-taken",
-            "erg t = (case k { 1 => { erg s = row(n: 3); s; }, _ => { row(n: 4); }, }).t; \
-             println(int: buffer_length(buffer: abs t));"
+            "erg r = case k { 1 => { erg s = row(n: 3); s; }, _ => { row(n: 4); }, }; \
+             erg t = r.t; r.t = Buffer[1]; println(int: buffer_length(buffer: abs t));"
                 .to_owned(),
-            "3",
+            "3 -3",
         ),
         (
             "block-held",

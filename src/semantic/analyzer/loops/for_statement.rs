@@ -42,8 +42,8 @@ impl Analyzer {
         let result = self.visit_block(body);
         let result = self.leave_loop_ownership(body, true, result);
         self.loop_boundaries.pop();
-        self.leave_scope();
-        result
+        let left = self.leave_scope(!body.always_leaves());
+        result.and(left)
     }
 
     /// REQ-TYPE-0070: a bound of a range is a number of the type `counted` that the loop counts

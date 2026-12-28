@@ -45,6 +45,11 @@ owner after the case; a `dat` subject may be consumed by the match. A branch
 cannot use a payload after moving it, and another branch cannot rely on a move
 that happened only in a different branch.
 
+An enum that performs `Drop` ends whole in the arm of a `case dat`. A pattern that
+binds an owned payload would take it out, which is
+[`E1175`](../../language/diagnostics/E1175.md): observe it with `case subject`, or
+write `_`. An arm that binds only scalars or nothing runs the performance at its end.
+
 ## A participant handed over on one path
 
 After an `if` or a `case` the verb goes on with one state for every

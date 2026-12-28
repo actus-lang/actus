@@ -143,14 +143,16 @@ fn assigning_a_field_that_was_moved_out_releases_nothing_and_owns_it_again() {
     );
 }
 
-/// REQ-CLEAN-0039
+/// REQ-CLEAN-0039, REQ-CLEAN-0107
+/// GitHub issue #419
 #[test]
-fn assigning_a_field_with_a_moved_part_releases_the_rest_without_its_drop() {
+fn assigning_a_field_whose_part_was_put_back_runs_its_drop() {
     check_places(
         "moved-part",
         "erg x: Crate = Crate { g: Guarded { buf: Buffer[1], id: 1, }, }; \
-sink_buffer(b: dat x.g.buf); x.g = Guarded { buf: Buffer[2], id: 2, }; println(int: 9);",
-        "9\n2\n",
+sink_buffer(b: dat x.g.buf); x.g.buf = Buffer[3]; x.g = Guarded { buf: Buffer[2], id: 2, }; \
+println(int: 9);",
+        "1\n9\n2\n",
     );
 }
 

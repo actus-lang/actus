@@ -426,7 +426,8 @@ itself was never built, so its own drop contract does not run.
 [REQ-STD-0023] An owner field of the contents moves out of a box by the rules
 of a partly moved struct owner: until it is assigned again the box cannot be
 observed, lent or handed over as a whole, and the end of the box releases the
-remaining fields and the block.
+remaining fields and the block. Contents with a drop contract get the field back
+before the box ends (REQ-CLEAN-0107 in ADR-0027).
 
 [REQ-STD-0024] On a freestanding target the block comes from the target
 support. A target support without an allocator answers every request with the

@@ -200,15 +200,17 @@ impl Analyzer {
     /// generation builds the new value in storage of its own, unless it `keeps_storage`
     /// (REQ-CLEAN-0068).
     /// REQ-OWN-0116: the owner holds a value again on this path, whatever the paths before it did.
+    /// REQ-CLEAN-0107: the value that the assignment ends is whole when it has a drop contract.
     pub(in crate::semantic) fn replace_owned_value(
         &mut self,
         index: usize,
         keeps_storage: bool,
         span: SourceSpan,
-    ) {
+    ) -> Result<(), SemanticError> {
+        self.ensure_binding_ends_whole(index, span)?;
         let binding = &self.model.bindings[index];
         if binding.role == Role::Abs {
-            return;
+            return Ok(());
         }
         let type_name = self.binding_type_names.get(&index);
         let holds_resource = type_name.is_some_and(|ty| self.type_owns_released_resource(ty));
@@ -250,6 +252,7 @@ impl Analyzer {
                 ),
             );
         }
+        Ok(())
     }
 
     /// REQ-VIEW-0056: an `ins` loan cannot initialize an owner. REQ-COPY-0031: an `abs` or `ins`
@@ -385,6 +388,7 @@ impl Analyzer {
     /// written.
     /// REQ-VIEW-0069: a source owner cannot be dropped while a view of it is live.
     /// REQ-OWN-0129: only an owner is dropped.
+    /// REQ-CLEAN-0107: an owner with a drop contract is whole when it is dropped.
     pub(in crate::semantic) fn drop_binding(
         &mut self,
         name: &str,
@@ -411,6 +415,7 @@ impl Analyzer {
         self.ensure_arena_alive(index, name, span)?;
         self.ensure_arena_references_inactive(index, name, span)?;
         self.ensure_placed_owners_ended(index, span)?;
+        self.ensure_binding_ends_whole(index, span)?;
         // Dropping a partially moved owner releases only the paths that are
         // still owned (ADR-0016 invariant 3); the moved paths are recorded so
         // that the backends skip exactly those.
