@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use crate::ast::{GenericParam, Role, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::errors::SemanticError;
-use crate::semantic::resolutions::{CallableId, MethodId};
+use crate::semantic::resolutions::{CallableId, Callee};
 
 /// REQ-MOD-0022: the bodies a unit defines, the drop contracts it performs and
 /// the parts of the types it knows.
@@ -24,6 +24,15 @@ pub struct UnitFacts {
     pub(crate) held: Vec<TypeName>,
     /// The C functions that the unit declares and that may give a view.
     pub(crate) foreign: Vec<CallableId>,
+    pub(crate) unclaimed: Vec<UnclaimedVerb>,
+}
+
+/// A verb that the unit declares and another module or C defines, without `meta stack_limit`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct UnclaimedVerb {
+    pub(crate) id: CallableId,
+    /// Whether the body lies outside Actus.
+    pub(crate) native: bool,
 }
 
 /// A verb or a performed method.
@@ -74,7 +83,8 @@ pub(crate) struct Release {
     pub(crate) binding: Option<String>,
 }
 
-/// A call a body makes.
+/// A call a body makes. It names a verb or a method of a role: an action of the language enters no
+/// body.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Call {
     pub(crate) callee: Callee,
@@ -83,19 +93,6 @@ pub(crate) struct Call {
     /// The type arguments of a call of a generic verb.
     pub(crate) arguments: Vec<TypeName>,
     pub(crate) span: SourceSpan,
-}
-
-/// What a call reaches.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum Callee {
-    Body(CallableId),
-    /// The method `method` of a role, performed by the type `target`, which
-    /// may be a type parameter of the body, or, for a `dynamic` receiver, by
-    /// any type of the program.
-    Method {
-        method: MethodId,
-        target: Option<TypeName>,
-    },
 }
 
 /// A drop contract: the identity key and the spelling of its type.

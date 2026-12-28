@@ -68,9 +68,6 @@ pub(crate) fn parse_code(code: ParseErrorCode) -> DiagnosticCode {
 }
 
 pub(crate) fn semantic_code(kind: &SemanticErrorKind) -> &'static str {
-    if let SemanticErrorKind::CollidingReceiverCall { cause, .. } = kind {
-        return semantic_code(cause);
-    }
     packing::code(kind)
         .or_else(|| super::branch_release::code(kind))
         .or_else(|| role_semantic_code(kind))

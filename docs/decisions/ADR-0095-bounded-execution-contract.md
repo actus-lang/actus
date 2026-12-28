@@ -59,11 +59,9 @@ signature. The callee's declared budgets are added to the caller's call and
 iteration budgets and are multiplied when the call occurs inside a proven
 loop.
 
-The compiler builds a call graph for local verbs and perform implementations.
-Method edges are resolved to perform nodes, so static and dynamic method
-recursion is included in the proof. Imported implementations are checked with
-the same recursion validator before their public declarations are lowered to
-external signatures. Dynamic and native boundaries are still proof boundaries:
+The calls of every verb and of every performed method are followed over all
+units of the program (REQ-EFF-0006), so static and dynamic method recursion is
+included in the proof, in whichever module it goes on. Dynamic and native boundaries are still proof boundaries:
 their declared signature is required, and an unknown resource dimension
 remains an error rather than an assumed zero.
 
@@ -120,11 +118,11 @@ change; the graph only follows the action the call performs.
 
 - [REQ-EFF-0004] The call graph of `meta bounded` and of `meta stack_limit`
   has, for each call, an edge to the verb or role method the call resolves to
-  (REQ-TYPE-0012) and to no other declaration of the same name. A program with
-  a call `name(self: ROLE x, ...)` whose name is both a verb that takes `self`
-  and a role method has its graph contracts checked after its verbs are
-  analysed, with the resolved target of each call; every other program has the
-  same graph before types are known and is checked before, as until now.
+  (REQ-TYPE-0012) and to no other declaration of the same name. The graph of
+  every program is checked after its verbs are analysed, with the callee that
+  each call names (REQ-CG-0095). A call through a type parameter has, in an
+  instance, the edge of the method that the given type performs; only a call
+  on a `dynamic` participant has an edge to every method that may answer it.
   The direct-recursion check of `meta bounded` and of `meta realtime`
   (ADR-0094) reads the same resolved target: a call is a recursion of the verb
   being analysed only when it takes that verb itself, or, in a performed
@@ -152,16 +150,19 @@ declares. The action the call performs is the method's, so its cost is.
 Bug #205. Inside a performed method, every call `name(self: ROLE x, ...)` had
 an edge to the method of the same `perform`, even when `x` has another type
 and the action is performed by that type's method. A method of `B` that hands
-a `C` to `seek` was refused as calling itself. Such a program has its graph
-contracts checked after its verbs are analysed, as for a call whose name
-collides.
+a `C` to `seek` was refused as calling itself.
 
-The standalone check of an imported unit before its declarations are lowered
-(the library entry point `analyze_with_imports` and its target variants,
-which do not analyse the unit's bodies) has no resolved types: there such a
-call keeps an edge to each candidate, as does a call that the analysis does
-not reach, and a diagnostic reached through it names both. `actus check`,
-`build` and `test` analyse every unit with types.
+## 2026-12-28: the participant tells which body a call enters
+
+Until now a program without two declarations of one name was checked before its
+types were known, and a call `run(self: abs a)` had an edge to the method `run`
+of every type that performs the role. The participant in the `self` role is
+known before the program runs, and it performs the action with its own method.
+The methods of other types are no part of the action, so a recursion in one of
+them says nothing about this call (REQ-EFF-0004). What a call names is known
+once its participants are, so a fault of a participant, such as a wrong type or
+a wrong role, is reported before a path of calls. The programs that change are
+listed in ADR-0148.
 
 ## 2026-12-11: every part of a verb is counted
 

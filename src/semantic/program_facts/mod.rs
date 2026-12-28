@@ -12,6 +12,7 @@ mod parameter_uses;
 mod program;
 mod recursive_paths;
 mod scalar_views;
+mod stack_claims;
 mod type_sizes;
 mod unit_facts;
 
@@ -19,9 +20,10 @@ pub(super) use fixed_sizes::is_unsized_language_type;
 pub(crate) use handed_capacities::LARGEST_CAPACITY;
 pub(super) use handed_capacities::is_capacity;
 pub(crate) use program::check_program;
+pub(crate) use stack_claims::check_stack_claims;
 pub(crate) use type_sizes::LARGEST_VALUE;
 pub use unit_facts::UnitFacts;
 pub(crate) use unit_facts::{
-    Body, Call, Callee, DropContract, ForeignViewCheck, PathContract, Release, Storage, TypeShape,
-    identity_key,
+    Body, Call, DropContract, ForeignViewCheck, PathContract, Release, Storage, TypeShape,
+    UnclaimedVerb, identity_key,
 };

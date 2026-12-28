@@ -1433,6 +1433,20 @@ element of it is `E1011`, lending it with `ins` is `E1016` and dropping it is `E
 `buffer` first. The change is accepted after the block that the view ends with. The order of
 the labels decided nothing for any other action of the language.
 
+**Accepted now, by the body that a call enters** (REQ-EFF-0004 in ADR-0095, REQ-CG-0095). `A` and
+`B` perform `Run`, `run` of `B` calls `helper`, and `helper` calls `run(self: abs a)` with an `A`.
+`meta realtime verb top() -> Int { return helper(x: 3); }` was `E1129`: the call had an edge to the
+method of every type that performs the role. So was a type that performs two roles with a method of
+one name, when one of the two leads to the other. With `meta bounded` such a program was `E1130` for
+a recursive path; it now is judged by the limits that its verbs declare.
+
+**Rejected before and after, by the body that a call enters** (REQ-EFF-0004). A program with a
+recursive path and a fault of a participant reports the fault first: `loops(x: x, n: n - 1)` for
+`erg x: T` under `meta realtime` was `E1129` and is `E1016`. A verb with `meta stack_limit` that no
+target proves is `E1863`; it now is `E1861` when `helper[Int](x: 3)`, with its type argument
+written, leads to a C function without a claim, as `helper(x: 3)` was, and it no longer is `E1858`
+for the method of another type.
+
 **The fix of an argument, by the callee that the call names** (REQ-CG-0095). `take(self: abs c,
 other: d)` takes the method `take` of a role, whose `other` is `abs`. The fix of `E1016` was
 offered as safe and wrote the role that a verb `take` declares, `dat`; it writes `abs`, and

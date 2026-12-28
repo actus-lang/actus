@@ -46,13 +46,8 @@ mod volatile;
 mod written_names;
 mod zeroed_elements;
 
-pub(crate) use analyzer::validate_bounded_recursion;
 pub use analyzer::{Analysis, analyze, analyze_program};
 pub(crate) use analyzer::{analyze_accepted, analyze_again, analyze_resolved};
-pub(crate) use analyzer::{
-    validate_stack_limit_dynamic_dispatch, validate_stack_limit_native_claims,
-    validate_stack_limit_recursion,
-};
 pub(crate) use calls::{parse_type_name_key, print_uses_label};
 pub use cleanup::{
     BoxCall, CleanupAction, HeldBox, LoopExitKind, LoopUnwindPlan, PlaceReplacement, ReplacedPlace,
@@ -96,7 +91,7 @@ pub use node_records::{BodyRecords, ProgramRecords};
 use normalization::misplaced_try;
 pub(crate) use normalization::normalize_program as normalize_generated_locals;
 pub use program_facts::UnitFacts;
-pub(crate) use program_facts::{LARGEST_CAPACITY, check_program};
+pub(crate) use program_facts::{LARGEST_CAPACITY, check_program, check_stack_claims};
 pub use resolutions::{
     BodyResolutions, CallableId, Callee, ConsoleForm, ConsoleStream, LanguageAction, MethodId,
     ProgramResolutions, Resolution, ResolutionFault, ResolutionFaultKind, ResolvedCall,

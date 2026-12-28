@@ -3,13 +3,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ast::{GenericParam, TypeId, TypeName};
+use crate::ast::{DeclarationId, GenericParam, HeldType, Holding, TypeId, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::TypeSubstitution;
 use crate::semantic::errors::SemanticError;
-use crate::semantic::resolutions::{CallableId, MethodId, performer_of};
+use crate::semantic::resolutions::{CallableId, Callee, MethodId, performer_of};
 
-use super::unit_facts::{Body, Call, Callee, TypeShape, UnitFacts, identity_key};
+use super::unit_facts::{Body, Call, TypeShape, UnitFacts, identity_key};
 
 /// Runs the checks that read the `units` of a program together.
 /// REQ-TYPE-0037, REQ-TYPE-0038, REQ-TYPE-0048, REQ-TYPE-0083, REQ-VIEW-0016,
@@ -40,7 +40,7 @@ pub(super) struct BodyPlace {
 /// The facts of every unit of a program, found by identity.
 pub(super) struct ProgramFacts<'a> {
     pub(super) units: &'a [&'a UnitFacts],
-    pub(super) bodies: BTreeMap<&'a CallableId, BodyPlace>,
+    bodies: BTreeMap<&'a CallableId, BodyPlace>,
     /// The drop contract of each type that has one, by identity key.
     pub(super) contracts: BTreeMap<&'a str, BodyPlace>,
     /// The methods that types perform, each with the types that perform it.
@@ -234,6 +234,19 @@ impl<'a> ProgramFacts<'a> {
         })
     }
 
+    /// The body that `callee` names: its own, or for an instance that no unit has yet the body of
+    /// its generic verb.
+    /// REQ-CG-0089
+    pub(super) fn body_of(&self, callee: &CallableId) -> Option<BodyPlace> {
+        let written = match callee {
+            CallableId::Verb { verb, .. } => {
+                CallableId::Verb { verb: *verb, type_arguments: Vec::new() }
+            }
+            CallableId::Performed { .. } => callee.clone(),
+        };
+        self.bodies.get(callee).or_else(|| self.bodies.get(&written)).copied()
+    }
+
     pub(super) fn body(&self, place: BodyPlace) -> &'a Body {
         &self.units[place.unit].bodies[place.body]
     }
@@ -254,11 +267,13 @@ impl<'a> ProgramFacts<'a> {
 
     pub(super) fn call_steps(&self, frame: &Frame, call: &Call) -> Vec<Step> {
         let places = match &call.callee {
-            Callee::Body(id) => self.bodies.get(id).copied().into_iter().collect(),
-            Callee::Method { method, target } => {
-                let target = target.as_ref().map(|target| frame.read(target));
-                self.performances(method, target.as_ref())
+            Callee::Callable(id) => self.body_of(id).into_iter().collect(),
+            Callee::Bound { method, parameter } => {
+                let bounded = type_parameter(*parameter, call.span);
+                self.performances(method, Some(&frame.read(&bounded)))
             }
+            Callee::Dynamic { method } => self.performances(method, None),
+            Callee::Language(_) => Vec::new(),
         };
         places.into_iter().map(|place| self.call_step(frame, call, place)).collect()
     }
@@ -281,11 +296,9 @@ impl<'a> ProgramFacts<'a> {
     }
 
     fn call_step(&self, frame: &Frame, call: &Call, place: BodyPlace) -> Step {
-        let spelling = match (&call.callee, &self.body(place).spelling) {
-            (Callee::Method { .. }, Some(spelling)) => spelling.clone(),
-            _ => format!("`{}`", call.spelling),
-        };
-        Step { frame: self.entered(frame, call, place), name: spelling, span: call.span }
+        let performed = self.body(place).spelling.clone();
+        let name = performed.unwrap_or_else(|| format!("`{}`", call.spelling));
+        Step { frame: self.entered(frame, call, place), name, span: call.span }
     }
 
     /// REQ-CLEAN-0052, BUG-0229: the body at `place`, entered by `call` from
@@ -306,6 +319,11 @@ impl<'a> ProgramFacts<'a> {
         let verb = format!("`{}`", call.spelling);
         Frame { place, instance: Some(Instance { verb, arguments, substitution }) }
     }
+}
+
+/// The type parameter that is declared as `parameter`, as a type at `span`.
+fn type_parameter(parameter: DeclarationId, span: SourceSpan) -> TypeName {
+    HeldType { ty: TypeId::intern(parameter, &[]), holding: Holding::Owned }.type_name(span)
 }
 
 /// The type arguments of `type_name` for the `parameters` of its declaration.

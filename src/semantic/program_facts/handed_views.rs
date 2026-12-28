@@ -8,7 +8,8 @@ use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 
 use super::parameter_uses::parameter_place;
 use super::program::{BodyPlace, ProgramFacts};
-use super::unit_facts::{Call, Callee};
+use super::unit_facts::Call;
+use crate::semantic::resolutions::Callee;
 use crate::semantic::types::canonical_type_name;
 
 /// The places of the type parameters whose participant each generic verb owns or lends with `ins`,
@@ -75,8 +76,8 @@ impl ProgramFacts<'_> {
     /// The verb that `call` names. A role method has no type parameters.
     fn called_verb(&self, call: &Call) -> Option<BodyPlace> {
         match &call.callee {
-            Callee::Body(id) => self.bodies.get(id).copied(),
-            Callee::Method { .. } => None,
+            Callee::Callable(id) => self.body_of(id),
+            _ => None,
         }
     }
 

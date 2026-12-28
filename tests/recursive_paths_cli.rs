@@ -117,3 +117,36 @@ fn the_end_of_an_owner_is_a_step_of_a_path() {
         }
     }
 }
+
+/// `helper` hands a `TAKEN` to `run`, which `A` and `B` perform: the path goes on in the method of
+/// that type, also where the role, the types and `helper` stand in a module of their own.
+///
+/// REQ-EFF-0004, REQ-EFF-0006
+#[test]
+fn a_program_has_the_same_paths_in_one_module_and_in_two() {
+    let verbs = "OPENstruct A {\n    n: Int,\n}\nOPENstruct B {\n    n: Int,\n}\nOPENrole Run {\n    \
+                 verb run(abs self: Self) -> Int;\n}\nOPENperform Run for A {\n    verb run(abs \
+                 self: A) -> Int {\n        return self.n;\n    }\n}\nOPENperform Run for B {\n    \
+                 verb run(abs self: B) -> Int {\n        return helper(x: self.n);\n    }\n}\n\
+                 OPENverb helper(erg x: Int) -> Int {\n    erg made = TAKEN { n: x, };\n    return \
+                 run(self: abs made);\n}\n";
+    let main = "meta realtime\nverb top() -> Int {\n    return HELPER(x: 3);\n}\nverb main() -> Int {\n    \
+                return top();\n}\n";
+    for (taken, recursive) in [("A", false), ("B", true)] {
+        let verbs = verbs.replace("TAKEN", taken);
+        let one = verbs.replace("OPEN", "") + &main.replace("HELPER", "helper");
+        let two = format!("import {{ a, }};\n{}", main.replace("HELPER", "a::helper"));
+        let shared = verbs.replace("OPEN", "open ");
+        let one = [("src/main.act", one.as_str())];
+        let two = [
+            ("src/main.act", two.as_str()),
+            ("src/a/a.act", "open verbs;\n"),
+            ("src/a/verbs.act", shared.as_str()),
+        ];
+        for (label, files) in [("one", &one[..]), ("two", &two[..])] {
+            let (accepted, errors) = check(label, ("", ""), files);
+            assert_eq!(accepted, !recursive, "{label} {taken}: {errors}");
+            assert_eq!(errors.contains("E1129"), recursive, "{label} {taken}: {errors}");
+        }
+    }
+}

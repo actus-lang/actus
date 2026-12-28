@@ -17,10 +17,6 @@ mod verb;
 use crate::semantic::{cleanup, errors, model};
 pub use analysis::{Analysis, analyze, analyze_program};
 pub(crate) use analysis::{analyze_accepted, analyze_again, analyze_resolved};
-pub(crate) use analysis::{
-    validate_bounded_recursion, validate_stack_limit_dynamic_dispatch,
-    validate_stack_limit_native_claims, validate_stack_limit_recursion,
-};
 pub(in crate::semantic) use arm_joins::BlockValue;
 pub(in crate::semantic) use expressions::rules::is_unsigned_integer_type_name;
 pub(crate) use expressions::rules::{

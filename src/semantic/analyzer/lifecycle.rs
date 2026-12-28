@@ -71,9 +71,7 @@ impl Analyzer {
         self.register_declarations(program)?;
         self.collect_dynamic_roles(program);
         self.validate_method_declarations(program)?;
-        self.validate_call_graph_before_types(program)?;
         self.analyze_verbs(program)?;
-        self.validate_call_graph_after_types(program)?;
         self.model.unit_facts = self.unit_facts(program);
         Ok(())
     }
@@ -87,6 +85,7 @@ impl Analyzer {
         let constructed_types = std::mem::take(&mut self.constructed_types);
         let model = self.finalize_model();
         crate::semantic::check_program([&model.unit_facts])?;
+        crate::semantic::check_stack_claims(&model.unit_facts)?;
         crate::semantic::reject_zeroed_instances(std::iter::once(&model))?;
         #[cfg(debug_assertions)]
         model.assert_history_agrees();

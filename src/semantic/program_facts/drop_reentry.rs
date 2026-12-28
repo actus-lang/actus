@@ -35,7 +35,7 @@ impl ProgramFacts<'_> {
             kind: SemanticErrorKind::ReenteredDropContract(contract.spelling.clone(), place),
             span,
         };
-        let start = Frame::plain(self.bodies[&contract.body]);
+        let start = Frame::plain(self.contracts[target]);
         let mut entered = Entered::from([start.key()]);
         for release in &self.body(start.place).releases {
             let walked = self.walk(&release.type_name);

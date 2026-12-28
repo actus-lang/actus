@@ -12,7 +12,6 @@ use crate::semantic::expression_types::{
 };
 use crate::semantic::node_records::{BodyRecords, ProgramRecords};
 
-use super::callable::CallableId;
 use super::model::{Callee, Resolution, ResolvedCall, ResolvedVariant};
 use super::signatures::DeclaredCallees;
 
@@ -20,12 +19,11 @@ use super::signatures::DeclaredCallees;
 pub type BodyResolutions = BodyRecords<Resolution>;
 
 impl BodyResolutions {
-    /// The verb that the call `call` names, with its type arguments.
-    pub(in crate::semantic) fn verb_of(&self, call: NodeId) -> Option<&CallableId> {
+    /// What the call `call` names.
+    /// REQ-CG-0090
+    pub(crate) fn callee_of(&self, call: NodeId) -> Option<&Callee> {
         match self.of_node(call) {
-            Some(Resolution::Call(ResolvedCall { callee: Callee::Callable(callee), .. })) => {
-                Some(callee).filter(|callee| matches!(callee, CallableId::Verb { .. }))
-            }
+            Some(Resolution::Call(ResolvedCall { callee, .. })) => Some(callee),
             _ => None,
         }
     }
