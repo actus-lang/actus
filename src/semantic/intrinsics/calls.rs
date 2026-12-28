@@ -4,9 +4,10 @@ use crate::ast::{
 };
 use crate::lexer::SourceSpan;
 
-use crate::semantic::analyzer::{Analyzer, expression_span};
+use crate::semantic::analyzer::{Analyzer, JudgedNode, expression_span};
 use crate::semantic::errors::{ArrayCopyError, SemanticError, SemanticErrorKind};
 use crate::semantic::expression_types::{Handed, NodeYield, handed_value};
+use crate::semantic::resolutions::LanguageAction;
 use crate::semantic::types::canonical_type_name;
 
 /// REQ-TYPE-0014, REQ-TYPE-0017: the intrinsic names `place`, `raw_slice` and `copy` and the
@@ -21,20 +22,20 @@ impl Analyzer {
         &mut self,
         callee: &str,
         arguments: &[Argument],
-        span: SourceSpan,
+        call: JudgedNode,
     ) -> Result<Option<Handed>, SemanticError> {
-        self.visit_intrinsic_call_with_types(callee, arguments, span, &[])
+        self.visit_intrinsic_call_with_types(callee, arguments, call, &[])
     }
 
     pub(in crate::semantic) fn visit_intrinsic_call_with_types(
         &mut self,
         callee: &str,
         arguments: &[Argument],
-        span: SourceSpan,
+        call: JudgedNode,
         generic_arguments: &[TypeName],
     ) -> Result<Option<Handed>, SemanticError> {
         let Some(kind) = lookup_call_intrinsic(callee) else { return Ok(None) };
-        self.dispatch_intrinsic(kind, callee, arguments, span, generic_arguments).map(Some)
+        self.dispatch_intrinsic(kind, callee, arguments, call, generic_arguments).map(Some)
     }
 
     fn dispatch_intrinsic(
@@ -42,37 +43,38 @@ impl Analyzer {
         kind: IntrinsicKind,
         callee: &str,
         arguments: &[Argument],
-        span: SourceSpan,
+        call: JudgedNode,
         generic_arguments: &[TypeName],
     ) -> Result<Handed, SemanticError> {
+        let span = call.span;
         match kind {
             IntrinsicKind::Append => {
-                self.validate_append(arguments, callee, span).map(|()| made("Int", span))
+                self.validate_append(arguments, callee, call).map(|()| made("Int", span))
             }
             IntrinsicKind::BufferLength => {
-                self.validate_buffer_length(arguments, callee, span).map(|()| made("Int", span))
+                self.validate_buffer_length(arguments, callee, call).map(|()| made("Int", span))
             }
             IntrinsicKind::Crc32 | IntrinsicKind::Crc32Matches => {
-                self.validate_crc32(arguments, callee, span).map(|()| made("Int", span))
+                self.validate_crc32(arguments, callee, call).map(|()| made("Int", span))
             }
             IntrinsicKind::ValidateFixedFrame => {
-                self.validate_fixed_frame(arguments, callee, span).map(|()| made("Int", span))
+                self.validate_fixed_frame(arguments, callee, call).map(|()| made("Int", span))
             }
-            IntrinsicKind::Copy => self.validate_copy(arguments, callee, span),
+            IntrinsicKind::Copy => self.validate_copy(arguments, callee, call),
             IntrinsicKind::Print
             | IntrinsicKind::Eprint
             | IntrinsicKind::Println
             | IntrinsicKind::Eprintln => {
-                self.validate_print(callee, arguments, span).map(|()| Some(NodeYield::Nothing))
+                self.validate_print(callee, arguments, call).map(|()| Some(NodeYield::Nothing))
             }
             IntrinsicKind::Drop | IntrinsicKind::Flush => {
                 unreachable!("call lookup excludes statement intrinsics and `flush`")
             }
             IntrinsicKind::SizeOf => {
-                self.validate_size_of(callee, arguments, generic_arguments, span)
+                self.validate_size_of(callee, arguments, generic_arguments, call)
             }
             IntrinsicKind::AlignOf => {
-                self.validate_align_of(callee, arguments, generic_arguments, span)
+                self.validate_align_of(callee, arguments, generic_arguments, call)
             }
         }
     }
@@ -84,9 +86,9 @@ impl Analyzer {
         &mut self,
         arguments: &[Argument],
         callee: &str,
-        span: SourceSpan,
+        call: JudgedNode,
     ) -> Result<(), SemanticError> {
-        let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
+        let arguments = self.bind_intrinsic_arguments(callee, arguments, call)?;
         let handle = &arguments[0].expression;
         let parameters = IntrinsicKind::Append.spec().parameters;
         if !self.is_exclusive_owner(handle) || !self.is_buffer(handle) {
@@ -109,9 +111,9 @@ impl Analyzer {
         &mut self,
         arguments: &[Argument],
         callee: &str,
-        span: SourceSpan,
+        call: JudgedNode,
     ) -> Result<(), SemanticError> {
-        let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
+        let arguments = self.bind_intrinsic_arguments(callee, arguments, call)?;
         let buffer = &arguments[0].expression;
         self.validate_observed_buffer(callee, buffer)
     }
@@ -157,8 +159,9 @@ impl Analyzer {
         callee: &str,
         arguments: &[Argument],
         generic_arguments: &[TypeName],
-        span: SourceSpan,
+        call: JudgedNode,
     ) -> Result<Handed, SemanticError> {
+        let span = call.span;
         if !arguments.is_empty() {
             return Err(SemanticError {
                 kind: SemanticErrorKind::WrongArgumentCount { callee: callee.to_owned() },
@@ -174,7 +177,11 @@ impl Analyzer {
                 span,
             });
         };
+        let measured = self.compared_type(&type_name);
         self.validate_type_reference(&region_of(type_name, span))?;
+        if let Some(measured) = measured {
+            self.record_action(call.id, LanguageAction::SizeOf(measured), &[], arguments);
+        }
         let size = TypeName::builtin("u64", Vec::new(), None, span);
         Ok(handed_value(&size))
     }
@@ -184,8 +191,9 @@ impl Analyzer {
         callee: &str,
         arguments: &[Argument],
         generic_arguments: &[TypeName],
-        span: SourceSpan,
+        call: JudgedNode,
     ) -> Result<Handed, SemanticError> {
+        let span = call.span;
         if !arguments.is_empty() {
             return Err(SemanticError {
                 kind: SemanticErrorKind::WrongArgumentCount { callee: callee.to_owned() },
@@ -201,7 +209,11 @@ impl Analyzer {
                 span,
             });
         };
+        let measured = self.compared_type(&type_name);
         self.validate_type_reference(&region_of(type_name, span))?;
+        if let Some(measured) = measured {
+            self.record_action(call.id, LanguageAction::AlignOf(measured), &[], arguments);
+        }
         let size = TypeName::builtin("u64", Vec::new(), None, span);
         Ok(handed_value(&size))
     }
@@ -214,9 +226,9 @@ impl Analyzer {
         &mut self,
         arguments: &[Argument],
         callee: &str,
-        span: SourceSpan,
+        call: JudgedNode,
     ) -> Result<(), SemanticError> {
-        let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
+        let arguments = self.bind_intrinsic_arguments(callee, arguments, call)?;
         let buffer = &arguments[0].expression;
         self.validate_observed_buffer(callee, buffer)?;
         for argument in &arguments[1..] {
@@ -240,9 +252,9 @@ impl Analyzer {
         &mut self,
         arguments: &[Argument],
         callee: &str,
-        span: SourceSpan,
+        call: JudgedNode,
     ) -> Result<(), SemanticError> {
-        let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
+        let arguments = self.bind_intrinsic_arguments(callee, arguments, call)?;
         let buffer = &arguments[0].expression;
         if !self.is_buffer(buffer)
             || self.root_binding_index(buffer).is_none()
@@ -253,7 +265,7 @@ impl Analyzer {
                     callee: callee.to_owned(),
                     parameter: "frame".to_owned(),
                 },
-                span,
+                span: call.span,
             });
         }
         for argument in &arguments[1..] {
@@ -279,9 +291,9 @@ impl Analyzer {
         &mut self,
         arguments: &[Argument],
         callee: &str,
-        span: SourceSpan,
+        call: JudgedNode,
     ) -> Result<Handed, SemanticError> {
-        let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
+        let arguments = self.bind_intrinsic_arguments(callee, arguments, call)?;
         let argument = arguments[0];
         let scalar_value = self.scalar_value_fits(Some(&Role::Abs), argument);
         if !scalar_value
@@ -299,7 +311,7 @@ impl Analyzer {
         // another owner: its type is the view, which is no copy type.
         let held = self.type_of(&argument.expression);
         let held = held.filter(|held| held.holding == Holding::Owned);
-        let Some(copied) = held.map(|held| self.copy_of(held, span)) else {
+        let Some(copied) = held.map(|held| self.copy_of(held, call.span)) else {
             return Err(uncopied(None, &argument.expression));
         };
         if !self.type_is_copy(&copied) {

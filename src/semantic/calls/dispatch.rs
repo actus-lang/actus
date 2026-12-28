@@ -7,6 +7,7 @@ use super::analyzer::{Analyzer, JudgedNode};
 use super::errors::{SemanticError, SemanticErrorKind};
 use super::signatures;
 use crate::semantic::expression_types::{Handed, NodeYield};
+use crate::semantic::resolutions::{Callee, LanguageAction, NamedCallee};
 
 impl Analyzer {
     /// Analyses the call `expression`, then ends the views of the temporaries
@@ -46,16 +47,17 @@ impl Analyzer {
     ) -> Result<Handed, SemanticError> {
         let span = call.span;
         if self.should_use_scalar_copy_intrinsic(callee, arguments)
-            && let Some(copied) = self.visit_intrinsic_call("copy", arguments, span)?
+            && let Some(copied) = self.visit_intrinsic_call("copy", arguments, call)?
         {
             return Ok(copied);
         }
         if self.is_built_in_console_call(callee, arguments) {
-            self.with_used_values(|analyzer| analyzer.validate_print(callee, arguments, span))?;
+            self.with_used_values(|analyzer| analyzer.validate_print(callee, arguments, call))?;
             return Ok(Some(NodeYield::Nothing));
         }
         if crate::ast::is_flush_call(callee, arguments) {
             self.reject_output_call_value(callee, span)?;
+            self.record_action(call.id, LanguageAction::Flush, &[], arguments);
             return Ok(Some(NodeYield::Nothing));
         }
         if resolved_type.is_none()
@@ -72,7 +74,7 @@ impl Analyzer {
                     arguments,
                     resolved_type,
                     generic_arguments,
-                    span,
+                    call,
                 ),
             }
         })?;
@@ -127,8 +129,9 @@ impl Analyzer {
             return self.visit_unknown_call(lookup_name, arguments, span);
         };
         let declared = signature.clone();
+        let mut given = Vec::new();
         if !signature.generic_parameters.is_empty() {
-            signature = self.instantiate_generic_signature(
+            (signature, given) = self.instantiate_generic_signature(
                 &lookup_name,
                 &signature,
                 arguments,
@@ -145,22 +148,21 @@ impl Analyzer {
                 span: type_name.span,
             });
         }
-        match signature.intrinsic {
+        given.extend(signature.type_arguments.iter().cloned());
+        let given = given.iter().map(|given| self.compared_type(given)).collect();
+        let named = NamedCallee {
+            callee: Callee::of_verb(&signature, given),
+            signature,
+            role_method: None,
+        };
+        match named.signature.intrinsic {
             None => {
-                let handed = self.visit_call_with_signature(
-                    &lookup_name,
-                    arguments,
-                    call,
-                    &signature,
-                    None,
-                )?;
+                let handed = self.visit_call_of(&lookup_name, arguments, call, &named)?;
                 self.reject_generic_arena_loan(&lookup_name, &declared, arguments)?;
                 self.record_views_left_by(&declared, arguments)?;
                 Ok(handed)
             }
-            Some(IntrinsicVerb::Box) => {
-                self.visit_box_call(&lookup_name, arguments, call, &signature)
-            }
+            Some(IntrinsicVerb::Box) => self.visit_box_call(&lookup_name, arguments, call, &named),
         }
     }
 

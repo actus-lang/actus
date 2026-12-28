@@ -22,6 +22,7 @@ mod loans;
 mod methods;
 mod model;
 mod name_suggestion;
+mod node_records;
 mod normalization;
 mod ownership;
 mod packs;
@@ -93,11 +94,16 @@ pub use model::{
     VerbReceiverCall,
 };
 pub(crate) use name_suggestion::closest_name;
+pub use node_records::{BodyRecords, ProgramRecords};
 use normalization::misplaced_try;
 pub(crate) use normalization::normalize_program as normalize_generated_locals;
 pub use program_facts::UnitFacts;
 pub(crate) use program_facts::{LARGEST_CAPACITY, check_program};
-pub use resolutions::{CallableId, MethodId};
+pub use resolutions::{
+    BodyResolutions, CallableId, Callee, ConsoleForm, ConsoleStream, LanguageAction, MethodId,
+    ProgramResolutions, Resolution, ResolutionFault, ResolutionFaultKind, ResolvedCall,
+    ResolvedVariant,
+};
 pub use stack_limit::validate_stack_limit_backend_target;
 pub use state::{AccessState, OwnershipState, ResourceState};
 pub use target_filter::{filter_program_for_target, filter_program_for_target_checked};

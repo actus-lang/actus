@@ -3,24 +3,27 @@ use std::collections::BTreeSet;
 use crate::ast::{Argument, Role, lookup_call_intrinsic};
 use crate::lexer::SourceSpan;
 
-use crate::semantic::analyzer::{Analyzer, expression_span};
+use crate::semantic::analyzer::{Analyzer, JudgedNode, expression_span};
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
+use crate::semantic::resolutions::LanguageAction;
 
 impl Analyzer {
     /// Binds the arguments of an intrinsic call to the parameters of its table, in parameter
     /// order, checks the role written for each against the role the table declares
     /// (REQ-OWN-0088), analyses each argument, and then requires the role of every participant
     /// given without one (REQ-OWN-0090), so that an error of the argument itself, such as a use
-    /// after a move, keeps its place.
+    /// after a move, keeps its place. REQ-CG-0090: what the call names is recorded before an argument
+    /// is judged.
     pub(super) fn bind_intrinsic_arguments<'a>(
         &mut self,
         callee: &str,
         arguments: &'a [Argument],
-        span: SourceSpan,
+        call: JudgedNode,
     ) -> Result<Vec<&'a Argument>, SemanticError> {
-        let spec = lookup_call_intrinsic(callee)
-            .expect("intrinsic call should resolve before argument binding")
-            .spec();
+        let span = call.span;
+        let kind = lookup_call_intrinsic(callee)
+            .expect("intrinsic call should resolve before argument binding");
+        let spec = kind.spec();
         self.validate_intrinsic_shape(callee, arguments, spec.parameters, span)?;
         let named = arguments.iter().any(|argument| argument.name.is_some());
         let bound = if named {
@@ -28,6 +31,9 @@ impl Analyzer {
         } else {
             arguments.iter().collect()
         };
+        if let Some(action) = LanguageAction::of_intrinsic(kind) {
+            self.record_action(call.id, action, spec.parameters, arguments);
+        }
         let roles = || bound.iter().zip(spec.parameters).zip(spec.roles);
         for ((argument, parameter), role) in roles() {
             if !waits_for_type(role.as_ref(), argument) {

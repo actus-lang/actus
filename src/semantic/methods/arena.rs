@@ -7,6 +7,7 @@ use super::super::calls::VerbSignature;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::super::expression_types::{Handed, handed_value};
 use super::dispatch::expression_span;
+use crate::semantic::resolutions::LanguageAction;
 use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
@@ -22,6 +23,7 @@ impl Analyzer {
     ) -> Result<Handed, SemanticError> {
         let labels = ["arena", "value"];
         let bound = self.bind_explicit_arguments("place", &labels, arguments, call.span)?;
+        self.record_action(call.id, LanguageAction::Place, &labels, arguments);
         let (arena, value) = (bound[0], bound[1]);
         self.require_written_role("place", "arena", arena, Role::Ins)?;
         let Some(arena_id) = self.arena_provenance(&arena.expression) else {

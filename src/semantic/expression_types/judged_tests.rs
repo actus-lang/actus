@@ -361,9 +361,10 @@ fn an_unreached_literal_is_typed_by_itself_and_a_view_by_what_it_observes() {
 #[should_panic(expected = "break their rules (REQ-CG-0054)")]
 fn the_gate_stops_at_records_that_break_their_rules() {
     let judged = judged("verb main() -> Int { return 1; }");
-    let Analysis { program, model, .. } = judged.analysis;
+    let Analysis { program, model, resolutions, callees, .. } = judged.analysis;
     // The same program with no record at all: every node that has a record misses it.
-    let unrecorded = Analysis { program, model, types: ProgramTypes::default() };
+    let types = ProgramTypes::default();
+    let unrecorded = Analysis { program, model, types, resolutions, callees };
     unrecorded.assert_records_agree();
 }
 

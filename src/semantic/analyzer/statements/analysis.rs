@@ -2,6 +2,7 @@ use crate::ast::{Block, Expr, HeldType, Holding, Place, Stmt, TypeName};
 use crate::lexer::SourceSpan;
 use crate::parser::expression_span;
 use crate::semantic::OwnershipCause;
+use crate::semantic::resolutions::LanguageAction;
 use crate::semantic::views::branch_arms;
 
 use super::super::errors::{RealtimeError, SemanticError, SemanticErrorKind};
@@ -307,6 +308,10 @@ impl Analyzer {
         span: crate::lexer::SourceSpan,
     ) -> Result<(), SemanticError> {
         if let Some(operand) = crate::ast::explicit_discard_operand(expression) {
+            let Expr::Call { arguments, id, .. } = expression else {
+                unreachable!("an explicit discard is a call")
+            };
+            self.record_action(*id, LanguageAction::Drop, &[], arguments);
             return self.visit_explicit_discard(operand);
         }
         self.visit_expr_statement(expression)?;

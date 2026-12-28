@@ -7,7 +7,7 @@ use super::errors::{SemanticError, SemanticErrorKind};
 use super::shapes::argument_span;
 use super::state::OwnershipState;
 use crate::semantic::expression_types::{Handed, NodeYield, handed_value};
-use crate::semantic::methods::RoleMethodCall;
+use crate::semantic::resolutions::{LanguageAction, NamedCallee};
 
 use super::paths::{format_field_path, paths_overlap, root_binding};
 
@@ -47,8 +47,9 @@ impl Analyzer {
         arguments: &[Argument],
         resolved_type: Option<&crate::ast::TypeName>,
         generic_arguments: &[crate::ast::TypeName],
-        span: SourceSpan,
+        call: JudgedNode,
     ) -> Result<Option<Handed>, SemanticError> {
+        let span = call.span;
         if is_arena_constructor(callee) {
             let type_name = resolved_type.expect(
                 "internal compiler error: arena constructor reached semantic analysis unresolved",
@@ -60,6 +61,7 @@ impl Analyzer {
                     span,
                 });
             }
+            self.record_action(call.id, LanguageAction::MakeArena, &[], arguments);
             return Ok(Some(handed_value(type_name)));
         }
         if is_array_constructor(callee) {
@@ -76,12 +78,13 @@ impl Analyzer {
                     span,
                 });
             }
+            self.record_action(call.id, LanguageAction::MakeArray, &[], arguments);
             return Ok(Some(handed_value(&normalized_type_name)));
         }
         if self.signatures.contains_key(callee) {
             return Ok(None);
         }
-        self.visit_intrinsic_call_with_types(callee, arguments, span, generic_arguments)
+        self.visit_intrinsic_call_with_types(callee, arguments, call, generic_arguments)
     }
 
     /// Analyses every argument expression against its parameter type, without the first `judged`
@@ -105,24 +108,28 @@ impl Analyzer {
         Ok(())
     }
 
-    /// Analyses a call whose signature is known. `role_method` is the role
-    /// method the call resolved to (REQ-TYPE-0012), `None` for a call of a
-    /// verb.
+    /// Analyses the call `call` of `named`, which its arguments and the name `callee` were resolved
+    /// to. REQ-CG-0090: what the call names is recorded when the arguments are bound to the
+    /// parameters, before one of them is judged.
     /// REQ-VIEW-0119
-    pub(in crate::semantic) fn visit_call_with_signature(
+    pub(in crate::semantic) fn visit_call_of(
         &mut self,
         callee: &str,
         arguments: &[Argument],
         call: JudgedNode,
-        signature: &VerbSignature,
-        role_method: Option<&RoleMethodCall>,
+        named: &NamedCallee,
     ) -> Result<Handed, SemanticError> {
         let span = call.span;
+        let NamedCallee { signature, role_method, .. } = named;
+        let role_method = role_method.as_ref();
         self.nodes.call_signatures.insert(call.id, signature.clone());
         self.reject_void_call_value(callee, signature, span)?;
         self.validate_effects(callee, signature, role_method.map(|called| &called.target), span)?;
         let discarded = std::mem::replace(&mut self.discarded_expression, false);
         let parameter_indices = self.bind_arguments(callee, signature, arguments, span)?;
+        if let Some(callee) = &named.callee {
+            self.record_callee(call.id, callee.clone(), parameter_indices.clone());
+        }
         let resolved_arguments = self.resolve_argument_roles(
             callee,
             arguments,

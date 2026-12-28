@@ -101,6 +101,7 @@ impl Analyzer {
     /// with one of them.
     pub(super) fn register_performed_methods(&mut self, perform: &PerformDecl, role: &str) {
         let Some(performer) = self.performer(&perform.target) else { return };
+        self.callees.declare_performed(perform, performer);
         for method in &perform.methods {
             let key = (performer, method.name.clone());
             let roles = self.performance_methods.entry(key).or_default();

@@ -66,6 +66,8 @@ pub(crate) struct Analyzer {
     pub(in crate::semantic) nodes: super::judged_nodes::JudgedNodes,
     /// What the short forms mean of the conditionals of the owners that were judged.
     pub(in crate::semantic) short_forms: crate::semantic::implied_releases::ShortForms,
+    /// What the verbs, the roles and the performances of the program declare, by identity.
+    pub(in crate::semantic) callees: crate::semantic::resolutions::DeclaredCallees,
     /// The omitted `ins` roles of the owners that were judged (REQ-OWN-0133).
     pub(in crate::semantic) inferred_loans: crate::semantic::calls::InferredLoans,
     /// The types of the constructors that name none, by the owner that is judged.

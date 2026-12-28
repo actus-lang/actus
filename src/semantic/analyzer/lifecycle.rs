@@ -4,6 +4,7 @@ use crate::ast::{HeldType, Holding, Program};
 use crate::lexer::SourceSpan;
 use crate::semantic::enums::constructors::ConstructedTypes;
 use crate::semantic::implied_releases::ShortForms;
+use crate::semantic::resolutions::{DeclaredCallees, ProgramResolutions};
 use crate::semantic::structs::reject_types_of_one_name;
 use crate::semantic::types::canonical_type_name;
 
@@ -11,6 +12,9 @@ use crate::semantic::types::canonical_type_name;
 pub(super) struct Judgement {
     pub(super) model: super::super::model::SemanticModel,
     pub(super) types: crate::semantic::expression_types::ProgramTypes,
+    /// What the calls and the variants name (REQ-CG-0090, REQ-CG-0092).
+    pub(super) resolutions: ProgramResolutions,
+    pub(super) callees: DeclaredCallees,
     /// The arguments whose omitted role is `ins` (REQ-OWN-0133).
     pub(super) inferred_loans: crate::semantic::calls::InferredLoans,
     /// The types of the constructors that name none (REQ-TYPE-0094).
@@ -73,7 +77,8 @@ impl Analyzer {
 
     /// The model of a program that `judge` accepted, after the checks of the whole program.
     fn finish(mut self) -> Result<Judgement, SemanticError> {
-        let types = std::mem::take(&mut self.recording).into_kept();
+        let (types, resolutions) = std::mem::take(&mut self.recording).into_kept();
+        let callees = std::mem::take(&mut self.callees);
         let inferred_loans = std::mem::take(&mut self.inferred_loans);
         let constructed_types = std::mem::take(&mut self.constructed_types);
         let model = self.finalize_model();
@@ -81,7 +86,7 @@ impl Analyzer {
         crate::semantic::reject_zeroed_instances(std::iter::once(&model))?;
         #[cfg(debug_assertions)]
         model.assert_history_agrees();
-        Ok(Judgement { model, types, inferred_loans, constructed_types })
+        Ok(Judgement { model, types, resolutions, callees, inferred_loans, constructed_types })
     }
 
     fn finalize_model(mut self) -> super::super::model::SemanticModel {

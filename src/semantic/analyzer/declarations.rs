@@ -88,6 +88,9 @@ impl Analyzer {
                 span: registration.span,
             });
         }
+        let given = registration.signature.type_arguments.iter();
+        let given = given.map(|given| self.compared_type(given)).collect();
+        self.callees.declare_verb(&registration.signature, given);
         self.signatures.insert(registration.name.to_owned(), registration.signature);
         self.signature_origins
             .insert(registration.name.to_owned(), (registration.imported, registration.span));

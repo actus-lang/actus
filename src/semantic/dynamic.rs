@@ -98,6 +98,7 @@ pub(super) fn role_method_signature(method: &RoleMethod) -> VerbSignature {
             _ => None,
         }),
         identity: None,
+        type_arguments: Vec::new(),
         intrinsic: None,
     }
 }

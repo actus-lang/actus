@@ -41,12 +41,17 @@ impl Analyzer {
         let enum_name = enum_type.name.clone();
         let definition = self.enum_types[&enum_name].clone();
         let substitution = self.constructed_type_arguments(enum_type, &definition, span)?;
-        let Some(candidate) = variants::find_variant(&definition, variant).cloned() else {
+        let declared = definition.variants.iter().position(|declared| declared.name == variant);
+        let Some(place) = declared else {
             return Err(variants::unknown_variant(&enum_name, variant, span));
         };
+        let candidate = &definition.variants[place];
+        let named = self.compared_type(enum_type).map(|held| held.ty);
         self.take_parts(|analyzer| match &candidate.payload {
             EnumPayload::Unit => {
-                analyzer.validate_variant_count(&enum_name, variant, 0, arguments, span)
+                analyzer.validate_variant_count(&enum_name, variant, 0, arguments, span)?;
+                analyzer.record_variant(node, named, place, Vec::new());
+                Ok(())
             }
             payload => {
                 let apply = |slot: &TypeName| match &substitution {
@@ -55,14 +60,18 @@ impl Analyzer {
                 };
                 let declared = payload_slots::declared_slots(payload);
                 let slots = declared.into_iter().map(|(name, slot)| (name, apply(slot)));
-                let named = matches!(payload, EnumPayload::Struct(_));
-                let payload = WrittenPayload { slots: slots.collect(), named, arguments, span };
+                let slots = slots.collect::<Vec<_>>();
+                let names = slots.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>();
+                let with_names = matches!(payload, EnumPayload::Struct(_));
+                let payload = WrittenPayload { slots, named: with_names, arguments, span };
                 let stood_for =
                     analyzer.validate_payload_arguments(&enum_name, variant, payload)?;
                 if written.is_none() {
                     return Err(variants::without_parentheses(enum_type, variant, span));
                 }
-                analyzer.record_written_slots(node, stood_for);
+                let written = stood_for.iter().map(|slot| names[*slot].clone()).collect();
+                analyzer.record_written_slots(node, written);
+                analyzer.record_variant(node, named, place, stood_for);
                 Ok(())
             }
         })
@@ -103,13 +112,13 @@ impl Analyzer {
     /// fields is written with names, each once.
     /// REQ-CG-0057: an instance of a generic verb names the slot at each argument, also the
     /// place of a positional slot, which no program can write.
-    /// Returns the name of the slot that each argument stands for.
+    /// Returns the place of the slot that each argument stands for.
     fn validate_payload_arguments(
         &mut self,
         enum_name: &str,
         variant: &str,
         written: WrittenPayload<'_>,
-    ) -> Result<Vec<String>, SemanticError> {
+    ) -> Result<Vec<usize>, SemanticError> {
         let WrittenPayload { slots, named, arguments, span } = written;
         let holds = slots.iter().map(|(name, slot)| (name.as_str(), !slot.holds_nothing()));
         let holds = holds.collect::<Vec<_>>();
@@ -127,16 +136,16 @@ impl Analyzer {
                 name => name,
             };
             let repeated = name.as_ref().is_some_and(|name| !seen.insert(name.clone()));
-            let Some((slot, expected)) = place.filter(|_| !repeated).map(|place| &slots[place])
-            else {
+            let Some(place) = place.filter(|_| !repeated) else {
                 let name = name.as_deref().unwrap_or_default();
                 return Err(variants::named_argument_error(enum_name, variant, name, argument));
             };
+            let (slot, expected) = &slots[place];
             self.validate_variant_argument(enum_name, variant, slot, expected, argument)?;
             self.ensure_held_views_alive(&held, variants::argument_span(argument))?;
             let observes = expected.reference_role == Some(Role::Abs);
             held = held.with(self.held_by_part(&argument.expression, observes));
-            filled.push(slot.clone());
+            filled.push(place);
         }
         Ok(filled)
     }

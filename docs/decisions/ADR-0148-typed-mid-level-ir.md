@@ -994,6 +994,39 @@ two. The walks over the bodies of a program (effects, `meta realtime`,
 `meta bounded`, the reentry of drop contracts, endless instances) read it. A
 `perform` names its role by `RoleId`: the declaration of the role, or `Drop`.
 
+The analysis decides what a call performs once, and writes it down:
+
+- [REQ-CG-0090] Every call in the body of an owner that the analysis judged has
+  one record of what it names and of the parameter that each argument stands
+  for. The analysis makes it when it has bound the arguments, before it judges
+  them, and never changes it.
+- [REQ-CG-0091] The record names a verb by its declaration and type arguments; a
+  method that a type performs by role, method and type; a method of the role
+  that bounds a type parameter; a method of a dynamic participant; or an action
+  of the language with the type that it is given. It never holds a spelling that
+  depends on the unit.
+- [REQ-CG-0092] Every constructor and every pattern of a variant has one record
+  of the enum, of the variant by its place in the declaration, and of the slot
+  that each argument or sub-pattern stands for. The place is not the tag.
+- [REQ-CG-0093] In an accepted program no such node is without its record, no
+  other node has one, and everything a record names exists. What the callee
+  declares agrees with what the node hands over, or, where control leaves, with
+  the type that its form names. An instance of a generic verb names no method of
+  a bound. Anything else is a fault of the compiler, and a build with debug
+  assertions stops at it.
+- [REQ-CG-0094] The role of an argument is the role of the parameter that it
+  stands for. The program that code generation lowers holds each role that the
+  analysis inferred.
+
+The records lie in `ProgramResolutions`, beside the types of the nodes and in
+the same form: one list for each body, by `NodeId`. `Callee` has a variant for
+each of the five ways to be called, and `DeclaredCallees::signature_of` gives
+the parameters and the result of each. A participant that acts is an argument
+like any other: the call names its method, and the record says which argument
+stands for `self`. `resolution_faults` is the gate of REQ-CG-0093 and runs with
+the gate of the types. The gate is the one reader of the records so far: the
+phases after the analysis still search a callee by its name.
+
 ## Programs that change
 
 No step changes a program by intent. Each step is a refactoring with a parity

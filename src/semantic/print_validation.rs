@@ -1,9 +1,10 @@
-use crate::ast::{Argument, Expr, Role, TypeName};
+use crate::ast::{Argument, Expr, NodeId, Role, TypeName};
 use crate::lexer::SourceSpan;
 
-use super::analyzer::{Analyzer, expression_span};
+use super::analyzer::{Analyzer, JudgedNode, expression_span};
 use super::console_form::console_label;
 use super::errors::{SemanticError, SemanticErrorKind};
+use super::resolutions::{ConsoleForm, ConsoleStream, LanguageAction};
 
 impl Analyzer {
     /// REQ-STD-0004: `print`, `eprint`, `println` and `eprintln` check the label against the
@@ -14,9 +15,11 @@ impl Analyzer {
         &mut self,
         callee: &str,
         arguments: &[Argument],
-        span: SourceSpan,
+        call: JudgedNode,
     ) -> Result<(), SemanticError> {
+        let span = call.span;
         self.reject_output_call_value(callee, span)?;
+        self.record_console_action(callee, arguments, call.id);
         if arguments.len() == 2 {
             return self.validate_print_format(callee, arguments, span);
         }
@@ -127,6 +130,18 @@ impl Analyzer {
 }
 
 impl Analyzer {
+    /// REQ-CG-0091: records the console action that `callee` names with the labels of `arguments`.
+    /// Labels that no form has are rejected, so there is no action to record.
+    fn record_console_action(&mut self, callee: &str, arguments: &[Argument], call: NodeId) {
+        let labels = arguments.iter().map(|argument| argument.name.as_deref()).collect::<Vec<_>>();
+        let Some(form) = ConsoleForm::of_labels(&labels) else { return };
+        let error = matches!(callee, "eprint" | "eprintln");
+        let stream = if error { ConsoleStream::Error } else { ConsoleStream::Output };
+        let newline = matches!(callee, "println" | "eprintln");
+        let action = LanguageAction::Print { stream, newline, form };
+        self.record_action(call, action, &[], arguments);
+    }
+
     /// REQ-OWN-0088: the role written for the value of a console call (BUG-0265). A `String` or a
     /// `Buffer` it writes (`string:`, `buffer:`, `format:`, or an unlabelled one) is a participant
     /// the call only observes, so a written role is `abs`; a scalar is a value and carries no role

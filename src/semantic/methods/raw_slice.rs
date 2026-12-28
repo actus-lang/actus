@@ -1,10 +1,11 @@
 use crate::ast::{Argument, Expr, Role, TypeName};
 use crate::lexer::SourceSpan;
 
-use super::super::analyzer::Analyzer;
+use super::super::analyzer::{Analyzer, JudgedNode};
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::super::expression_types::{Handed, handed_value};
 use super::dispatch::expression_span;
+use crate::semantic::resolutions::LanguageAction;
 
 impl Analyzer {
     /// REQ-OWN-0081: `raw_slice(buffer: abs b, start: s, length: n)` is the view of `b` that
@@ -13,14 +14,11 @@ impl Analyzer {
     pub(in crate::semantic) fn visit_explicit_raw_slice(
         &mut self,
         arguments: &[Argument],
-        span: SourceSpan,
+        call: JudgedNode,
     ) -> Result<Handed, SemanticError> {
-        let bound = self.bind_explicit_arguments(
-            "raw_slice",
-            &["buffer", "start", "length"],
-            arguments,
-            span,
-        )?;
+        let (span, labels) = (call.span, ["buffer", "start", "length"]);
+        let bound = self.bind_explicit_arguments("raw_slice", &labels, arguments, span)?;
+        self.record_action(call.id, LanguageAction::RawSlice, &labels, arguments);
         self.require_written_role("raw_slice", "buffer", bound[0], Role::Abs)?;
         let bounds = [&bound[1].expression, &bound[2].expression];
         self.visit_raw_slice_operands(&bound[0].expression, &bounds, span)?;

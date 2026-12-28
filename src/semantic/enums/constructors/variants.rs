@@ -1,4 +1,4 @@
-use crate::ast::{Argument, EnumDef, EnumVariant, Expr, TypeName};
+use crate::ast::{Argument, Expr, TypeName};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
@@ -17,10 +17,6 @@ pub(super) fn named_argument_error(
         },
         span: argument_span(argument),
     }
-}
-
-pub(super) fn find_variant<'a>(definition: &'a EnumDef, name: &str) -> Option<&'a EnumVariant> {
-    definition.variants.iter().find(|variant| variant.name == name)
 }
 
 pub(super) fn unknown_variant(enum_name: &str, variant: &str, span: SourceSpan) -> SemanticError {

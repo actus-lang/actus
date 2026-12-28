@@ -163,7 +163,7 @@ fn owner_faults(owner: &Owner<'_>, kept: Option<&BodyTypes>) -> Vec<TypeFault> {
 /// expression and place of it has a record. The methods of a `perform` of
 /// another module are judged with that module, and the default value of a
 /// pack field hands nothing over (ADR-0148, "M1: the type of every node").
-fn is_judged(owner: &OwnerBody<'_>) -> bool {
+pub(in crate::semantic) fn is_judged(owner: &OwnerBody<'_>) -> bool {
     match owner {
         OwnerBody::Verb(_) | OwnerBody::Constant(_) => true,
         OwnerBody::Method { perform, .. } => !perform.module_import,

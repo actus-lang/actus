@@ -24,6 +24,7 @@ impl Analyzer {
                 return Err(role_error(SemanticErrorKind::ReservedName(name), role.span));
             }
             self.declared_types.declare(role.identity, &role.name);
+            self.callees.declare_role(role);
             if self.role_types.insert(role.name.clone(), role.clone()).is_some() {
                 return Err(role_error(
                     SemanticErrorKind::DuplicateRoleName { name: role.name.clone() },

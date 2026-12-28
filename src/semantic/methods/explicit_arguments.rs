@@ -22,7 +22,7 @@ impl Analyzer {
         }
         match callee {
             "place" => Some(self.visit_explicit_arena_place(arguments, call)),
-            "raw_slice" => Some(self.visit_explicit_raw_slice(arguments, call.span)),
+            "raw_slice" => Some(self.visit_explicit_raw_slice(arguments, call)),
             _ => None,
         }
     }

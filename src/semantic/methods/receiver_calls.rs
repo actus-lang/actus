@@ -1,4 +1,4 @@
-use crate::ast::{Argument, DeclarationId, DispatchMode, Expr, Role, RoleMethod, TypeName};
+use crate::ast::{Argument, DeclarationId, DispatchMode, Expr, Role, RoleId, RoleMethod, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::super::analyzer::{Analyzer, JudgedNode};
@@ -6,6 +6,7 @@ use super::super::calls::VerbSignature;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::super::expression_types::Handed;
 use super::super::model::{ReceiverCallFact, ReceiverCallTarget, VerbBody, VerbReceiverCall};
+use crate::semantic::resolutions::{CallableId, Callee, MethodId, NamedCallee};
 use crate::semantic::types::canonical_type_name;
 
 /// The kind of role method a call `name(self: ROLE x, ...)` resolved to.
@@ -142,7 +143,29 @@ impl Analyzer {
             ReceiverMethodKind::Bound { .. } => {}
         }
         let called = RoleMethodCall { target: receiver_call_target(&method.kind), receiver_judged };
-        self.visit_call_with_signature(callee, arguments, call, &method.signature, Some(&called))
+        let named = NamedCallee {
+            callee: self.named_method(callee, &method.kind),
+            signature: method.signature,
+            role_method: Some(called),
+        };
+        self.visit_call_of(callee, arguments, call, &named)
+    }
+
+    /// REQ-CG-0091: the method `name` that a call resolved to as `kind` says. `None` when no
+    /// declaration was found for the role or for the type.
+    fn named_method(&self, name: &str, kind: &ReceiverMethodKind) -> Option<Callee> {
+        let role = self.role_types.get(kind.role())?.identity.and_then(RoleId::declared)?;
+        let method = MethodId { role, name: name.to_owned() };
+        Some(match kind {
+            ReceiverMethodKind::Performed { type_name, .. } => {
+                let target = self.performer(type_name)?;
+                Callee::Callable(CallableId::Performed { method, target })
+            }
+            ReceiverMethodKind::Bound { type_name, .. } => {
+                Callee::Bound { method, parameter: type_name.resolved? }
+            }
+            ReceiverMethodKind::Dynamic { .. } => Callee::Dynamic { method },
+        })
     }
 
     /// REQ-TYPE-0012, REQ-VIEW-0008, REQ-OWN-0011: the signature of the role

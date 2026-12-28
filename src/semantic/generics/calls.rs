@@ -17,7 +17,7 @@ impl Analyzer {
         arguments: &[Argument],
         explicit_arguments: Option<&[TypeName]>,
         span: SourceSpan,
-    ) -> Result<VerbSignature, SemanticError> {
+    ) -> Result<(VerbSignature, Vec<TypeName>), SemanticError> {
         let bindings = if let Some(explicit_arguments) = explicit_arguments {
             if explicit_arguments.len() > signature.generic_parameters.len() {
                 return Err(arity_error(
@@ -39,11 +39,14 @@ impl Analyzer {
             self.validate_inferred_arguments(&signature.generic_parameters, &bindings, span)?;
             bindings
         };
-        self.record_generic_call_instance(name, signature, &bindings, span);
+        let given = signature.generic_parameters.iter();
+        let given = given.filter_map(|parameter| bindings.get(&parameter.name).cloned());
+        let given = given.collect::<Vec<_>>();
+        self.record_generic_call_instance(name, signature, given.clone(), span);
         let specialized = self.specialize_signature(name, signature, bindings, span)?;
         self.record_specialized_signature_instances(&specialized, span)?;
         crate::semantic::views::validate_instance_view(&specialized, span)?;
-        Ok(specialized)
+        Ok((specialized, given))
     }
 
     /// REQ-TYPE-0030, BUG-0241: a type written as a type argument of a
@@ -71,14 +74,9 @@ impl Analyzer {
         &mut self,
         name: &str,
         signature: &VerbSignature,
-        bindings: &BTreeMap<String, TypeName>,
+        arguments: Vec<TypeName>,
         span: SourceSpan,
     ) {
-        let arguments = signature
-            .generic_parameters
-            .iter()
-            .filter_map(|parameter| bindings.get(&parameter.name).cloned())
-            .collect::<Vec<_>>();
         if arguments.len() != signature.generic_parameters.len() {
             return;
         }
@@ -255,6 +253,7 @@ impl Analyzer {
             realtime: signature.realtime,
             bounded: signature.bounded.clone(),
             identity: signature.identity,
+            type_arguments: Vec::new(),
             intrinsic: signature.intrinsic,
         })
     }

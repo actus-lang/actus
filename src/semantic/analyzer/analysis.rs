@@ -1,9 +1,13 @@
+use super::lifecycle::Judgement;
 use super::state::Analyzer;
-use crate::ast::Program;
+use crate::ast::{NodeId, Program};
 use crate::semantic::enums::constructors::write_constructed_types;
 use crate::semantic::expression_types::{ProgramTypes, TypeFault};
 use crate::semantic::implied_releases::{WrittenRelease, rejected_release, write_releases};
 use crate::semantic::methods::ReceiverDecisions;
+use crate::semantic::resolutions::{
+    DeclaredCallees, ProgramResolutions, ResolutionFault, resolution_faults,
+};
 
 pub(crate) fn validate_bounded_recursion(
     program: &Program,
@@ -39,7 +43,7 @@ use super::model::SemanticModel;
 /// they name: the one the analysis judged, after the rewrites it makes before
 /// it judges. A later phase reads the two together.
 ///
-/// The three parts are read and never replaced from outside the compiler: the
+/// The parts are read and never replaced from outside the compiler: the
 /// records name the nodes of this program by the places of its owners, so
 /// another program, or this one with a declaration moved, would give them
 /// other nodes, and a record is written once (REQ-CG-0050).
@@ -54,6 +58,11 @@ pub struct Analysis {
     /// What the nodes of `program` hand over (REQ-CG-0050), by owner and
     /// identity.
     pub(crate) types: ProgramTypes,
+    /// What the calls and the variants of `program` name (REQ-CG-0090,
+    /// REQ-CG-0092), by owner and identity.
+    pub(crate) resolutions: ProgramResolutions,
+    /// What the callees of `program` declare.
+    pub(crate) callees: DeclaredCallees,
 }
 
 impl Analysis {
@@ -75,6 +84,12 @@ impl Analysis {
         &self.types
     }
 
+    /// REQ-CG-0090, REQ-CG-0092: what the calls and the variants of
+    /// [`Analysis::program`] name, by owner and identity.
+    pub fn resolutions(&self) -> &ProgramResolutions {
+        &self.resolutions
+    }
+
     /// The facts of the analysis alone, for a caller that reads no record.
     pub fn into_model(self) -> SemanticModel {
         self.model
@@ -84,6 +99,12 @@ impl Analysis {
     /// break a rule, of a node of the program or of an owner of it.
     pub fn type_faults(&self) -> Vec<TypeFault> {
         self.types.faults(&self.program)
+    }
+
+    /// REQ-CG-0093, REQ-CG-0094: the records of what the calls and the
+    /// variants name that break a rule.
+    pub fn resolution_faults(&self) -> Vec<ResolutionFault> {
+        resolution_faults(&self.program, &self.resolutions, &self.types, &self.callees)
     }
 
     /// REQ-CG-0054: the gate of the records. A program that the analysis
@@ -102,25 +123,37 @@ impl Analysis {
             assert!(
                 faults.is_empty(),
                 "the records of what the nodes hand over break their rules (REQ-CG-0054):\n{}",
-                self.described(&faults)
+                self.described(faults.iter().map(|fault| (&*fault.owner, fault.node, &fault.kind)))
+            );
+            let faults = self.resolution_faults();
+            assert!(
+                faults.is_empty(),
+                "the records of what the calls and the variants name break their rules \
+                 (REQ-CG-0093, REQ-CG-0094):\n{}",
+                self.described(faults.iter().map(|fault| (&*fault.owner, fault.node, &fault.kind)))
             );
         }
     }
 
     /// One line for each of `faults`: its owner, the rule that is broken and
     /// the node as the program holds it.
-    fn described(&self, faults: &[TypeFault]) -> String {
+    fn described<'f, K: std::fmt::Debug + 'f>(
+        &self,
+        faults: impl Iterator<Item = (&'f str, Option<NodeId>, &'f K)>,
+    ) -> String {
+        let (of_nodes, of_owners): (Vec<_>, Vec<_>) =
+            faults.partition(|(_, node, _)| node.is_some());
         let mut lines = Vec::new();
-        for fault in faults.iter().filter(|fault| fault.node.is_none()) {
-            lines.push(format!("{}: {:?}", fault.owner, fault.kind));
+        for (owner, _, kind) in of_owners {
+            lines.push(format!("{owner}: {kind:?}"));
         }
         for owner in self.program.owners() {
-            let of_owner = |fault: &&TypeFault| fault.owner == owner.name;
-            let of_owner = faults.iter().filter(of_owner).collect::<Vec<_>>();
+            let of_owner = of_nodes.iter().filter(|(name, ..)| *name == owner.name);
+            let of_owner = of_owner.collect::<Vec<_>>();
             owner.for_each_node(|node| {
-                for fault in of_owner.iter().filter(|fault| fault.node == Some(node.id())) {
+                for (name, _, kind) in of_owner.iter().filter(|(_, at, _)| *at == Some(node.id())) {
                     let written = format!("{node:?}").chars().take(240).collect::<String>();
-                    lines.push(format!("{}: {:?} of {written}", fault.owner, fault.kind));
+                    lines.push(format!("{name}: {kind:?} of {written}"));
                 }
             });
         }
@@ -255,7 +288,15 @@ fn analyze_with(
     crate::semantic::expression_types::write_literal_types(&mut judged, &found.types);
     crate::semantic::calls::write_inferred_loans(&mut judged, &found.inferred_loans);
     write_constructed_types(&mut judged, &found.constructed_types);
-    let analysis = Analysis { program: judged, model: found.model, types: found.types };
+    let analysis = found.with_program(judged);
     analysis.assert_records_agree();
     Ok(analysis)
+}
+
+impl Judgement {
+    /// REQ-CG-0053: the records together with `program`, whose nodes they name.
+    fn with_program(self, program: Program) -> Analysis {
+        let Self { model, types, resolutions, callees, .. } = self;
+        Analysis { program, model, types, resolutions, callees }
+    }
 }

@@ -15,13 +15,13 @@ use crate::lexer::SourceSpan;
 
 use super::TypeSubstitution;
 use super::analyzer::{Analyzer, JudgedNode};
-use super::calls::VerbSignature;
 use super::calls::shapes::expression_span;
 use super::cleanup::{BoxCall, TemporaryRelease};
 use super::enums::payload_slots;
 use super::errors::{BoxedFormError, SemanticError, SemanticErrorKind};
 use super::expression_types::Handed;
 use super::generics::{ElementSizes, ResolvedType, arity_error};
+use super::resolutions::NamedCallee;
 
 impl Analyzer {
     /// REQ-STD-0018: checks the type `Boxed[T]`: it owns one `T`, so its one
@@ -141,11 +141,12 @@ impl Analyzer {
         callee: &str,
         arguments: &[Argument],
         call: JudgedNode,
-        signature: &VerbSignature,
+        named: &NamedCallee,
     ) -> Result<Handed, SemanticError> {
         self.validate_box_argument(arguments)?;
-        let handed = self.visit_call_with_signature(callee, arguments, call, signature, None)?;
-        let ([argument], [(_, _, contents)]) = (arguments, signature.params.as_slice()) else {
+        let handed = self.visit_call_of(callee, arguments, call, named)?;
+        let ([argument], [(_, _, contents)]) = (arguments, named.signature.params.as_slice())
+        else {
             unreachable!("a call of `box` that was accepted has the one argument of its signature")
         };
         self.record_box_call(&argument.expression, contents, call.span);

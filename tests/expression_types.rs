@@ -2,12 +2,13 @@
 //! accepts, each node that has a record has one, and the records agree with
 //! the forms of the nodes.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use actus::ast::Program;
 use actus::modules::{ModuleResolver, analyze_module_program, analyze_program_with_imports};
-use actus::semantic::{Analysis, NodeYield, analyze_program};
+use actus::semantic::{Analysis, CallableId, Callee, NodeYield, Resolution, analyze_program};
 
 fn repository(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(path)
@@ -150,4 +151,51 @@ fn the_records_agree_with_the_nodes_in_every_program_that_analyzes() {
     assert!(coverage.values > 7_000, "only {} values recorded", coverage.values);
     assert!(coverage.nothing > 100, "only {} nodes hand over nothing", coverage.nothing);
     assert!(coverage.leaves > 10, "only {} nodes are left by control", coverage.leaves);
+}
+
+/// What a record names, as the counts of the test below name it.
+fn named(resolution: &Resolution) -> &'static str {
+    match resolution {
+        Resolution::Variant(_) => "variant",
+        Resolution::Call(call) => match &call.callee {
+            Callee::Callable(CallableId::Verb { type_arguments, .. }) => {
+                if type_arguments.is_empty() { "verb" } else { "verb with type arguments" }
+            }
+            Callee::Callable(CallableId::Performed { .. }) => "performed method",
+            Callee::Bound { .. } => "method of a bound",
+            Callee::Dynamic { .. } => "method of a dynamic participant",
+            Callee::Language(_) => "action of the language",
+        },
+    }
+}
+
+/// REQ-CG-0090, REQ-CG-0092, REQ-CG-0093, REQ-CG-0094
+#[test]
+fn every_call_and_every_variant_of_a_program_that_analyzes_names_something() {
+    let mut files = Vec::new();
+    for directory in ["examples", "tests/fixtures", "benchmarks", "library/std/src"] {
+        act_files(&repository(directory), &mut files);
+    }
+    let of_files = files.iter().filter_map(|file| analyze_file(file));
+    let of_modules = analyze_standard_modules().into_iter().map(|(_, analysis)| analysis);
+    let mut counts = BTreeMap::<&str, usize>::new();
+    for analysis in of_files.chain(of_modules) {
+        assert_eq!(analysis.resolution_faults(), []);
+        for resolution in analysis.resolutions().iter() {
+            *counts.entry(named(resolution)).or_default() += 1;
+        }
+    }
+    eprintln!("what the calls and the variants name: {counts:?}");
+    // No program of the repository calls a method on a dynamic participant.
+    for (form, least) in [
+        ("action of the language", 150),
+        ("method of a bound", 4),
+        ("performed method", 0),
+        ("variant", 500),
+        ("verb", 300),
+        ("verb with type arguments", 30),
+    ] {
+        let count = counts.get(form).copied().unwrap_or_default();
+        assert!(count > least, "only {count} records name a {form}");
+    }
 }

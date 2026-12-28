@@ -16,6 +16,7 @@ use crate::semantic::analyzer::{Analyzer, JudgedNodes, expression_span};
 use crate::semantic::errors::SemanticError;
 use crate::semantic::implied_releases::ShortForm;
 use crate::semantic::model::LiteralFact;
+use crate::semantic::resolutions::ProgramResolutions;
 
 use super::forms::Handed;
 use super::table::{BodyTypes, NodeYield, ProgramTypes};
@@ -37,12 +38,15 @@ pub(crate) struct Recording {
     literals: Vec<(usize, NodeId)>,
     /// The records of the owners that were judged (REQ-CG-0053).
     kept: ProgramTypes,
+    /// What the calls and the variants of those owners name (REQ-CG-0090, REQ-CG-0092).
+    resolutions: ProgramResolutions,
 }
 
 impl Recording {
-    /// REQ-CG-0053: the records of every owner that was judged.
-    pub(crate) fn into_kept(self) -> ProgramTypes {
-        self.kept
+    /// REQ-CG-0053: the records of every owner that was judged: what its nodes hand over, and what
+    /// its calls and its variants name.
+    pub(crate) fn into_kept(self) -> (ProgramTypes, ProgramResolutions) {
+        (self.kept, self.resolutions)
     }
 }
 
@@ -62,6 +66,8 @@ impl Analyzer {
         let body = judged?;
         self.keep_parameter_values(owner, &body);
         self.recording.kept.keep(owner, body);
+        let resolutions = std::mem::take(&mut self.nodes.resolutions);
+        self.recording.resolutions.keep(owner, resolutions);
         let lent = std::mem::take(&mut self.nodes.inferred_loans);
         self.inferred_loans.entry(owner.id).or_default().extend(lent);
         let constructed = std::mem::take(&mut self.nodes.constructed_types);

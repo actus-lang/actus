@@ -138,8 +138,8 @@ impl Analyzer {
                 let Some(definition) = asked else {
                     return Err(self.other_enum_pattern(subject, enum_name, *span));
                 };
-                let Some(candidate) = definition.variants.iter().find(|item| item.name == *variant)
-                else {
+                let declared = definition.variants.iter().position(|item| item.name == *variant);
+                let Some(place) = declared else {
                     return Err(SemanticError {
                         kind: SemanticErrorKind::UnknownEnumVariant {
                             enum_name: enum_name.to_owned(),
@@ -148,7 +148,9 @@ impl Analyzer {
                         span: *span,
                     });
                 };
-                let declared = candidate.payload.clone();
+                let declared = definition.variants[place].payload.clone();
+                let slots = payload_slots::declared_slots(&declared).into_iter();
+                let names = slots.map(|(name, _)| name).collect::<Vec<_>>();
                 let given = subject.type_name.as_ref();
                 let holds = self.payload_slots_hold(enum_name, &declared, given)?;
                 let stood_for = self.validate_variant_payload(
@@ -157,7 +159,10 @@ impl Analyzer {
                     payload,
                     *span,
                 )?;
-                self.record_written_slots(*id, stood_for);
+                let written = stood_for.iter().map(|slot| names[*slot].clone()).collect();
+                self.record_written_slots(*id, written);
+                let asked = given.and_then(|given| self.compared_type(given)).map(|held| held.ty);
+                self.record_variant(*id, asked, place, stood_for);
                 Ok(())
             }
         }
@@ -223,14 +228,14 @@ impl Analyzer {
     /// REQ-CG-0057: an instance of a generic verb names the slot at each sub-pattern, also the
     /// place of a positional slot, which no program can write, and it keeps the sub-pattern
     /// that its verb writes for a slot of a type parameter where it gives `Void`.
-    /// Returns the name of the slot that each sub-pattern stands for.
+    /// Returns the place of the slot that each sub-pattern stands for.
     fn validate_variant_payload(
         &self,
         (enum_name, variant): (&str, &str),
         (payload, holds): (EnumPayload, &[bool]),
         pattern: &VariantPayload,
         span: SourceSpan,
-    ) -> Result<Vec<String>, SemanticError> {
+    ) -> Result<Vec<usize>, SemanticError> {
         let declared = payload_slots::declared_slots(&payload);
         let slots = declared.iter().zip(holds).map(|((name, _), holds)| (name.as_str(), *holds));
         let slots = slots.collect::<Vec<_>>();
@@ -267,7 +272,7 @@ impl Analyzer {
                 let kind = SemanticErrorKind::EnumVariantArgumentName { enum_name, variant, name };
                 return Err(SemanticError { kind, span: item.span });
             };
-            matched.push(slots[place].0.to_owned());
+            matched.push(place);
         }
         Ok(matched)
     }

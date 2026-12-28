@@ -25,7 +25,7 @@ mod table;
 mod tests;
 
 pub use faults::{Agreement, TypeFault, TypeFaultKind};
-pub(in crate::semantic) use faults::{Arms, body_ends};
+pub(in crate::semantic) use faults::{Arms, body_ends, is_judged};
 pub(in crate::semantic) use forms::Handed;
 pub(in crate::semantic) use joined_arms::agreed_yield;
 pub(in crate::semantic) use literals::write_literal_types;

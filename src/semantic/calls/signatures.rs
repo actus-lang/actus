@@ -1,9 +1,9 @@
 use crate::ast::{
     Argument, Capability, DispatchMode, Effect, ExternalVerbDecl, GenericParam, IntrinsicVerb,
-    ReturnAccess, Role, TypeName, VerbDecl,
+    ReturnAccess, Role, TypeName, VerbDecl, VerbInstance,
 };
 
-#[derive(Clone, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct VerbSignature {
     pub(crate) params: Vec<(String, Role, crate::ast::TypeName)>,
     pub(crate) dynamic_params: Vec<DispatchMode>,
@@ -19,6 +19,9 @@ pub(crate) struct VerbSignature {
     pub(crate) bounded: Option<crate::ast::BoundedContract>,
     /// The verb this signature belongs to (ADR-0108), when annotated.
     pub(crate) identity: Option<crate::ast::DeclarationId>,
+    /// REQ-CG-0089: the types that an instance gives the type parameters of the verb it is made
+    /// from; none for a verb as a program writes it.
+    pub(crate) type_arguments: Vec<TypeName>,
     /// REQ-TYPE-0043: the action of the language that the verb declares.
     pub(crate) intrinsic: Option<IntrinsicVerb>,
 }
@@ -88,6 +91,7 @@ impl VerbSignature {
             realtime: false,
             bounded: None,
             identity: None,
+            type_arguments: Vec::new(),
             intrinsic: None,
         }
     }
@@ -131,6 +135,7 @@ impl VerbDecl {
             realtime: metadata_is_realtime(&self.metadata),
             bounded: metadata_bounded(&self.metadata),
             identity: self.identity,
+            type_arguments: given_types(self.instance.as_ref()),
             intrinsic: None,
         }
     }
@@ -161,9 +166,14 @@ impl ExternalVerbDecl {
             realtime: metadata_is_realtime(&self.metadata),
             bounded: metadata_bounded(&self.metadata),
             identity: self.identity,
+            type_arguments: given_types(self.instance.as_ref()),
             intrinsic: self.intrinsic(),
         }
     }
+}
+
+fn given_types(instance: Option<&VerbInstance>) -> Vec<TypeName> {
+    instance.map_or_else(Vec::new, |instance| instance.type_arguments.clone())
 }
 
 fn metadata_effects(metadata: &[crate::ast::MetaAttribute]) -> Vec<Effect> {
