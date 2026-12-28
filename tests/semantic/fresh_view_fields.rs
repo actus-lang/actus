@@ -211,29 +211,32 @@ fn a_returned_holder_of_a_fresh_owner_keeps_the_escaping_view_error() {
     assert!(matches!(error.kind, SemanticErrorKind::FreshOwnerInViewField(_)), "{error:?}");
 }
 
-/// An `abs` binding holds what could leave the value that nothing holds: an `erg` field, and
-/// neither an element nor a value field. Nothing would release what it observed otherwise.
+/// An `abs` binding observes no part of a value that nothing holds when the end of the value acts:
+/// neither an `erg` field, nor an element, nor a value field. A scalar is a value.
 ///
-/// REQ-CLEAN-0090, REQ-CLEAN-0082
+/// REQ-VIEW-0127, REQ-CLEAN-0082
 #[test]
-fn an_abs_binding_holds_only_a_field_that_can_leave() {
+fn an_abs_binding_observes_no_part_of_a_value_that_ends() {
     for body in [
-        "abs b = ref made().b; println(int: buffer_length(buffer: abs b));",
-        "abs s = ref row().slots; println(int: buffer_length(buffer: abs s[0]));",
+        "erg own = made(); abs b = ref own.b; println(int: buffer_length(buffer: abs b));",
         "abs number = ref row().count; println(int: number);",
     ] {
         analyze_body(body).unwrap_or_else(|error| panic!("{body}: {error:?}"));
     }
-    let element = analyze_body("abs b = ref row().slots[1];").expect_err("an element").kind;
-    assert!(
-        matches!(&element, SemanticErrorKind::MoveOutOfElement(path, _) if path == "row().slots[1]"),
-        "{element:?}"
-    );
-    let arm = "abs b = ref if c { make() } else { row().slots[1] };";
-    let arm = analyze_body(arm).expect_err("an element in an arm").kind;
-    assert!(matches!(arm, SemanticErrorKind::MoveOutOfElement(..)), "{arm:?}");
-    let value = analyze_body("abs v = ref row().v;").expect_err("a value field").kind;
-    assert!(matches!(value, SemanticErrorKind::MoveOutOfValueField(_)), "{value:?}");
+    for (body, part) in [
+        ("abs b = ref made().b;", "made().b"),
+        ("abs s = ref row().slots;", "row().slots"),
+        ("abs b = ref row().slots[1];", "row().slots[1]"),
+        ("abs b = ref if c { make() } else { row().slots[1] };", "row().slots[1]"),
+        ("abs v = ref row().v;", "row().v"),
+    ] {
+        let error = analyze_body(body).expect_err(body).kind;
+        assert!(
+            matches!(&error, SemanticErrorKind::PartOfUnheldValue(observed)
+                if observed.part.path == part),
+            "{body}: {error:?}"
+        );
+    }
 }
 
 /// A conditional that is given to a view lends the owner that its arm names.

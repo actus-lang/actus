@@ -1560,9 +1560,16 @@ that has one never ran. The whole value now ends after the call, with its contra
 
 **Accepted now, a part of a new value that a field or a payload observes** (REQ-OWN-0138, GitHub
 issue #413). `F { n: k, p: mk().p, m: ask(n: k)?, }` was `E1010` for an `abs` field `p`, and it is
-accepted, as it is with `m: k`. So is an element, an `abs` payload and a literal in a literal.
-With `m: k` the literal **runs otherwise** when the type of `mk()` has a `Drop` contract: the
-contract runs once, at the literal. It never ran, because the field was taken out of the value.
+accepted, as it is with `m: k`, when the end of `mk()` does nothing. So is an element, an `abs`
+payload and a literal in a literal.
+
+**Rejected now, a view that outlives a part of a new value** (REQ-VIEW-0127 in ADR-0046). When the
+type of `mk()` has something to release or a drop contract, `abs v = ref mk().p;` is `E1010`, and
+`F { p: mk().p, m: k, }`, an `abs` payload and an element that is written with `abs` are `E1160`.
+The whole value ends with the statement and the view does not. An arm of an `if` or a `case` is
+judged alike, and a holder that a `case` over such a value gives is `E1018`. The programs passed the
+check: the part was copied or taken out, and the contract of the whole value never ran. Bind the
+value with `erg` first. A call that observes `mk().p` is accepted as before.
 
 **Accepted now, an index that can leave** (REQ-OWN-0138, GitHub issue #414).
 `ma().a[if k > 5 { return 9; } else { k }].n` was `E1010` for a value field or an element `a`, and
@@ -1573,7 +1580,7 @@ when the type of `ma()` has a `Drop` contract: the contract runs once and never 
 released the buffer, whatever read the byte. It ends after the read, as `mk()[i]` does; what the
 program prints is the same.
 
-**Rejected now, a view of an element of a value that nobody holds** (REQ-CLEAN-0090 in ADR-0125,
+**Rejected now, a view of an element of a value that nobody holds** (REQ-VIEW-0127 in ADR-0046,
 GitHub issue #414). `abs v = ref rows()[if k > 5 { return 9; } else { k }];` is `E1010` for an
 element that owns a resource, as it is with `[k]`. Bind the array with `erg` first.
 

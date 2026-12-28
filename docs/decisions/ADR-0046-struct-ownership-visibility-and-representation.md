@@ -470,6 +470,57 @@ buffer = erg, Active + Frozen     released at the end of its scope
 held   = erg, Active              held.b observes buffer, releases nothing
 ```
 
+### 2026-12-28: a part of a new value ends with it (GitHub issue #418)
+
+```actus fails=E1160
+struct Note { n: Int, }
+struct Shelf { note: Note, erg page: Buffer, }
+struct Seen { abs p: Note, }
+
+verb make() -> Shelf {
+    return Shelf { note: Note { n: 2, }, page: Buffer[4], };
+}
+
+verb main() {
+    erg seen = Seen { p: make().note, };
+    println(int: seen.p.n);
+}
+```
+
+Who takes part: `make` acts and hands over a new `Shelf`. The program gives it
+no owner, so it belongs to the statement, which ends it (REQ-CLEAN-0040): its
+contract runs and its page is released. `note` takes part as `abs`, a
+participant that is only observed. What is observed belongs to somebody, before,
+during and after the action, and here the owner ends first. `seen` lives on and
+observes a part of a `Shelf` that is no more.
+
+Two ways to accept the program were rejected. The part does not leave its value
+for the view: `abs` takes nothing, and a `Shelf` whose part was taken would end
+without its contract. The value does not live longer for the view either: a
+participant that the program does not name would end at a place that the program
+does not show (ADR-0125).
+
+[REQ-VIEW-0127] A view that is still there after the statement observes no part of a new value
+that no participant holds, when the end of that value acts: when its type has something to release
+or a drop contract. An `abs` binding of such a part, `abs note = ref make().note;`, is `E1010`. An
+`abs` field, an `abs` payload and an element that is written with `abs` are `E1160`, because their
+holder can be handed on. A part is a field or an element at any depth, whatever role the field is
+declared with, and an arm of an `if` or a `case` is judged like the value itself. What a pattern of
+a `case` binds out of such a value leaves the `case` neither as a view nor in a holder (`E1018`).
+
+Accepted stays:
+
+- a view that ends with the statement: an `abs` argument, a comparison, the
+  subject of a `case`;
+- a scalar, which is a value and no participant (ADR-0126);
+- a part of a value whose end does nothing;
+- a view that the new value holds, because it observes another participant;
+- a part of the payload of a `?`, because the payload has an owner
+  (REQ-CLEAN-0047).
+
+The fix is the one of REQ-VIEW-0098: name the owner, `erg shelf = make();`, and
+observe its part, `Seen { p: shelf.note, }`.
+
 ## 2026-12-09: a field of type `Result` has a layout (bug #228)
 
 `struct H { erg r: Result[Int, Int], }` declares a holder whose `erg` field

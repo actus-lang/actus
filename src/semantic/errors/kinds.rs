@@ -108,6 +108,7 @@ pub enum SemanticErrorKind {
     ReleasedContract(Box<super::ReleasedContract>), // REQ-EFF-0013
     ReleasesBeyondBudget(super::ReleasesBeyondBudget), // REQ-EFF-0013 (`E1130`)
     FreshOwnerInViewField(super::FreshViewOwner),   // REQ-VIEW-0098 (`E1160`)
+    PartOfUnheldValue(super::UnheldObservation),    // REQ-VIEW-0127 (`E1010`, `E1160`)
     MustUseIgnored {
         callee: String,
         reason: String,

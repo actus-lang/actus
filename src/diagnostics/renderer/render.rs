@@ -54,22 +54,7 @@ pub fn semantic_diagnostic(error: &SemanticError) -> Diagnostic {
         }
         // A view in a field escapes (E1018): where its origin begins and where it ends.
         crate::semantic::SemanticErrorKind::EscapingFieldView(escape) => {
-            let (origin, made) = if escape.is_temporary() {
-                ("the temporary value".to_owned(), "is made")
-            } else {
-                (format!("`{}`", escape.origin), "is declared")
-            };
-            diagnostic
-                .with_related_location(DiagnosticRelatedLocation::new(
-                    None,
-                    escape.origin_span,
-                    format!("{origin} {made} here"),
-                ))
-                .with_related_location(DiagnosticRelatedLocation::new(
-                    None,
-                    escape.scope_end,
-                    format!("{origin} ends here"),
-                ))
+            escaping_view_diagnostic(diagnostic, escape)
         }
         // A drop contract that starts itself again (E1157): what it does instead.
         crate::semantic::SemanticErrorKind::ReenteredDropContract(type_name, _) => diagnostic
@@ -82,6 +67,11 @@ pub fn semantic_diagnostic(error: &SemanticError) -> Diagnostic {
             "bind the value to an `erg` binding first and let the holder observe that \
                  binding, for example `erg buffer = make(); erg held = Held { b: buffer };`",
         ),
+        // A part of a value that ends with the statement (E1010, E1160): the owner it needs.
+        crate::semantic::SemanticErrorKind::PartOfUnheldValue(_) => diagnostic.with_suggestion(
+            "bind the value to an `erg` binding first and observe its part, for example \
+                 `erg shelf = make(); abs note = ref shelf.note;`",
+        ),
         crate::semantic::SemanticErrorKind::Boxed(error) => boxed_diagnostic(diagnostic, error),
         crate::semantic::SemanticErrorKind::ZeroedElements(error) => {
             let part = zeroed_part_name(error.part);
@@ -91,6 +81,22 @@ pub fn semantic_diagnostic(error: &SemanticError) -> Diagnostic {
         }
         _ => diagnostic,
     }
+}
+
+/// Shows where the origin of a view that escapes in a field begins and where it ends.
+fn escaping_view_diagnostic(
+    diagnostic: Diagnostic,
+    escape: &crate::semantic::EscapingFieldView,
+) -> Diagnostic {
+    let (origin, made) = if escape.is_temporary() {
+        ("the temporary value".to_owned(), "is made")
+    } else {
+        (format!("`{}`", escape.origin), "is declared")
+    };
+    let shown = |span, text| DiagnosticRelatedLocation::new(None, span, text);
+    diagnostic
+        .with_related_location(shown(escape.origin_span, format!("{origin} {made} here")))
+        .with_related_location(shown(escape.scope_end, format!("{origin} ends here")))
 }
 
 fn zeroed_part_name(part: crate::semantic::ZeroedPart) -> &'static str {

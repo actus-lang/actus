@@ -103,13 +103,15 @@ impl Analyzer {
         Ok(())
     }
 
-    /// Whether the binding `source` ends before `holder` does: its scope is a deeper one, or the
+    /// Whether the binding `source` ends before `holder` does: its scope is a deeper one, it is a
+    /// new value that ends with the statement which declares `holder` (REQ-VIEW-0127), or the
     /// same one and its place is released first, as the later declared one, while a release of
     /// the holder still acts.
     /// REQ-VIEW-0024, REQ-VIEW-0105
     fn ends_before(&self, source: usize, holder: usize) -> bool {
         let depths = (self.binding_scope_depth[&source], self.binding_scope_depth[&holder]);
         depths.0 > depths.1
+            || self.ends_with_statement(source, holder)
             || depths.0 == depths.1
                 && source > holder
                 && self.model.bindings[source].role != Role::Ins

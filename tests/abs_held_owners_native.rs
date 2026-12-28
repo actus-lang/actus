@@ -290,7 +290,8 @@ fn a_part_of_an_owner_that_an_arm_declares_is_released_once() {
          verb run(erg flag: Bool) -> Int { \
          abs view = ref if flag { erg made = sheet(n: 3); made.page } else { \
          erg other = sheet(n: 4); other.page }; \
-         abs read = ref (if flag { erg made = sheet(n: 5); made } else { sheet(n: 6) }).page; \
+         abs read = ref (if flag { erg made = sheet(n: 5); made } else { \
+         erg made = sheet(n: 6); made }).page; \
          return buffer_length(buffer: abs view) * 10 + buffer_length(buffer: abs read); } \
          verb main() -> Int { println(int: run(flag: true)); println(int: run(flag: false)); \
          return 0; }\n";

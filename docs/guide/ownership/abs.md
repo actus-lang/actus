@@ -145,6 +145,9 @@ verb main() {
   difference, for example an `erg` binding that owns the fresh buffer and an
   `abs` binding that views either buffer, or one `abs` binding in each branch
   of an `if` statement.
+- An `abs` binding of a part of a new value, `abs note = ref make().note;`, is `E1010` when the
+  whole value has something to release or a drop contract: it ends with the statement, and the view
+  would not. Write `erg shelf = make();` and observe `ref shelf.note` (REQ-VIEW-0127).
 - An `abs` field or an `abs` payload differs from an `abs` binding: it has no
   scope of its own that could own a fresh buffer, because the holder can be
   handed on. A fresh buffer as its value is rejected with `E1160`; bind the

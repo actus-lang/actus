@@ -54,7 +54,10 @@ fn a_view_of_what_the_verb_owns_does_not_leave_it() {
     assert_outcomes(&[
         ("verb f() -> H { erg t = mk(n: 1); return hold(self: abs t); }", "E1018"),
         ("verb f() -> H { abs w = ref mk(n: 1); return H { t: w, n: 1, }; }", "E1018"),
-        ("verb f() -> H { abs w = ref two().one; return H { t: w, n: 1, }; }", "E1018"),
+        (
+            "verb f() -> H { erg both = two(); abs w = ref both.one; return H { t: w, n: 1, }; }",
+            "E1018",
+        ),
         ("verb f() -> E { erg t = mk(n: 1); return held(t: abs t); }", "E1018"),
         ("verb f(dat h: H) -> Option[abs T] { return some(t: abs h.t); }", "accepted"),
         ("verb f(abs t: T) -> H { return hold(self: abs t); }", "accepted"),

@@ -1,7 +1,8 @@
 use crate::ast::IntrinsicVerb;
 use crate::semantic::{
-    ArrayCopyError, BoxedFormError, EscapingFieldView, IntrinsicDeclarationError, RealtimeError,
-    ReservedName, RoleMethodError, SemanticErrorKind, ZeroedElementsError, ZeroedPart,
+    ArrayCopyError, BoxedFormError, EscapingFieldView, IntrinsicDeclarationError, PartObserver,
+    RealtimeError, ReservedName, RoleMethodError, SemanticErrorKind, UnheldObservation,
+    ZeroedElementsError, ZeroedPart,
 };
 
 use super::extended;
@@ -407,8 +408,22 @@ fn ownership_scope_message(kind: &SemanticErrorKind) -> Option<String> {
              participant would own it, so nothing would release it",
             owner.holder, owner.value
         ),
+        SemanticErrorKind::PartOfUnheldValue(observed) => unheld_part_message(observed),
         _ => return None,
     })
+}
+
+/// A part of a value that ends with its statement (REQ-VIEW-0127).
+fn unheld_part_message(observed: &UnheldObservation) -> String {
+    let observer = match &observed.observer {
+        PartObserver::Binding(name) => format!("`{name}`"),
+        PartObserver::Slot(slot) => slot.clone(),
+    };
+    format!(
+        "`{}` is a part of a new `{}` that no participant holds: the `{1}` ends with this \
+         statement, and {observer} would observe the part after it",
+        observed.part.path, observed.part.whole
+    )
 }
 
 fn ownership_loan_message(kind: &SemanticErrorKind) -> Option<String> {

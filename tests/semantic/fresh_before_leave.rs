@@ -10,7 +10,8 @@ verb mk(erg n: Int) -> P { return P { n: n, }; } verb mkh() -> H { return H { p:
 verb buffer() -> Buffer { return Buffer[2]; } \
 struct D { p: P, erg b: Buffer, a: Array[P, 2], h: H, erg e: H, o: Option[Int], } \
 verb mkd() -> D { return D { p: mk(n: 1), b: buffer(), a: Array[P, 2](), h: mkh(), e: mkh(), \
-o: Option[Int].Some(1), }; } verb parts() -> Array[P, 2] { return Array[P, 2](); } \
+o: Option[Int].Some(1), }; } struct L { p: P, a: Array[P, 2], h: H, erg e: H, } \
+verb mkl() -> L { return L { p: mk(n: 1), a: Array[P, 2](), h: mkh(), e: mkh(), }; } verb parts() -> Array[P, 2] { return Array[P, 2](); } \
 verb ask(erg n: Int) -> Result[Int, Fault] { return Ok(n); } \
 verb seen(abs p: P) -> abs P { return p; }";
 
@@ -210,19 +211,24 @@ fn a_view_of_a_new_value_is_rejected_before_an_argument_that_leaves() {
 }
 
 /// A field and a payload that observe judge their value alike, whether a part behind it leaves or
-/// not: a part of a new value lies in the whole value, which the statement holds, and a new owner
+/// not: a part of a new value lies in the whole value, which the statement ends, and a new owner
 /// of a resource belongs to nobody.
-/// REQ-OWN-0138, REQ-VIEW-0098
+/// REQ-OWN-0138, REQ-VIEW-0098, REQ-VIEW-0127
 /// GitHub issue #413
 #[test]
 fn a_field_that_observes_a_new_value_is_judged_before_a_part_that_leaves() {
     let values = [
-        ("P", "mkd().p", "accepted"),
-        ("P", "ref mkd().p", "accepted"),
-        ("P", "(mkd()).h.p", "accepted"),
-        ("P", "mkd().a[k - k]", "accepted"),
+        ("P", "mkl().p", "accepted"),
+        ("P", "ref mkl().p", "accepted"),
+        ("P", "(mkl()).h.p", "accepted"),
+        ("P", "mkl().a[k - k]", "accepted"),
         ("P", "parts()[1]", "accepted"),
-        ("P", "if k > 2 { mkd().p } else { own }", "accepted"),
+        ("P", "if k > 2 { mkl().p } else { own }", "accepted"),
+        ("P", "mkd().p", "E1160"),
+        ("P", "ref mkd().p", "E1160"),
+        ("P", "(mkd()).h.p", "E1160"),
+        ("P", "mkd().a[k - k]", "E1160"),
+        ("P", "if k > 2 { mkd().p } else { own }", "E1160"),
         ("P", "own", "accepted"),
         ("Buffer", "held.b", "accepted"),
         ("Buffer", "buffer()", "E1160"),
@@ -262,7 +268,7 @@ fn a_field_that_observes_a_new_value_is_judged_before_a_part_that_leaves() {
 
 /// An index observes its array, so the value that the array is a part of is judged alike whether
 /// the index leaves or not: what reads the element, and what cannot take it or outlive it.
-/// REQ-OWN-0138, REQ-CLEAN-0090
+/// REQ-OWN-0138, REQ-CLEAN-0090, REQ-VIEW-0127
 /// GitHub issue #414
 #[test]
 fn a_part_of_a_new_value_is_judged_before_an_index_that_leaves() {
@@ -271,8 +277,8 @@ fn a_part_of_a_new_value_is_judged_before_an_index_that_leaves() {
         ("erg r = 1 + @.h.p.n;", "accepted"),
         ("erg r = tell(p: abs @.e.p, m: 1);", "accepted"),
         ("erg r = tell(p: abs @.p, m: 1);", "accepted"),
-        ("abs v = ref @.p; erg r = v.n;", "accepted"),
-        ("erg v = V { p: @.p, }; erg r = v.p.n;", "accepted"),
+        ("abs v = ref @.p; erg r = v.n;", "E1010"),
+        ("erg v = V { p: @.p, }; erg r = v.p.n;", "E1160"),
         ("@; erg r = 1;", "accepted"),
         ("abs v = ref @; erg r = v.p.n;", "E1010"),
         ("abs v = ref @.b; erg r = 1;", "E1010"),
@@ -281,12 +287,27 @@ fn a_part_of_a_new_value_is_judged_before_an_index_that_leaves() {
         ("abs v = ref seen(p: abs @.p); erg r = v.n;", "E1016"),
         ("erg r = K { b: @.b, m: 1, }.m;", "E1160"),
     ];
-    let rows = ["shelf().rows[*]", "shelf().kept[*]", "rows()[*]", "rooms()[*].rows[1]", "own[*]"];
+    let rows = [
+        "shelf().rows[*]",
+        "shelf().kept[*]",
+        "rows()[*]",
+        "rooms()[*].rows[1]",
+        "own[*]",
+        "lines()[*]",
+    ];
     for (used, expected) in uses {
         for (row, last) in rows.iter().flat_map(|row| LAST.map(|last| (row, last))) {
             let expected = match *row {
                 // A view of what the program holds is accepted, and a value still stays in it.
                 "own[*]" if !used.starts_with("erg v = @") => "accepted",
+                // The end of a value that owns nothing does nothing, so its part is observed.
+                "lines()[*]" if used.contains("@.b") => continue,
+                "lines()[*]"
+                    if ["ref @.p;", "ref @;", "{ p: @.p"].map(|u| used.contains(u))
+                        != [false; 3] =>
+                {
+                    "accepted"
+                }
                 _ => expected,
             };
             let call = used.replace('@', row).replace('*', last);
@@ -294,6 +315,7 @@ fn a_part_of_a_new_value_is_judged_before_an_index_that_leaves() {
                 "{DECLARED} struct V {{ abs p: P, }} struct K {{ abs b: Buffer, m: Int, }} \
                  struct Shelf {{ rows: Array[D, 2], erg kept: Array[D, 2], }} \
                  verb rows() -> Array[D, 2] {{ erg r = Array[D, 2](); r[0] = mkd(); return r; }} \
+                 verb lines() -> Array[L, 2] {{ erg r = Array[L, 2](); r[0] = mkl(); return r; }} \
                  verb shelf() -> Shelf {{ return Shelf {{ rows: rows(), kept: rows(), }}; }} \
                  verb rooms() -> Array[Shelf, 2] {{ erg r = Array[Shelf, 2](); r[0] = shelf(); \
                  return r; }} verb tell(abs p: P, erg m: Int) -> Int {{ return p.n + m; }} \

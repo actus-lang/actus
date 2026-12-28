@@ -76,7 +76,9 @@ the action has given its view. The same holds for a part, `mk().p`, and for `raw
 The part stays in its value, the statement holds the whole value of `mk()`, and the whole value ends
 once, after the use of the struct or on the way out. Without a `?` behind it the whole value ends
 where its part was read, once and with its contract. For a value field and an `erg` field the
-part had been taken out there, so the contract of `mk()` never ran. What the literal rejects
+part had been taken out there, so the contract of `mk()` never ran. Since 2026-12-28 a value whose
+end acts is not observed that way at all: the struct outlives the statement that ends the value, and
+the literal is E1160 with and without the `?` (REQ-VIEW-0127 in ADR-0046). What the literal rejects
 without the `?` it rejects with it: a new owner of a resource in an `abs` field has no owner and is
 E1160 (REQ-VIEW-0098 in ADR-0046).
 
@@ -85,7 +87,7 @@ index that can leave takes nothing out of the value that the array is a part of.
 out first, and `ma().a[if k > 5 { return 9; } else { k }].n` was E1010 for a value field `a`. The
 statement holds the whole value of `ma()`, and it ends once, after the statement or on the way out.
 What the index rejects when it stays it rejects when it can leave, such as an `abs` binding of an
-element that owns a resource (REQ-CLEAN-0090 in ADR-0125).
+element of an array that owns something to release (REQ-VIEW-0127 in ADR-0046).
 
 2026-12-27, on REQ-OWN-0038 (GitHub issue #406): the list had no buffer literal, and an argument
 `Buffer[2]` was E1016 for `erg` and E1010 for `dat`. The literal makes a new buffer. No binding

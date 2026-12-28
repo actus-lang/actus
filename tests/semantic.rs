@@ -280,6 +280,8 @@ mod try_positions;
 mod type_error_locations;
 #[path = "semantic/unhandled_results.rs"]
 mod unhandled_results;
+#[path = "semantic/unheld_parts.rs"]
+mod unheld_parts;
 #[path = "semantic/unused_result_bindings.rs"]
 mod unused_result_bindings;
 #[path = "semantic/unwritten_hand_over.rs"]

@@ -192,7 +192,8 @@ impl Analyzer {
         }
         let depth = self.binding_scope_depth[&index];
         for owner in origin.bindings().into_iter().filter(|owner| *owner != index) {
-            if self.binding_scope_depth[&owner] > depth {
+            let is_deeper = self.binding_scope_depth[&owner] > depth;
+            if is_deeper || self.ends_with_statement(owner, index) {
                 return Err(self.escaping_field_view(initializer, Some(owner), span));
             }
             self.freeze_owner(owner, depth, None, span)?;

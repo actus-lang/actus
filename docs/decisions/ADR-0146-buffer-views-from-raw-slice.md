@@ -157,7 +157,9 @@ REQ-CLEAN-0024). A value of a type that holds no resource releases nothing on
 any path, so its branches leave the same exit list and are not affected.
 An `abs` field or payload differs from a binding: it has no scope that could
 own a fresh value, so a fresh owner there is rejected (ADR-0046, 2026-12-08,
-REQ-VIEW-0098, `E1160`).
+REQ-VIEW-0098, `E1160`). The binding holds a whole value. A part of a new value,
+`abs left = ref make_pair().left;`, is not one: the binding takes nothing out of
+the pair, and the pair ends with the statement (REQ-VIEW-0127, `E1010`).
 
 [REQ-CLEAN-0097] A part of an owner that a branch declares, or that the
 pattern of its arm binds (`{ erg x = make(); x.page }`), is a fresh owner like

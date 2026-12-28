@@ -14,7 +14,8 @@ use super::reads::path_prefix;
 use crate::semantic::HeldBox;
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::errors::{
-    BranchConstruct, FreshViewOwner, HeldBranchMismatch, SemanticError, SemanticErrorKind,
+    BranchConstruct, FreshViewOwner, HeldBranchMismatch, PartObserver, SemanticError,
+    SemanticErrorKind,
 };
 use crate::semantic::resolutions::LanguageAction;
 
@@ -164,6 +165,7 @@ impl Analyzer {
         branch_arms(value, None, &mut arms);
         let fresh = arms.iter().filter(|(arm, _)| self.makes_fresh_owner_for(value, arm)).count();
         if fresh == 0 {
+            self.judge_observed_part(value, binding_index)?;
             self.reject_held_part(value)?;
             self.record_observing_binding(binding_index, value);
             return Ok(());
@@ -183,6 +185,7 @@ impl Analyzer {
                 SemanticErrorKind::HeldBranchMismatch(HeldBranchMismatch { name, construct });
             return Err(SemanticError { kind, span: crate::parser::expression_span(value) });
         }
+        self.judge_observed_part(value, binding_index)?;
         for (arm, _) in arms {
             if !self.makes_fresh_owner_for(value, arm) {
                 self.record_copied_view(arm);
@@ -242,6 +245,7 @@ impl Analyzer {
     /// holder of a temporary keeps its `E1018`.
     /// REQ-OWN-0138: a value that a step holds, because a later part can leave, is judged as it is
     /// without that part.
+    /// REQ-VIEW-0127: neither does it observe a part of a new value that ends with its statement.
     pub(in crate::semantic) fn reject_fresh_owner_in_view(
         &mut self,
         view_type: &TypeName,
@@ -260,20 +264,22 @@ impl Analyzer {
         let fresh = arms.iter().find(|(arm, _)| is_fresh(arm)).copied();
         let owns = self.type_owns_released_resource(&owned_type)
             || conditional && self.made_box(&owned_type, &arms).is_some();
-        let Some((fresh, block)) = fresh.filter(|_| owns) else {
-            for (arm, _) in &arms {
-                self.release_value_of_observed_part(borrowed_value(arm));
+        let judged = match fresh.filter(|_| owns) {
+            None => self.reject_unheld_part(held, PartObserver::Slot(holder)),
+            Some((fresh, block)) => {
+                let value_name = match belongs_to_step {
+                    true => format!("`{}`", self.written_path(fresh)),
+                    false => describe_fresh_arm(fresh, block),
+                };
+                let owner = FreshViewOwner { holder, value: value_name };
+                let kind = SemanticErrorKind::FreshOwnerInViewField(owner);
+                Err(SemanticError { kind, span: crate::parser::expression_span(value) })
             }
+        };
+        let Err(error) = judged else {
             self.record_viewed_arms(held, &arms);
             return Ok(());
         };
-        let value_name = match belongs_to_step {
-            true => format!("`{}`", self.written_path(fresh)),
-            false => describe_fresh_arm(fresh, block),
-        };
-        let owner = FreshViewOwner { holder, value: value_name };
-        let kind = SemanticErrorKind::FreshOwnerInViewField(owner);
-        let error = SemanticError { kind, span: crate::parser::expression_span(value) };
         if self.analyses_returned_value {
             self.deferred_fresh_view_field.get_or_insert(error);
             return Ok(());

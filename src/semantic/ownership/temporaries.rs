@@ -7,7 +7,7 @@
 //! right after the expression that last reads them, and code generation runs
 //! it.
 
-use crate::ast::Expr;
+use crate::ast::{Expr, TypeName};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
@@ -116,15 +116,6 @@ impl Analyzer {
         self.release_after(value, span);
     }
 
-    /// Records that the value which `part` reads out of ends after the read, whole, because the
-    /// field or the payload that is given `part` only observes it and takes nothing out.
-    /// REQ-OWN-0138, REQ-CLEAN-0101
-    pub(in crate::semantic) fn release_value_of_observed_part(&mut self, part: &Expr) {
-        if let Some(read) = TemporaryRead::of(part) {
-            self.record_temporary(read.value, read.spans(part), None);
-        }
-    }
-
     /// Takes back the release that `release_discarded_value` recorded for
     /// `expression` when it turns out to be the value of its block: the tail
     /// of an `if` branch or a `case` arm, which its receiver owns.
@@ -184,7 +175,7 @@ impl Analyzer {
     }
 
     /// Whether the field path `expression` passes through a view that a struct holds.
-    fn reads_view_field(&self, expression: &Expr) -> bool {
+    pub(in crate::semantic) fn reads_view_field(&self, expression: &Expr) -> bool {
         let Expr::FieldAccess { object, field, .. } = expression.ungrouped() else { return false };
         self.view_field_role(object, field).is_some() || self.reads_view_field(object)
     }
@@ -204,6 +195,20 @@ impl Analyzer {
                 && self.moves_as_owned_value(expression)
                 && !self.reads_view_field(expression)
         })
+    }
+
+    /// The type of the value that nobody holds and that the place `part` is a part of: a value that
+    /// the statement makes, whether a step keeps it because an index behind it can leave or not.
+    /// REQ-VIEW-0127, REQ-OWN-0138
+    pub(in crate::semantic) fn unheld_whole(&self, part: &Expr) -> Option<TypeName> {
+        if let Some(read) = TemporaryRead::of(part) {
+            let lent = self.abs_view_result(read.value).is_some();
+            return self.spelled_type(read.value).filter(|_| !lent);
+        }
+        let is_part = matches!(part, Expr::FieldAccess { .. } | Expr::Index { .. });
+        let root = self.root_binding_index(part).filter(|_| is_part)?;
+        let step = self.steps_of_fresh_values.contains(&root);
+        self.binding_type_names.get(&root).filter(|_| step).cloned()
     }
 
     /// Whether `expression` reads an owner out of a value that nothing holds and that a step of

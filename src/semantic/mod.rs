@@ -61,10 +61,11 @@ pub use errors::{
     Conditional, ConsoleFormRewrite, ConstantError, DeclaredPlace, DottedCallRewrite,
     DuplicatePerformance, EndedValue, EndlessInstances, EscapingFieldView, FreshViewOwner,
     GuardAction, GuardFault, HandedCapacity, HeldBranchMismatch, IntrinsicDeclarationError,
-    LocalArenaEscape, OversizedValue, PackLayoutError, RealtimeError, ReleaseFault,
+    LocalArenaEscape, OversizedValue, PackLayoutError, PartObserver, RealtimeError, ReleaseFault,
     ReleasedContract, ReleasesBeyondBudget, ReservedName, ReturnFault, RoleMethodError,
     ScalarViewTypeError, SemanticError, SemanticErrorKind, SilentGuard, UnhandledCarrier,
-    UnhandledValue, UnusedBinding, ValueFieldMove, VoidPlaceFault, ZeroedElementsError, ZeroedPart,
+    UnhandledValue, UnheldObservation, UnheldPart, UnusedBinding, ValueFieldMove, VoidPlaceFault,
+    ZeroedElementsError, ZeroedPart,
 };
 pub use expression_types::{
     Agreement, BodyTypes, NodeYield, ProgramTypes, TypeFault, TypeFaultKind,

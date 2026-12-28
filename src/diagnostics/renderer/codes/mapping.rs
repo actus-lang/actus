@@ -3,7 +3,7 @@ use crate::lexer::{LexError, LexErrorKind};
 use crate::parser::ParseErrorCode;
 use crate::semantic::{
     ArenaHolderError, ArrayCopyError, BoxedFormError, ConstantError, IntrinsicDeclarationError,
-    RealtimeError, ReservedName, ReturnFault, RoleMethodError, SemanticErrorKind,
+    PartObserver, RealtimeError, ReservedName, ReturnFault, RoleMethodError, SemanticErrorKind,
 };
 
 use super::packing;
@@ -239,6 +239,10 @@ fn ownership_binding_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         }
         SemanticErrorKind::MoveOutOfElement(..) => DiagnosticCode::INVALID_DAT_ARGUMENT,
         SemanticErrorKind::MoveOutOfValueField(..) => DiagnosticCode::INVALID_DAT_ARGUMENT,
+        SemanticErrorKind::PartOfUnheldValue(observed) => match observed.observer {
+            PartObserver::Binding(_) => DiagnosticCode::INVALID_DAT_ARGUMENT,
+            PartObserver::Slot(_) => DiagnosticCode::FRESH_OWNER_IN_VIEW_FIELD,
+        },
         SemanticErrorKind::MisplacedTry(_) => DiagnosticCode::INVALID_ARGUMENT_ROLE,
         SemanticErrorKind::ZeroOnDropFieldMove { .. } => DiagnosticCode::ZERO_ON_DROP_FIELD_MOVE,
         SemanticErrorKind::MoveFrozen { .. }

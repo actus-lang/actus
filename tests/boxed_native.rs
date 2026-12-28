@@ -503,7 +503,8 @@ fn an_owner_taken_out_of_a_box_that_nothing_holds_frees_the_block() {
     erg first = same(page: dat page).first;
     println(int: first.id + 100);
     erg other = make(count: 20)?;
-    abs last = ref same(page: dat other).last;
+    erg rest = same(page: dat other);
+    abs last = ref rest.last;
     println(int: last.id + 100);
     erg third = make(count: 30)?;
     println(int: same(page: dat third).count + 100);
@@ -512,7 +513,7 @@ fn an_owner_taken_out_of_a_box_that_nothing_holds_frees_the_block() {
         "verb same(dat page: Boxed[Page]) -> Boxed[Page] {{ return page; }}\n\
          meta effect(\"allocation\")\nverb run() -> Result[Int, BoxedError] {{{body}\n    return Ok(0);\n}}\n"
     );
-    assert_page_runs("taken", &run, "12 111 21 122 32 31 130 9 22 11");
+    assert_page_runs("taken", &run, "12 111 122 32 31 130 9 22 21 11");
 }
 
 /// Without a block `box` is an error, and every owner that was handed over

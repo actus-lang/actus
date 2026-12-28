@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::ast::{Capability, Effect, EnumDef, ReturnAccess, RoleDecl, StructDef};
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
+use crate::semantic::errors::UnheldPart;
 
 use super::super::enums::constructors::ConstructedTypes;
 use super::super::model::SemanticModel;
@@ -215,6 +216,8 @@ pub(crate) struct Analyzer {
     /// part of the statement can leave (REQ-OWN-0138). Their read is that value, not a participant
     /// that the program names.
     pub(crate) steps_of_fresh_values: BTreeSet<usize>,
+    /// The bindings of steps that observe a part of a value which nobody holds, with that part.
+    pub(crate) unheld_parts: BTreeMap<usize, UnheldPart>,
     /// The limits of calls and of depth that a callee of the bounded verb being analysed does not
     /// declare, with the callee (REQ-EFF-0011).
     pub(crate) undeclared_limits: std::cell::RefCell<Vec<(&'static str, String)>>,
