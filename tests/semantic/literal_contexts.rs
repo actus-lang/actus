@@ -335,6 +335,60 @@ fn a_literal_under_a_bitwise_not_is_an_int() {
     }
 }
 
+/// `-%` takes its operand as `~` does. The one literal that no `Int` holds and that it takes is
+/// 2147483648, whose negation is the smallest `Int`.
+/// REQ-TYPE-0102, REQ-TYPE-0065
+/// GitHub issue #415
+#[test]
+fn a_literal_under_a_wrapping_negation_is_an_int() {
+    for taken in [
+        "erg x = #;",
+        "erg x: Int = #;",
+        "erg x = 1 +% #;",
+        "erg x = -#;",
+        "erg x = (#) as i64;",
+        "erg x = if t { # } else { 1 };",
+        "erg x = case t { true => #, _ => 1, };",
+        "erg x = 1; x = #;",
+        "abs x = ref #;",
+        "take(x: #);",
+        "any(x: #);",
+        "println(int: #);",
+        "if # == 1 { take(x: 1); }",
+    ] {
+        for literal in [
+            "-%4294967297",
+            "-%(4294967297)",
+            "-%-2147483649",
+            "-%2147483649",
+            "-%-%2147483649",
+            "~-%4294967297",
+            "-%0x80000001",
+        ] {
+            assert_rejected(&observing(&taken.replace('#', literal)), OUT_OF_RANGE);
+        }
+        for literal in
+            ["-%2147483648", "-%(2147483648)", "-%0x80000000", "-%-2147483648", "-%5", "-%~5"]
+        {
+            assert_accepted(&observing(&taken.replace('#', literal)));
+        }
+    }
+    for (statement, code) in [
+        ("erg x: i64 = -%4294967297;", "E1027"),
+        ("wide(x: -%4294967297);", "E1025"),
+        ("erg x = -%300u8;", OUT_OF_RANGE),
+        ("erg x = -%(-(-2147483648));", "E1138"),
+        ("erg x = ~(-(-2147483648));", "E1138"),
+    ] {
+        assert_rejected(&observing(statement), code);
+    }
+    assert_rejected("const K: Int = -%4294967297; verb main() { }", OUT_OF_RANGE);
+    assert_accepted("const K: Int = -%2147483648; verb main() { }");
+    for statement in ["erg x = -%4294967297i64;", "erg x: i64 = -%4294967297i64;"] {
+        assert_accepted(&observing(statement));
+    }
+}
+
 fn observing(statement: &str) -> String {
     format!(
         "verb look(abs x: Int) {{ }} verb wide(abs x: i64) {{ }} verb any[T](abs x: T) {{ }} \

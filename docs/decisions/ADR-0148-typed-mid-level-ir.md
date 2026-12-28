@@ -1341,6 +1341,11 @@ stopped at run time and is `E1138`.
 `erg x = ~4294967297;` is `E1068`, and so is the same operand in an argument, a sum, a cast and
 an arm. The number was cut to an `Int` first, and the program printed -2.
 
+**Rejected now, by the number that `-%` takes** (REQ-TYPE-0102 in ADR-0119, GitHub issue #415).
+`erg x = -%4294967297;` is `E1068`, as it is under `~`, in the same places. The number was cut to an
+`Int` first, and the program printed -1. `-%(-(-2147483648))` is `E1138`, as it is under `~`: the
+operand has no result, and the program always stopped. `-%2147483648` is accepted as before.
+
 **Rejected now, by the declaration of a struct** (REQ-TYPE-0099 in ADR-0046, GitHub issue
 #404). A second `struct A { n: Int, }` in one file is `E1029`, like a second declaration
 with other fields. It passed the check. A struct that two imports reach, and equal structs

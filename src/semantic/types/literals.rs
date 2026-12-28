@@ -64,8 +64,8 @@ impl Analyzer {
     /// Visits the operand of a unary operator. `-N` is one value: the literal alone may be out
     /// of range (`128i8`) while `-N` fits, so a typed integer literal under `-` is not checked
     /// by itself; the whole negated literal is checked afterwards.
-    /// `~` gives its operand no type.
-    /// REQ-TYPE-0100
+    /// `~` and `-%` give their operand no type, and `-%2147483648` writes the smallest `Int`.
+    /// REQ-TYPE-0100, REQ-TYPE-0102
     /// REQ-CG-0050: a suffixed literal under `-` is judged here and gets its record here.
     pub(crate) fn visit_unary_operand(
         &mut self,
@@ -82,7 +82,10 @@ impl Analyzer {
         }
         self.visit_operand_of_one_type(operand)?;
         match operator {
-            crate::ast::UnaryOp::BitwiseNot => self.validate_literal_without_type(operand),
+            crate::ast::UnaryOp::WrappingNegate if is_smallest_int_unsigned(operand) => Ok(()),
+            crate::ast::UnaryOp::BitwiseNot | crate::ast::UnaryOp::WrappingNegate => {
+                self.validate_literal_without_type(operand)
+            }
             _ => Ok(()),
         }
     }
@@ -101,10 +104,10 @@ impl Analyzer {
         self.written_literal_fits(expression, &TypeName::builtin("Int", Vec::new(), None, span))
     }
 
-    /// Judges the literal `taken` that a `ref` observes or a `~` acts on: neither gives it a type, so
-    /// a literal without a suffix is an `Int` there. A place that expects another type of the whole
-    /// expression compares the two types and reports that.
-    /// REQ-TYPE-0097, REQ-TYPE-0100
+    /// Judges the literal `taken` that a `ref` observes or that a `~` or a `-%` acts on: none of them
+    /// gives it a type, so a literal without a suffix is an `Int` there. A place that expects another
+    /// type of the whole expression compares the two types and reports that.
+    /// REQ-TYPE-0097, REQ-TYPE-0100, REQ-TYPE-0102
     pub(crate) fn validate_literal_without_type(&self, taken: &Expr) -> Result<(), SemanticError> {
         match &self.expected_expression_type {
             Some(expected) if expected.name != "Int" => Ok(()),
@@ -210,6 +213,15 @@ fn integer_literal(expression: &Expr) -> Option<(String, bool)> {
         }
         _ => None,
     }
+}
+
+/// Whether `operand` is the literal 2147483648 without a sign, which no `Int` holds and whose
+/// negation is the smallest `Int`.
+/// REQ-TYPE-0102
+fn is_smallest_int_unsigned(operand: &Expr) -> bool {
+    integer_literal(operand).is_some_and(|(literal, negative)| {
+        !negative && parse_integer_magnitude(&literal) == Some(1 << 31)
+    })
 }
 
 fn parse_integer_magnitude(literal: &str) -> Option<u128> {

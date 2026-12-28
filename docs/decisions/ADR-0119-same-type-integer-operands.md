@@ -272,6 +272,12 @@ another type than `Int` compares the two types first: `erg x: i64 = ~4294967297;
 (Added 2026-12-27, GitHub issue #408. The literal was cut to 32 bits before the action, so the
 first binding held -2.)
 
+[REQ-TYPE-0102] `-%` takes its operand as `~` does (REQ-TYPE-0100): a literal without a suffix that
+no `Int` holds is `E1068`, as in `erg x = -%4294967297;`. The one literal beside them is
+`-%2147483648`, with or without parentheses. The result of the action is the smallest `Int`, so
+the program writes that number with it, as it does with `-2147483648`. (Added 2026-12-27, GitHub
+issue #415. The literal was cut to 32 bits before the action, so `-%4294967297` was -1.)
+
 Newly rejected: a computed number, a literal with a suffix and `size_of` of another
 integer type than `Int` as a length or a bound, and `println(value: x)` with a
 computed number of 128 bits, which did not build. Newly accepted:
