@@ -204,6 +204,16 @@ impl Analyzer {
         })
     }
 
+    /// Whether `expression` reads an owner out of a value that nothing holds and that a step of
+    /// the statement keeps, because an index behind it can leave.
+    /// REQ-CLEAN-0090, REQ-OWN-0138
+    fn reads_part_of_step(&self, expression: &Expr) -> bool {
+        !matches!(expression, Expr::Identifier { .. })
+            && self.is_in_step_of_fresh_value(expression)
+            && self.moves_as_owned_value(expression)
+            && !self.reads_view_field(expression)
+    }
+
     /// Rejects an `abs` binding of a part that cannot leave the value that nothing holds: the
     /// binding is the only participant that reaches what it holds, so it can hold a field that
     /// leaves, as an owner does, and no value field and no element.
@@ -212,7 +222,9 @@ impl Analyzer {
         &mut self,
         value: &Expr,
     ) -> Result<(), SemanticError> {
-        if !self.reads_fresh_value(value) {
+        let owner = self.reads_part_of_step(value)
+            && self.spelled_type(value).is_some_and(|held| self.type_holds_resource(&held));
+        if !owner && !self.reads_fresh_value(value) {
             return Ok(());
         }
         let span = expression_span(value);

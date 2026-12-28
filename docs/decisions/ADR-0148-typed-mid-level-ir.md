@@ -1397,6 +1397,15 @@ accepted, as it is with `m: k`. So is an element, an `abs` payload and a literal
 With `m: k` the literal **runs otherwise** when the type of `mk()` has a `Drop` contract: the
 contract runs once, at the literal. It never ran, because the field was taken out of the value.
 
+**Accepted now, an index that can leave** (REQ-OWN-0138, GitHub issue #414).
+`ma().a[if k > 5 { return 9; } else { k }].n` was `E1010` for a value field or an element `a`, and
+it is accepted, as it is with `[k]`. For an `erg` field it was accepted, and it **runs otherwise**
+when the type of `ma()` has a `Drop` contract: the contract runs once and never ran before.
+
+**Rejected now, a view of an element of a value that nobody holds** (REQ-CLEAN-0090 in ADR-0125,
+GitHub issue #414). `abs v = ref rows()[if k > 5 { return 9; } else { k }];` is `E1010` for an
+element that owns a resource, as it is with `[k]`. Bind the array with `erg` first.
+
 **Rejected now, a new owner in a field that observes** (REQ-VIEW-0098 in ADR-0046, GitHub issue
 #413). `Held { b: make(), n: ask(n: k)?, }` for an `abs` field `b` is `E1160`, as it is with
 `n: k`: nobody owns the buffer. The literal was accepted because of the `?`. Bind the value with

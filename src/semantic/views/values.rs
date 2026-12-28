@@ -165,6 +165,7 @@ impl Analyzer {
         branch_arms(value, None, &mut arms);
         let fresh = arms.iter().filter(|(arm, _)| self.makes_fresh_owner_for(value, arm)).count();
         if fresh == 0 {
+            self.reject_held_part(value)?;
             self.record_observing_binding(binding_index, value);
             return Ok(());
         }

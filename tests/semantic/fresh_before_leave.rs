@@ -259,3 +259,48 @@ fn a_field_that_observes_a_new_value_is_judged_before_a_part_that_leaves() {
         }
     }
 }
+
+/// An index observes its array, so the value that the array is a part of is judged alike whether
+/// the index leaves or not: what reads the element, and what cannot take it or outlive it.
+/// REQ-OWN-0138, REQ-CLEAN-0090
+/// GitHub issue #414
+#[test]
+fn a_part_of_a_new_value_is_judged_before_an_index_that_leaves() {
+    let uses = [
+        ("erg r = @.p.n;", "accepted"),
+        ("erg r = 1 + @.h.p.n;", "accepted"),
+        ("erg r = tell(p: abs @.e.p, m: 1);", "accepted"),
+        ("erg r = tell(p: abs @.p, m: 1);", "accepted"),
+        ("abs v = ref @.p; erg r = v.n;", "accepted"),
+        ("erg v = V { p: @.p, }; erg r = v.p.n;", "accepted"),
+        ("@; erg r = 1;", "accepted"),
+        ("abs v = ref @; erg r = v.p.n;", "E1010"),
+        ("abs v = ref @.b; erg r = 1;", "E1010"),
+        ("erg v = @.p; erg r = v.n;", "E1010"),
+        ("erg v = @.b; erg r = 1;", "E1010"),
+        ("abs v = ref seen(p: abs @.p); erg r = v.n;", "E1016"),
+        ("erg r = K { b: @.b, m: 1, }.m;", "E1160"),
+    ];
+    let rows = ["shelf().rows[*]", "shelf().kept[*]", "rows()[*]", "rooms()[*].rows[1]", "own[*]"];
+    for (used, expected) in uses {
+        for (row, last) in rows.iter().flat_map(|row| LAST.map(|last| (row, last))) {
+            let expected = match *row {
+                // A view of what the program holds is accepted, and a value still stays in it.
+                "own[*]" if !used.starts_with("erg v = @") => "accepted",
+                _ => expected,
+            };
+            let call = used.replace('@', row).replace('*', last);
+            let source = format!(
+                "{DECLARED} struct V {{ abs p: P, }} struct K {{ abs b: Buffer, m: Int, }} \
+                 struct Shelf {{ rows: Array[D, 2], erg kept: Array[D, 2], }} \
+                 verb rows() -> Array[D, 2] {{ erg r = Array[D, 2](); r[0] = mkd(); return r; }} \
+                 verb shelf() -> Shelf {{ return Shelf {{ rows: rows(), kept: rows(), }}; }} \
+                 verb rooms() -> Array[Shelf, 2] {{ erg r = Array[Shelf, 2](); r[0] = shelf(); \
+                 return r; }} verb tell(abs p: P, erg m: Int) -> Int {{ return p.n + m; }} \
+                 verb go(erg k: Int) -> Result[Int, Fault] {{ erg own = rows(); \
+                 for erg i in 0..1 {{ {call} return Ok(r); }} return Ok(1); }} verb main() {{ }}"
+            );
+            assert_outcome(&call, &source, expected);
+        }
+    }
+}

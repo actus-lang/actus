@@ -169,3 +169,31 @@ fn the_whole_value_that_a_field_observes_ends_once_on_both_ways() {
     );
     assert_runs("stays", &stays, "end(r: tried(k: k))", "-9 -1 23 -9 -1 27");
 }
+
+/// An index observes the array that it reads, so an index that leaves takes nothing out of the value
+/// that the array is a part of: the whole value ends once, with its contract, on both ways.
+/// REQ-OWN-0138, REQ-CLEAN-0091, REQ-CLEAN-0101
+/// GitHub issue #414
+#[test]
+fn the_whole_value_that_an_index_reads_ends_once_on_both_ways() {
+    let index = "if k > 5 { return Ok(107); } else { k - 2 }";
+    let sum =
+        format!("{SHELF} verb look(abs p: Note, erg m: Int) -> Int {{ return p.n * 10 + m; }}");
+    for (read, stays) in [
+        ("shelf().row[#].n", 4),
+        ("1 + shelf().row[#].n", 5),
+        ("look(p: abs shelf().row[#], m: 3)", 43),
+        ("Seen { p: shelf().row[#], m: 1, }.p.n", 4),
+    ] {
+        for last in [index, "ask(n: k)? - 2"] {
+            if last != index && read.starts_with("look") {
+                continue;
+            }
+            let read = read.replace('#', last);
+            let declared =
+                format!("{sum} verb tried(@ k: Int) -> Result[Int, Int] {{ return Ok({read}); }}");
+            let expected = format!("-9 -1 {stays} -9 -1 107");
+            assert_runs("index", &declared, "end(r: tried(k: k))", &expected);
+        }
+    }
+}
