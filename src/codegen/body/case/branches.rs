@@ -3,7 +3,7 @@ use super::super::{
     BackendBlock, BackendBlockId, BackendContractError, BackendExpressionProvider,
     BackendInstruction, BackendValueId, BodyLowering,
 };
-use crate::ast::{CaseMode, Expr, LiteralPattern, Pattern, VariantPayload};
+use crate::ast::{CaseMode, Expr, LiteralPattern, Pattern};
 use crate::codegen::BackendValueType;
 use crate::lexer::SourceSpan;
 
@@ -258,6 +258,22 @@ fn lower_case_branch_scope<P: BackendExpressionProvider>(
     Ok(body)
 }
 
+/// The name that each sub-pattern of `branch` binds, with the place of the payload slot that it
+/// stands for among the slots that the variant declares.
+/// REQ-CG-0057, REQ-CG-0096
+pub(super) fn payload_bindings<'p>(
+    provider: &impl BackendExpressionProvider,
+    branch: &'p crate::ast::CaseBranch,
+) -> Result<Vec<(&'p str, usize)>, BackendContractError> {
+    let Pattern::Variant { payload, id, .. } = &branch.pattern else { return Ok(Vec::new()) };
+    let slots = provider.recorded_slots(*id).ok_or_else(|| {
+        unsupported(branch.span, "internal compiler error: no record says the slots of a pattern")
+    })?;
+    let written = crate::semantic::sub_patterns(payload);
+    let names = written.iter().map(|item| item.binding.name.as_str());
+    Ok(names.zip(slots.iter().copied()).collect())
+}
+
 fn bind_case_payload<P: BackendExpressionProvider>(
     lowering: &mut BodyLowering<'_, P>,
     branch: &crate::ast::CaseBranch,
@@ -266,10 +282,11 @@ fn bind_case_payload<P: BackendExpressionProvider>(
 ) -> Result<Vec<BackendInstruction>, BackendContractError> {
     let mut instructions = Vec::new();
     if matches!(branch.pattern, Pattern::Variant { .. }) {
+        let bindings = payload_bindings(lowering.provider, branch)?;
         lowering.provider.bind_enum_variant_payload(
             subject,
             branch_variant(branch),
-            branch_payload(branch),
+            &bindings,
             mode,
             branch.span,
             &mut instructions,
@@ -423,12 +440,5 @@ fn branch_variant(branch: &crate::ast::CaseBranch) -> &str {
     match &branch.pattern {
         Pattern::Variant { variant, .. } => variant,
         Pattern::Wildcard { .. } | Pattern::Literal { .. } => "_",
-    }
-}
-
-fn branch_payload(branch: &crate::ast::CaseBranch) -> Option<&VariantPayload> {
-    match &branch.pattern {
-        Pattern::Variant { payload, .. } => Some(payload),
-        Pattern::Wildcard { .. } | Pattern::Literal { .. } => None,
     }
 }

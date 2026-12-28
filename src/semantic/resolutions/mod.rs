@@ -6,6 +6,7 @@ mod callable;
 mod faults;
 #[cfg(test)]
 mod faults_tests;
+mod judged_bodies;
 mod model;
 mod reading;
 #[cfg(test)]
@@ -19,6 +20,7 @@ pub(in crate::semantic) use callable::performer_of;
 pub use callable::{CallableId, MethodId};
 pub(in crate::semantic) use faults::resolution_faults;
 pub use faults::{BodyResolutions, ProgramResolutions, ResolutionFault, ResolutionFaultKind};
+pub(crate) use judged_bodies::{JudgedBodies, JudgedBody};
 pub use model::{
     Callee, ConsoleForm, ConsoleStream, LanguageAction, Resolution, ResolvedCall, ResolvedVariant,
 };

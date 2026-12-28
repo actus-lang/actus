@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
 
 use crate::ast::{
-    ExternalVerbDecl, PerformDecl, ReturnAccess, ReturnType, Role, TypeName, VerbDecl,
+    ExternalVerbDecl, OwnerBody, PerformDecl, Program, ReturnAccess, ReturnType, Role, TypeName,
+    VerbDecl,
 };
+use crate::semantic::{BodyResolutions, ProgramResolutions};
 
 use super::super::{
     BackendBlockId, BackendContractError, BackendFunction, BackendLayoutProvider, BackendSignature,
@@ -58,8 +60,11 @@ pub(super) fn given_type(return_type: Option<&ReturnType>) -> Option<TypeName> {
     Some(TypeName { reference_role: role.or_else(|| ty.reference_role.clone()), ..ty.clone() })
 }
 
+/// The functions of `program`, whose calls and variants name what `resolutions` holds: its verbs,
+/// then the methods that it performs itself.
 pub(super) fn lower_shared_functions(
     namespace: &str,
+    (program, resolutions): (&Program, &ProgramResolutions),
     entry_name: Option<&str>,
     layouts: &impl BackendLayoutProvider,
     declarations: &SharedDeclarations<'_>,
@@ -77,10 +82,14 @@ pub(super) fn lower_shared_functions(
     };
     let mut functions =
         Vec::with_capacity(declarations.verbs.len() + declarations.performances.len());
-    for verb in &declarations.verbs {
+    let verbs = program.owners().filter_map(|owner| match owner.body {
+        OwnerBody::Verb(verb) => Some((verb, resolutions.body(owner.id))),
+        _ => None,
+    });
+    for (verb, resolutions) in verbs {
         functions.push(lower_shared_verb(
             namespace,
-            verb,
+            (verb, resolutions),
             entry_name,
             layouts,
             cleanup,
@@ -95,20 +104,25 @@ pub(super) fn lower_shared_functions(
             &declarations.dynamic,
         )?);
     }
-    for ((_, method), signature) in declarations
-        .performances
-        .iter()
-        .zip(&declarations.performance_signatures)
-        .filter(|((perform, _), _)| !perform.module_import)
+    let methods = program.owners().filter_map(|owner| match owner.body {
+        OwnerBody::Method { perform, method } => {
+            Some((perform, method, resolutions.body(owner.id)))
+        }
+        _ => None,
+    });
+    for ((perform, method, resolutions), signature) in
+        methods.zip(&declarations.performance_signatures)
     {
-        functions.push(lower_shared_performance(&context, method, signature)?);
+        if !perform.module_import {
+            functions.push(lower_shared_performance(&context, (method, resolutions), signature)?);
+        }
     }
     Ok(functions)
 }
 
 fn lower_shared_performance<L: BackendLayoutProvider>(
     context: &PerformanceLoweringContext<'_, '_, L>,
-    method: &VerbDecl,
+    (method, resolutions): (&VerbDecl, Option<&BodyResolutions>),
     signature: &BackendSignature,
 ) -> Result<BackendFunction, BackendContractError> {
     let symbol = signature.symbol.clone();
@@ -129,7 +143,8 @@ fn lower_shared_performance<L: BackendLayoutProvider>(
         context.bindings,
         &context.declarations.dynamic,
         context.cleanup.1.verb(&method.name, method.span),
-    );
+    )
+    .naming(resolutions);
     let mut function = super::lower_verb_with_expressions_as(
         symbol,
         method,

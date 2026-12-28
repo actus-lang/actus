@@ -5,7 +5,7 @@ use super::{
     BackendBlock, BackendBlockId, BackendBlockParameter, BackendContractError, BackendEdgeArgument,
     BackendExpressionProvider, BackendInstruction, BodyLowering,
 };
-use crate::ast::{CaseMode, Expr, NamedPattern, PatternBinding, VariantPayload};
+use crate::ast::{CaseMode, Expr};
 use crate::codegen::BackendValueType;
 use crate::lexer::SourceSpan;
 
@@ -130,10 +130,8 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         Ok(())
     }
 
-    /// Reads the payload of the `Ok` that the `?` at `span` found. REQ-CG-0048: the binding of
-    /// the payload is not written in the verb, so it takes an identity that follows those of
-    /// the verb.
-    /// REQ-CG-0057: no program writes this sub-pattern, so it names the slot it stands for.
+    /// Reads the payload of the `Ok` that the `?` at `span` found: the first and only slot of the
+    /// variant.
     fn lower_try_payload(
         &mut self,
         source: super::BackendValueId,
@@ -143,15 +141,12 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         BackendContractError,
     > {
         let payload_name = format!("payload {}..{}", span.start, span.end);
-        let binding =
-            PatternBinding { name: payload_name.clone(), span, id: self.node_ids.fresh() };
-        let payload = NamedPattern { name: "0".to_owned(), binding, span };
         let mut instructions = Vec::new();
         self.provider.enter_scope(span);
         self.provider.bind_enum_variant_payload(
             source,
             "Ok",
-            Some(&VariantPayload::Named(vec![payload])),
+            &[(&payload_name, 0)],
             CaseMode::Dat,
             span,
             &mut instructions,

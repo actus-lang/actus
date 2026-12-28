@@ -389,11 +389,18 @@ pub trait BackendExpressionProvider {
         Err(unsupported(span, "enum case matching"))
     }
 
+    /// The place of the payload slot that each argument of the constructor, or each sub-pattern
+    /// of the pattern, `_node` stands for, as the analysis recorded it.
+    fn recorded_slots(&self, _node: crate::ast::NodeId) -> Option<&[usize]> {
+        None
+    }
+
+    /// Binds each of the names `_bindings` to what the payload slot at its place holds.
     fn bind_enum_variant_payload(
         &mut self,
         _subject: BackendValueId,
         _variant: &str,
-        _payload: Option<&crate::ast::VariantPayload>,
+        _bindings: &[(&str, usize)],
         _mode: crate::ast::CaseMode,
         span: SourceSpan,
         _instructions: &mut Vec<BackendInstruction>,

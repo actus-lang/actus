@@ -80,11 +80,7 @@ pub(crate) struct DeclaredTypes {
 
 impl DeclaredTypes {
     /// Keeps that the unit spells the type `declaration` as `spelling`.
-    pub(in crate::semantic) fn declare(
-        &mut self,
-        declaration: Option<DeclarationId>,
-        spelling: &str,
-    ) {
+    pub(crate) fn declare(&mut self, declaration: Option<DeclarationId>, spelling: &str) {
         if let Some(declaration) = declaration {
             self.spellings.insert(declaration, spelling.to_owned());
         }
@@ -92,7 +88,7 @@ impl DeclaredTypes {
 
     /// Writes in `written`, at every depth, how the unit spells the type that it names. A type of
     /// the language, a type parameter and a capacity have one name everywhere.
-    pub(in crate::semantic) fn spell(&self, written: &mut TypeName) {
+    pub(crate) fn spell(&self, written: &mut TypeName) {
         let spelling = written.resolved.and_then(|named| self.spellings.get(&named));
         if let Some(spelling) = spelling {
             written.name.clone_from(spelling);

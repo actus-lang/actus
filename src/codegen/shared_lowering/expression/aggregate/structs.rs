@@ -117,8 +117,6 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_slot(
 
 /// Whether each part of `value`, a struct literal or a constructor, fills a slot that observes a
 /// participant: an `abs` or `ins` field, or a payload slot declared as a view.
-/// REQ-CG-0057: the arguments of a constructor are paired with its slots as everywhere
-/// ([`crate::semantic::slots_stood_for`]).
 /// REQ-CG-0038
 pub(in crate::codegen::shared_lowering::expression) fn observed_parts(
     provider: &SharedExpressionProvider<'_>,
@@ -130,15 +128,14 @@ pub(in crate::codegen::shared_lowering::expression) fn observed_parts(
             .map(|field| provider.layouts.field_for(literal, &field.name))
             .map(|slot| slot.is_some_and(|slot| slot.indirect))
             .collect(),
-        Expr::Constructor { enum_type: Some(enum_type), variant, arguments, .. } => {
+        Expr::Constructor { enum_type: Some(enum_type), variant, id, span, .. } => {
             let slots = provider.enum_variant_payload_fields(enum_type, variant);
             let slots = slots.unwrap_or_default();
-            let holding = slots.iter().map(|slot| (slot.name.as_str(), !slot.ty.holds_nothing()));
-            let names = crate::semantic::argument_names(arguments);
-            crate::semantic::slots_stood_for(names, &holding.collect::<Vec<_>>())
-                .into_iter()
-                .map(|place| place.is_some_and(|place| slots[place].ty.reference_role.is_some()))
-                .collect()
+            let filled = provider.slots_of(*id, *span).unwrap_or_default();
+            let observes = |slot: &usize| {
+                slots.get(*slot).is_some_and(|slot| slot.ty.reference_role.is_some())
+            };
+            filled.iter().map(observes).collect()
         }
         _ => vec![false; value.evaluated_parts().len()],
     }

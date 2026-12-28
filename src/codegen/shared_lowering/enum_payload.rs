@@ -5,7 +5,7 @@ use super::super::{
     BackendAggregateField, BackendContractError, BackendEnumLayout, BackendExpressionProvider,
     BackendInstruction, BackendValueId, BackendValueType,
 };
-use super::constructors::{lower_only_slot, lower_payload};
+use super::constructors::{WrittenPayload, lower_only_slot, lower_payload};
 use super::errors::unsupported;
 use super::expression::SharedExpressionProvider;
 
@@ -16,7 +16,7 @@ pub(super) fn lower_named_enum_constructor(
     discriminant: u32,
     is_unit: bool,
     layout: BackendEnumLayout,
-    arguments: &[crate::ast::Argument],
+    written: WrittenPayload<'_>,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
@@ -26,7 +26,7 @@ pub(super) fn lower_named_enum_constructor(
         variant,
         is_unit,
         layout,
-        arguments,
+        written,
         span,
         instructions,
     )?;
@@ -125,8 +125,7 @@ fn stored_payload_type(
 /// The payload of a constructor of `variant`, made from its arguments.
 /// REQ-CG-0056, REQ-TYPE-0057: a payload slot of the type `Void` holds nothing, so it takes no
 /// argument and has no bytes; a variant whose slots are all of that type has no payload.
-/// REQ-CG-0057: each argument gives its value to the slot it stands for
-/// ([`crate::semantic::slots_stood_for`]). An argument that the instance of a generic verb
+/// REQ-CG-0057: each argument gives its value to the slot it stands for. An argument that the instance of a generic verb
 /// keeps for a slot of the type `Void` is evaluated where it stands, and nothing of it is stored.
 fn lower_named_enum_payload(
     provider: &mut SharedExpressionProvider<'_>,
@@ -134,12 +133,12 @@ fn lower_named_enum_payload(
     variant: &str,
     is_unit: bool,
     layout: BackendEnumLayout,
-    arguments: &[crate::ast::Argument],
+    written: WrittenPayload<'_>,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<Option<BackendValueId>, BackendContractError> {
     if is_unit {
-        if arguments.is_empty() {
+        if written.arguments.is_empty() {
             return Ok(None);
         }
         return Err(unsupported(span, "named enum unit variants cannot carry a payload"));
@@ -148,17 +147,13 @@ fn lower_named_enum_payload(
         return Err(unsupported(span, "named enum payload fields are unavailable"));
     };
     if let [field] = fields.as_slice() {
-        let slot = (field.name.as_str(), &field.ty);
-        return lower_only_slot(provider, slot, arguments, span, instructions);
+        return lower_only_slot(provider, &field.ty, written, span, instructions);
     }
-    let slots = fields.iter().map(|field| (field.name.as_str(), !field.ty.holds_nothing()));
-    let names = crate::semantic::argument_names(arguments);
-    let stood_for = crate::semantic::slots_stood_for(names, &slots.collect::<Vec<_>>());
     let mut lowered_fields = Vec::new();
     // The values are made in the order in which the arguments are written.
-    for (argument, slot) in arguments.iter().zip(stood_for) {
-        let field = slot
-            .and_then(|place| fields.get(place))
+    for (argument, slot) in written.arguments.iter().zip(written.slots) {
+        let field = fields
+            .get(*slot)
             .ok_or_else(|| unsupported(span, "named enum payload field is unavailable"))?;
         if field.ty.holds_nothing() {
             provider.lower_expression(&argument.expression, instructions)?;

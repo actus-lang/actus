@@ -252,11 +252,6 @@ impl TypeIdentity {
         write_canonical_key(self.identity, &self.name, &self.arguments, output, Self::write_key);
     }
 
-    /// Whether it is a type that names its declaration; the application of a verb names none.
-    pub(crate) fn names_declaration(&self) -> bool {
-        self.identity.is_some()
-    }
-
     pub fn verb_key(&self) -> String {
         if self.arguments.is_empty() {
             return self.identity.map_or_else(|| self.name.clone(), DeclarationId::key);

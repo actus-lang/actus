@@ -4,8 +4,9 @@
 use std::collections::BTreeMap;
 
 use crate::ast::{
-    DeclarationId, EnumPayload, GenericParam, MetaAttribute, PerformDecl, Program, Repr,
-    ReturnAccess, Role, RoleId, StructField, StructFieldRole, TopLevelDecl, TypeName, VerbDecl,
+    DeclarationId, EnumPayload, Expr, GenericParam, MetaAttribute, Node, PerformDecl, Program,
+    Repr, ReturnAccess, Role, RoleId, StructField, StructFieldRole, TopLevelDecl, TypeName,
+    VerbDecl,
 };
 use crate::lexer::SourceSpan;
 
@@ -31,9 +32,9 @@ struct UnitCalls {
     unresolved: CallGraph,
     /// What each verb and performed method is, by call-graph node.
     nodes: BTreeMap<String, (CallableId, String)>,
-    /// The type arguments of each call of a generic verb, by the generic verb
-    /// whose body makes the call (none outside one), the callee and the call.
-    arguments: BTreeMap<(Option<String>, String, usize, usize), Vec<TypeName>>,
+    /// The type arguments of each call of a generic verb, by the body that makes
+    /// the call, the declaration of the verb and the place of the call.
+    arguments: BTreeMap<(CallableId, DeclarationId, usize, usize), Vec<TypeName>>,
 }
 
 /// The types and shapes of the structs and enums that a unit knows.
@@ -101,17 +102,37 @@ impl Analyzer {
             &self.model.receiver_calls,
             &self.model.verb_receiver_calls,
         );
-        let instances = self.generic_instances.instances().map(|instance| {
-            let span = instance.call_span;
-            let key = (instance.caller.clone(), instance.name.clone(), span.start, span.end);
-            (key, instance.arguments.clone())
-        });
         UnitCalls {
             graph: call_graph(program, &names),
             unresolved: unresolved_call_graph(program, &names),
             nodes: self.unit_nodes(program),
-            arguments: instances.collect(),
+            arguments: self.type_arguments_of_calls(program),
         }
+    }
+
+    /// The type arguments of each call of a generic verb that a body of `program` makes, as the
+    /// record of the call has them.
+    /// REQ-CG-0091
+    fn type_arguments_of_calls(
+        &self,
+        program: &Program,
+    ) -> BTreeMap<(CallableId, DeclarationId, usize, usize), Vec<TypeName>> {
+        let mut given = BTreeMap::new();
+        for owner in program.owners() {
+            let Some((body, named)) = self.recording.kept_body(owner.id) else { continue };
+            owner.for_each_node(|node| {
+                let Node::Expression(call @ Expr::Call { .. }) = node else { return };
+                let Some(CallableId::Verb { verb, type_arguments }) = named.verb_of(call.id())
+                else {
+                    return;
+                };
+                let span = call.span();
+                let types = type_arguments.iter().map(|held| self.spelled(*held, span));
+                let key = (body.clone(), *verb, span.start, span.end);
+                given.insert(key, types.collect::<Vec<_>>());
+            });
+        }
+        given
     }
 
     /// What each verb and performed method that a body of `program` may call is,
@@ -176,7 +197,7 @@ impl Analyzer {
             parameters: verb.generic_parameters.clone(),
             owned: self.owned_places(verb),
             releases: self.releases_of(&verb.name, verb.span),
-            calls: self.calls_of(&verb.name, verb, owner, calls),
+            calls: self.calls_of(&verb.name, verb, calls),
             held: self.held_by(owner).into_iter().chain(view).collect(),
             gives_view: self.may_give_view(verb.return_type.as_ref(), &verb.generic_parameters),
             foreign_view_checks: self.foreign_view_checks_of(&verb.name, verb.span),
@@ -204,23 +225,16 @@ impl Analyzer {
             parameters: Vec::new(),
             owned: Vec::new(),
             releases: self.releases_of(&method.name, method.span),
-            calls: self.calls_of(&node, method, None, calls),
+            calls: self.calls_of(&node, method, calls),
             held: Vec::new(),
             gives_view: self.may_give_view(method.return_type.as_ref(), &[]),
             foreign_view_checks: self.foreign_view_checks_of(&method.name, method.span),
         }
     }
 
-    /// The calls of the body `node` of `verb`, which is the generic verb `owner` if it is
-    /// one, in source order. A call of a role method also reaches the
+    /// The calls of the body `node` of `verb`, in source order. A call of a role method also reaches the
     /// performances of other units that can answer it (REQ-CLEAN-0086).
-    fn calls_of(
-        &self,
-        node: &str,
-        verb: &VerbDecl,
-        owner: Option<&str>,
-        calls: &UnitCalls,
-    ) -> Vec<Call> {
+    fn calls_of(&self, node: &str, verb: &VerbDecl, calls: &UnitCalls) -> Vec<Call> {
         let body = VerbBody { name: verb.name.clone(), span: verb.span };
         let of = |graph: &CallGraph| graph.get(node).cloned().unwrap_or_default();
         let resolved = of(&calls.graph);
@@ -234,7 +248,10 @@ impl Analyzer {
             let reached = resolved.iter().filter(|(target, at)| {
                 *at == span && (*target == callee || callee.starts_with('@'))
             });
-            found.extend(reached.filter_map(|(target, span)| calls.call(target, owner, *span)));
+            found.extend(
+                reached
+                    .filter_map(|(target, span)| calls.call(target, &calls.nodes[node].0, *span)),
+            );
         }
         found.sort_by_key(|call| call.span.start);
         found
@@ -418,19 +435,21 @@ impl UnitTypes {
 }
 
 impl UnitCalls {
-    /// The call of the call-graph node `callee` at `span` in the body of
-    /// `owner`; `None` for one that reaches no body, such as an intrinsic.
-    fn call(&self, callee: &str, owner: Option<&str>, span: SourceSpan) -> Option<Call> {
+    /// The call of the call-graph node `callee` at `span` in the body
+    /// `caller`; `None` for one that reaches no body, such as an intrinsic.
+    fn call(&self, callee: &str, caller: &CallableId, span: SourceSpan) -> Option<Call> {
         let verb = callee.split_once('[').map_or(callee, |(verb, _)| verb);
-        let (node, (id, spelling)) = match self.nodes.get(verb) {
-            Some(called) => (verb, called),
-            None => (callee, self.nodes.get(callee)?),
+        let (id, spelling) = self.nodes.get(verb).or_else(|| self.nodes.get(callee))?;
+        let given = match id {
+            CallableId::Verb { verb, .. } => {
+                self.arguments.get(&(caller.clone(), *verb, span.start, span.end))
+            }
+            CallableId::Performed { .. } => None,
         };
-        let key = (owner.map(str::to_owned), node.to_owned(), span.start, span.end);
         Some(Call {
             callee: Callee::Body(id.clone()),
             spelling: spelling.clone(),
-            arguments: self.arguments.get(&key).cloned().unwrap_or_default(),
+            arguments: given.cloned().unwrap_or_default(),
             span,
         })
     }

@@ -144,6 +144,7 @@ impl Analyzer {
             self.void_participants =
                 verb.instance.as_ref().map(|made| made.void_values.clone()).unwrap_or_default();
             self.current_callable = CallableId::of_verb(verb.identity, verb.instance.as_ref());
+            self.open_judged_body();
             self.open_written_verb(verb);
             let result = self.judge_owner(&owner, |analyzer| {
                 analyzer
@@ -164,9 +165,11 @@ impl Analyzer {
             let performer = self.performer(&perform.target);
             self.current_callable = performer
                 .and_then(|performer| CallableId::performed(perform, &method.name, performer));
+            self.open_judged_body();
             self.judge_owner(&owner, |analyzer| analyzer.analyze_verb_body(method))?;
         }
         self.current_callable = None;
+        self.judged_before = None;
         Ok(())
     }
 }

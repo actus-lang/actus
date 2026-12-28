@@ -1,11 +1,7 @@
-use crate::ast::{
-    Block, CaseBody, Expr, ForBinding, NamedPattern, Param, Pattern, ReturnType, Stmt,
-    VariantPayload,
-};
+use crate::ast::{Block, CaseBody, Expr, ForBinding, Param, ReturnType, Stmt};
 use crate::semantic::TypeSubstitution;
 
 use super::type_names::canonical_type_name;
-use super::verbs::specialized_name;
 
 pub(super) fn specialize_param(param: &Param, substitution: &TypeSubstitution) -> Param {
     Param { ty: substitution.apply(&param.ty), ..param.clone() }
@@ -97,9 +93,10 @@ fn specialize_loop(statement: &Stmt, substitution: &TypeSubstitution) -> Stmt {
 }
 
 fn specialize_for_binding(binding: &ForBinding, substitution: &TypeSubstitution) -> ForBinding {
+    let written_type = binding.written_type.as_ref().map(|written| substitution.apply(written));
     ForBinding {
-        ty: binding.ty.as_ref().map(|name| specialize_type_annotation(name, substitution)),
-        written_type: binding.written_type.as_ref().map(|written| substitution.apply(written)),
+        ty: written_type.as_ref().map(canonical_type_name),
+        written_type,
         ..binding.clone()
     }
 }
@@ -137,10 +134,7 @@ fn specialize_owner_declaration(statement: &Stmt, substitution: &TypeSubstitutio
     let resolved_type = resolved_type.as_ref().map(|type_name| substitution.apply(type_name));
     // The owner of an instance is written with the type of the
     // instance, so no later phase reads the name of a type parameter as a type of that name.
-    let ty = ty.as_ref().map(|written| match &resolved_type {
-        Some(resolved) => canonical_type_name(resolved),
-        None => specialize_type_annotation(written, substitution),
-    });
+    let ty = ty.as_ref().and(resolved_type.as_ref()).map(canonical_type_name);
     Stmt::OwnerDecl {
         origin: *origin,
         role: role.clone(),
@@ -151,23 +145,6 @@ fn specialize_owner_declaration(statement: &Stmt, substitution: &TypeSubstitutio
         span: *span,
         id: *id,
     }
-}
-
-fn specialize_type_annotation(type_name: &str, substitution: &TypeSubstitution) -> String {
-    let Some((name, arguments)) = type_name.split_once('[') else {
-        return substitution
-            .apply_const(type_name)
-            .map_or_else(|| type_name.to_owned(), str::to_owned);
-    };
-    let arguments = arguments.strip_suffix(']').unwrap_or(arguments);
-    format!(
-        "{name}[{}]",
-        split_type_arguments(arguments)
-            .into_iter()
-            .map(|argument| argument.trim().to_owned())
-            .collect::<Vec<_>>()
-            .join(",")
-    )
 }
 
 fn specialize_if_branch(
@@ -272,125 +249,40 @@ fn specialize_binary(expression: &Expr, substitution: &TypeSubstitution) -> Expr
     }
 }
 
+/// A call of an instance. One of a generic verb names the instance that it reaches, and any other
+/// call keeps its callee: the types that an action of the language is given stand beside its name.
+/// REQ-CG-0096
 fn specialize_call(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
-    let Expr::Call { callee, generic_arguments, arguments, resolved_type, span, id, .. } =
-        expression
+    let Expr::Call { callee, generic_arguments, arguments, resolved_type, span, id } = expression
     else {
         unreachable!()
     };
-    let generic_arguments =
-        generic_arguments.iter().map(|argument| substitution.apply(argument)).collect::<Vec<_>>();
-    if callee.starts_with("size_of[") || callee.starts_with("align_of[") {
-        let specialized = specialize_size_of_callee(callee, &generic_arguments, substitution);
-        return Expr::Call {
-            callee: specialized,
-            resolved_type: resolved_type.as_ref().map(|type_name| substitution.apply(type_name)),
-            generic_arguments,
-            arguments: Vec::new(),
-            span: *span,
-            id: *id,
-        };
-    }
-    if callee == "copy" && arguments.len() == 1 && arguments[0].name.as_deref() == Some("value") {
-        return Expr::Call {
-            callee: "copy".to_owned(),
-            resolved_type: resolved_type.as_ref().map(|type_name| substitution.apply(type_name)),
-            generic_arguments,
-            arguments: specialize_arguments(arguments, substitution),
-            span: *span,
-            id: *id,
-        };
-    }
-    // The instance that the call reaches at this place. A call that writes its type
-    // arguments spells the instance.
-    let callee = match substitution.apply_call(callee, *span) {
-        Some(bound) => bound.to_owned(),
-        None if callee.contains('[') => {
-            let constructs = resolved_type.is_some();
-            specialize_callee_name((callee, constructs), &generic_arguments, substitution)
+    let (callee, generic_arguments) = match substitution.instance(*id) {
+        Some(instance) => (instance.to_owned(), Vec::new()),
+        None => {
+            let given = generic_arguments.iter().map(|argument| substitution.apply(argument));
+            (callee.clone(), given.collect())
         }
-        None => callee.clone(),
     };
     Expr::Call {
         callee,
         resolved_type: resolved_type.as_ref().map(|type_name| substitution.apply(type_name)),
-        generic_arguments: Vec::new(),
+        generic_arguments,
         arguments: specialize_arguments(arguments, substitution),
         span: *span,
         id: *id,
     }
 }
 
-fn specialize_size_of_callee(
-    callee: &str,
-    generic_arguments: &[crate::ast::TypeName],
-    substitution: &TypeSubstitution,
-) -> String {
-    let Some((name, _)) = callee.split_once('[') else { return callee.to_owned() };
-    let arguments = generic_arguments
-        .iter()
-        .map(|argument| canonical_type_name(&substitution.apply(argument)))
-        .collect::<Vec<_>>();
-    format!("{name}[{}]", arguments.join(","))
-}
-
-/// The name of a call that writes type arguments, in an instance: of the instance of the verb that
-/// it names, or of the type that it constructs, which the annotation of the call resolved.
-/// REQ-MOD-0031
-fn specialize_callee_name(
-    (callee, constructs): (&str, bool),
-    generic_arguments: &[crate::ast::TypeName],
-    substitution: &TypeSubstitution,
-) -> String {
-    let Some((name, _)) = callee.split_once('[') else { return callee.to_owned() };
-    if generic_arguments.is_empty() {
-        return callee.to_owned();
-    }
-    let arguments =
-        generic_arguments.iter().map(|argument| substitution.apply(argument)).collect::<Vec<_>>();
-    if !constructs {
-        return specialized_name(name, &arguments);
-    }
-    let arguments = arguments.iter().map(canonical_type_name).collect::<Vec<_>>();
-    format!("{name}[{}]", arguments.join(","))
-}
-
-fn split_type_arguments(arguments: &str) -> Vec<&str> {
-    let mut result = Vec::new();
-    let mut start = 0;
-    let mut depth = 0;
-    for (index, character) in arguments.char_indices() {
-        match character {
-            '[' => depth += 1,
-            ']' => depth -= 1,
-            ',' if depth == 0 => {
-                result.push(&arguments[start..index]);
-                start = index + character.len_utf8();
-            }
-            _ => {}
-        }
-    }
-    result.push(&arguments[start..]);
-    result
-}
-
-/// REQ-CG-0057: each argument of a constructor of an instance names the payload slot that it
-/// stands for in the verb as it is written, so the instance is paired as its verb is, whatever
-/// it gives the type parameters.
 fn specialize_constructor(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
     let Expr::Constructor { enum_type, variant, arguments, parentheses, span, id } = expression
     else {
         unreachable!()
     };
-    let mut arguments = specialize_arguments(arguments, substitution);
-    let slots = substitution.written_slots(*id).filter(|slots| slots.len() == arguments.len());
-    for (argument, slot) in arguments.iter_mut().zip(slots.into_iter().flatten()) {
-        argument.name = Some(slot.clone());
-    }
     Expr::Constructor {
         enum_type: enum_type.as_ref().map(|enum_type| substitution.apply(enum_type)),
         variant: variant.clone(),
-        arguments,
+        arguments: specialize_arguments(arguments, substitution),
         parentheses: *parentheses,
         span: *span,
         id: *id,
@@ -444,7 +336,6 @@ fn specialize_case(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
             .map(|branch| crate::ast::CaseBranch {
                 guard: branch.guard.as_deref().map(guard),
                 body: specialize_case_body(&branch.body, substitution),
-                pattern: specialize_pattern(&branch.pattern, substitution),
                 ..branch.clone()
             })
             .collect(),
@@ -452,27 +343,6 @@ fn specialize_case(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
         span: *span,
         id: *id,
     }
-}
-
-/// REQ-CG-0057: each sub-pattern of a pattern of an instance names the payload slot that it
-/// stands for in the verb as it is written: a sub-pattern without a name gets the name of its
-/// slot, which for a positional slot is its place.
-fn specialize_pattern(pattern: &Pattern, substitution: &TypeSubstitution) -> Pattern {
-    let Pattern::Variant { payload: VariantPayload::Positional(bindings), id, .. } = pattern else {
-        return pattern.clone();
-    };
-    let slots = substitution.written_slots(*id).filter(|slots| slots.len() == bindings.len());
-    let Some(slots) = slots else { return pattern.clone() };
-    let name = |(binding, slot): (&crate::ast::PatternBinding, &String)| NamedPattern {
-        name: slot.clone(),
-        binding: binding.clone(),
-        span: binding.span,
-    };
-    let mut specialized = pattern.clone();
-    if let Pattern::Variant { payload, .. } = &mut specialized {
-        *payload = VariantPayload::Named(bindings.iter().zip(slots).map(name).collect());
-    }
-    specialized
 }
 
 fn specialize_case_body(body: &CaseBody, substitution: &TypeSubstitution) -> CaseBody {

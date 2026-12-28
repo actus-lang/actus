@@ -1,11 +1,12 @@
 use super::super::super::{
-    BackendExpressionProvider, BackendInstruction, BackendPassingMode, BackendSymbolBindings,
-    BackendValueId, BackendValueType, SymbolIdentity,
+    BackendContractError, BackendExpressionProvider, BackendInstruction, BackendPassingMode,
+    BackendSymbolBindings, BackendValueId, BackendValueType, SymbolIdentity,
 };
 use super::super::external_callees::ExternalCallee;
 use super::super::parameter_metadata::CalleeParameters;
 use super::parameter_state;
-use crate::ast::VerbDecl;
+use crate::ast::{NodeId, VerbDecl};
+use crate::semantic::BodyResolutions;
 use std::collections::BTreeMap;
 
 pub(crate) struct SharedExpressionProvider<'a> {
@@ -38,6 +39,9 @@ pub(crate) struct SharedExpressionProvider<'a> {
     /// The values that are `abs dynamic` role objects, with their role: the
     /// parameters that take one and the records built for one (REQ-CG-0012).
     dynamic_objects: BTreeMap<BackendValueId, String>,
+    /// What the calls and the variants of this verb body name, as the analysis recorded it.
+    /// REQ-CG-0096
+    pub(super) resolutions: Option<&'a BodyResolutions>,
     /// The analyzer's exit lists of this verb body (ADR-0125).
     pub(super) exits: Option<&'a super::super::exits::VerbExits>,
     /// The values of the temporaries the exit lists release, by the span of
@@ -102,6 +106,7 @@ impl<'a> SharedExpressionProvider<'a> {
             bindings,
             dispatch,
             dynamic_objects: parameter_state.dynamic_objects,
+            resolutions: None,
             exits,
             value_types: parameter_state.value_types,
             nominal_types: parameter_state.nominal_types,
@@ -113,6 +118,29 @@ impl<'a> SharedExpressionProvider<'a> {
             observed_blocks: Default::default(),
         }
     }
+
+    /// The provider of a body whose calls and variants name what `resolutions` holds.
+    pub(in crate::codegen::shared_lowering) fn naming(
+        self,
+        resolutions: Option<&'a BodyResolutions>,
+    ) -> Self {
+        Self { resolutions, ..self }
+    }
+
+    /// The place of the payload slot that each argument of the constructor `node`, or each
+    /// sub-pattern of the pattern `node`, stands for among the slots that its variant declares.
+    /// REQ-CG-0056, REQ-CG-0057, REQ-CG-0096
+    pub(in crate::codegen::shared_lowering) fn slots_of(
+        &self,
+        node: NodeId,
+        span: crate::lexer::SourceSpan,
+    ) -> Result<&'a [usize], BackendContractError> {
+        self.resolutions.and_then(|resolutions| resolutions.slots_of(node)).ok_or_else(|| {
+            let message = "internal compiler error: no record says the payload slots of a variant";
+            super::super::errors::unsupported(span, message)
+        })
+    }
+
     /// The role of the `abs dynamic` object `value` is, if it is one.
     pub(in crate::codegen::shared_lowering) fn dynamic_object_role(
         &self,

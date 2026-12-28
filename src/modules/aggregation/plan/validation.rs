@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::ast::{Program, TopLevelDecl, TypeName};
-use crate::semantic::SemanticModel;
+use crate::semantic::{JudgedBodies, SemanticModel};
 use crate::target::TargetSpec;
 
 use super::super::collision::{ExternalContract, external_contract};
@@ -65,7 +65,7 @@ fn analyze_plan_caller(
     target: &TargetSpec,
 ) -> Result<AnalyzedProgram, ModuleError> {
     let targeted = filter_program(plan.caller(), target)?;
-    let model = validate_program(&targeted)?;
+    let (model, _) = validate_program(&targeted)?;
     Ok(AnalyzedProgram { written: plan.caller().clone(), targeted, model })
 }
 
@@ -80,10 +80,11 @@ pub(crate) fn analyze_compilation_plan(
     backend: &str,
 ) -> Result<AnalyzedPlan, ModuleError> {
     let mut programs = vec![analyze_plan_caller(plan, target)?];
+    let mut judged = Vec::new();
     let object_plan = plan.object_plan()?;
     for (index, unit) in object_plan.units().iter().enumerate() {
         let targeted = filter_program(unit.program(), target)?;
-        let model = validate_program(&targeted)?;
+        let (model, bodies) = validate_program(&targeted)?;
         if let ModuleObjectOwner::Imported { module_path } = unit.owner() {
             super::super::scope::check_role_dispatches(
                 &plan.role_dispatch_candidates,
@@ -93,13 +94,13 @@ pub(crate) fn analyze_compilation_plan(
         }
         if index != 0 {
             programs.push(AnalyzedProgram { written: unit.program().clone(), targeted, model });
+            judged.push(bodies);
         }
     }
     validate_whole_program(&programs)?;
-    for imported in &programs[1..] {
+    for (imported, bodies) in programs[1..].iter().zip(&judged) {
         let complete = object_plan.with_every_type(&imported.targeted);
-        let decisions = crate::semantic::ReceiverDecisions::of(&imported.model);
-        crate::semantic::analyze_decided(&crate::codegen::normalize_program(&complete), &decisions)
+        crate::semantic::analyze_again(&crate::codegen::normalize_program(&complete), bodies)
             .map_err(|error| ModuleError::Semantic(Box::new(error)))?;
     }
     validate_stack_limit_proof(&programs, target, backend)?;
@@ -137,12 +138,15 @@ fn filter_program(program: &Program, target: &TargetSpec) -> Result<Program, Mod
 }
 
 /// The plan already annotated `program` (ADR-0108); normalization preserves
-/// the annotation, so validation analyzes it without resolving again.
-fn validate_program(program: &Program) -> Result<SemanticModel, ModuleError> {
+/// the annotation, so validation analyzes it without resolving again. What its bodies name is given
+/// with the model, for the next judgement of the same bodies.
+/// REQ-CG-0096
+fn validate_program(program: &Program) -> Result<(SemanticModel, JudgedBodies), ModuleError> {
     let normalized = crate::codegen::normalize_program(program);
-    crate::semantic::analyze_resolved(&normalized)
-        .map(|analysis| analysis.model)
-        .map_err(|error| ModuleError::Semantic(Box::new(error)))
+    let analysis = crate::semantic::analyze_resolved(&normalized)
+        .map_err(|error| ModuleError::Semantic(Box::new(error)))?;
+    let bodies = analysis.judged_bodies(&normalized);
+    Ok((analysis.model, bodies))
 }
 
 /// Rejects a declaration name that two modules of the plan declare.

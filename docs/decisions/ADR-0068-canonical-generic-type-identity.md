@@ -63,10 +63,10 @@ Every pipeline boundary follows this rule:
 | --- | --- |
 | Semantic analysis | Record one `TypeIdentity` per nominal generic application. |
 | Facade export propagation | Reuse the structural identity; facade traversal never forks it. |
-| Generic cache | Index structural instances by toolchain, identity, caller context, and source call span. The latter two are discovery context, not type identity. |
-| Specialization | Select instances by `TypeIdentity`; preserve the ABI-aware canonical name on generated native definitions. |
+| Generic cache | Index the applications of generic types by toolchain, identity and source span. The span is discovery context, not type identity. |
+| Specialization | Take the instances of generic verbs from the records of the calls, by the declaration of the verb and the types it is given (REQ-CG-0096 in ADR-0148); preserve the ABI-aware canonical name on generated native definitions. |
 | Layout registry | Key generic layouts by structural identity and compute representation from the substituted type and target configuration. |
-| Native dependency planning | Compare reachable generic instances by structural identity and caller context. |
+| Native dependency planning | Compare reachable generic instances by the declaration of the verb and the types it is given. |
 | Native emission | Use ABI-aware canonical names and full native signatures for definitions, declarations, and symbols. |
 
 The native symbol binding table is scoped by module namespace and source
@@ -81,12 +81,11 @@ plan is materialized. A cache entry is invalidated when any of these change:
 
 - the compiler toolchain identity;
 - the structural generic identity;
-- the generic caller context;
-- the source call span used to distinguish independent discovered instances;
+- the source span used to distinguish independent discovered instances;
 - the target or ABI configuration used to compute native layout.
 
 The cache may deduplicate equivalent structural instances inside one
-toolchain, but it must not merge different ordered arguments, callers, target
+toolchain, but it must not merge different ordered arguments, target
 contracts, or ABI definitions. Cache keys are internal implementation data and
 must not be persisted as application state or serialized into Actus runtime
 formats.

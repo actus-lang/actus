@@ -74,12 +74,8 @@ pub struct GenericInstance {
     pub arguments: Vec<TypeName>,
     pub identity: TypeIdentity,
     pub canonical_key: String,
-    pub caller: Option<String>,
-    pub call_span: SourceSpan,
-    /// The generic verb this instance specializes (ADR-0108), when known.
-    pub verb: Option<crate::ast::DeclarationId>,
-    /// The generic verb whose body calls this instance, when known.
-    pub caller_verb: Option<crate::ast::DeclarationId>,
+    /// Where the program writes the type.
+    pub span: SourceSpan,
 }
 
 /// The body of a verb or of a performed method. The instances of a generic verb have the spans of
@@ -189,13 +185,6 @@ impl GenericInstance {
     pub fn identity(&self) -> TypeIdentity {
         self.identity.clone()
     }
-
-    /// Whether it is the instance of a generic type, such as `Cell[u8]`, and not of a verb: a type
-    /// is identified by its declaration. A verb may have the name of the type.
-    /// REQ-MOD-0031
-    pub(crate) fn is_of_a_type(&self) -> bool {
-        self.identity.names_declaration()
-    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -303,10 +292,10 @@ pub struct SemanticModel {
     pub verb_cleanups: Vec<super::cleanup::VerbCleanup>,
     pub return_unwind_plans: Vec<super::cleanup::UnwindPlan>,
     pub loop_unwind_plans: Vec<super::cleanup::LoopUnwindPlan>,
+    /// The instances of generic types that the program writes or makes.
     pub generic_instances: Vec<GenericInstance>,
-    /// REQ-CG-0054, REQ-CG-0057: what each generic verb writes, for the instances of the verb:
-    /// the payload slots of the variants it constructs and matches, and the nodes that hand
-    /// over a value of a type parameter.
+    /// REQ-CG-0054: what each generic verb writes, for the instances of the verb: the nodes that
+    /// hand over a value of a type parameter.
     pub written_verbs: Vec<super::WrittenVerb>,
     /// The type parameters that generic verbs zero, and what calls give for them (ADR-0147).
     pub zeroed_parameters: super::zeroed_elements::ZeroedParameters,

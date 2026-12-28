@@ -47,10 +47,7 @@ impl Analyzer {
     /// the analysis has not resolved it.
     /// REQ-CG-0092, REQ-CG-0095
     pub(in crate::semantic) fn resolved_slots(&self, node: NodeId) -> Option<&[usize]> {
-        match self.nodes.resolutions.of_node(node) {
-            Some(Resolution::Variant(resolved)) => Some(&resolved.slots),
-            _ => None,
-        }
+        self.nodes.resolutions.slots_of(node)
     }
 }
 

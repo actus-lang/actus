@@ -1,12 +1,14 @@
 use super::lifecycle::Judgement;
 use super::state::Analyzer;
-use crate::ast::{NodeId, Program};
+use std::collections::BTreeMap;
+
+use crate::ast::{NodeId, OwnerId, Program};
 use crate::semantic::enums::constructors::write_constructed_types;
 use crate::semantic::expression_types::{ProgramTypes, TypeFault};
 use crate::semantic::implied_releases::{WrittenRelease, rejected_release, write_releases};
-use crate::semantic::methods::ReceiverDecisions;
 use crate::semantic::resolutions::{
-    DeclaredCallees, ProgramResolutions, ResolutionFault, resolution_faults,
+    CallableId, DeclaredCallees, JudgedBodies, ProgramResolutions, ResolutionFault,
+    resolution_faults,
 };
 
 pub(crate) fn validate_bounded_recursion(
@@ -61,6 +63,8 @@ pub struct Analysis {
     /// What the calls and the variants of `program` name (REQ-CG-0090,
     /// REQ-CG-0092), by owner and identity.
     pub(crate) resolutions: ProgramResolutions,
+    /// Which body each owner of `program` that has one is (REQ-CG-0089).
+    pub(crate) bodies: BTreeMap<OwnerId, CallableId>,
     /// What the callees of `program` declare.
     pub(crate) callees: DeclaredCallees,
 }
@@ -201,25 +205,25 @@ fn fault_of_the_judged_program(
 
 /// Analyzes a program whose types a compilation plan already annotated.
 pub(crate) fn analyze_resolved(program: &Program) -> Result<Analysis, SemanticError> {
-    analyze_decided(program, &ReceiverDecisions::default())
+    analyze_again(program, &JudgedBodies::default())
 }
 
-/// [`analyze_resolved`] of a program whose calls `name(self: ROLE x, ...)` mean what `decisions`
-/// say.
-pub(crate) fn analyze_decided(
+/// [`analyze_resolved`] of a program whose bodies name what `before`, their first judgement, found.
+/// REQ-CG-0096
+pub(crate) fn analyze_again(
     program: &Program,
-    decisions: &ReceiverDecisions,
+    before: &JudgedBodies,
 ) -> Result<Analysis, SemanticError> {
-    analyze_with(false, program, decisions)
+    analyze_with(false, program, before)
 }
 
-/// [`analyze_decided`] of the verbs and the instances of generic verbs of a program that was
+/// [`analyze_again`] of the verbs and the instances of generic verbs of a program that was
 /// accepted.
 pub(crate) fn analyze_accepted(
     program: &Program,
-    decisions: &ReceiverDecisions,
+    before: &JudgedBodies,
 ) -> Result<Analysis, SemanticError> {
-    analyze_with(true, program, decisions)
+    analyze_with(true, program, before)
 }
 
 /// REQ-CG-0053: judges `program` after the rewrites of the analysis and
@@ -240,7 +244,7 @@ pub(crate) fn analyze_accepted(
 fn analyze_with(
     accepted: bool,
     program: &Program,
-    decisions: &ReceiverDecisions,
+    before: &JudgedBodies,
 ) -> Result<Analysis, SemanticError> {
     crate::semantic::report_dotted_calls(program)?;
     let mut judged = crate::semantic::normalize_generated_locals(program);
@@ -250,8 +254,7 @@ fn analyze_with(
     let found = loop {
         judged.assert_node_identities("after the rewriting before analysis");
         crate::semantic::assert_distinct_places(&judged);
-        let analyzer =
-            Analyzer { accepted, receiver_decisions: decisions.clone(), ..Analyzer::new() };
+        let analyzer = Analyzer { accepted, judged_bodies: before.clone(), ..Analyzer::new() };
         let (result, unwritten) = analyzer.analyze(&judged);
         if !unwritten.observing_constructors.is_empty() {
             write_constructed_types(&mut judged, &unwritten.observing_constructors);
@@ -296,7 +299,7 @@ fn analyze_with(
 impl Judgement {
     /// REQ-CG-0053: the records together with `program`, whose nodes they name.
     fn with_program(self, program: Program) -> Analysis {
-        let Self { model, types, resolutions, callees, .. } = self;
-        Analysis { program, model, types, resolutions, callees }
+        let Self { model, types, resolutions, bodies, callees, .. } = self;
+        Analysis { program, model, types, resolutions, bodies, callees }
     }
 }

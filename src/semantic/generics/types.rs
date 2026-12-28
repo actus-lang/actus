@@ -323,10 +323,7 @@ impl Analyzer {
             arguments: type_name.arguments.clone(),
             identity: TypeIdentity::from_type_name(type_name),
             canonical_key,
-            caller: None,
-            call_span: type_name.span,
-            verb: None,
-            caller_verb: None,
+            span: type_name.span,
         });
     }
 }

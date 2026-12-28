@@ -21,6 +21,8 @@ struct WrittenPayload<'a> {
     named: bool,
     arguments: &'a [Argument],
     span: SourceSpan,
+    /// The constructor.
+    node: NodeId,
 }
 
 impl Analyzer {
@@ -61,16 +63,13 @@ impl Analyzer {
                 let declared = payload_slots::declared_slots(payload);
                 let slots = declared.into_iter().map(|(name, slot)| (name, apply(slot)));
                 let slots = slots.collect::<Vec<_>>();
-                let names = slots.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>();
                 let with_names = matches!(payload, EnumPayload::Struct(_));
-                let payload = WrittenPayload { slots, named: with_names, arguments, span };
+                let payload = WrittenPayload { slots, named: with_names, arguments, span, node };
                 let stood_for =
                     analyzer.validate_payload_arguments(&enum_name, variant, payload)?;
                 if written.is_none() {
                     return Err(variants::without_parentheses(enum_type, variant, span));
                 }
-                let written = stood_for.iter().map(|slot| names[*slot].clone()).collect();
-                analyzer.record_written_slots(node, written);
                 analyzer.record_variant(node, named, place, stood_for);
                 Ok(())
             }
@@ -110,8 +109,6 @@ impl Analyzer {
     /// ([`payload_slots::slots_stood_for`]). Another number of arguments is `E1041`, and the
     /// expected count is the number of slots that hold something. A variant with named
     /// fields is written with names, each once.
-    /// REQ-CG-0057: an instance of a generic verb names the slot at each argument, also the
-    /// place of a positional slot, which no program can write.
     /// Returns the place of the slot that each argument stands for.
     fn validate_payload_arguments(
         &mut self,
@@ -119,11 +116,11 @@ impl Analyzer {
         variant: &str,
         written: WrittenPayload<'_>,
     ) -> Result<Vec<usize>, SemanticError> {
-        let WrittenPayload { slots, named, arguments, span } = written;
+        let WrittenPayload { slots, named, arguments, span, node } = written;
         let holds = slots.iter().map(|(name, slot)| (name.as_str(), !slot.holds_nothing()));
         let holds = holds.collect::<Vec<_>>();
         let names = payload_slots::argument_names(arguments);
-        let stood_for = self.judged_slots(&names, &holds).map_err(|expected| {
+        let stood_for = self.judged_slots(node, &names, &holds).map_err(|expected| {
             variants::argument_count(enum_name, variant, expected, arguments.len(), span)
         })?;
         let mut seen = BTreeSet::new();

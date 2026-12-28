@@ -236,7 +236,7 @@ fn emit_object_cranelift(
 #[cfg(feature = "cranelift")]
 fn module_bindings_with_policy(
     plan: &crate::modules::ModuleObjectPlan,
-    generic_instances: &[crate::semantic::GenericInstance],
+    generic_instances: &crate::codegen::Instances,
     prefer_first_unique_source: bool,
 ) -> Result<crate::codegen::BackendSymbolBindings, BackendEmitError> {
     let mut bindings = Vec::new();

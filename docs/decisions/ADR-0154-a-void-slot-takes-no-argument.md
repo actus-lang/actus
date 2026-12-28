@@ -132,14 +132,16 @@ nothing.
 - [REQ-CG-0056] A slot of the type `Void` has no bytes in the value and no
   operation in the generated code. Which slot each written argument stands
   for has one definition, used by the analysis of constructors and of
-  patterns, by the normalization and by the lowering: an argument that names
-  its slot stands for the slot of that name, and the arguments without a name
+  patterns and by the normalization, and the lowering reads what the
+  analysis recorded (REQ-CG-0092 in ADR-0148): an argument that names its
+  slot stands for the slot of that name, and the arguments without a name
   stand for the slots that hold something, in the order of those slots. A
   variant without such a slot is built from its discriminant alone, and an
   enum type none of whose variants stores a payload is its discriminant, one
-  word, in every place that holds it: a result, a field, an argument in every
-  role, a local, an element, a payload and the contents of a box. This holds
-  for `Result[Void, Void]` as for an enum of a program, on every back end.
+  word, in every place that holds it: a result, a field, an argument in
+  every role, a local, an element, a payload and the contents of a box. This
+  holds for `Result[Void, Void]` as for an enum of a program, on every back
+  end.
 
 - [REQ-TYPE-0058] A pattern writes one sub-pattern for each payload slot
   that holds something and no sub-pattern for a slot whose type is `Void`
@@ -207,22 +209,19 @@ nothing.
   same way, and for an array the message speaks of its elements. The code is
   the one of the other faults of this decision, because the fault is the
   same: something stands where nothing takes part.
-- [REQ-CG-0057] The lowering of a pattern pairs the written sub-patterns with
-  the slots by the definition of REQ-CG-0056, and a `Void` slot is not read.
-  An instance of a generic verb is no written program: the verb writes the
-  sub-pattern and the argument of a slot of its type parameter, and the
+- [REQ-CG-0057] The lowering of a pattern pairs the written sub-patterns
+  with the slots by the definition of REQ-CG-0056, and a `Void` slot is not
+  read. An instance of a generic verb is no written program: the verb writes
+  the sub-pattern and the argument of a slot of its type parameter, and the
   instance that gives `Void` to that parameter keeps them. An instance is
   paired as its verb is written, never by counting: the analysis of the
-  written verb keeps, for each constructor and each pattern, the name of the
-  slot that each argument and each sub-pattern stands for (the name of a
-  field, or the place of a positional slot), and the specialization writes
-  that name at the argument and at the sub-pattern of every instance. No
-  program can write the place of a positional slot as a name, so written
-  programs are read as before. In an instance that gives `Void` to a type
-  parameter, an argument kept for a `Void` slot is evaluated where it stands
-  and nothing of it is stored, a name bound to a `Void` slot holds a value
-  without bytes and nothing of the subject is read for it, and
-  REQ-TYPE-0057, REQ-TYPE-0058, REQ-DIAG-0031, REQ-DIAG-0032 and
+  written verb records, for each constructor and each pattern, the place of
+  the slot that each argument and each sub-pattern stands for, and every
+  instance takes that record (REQ-CG-0096 in ADR-0148). In an instance that
+  gives `Void` to a type parameter, an argument kept for a `Void` slot is
+  evaluated where it stands and nothing of it is stored, a name bound to a
+  `Void` slot holds a value without bytes and nothing of the subject is read
+  for it, and REQ-TYPE-0057, REQ-TYPE-0058, REQ-DIAG-0031, REQ-DIAG-0032 and
   REQ-OWN-0118 do not apply to it. The record of REQ-CG-0054 keeps its rule
   in an instance with one exception that is stated per node: the analysis of
   the written verb keeps the nodes that hand over a value of a type

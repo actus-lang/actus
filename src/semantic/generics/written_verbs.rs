@@ -19,10 +19,6 @@ pub struct WrittenVerb {
     pub owner: String,
     /// The identity of the generic verb (ADR-0108), when it has one.
     pub verb: Option<DeclarationId>,
-    /// REQ-CG-0057: the payload slots that the arguments of each constructor and the
-    /// sub-patterns of each pattern stand for: the name of the slot of each one, in the order
-    /// they are written.
-    pub slots: BTreeMap<NodeId, Vec<String>>,
     /// REQ-CG-0054: the nodes that hand over a value of the type of a type parameter of the
     /// verb, each with the name of that parameter.
     pub parameter_values: BTreeMap<NodeId, String>,
@@ -60,14 +56,5 @@ impl Analyzer {
     /// Closes the record of the generic verb that was judged and keeps it for the model.
     pub(in crate::semantic) fn close_written_verb(&mut self) {
         self.written_verbs.extend(self.written_verb.take());
-    }
-
-    /// REQ-CG-0057: keeps, for the instances of the generic verb that is judged, the slots
-    /// that the arguments of the constructor, or the sub-patterns of the pattern, `node` stand
-    /// for: `names` holds the name of the slot of each one, in the order they are written.
-    pub(in crate::semantic) fn record_written_slots(&mut self, node: NodeId, names: Vec<String>) {
-        if let Some(written) = self.written_verb.as_mut().filter(|_| !names.is_empty()) {
-            written.slots.insert(node, names);
-        }
     }
 }

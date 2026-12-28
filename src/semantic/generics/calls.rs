@@ -1,13 +1,12 @@
 use std::collections::BTreeMap;
 
-use crate::ast::{Argument, GenericParam, GenericParamKind, Role, TypeIdentity, TypeName};
+use crate::ast::{Argument, GenericParam, GenericParamKind, Role, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
 use super::arity_error;
 use crate::semantic::calls::VerbSignature;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
-use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
     pub(in crate::semantic) fn instantiate_generic_signature(
@@ -42,7 +41,7 @@ impl Analyzer {
         let given = signature.generic_parameters.iter();
         let given = given.filter_map(|parameter| bindings.get(&parameter.name).cloned());
         let given = given.collect::<Vec<_>>();
-        self.record_generic_call_instance(name, signature, given.clone(), span);
+        self.keep_given_types(name, signature, &given, span);
         let specialized = self.specialize_signature(name, signature, bindings, span)?;
         self.record_specialized_signature_instances(&specialized, span)?;
         crate::semantic::views::validate_instance_view(&specialized, span)?;
@@ -68,33 +67,6 @@ impl Analyzer {
                 self.resolve_type_reference(argument)?;
                 self.validate_written_elements(argument)
             })
-    }
-
-    fn record_generic_call_instance(
-        &mut self,
-        name: &str,
-        signature: &VerbSignature,
-        arguments: Vec<TypeName>,
-        span: SourceSpan,
-    ) {
-        if arguments.len() != signature.generic_parameters.len() {
-            return;
-        }
-        let identity = TypeIdentity::from_verb_application(name, &arguments);
-        let canonical_key = format!(
-            "{name}[{}]",
-            arguments.iter().map(canonical_type_name).collect::<Vec<_>>().join(",")
-        );
-        self.generic_instances.insert(super::model::GenericInstance {
-            name: name.to_owned(),
-            arguments,
-            identity,
-            canonical_key,
-            caller: self.current_generic_owner.clone(),
-            call_span: span,
-            verb: signature.identity,
-            caller_verb: self.current_generic_owner_verb,
-        });
     }
 
     /// The types that the arguments, each matched to the parameter that its label names, and the

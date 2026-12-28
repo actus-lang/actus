@@ -1,10 +1,12 @@
 //! Which payload slot of a variant each argument of a constructor and each sub-pattern of a
-//! pattern stands for (ADR-0154). The analysis of constructors and of patterns, the
-//! normalization and the lowering of both ask here, so the pairing has one definition.
+//! pattern stands for (ADR-0154). The analysis of constructors and of patterns and the
+//! normalization ask here, so the pairing has one definition; the lowering reads what the analysis
+//! recorded.
 
-use crate::ast::{Argument, EnumPayload, PatternBinding, TypeName, VariantPayload};
+use crate::ast::{Argument, EnumPayload, NodeId, PatternBinding, TypeName, VariantPayload};
 use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::Analyzer;
+use crate::semantic::resolutions::Resolution;
 
 /// The name of each payload slot that `payload` declares, in the order of the declaration, with
 /// the type it is declared with: the name of a field, or the place of a positional slot.
@@ -61,10 +63,8 @@ pub(crate) fn sub_patterns(payload: &VariantPayload) -> Vec<SubPattern<'_>> {
 /// REQ-TYPE-0057, REQ-TYPE-0058: one that names its slot stands for the slot of that name.
 /// The ones without a name stand for the slots that hold something, in the order of those
 /// slots: a slot of the type `Void` holds nothing, and nothing is written for it.
-/// REQ-CG-0056, REQ-CG-0057: the lowering pairs them in this way and no other. An instance of
-/// a generic verb names the slot at each argument and each sub-pattern that its verb writes
-/// ([`crate::semantic::WrittenVerb`]), so it is paired as the verb is written, whatever the
-/// instance gives the type parameters.
+/// REQ-CG-0056, REQ-CG-0057: the lowering reads the pairs that the analysis recorded, and an
+/// instance of a generic verb those of its verb as it is written.
 pub(crate) fn slots_stood_for<'a>(
     written: impl IntoIterator<Item = Option<&'a str>>,
     slots: &[(&str, bool)],
@@ -106,27 +106,33 @@ pub(crate) fn slots_written_by_a_program(
 }
 
 impl Analyzer {
-    /// [`slots_stood_for`] as the analysis reads what the verb it judges writes. A program
-    /// that is written is held to the count ([`slots_written_by_a_program`]). The instance of
-    /// a generic verb that gives `Void` to a type parameter is not (REQ-CG-0057): its verb was
-    /// held to it as it is written, and the instance keeps what the verb writes.
+    /// [`slots_stood_for`] as the analysis reads what the constructor or the pattern `node` writes.
+    /// A program that is written is held to the count ([`slots_written_by_a_program`]). A body
+    /// that was judged before keeps the pairs that its first judgement found: the instance of a
+    /// generic verb may give `Void` to a type parameter, and its verb was held to the count as it
+    /// is written.
+    /// REQ-CG-0057, REQ-CG-0096
     pub(in crate::semantic) fn judged_slots(
         &self,
+        node: NodeId,
         written: &[Option<&str>],
         slots: &[(&str, bool)],
     ) -> Result<Vec<Option<usize>>, usize> {
-        if self.instance_gives_void {
-            return Ok(slots_stood_for(written.iter().copied(), slots));
+        match self.named_before(node) {
+            Some(Resolution::Variant(before)) => {
+                Ok(before.slots.iter().copied().map(Some).collect())
+            }
+            _ => slots_written_by_a_program(written, slots),
         }
-        slots_written_by_a_program(written, slots)
     }
 
-    /// The place among `slots` of the payload slot that each of the sub-patterns `written`
-    /// stands for, as [`Analyzer::judged_slots`] reads them: `slots` are the payload slots of
+    /// The place among `slots` of the payload slot that each of the sub-patterns `written` of the
+    /// pattern `pattern` stands for, as [`Analyzer::judged_slots`] reads them: `slots` are the payload slots of
     /// the variant, each with its name and its type in the enum that is matched. A pattern of
     /// another number of sub-patterns, which the analysis rejects, is read by its names alone.
     pub(in crate::semantic) fn matched_slots(
         &self,
+        pattern: NodeId,
         written: &[SubPattern<'_>],
         slots: &[(String, TypeName)],
     ) -> Vec<Option<usize>> {
@@ -134,6 +140,6 @@ impl Analyzer {
         let holds = holds.collect::<Vec<_>>();
         let names = written.iter().map(|item| item.name).collect::<Vec<_>>();
         let by_names = |_| slots_stood_for(names.iter().copied(), &holds);
-        self.judged_slots(&names, &holds).unwrap_or_else(by_names)
+        self.judged_slots(pattern, &names, &holds).unwrap_or_else(by_names)
     }
 }

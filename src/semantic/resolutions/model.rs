@@ -45,8 +45,8 @@ pub enum LanguageAction {
     Copy,
     /// Ends a value that nothing holds, `drop(value);`.
     Drop,
-    /// Builds a value in a block of its own, `box(value: ..)`.
-    Box,
+    /// Builds a value of a type in a block of its own, `box(value: ..)`.
+    Box(HeldType),
     /// Places a value in an arena.
     Place,
     /// Views a range of a buffer.
@@ -131,7 +131,7 @@ impl LanguageAction {
     /// Whether the action gives a new value that nobody holds: a written copy, an array and a box.
     /// REQ-OWN-0038
     pub(in crate::semantic) fn makes_owned_value(self) -> bool {
-        matches!(self, Self::Copy | Self::MakeArray | Self::Box)
+        matches!(self, Self::Copy | Self::MakeArray | Self::Box(_))
     }
 
     /// REQ-CG-0094: the role in which the action takes each of its parameters; `None` for a scalar,
@@ -146,7 +146,7 @@ impl LanguageAction {
             Self::ValidateFixedFrame => IntrinsicKind::ValidateFixedFrame.spec().roles,
             Self::Copy => IntrinsicKind::Copy.spec().roles,
             Self::Drop => IntrinsicKind::Drop.spec().roles,
-            Self::Box => &[Some(Role::Dat)],
+            Self::Box(_) => &[Some(Role::Dat)],
             Self::Place => &[Some(Role::Ins), Some(Role::Dat)],
             Self::RawSlice => &[Some(Role::Abs), None, None],
             Self::Flush

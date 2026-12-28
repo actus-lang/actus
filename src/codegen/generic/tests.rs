@@ -1,9 +1,9 @@
 //! Unit tests of generic specialization.
 
+use super::instances::Instances;
 use super::verbs::{specialize_external_verb, specialize_program};
 use crate::ast::{TopLevelDecl, TypeIdentity, TypeName};
-use crate::semantic::CallableId;
-use crate::semantic::GenericInstance;
+use crate::semantic::{CallableId, JudgedBodies};
 
 fn fixture_type(name: &str, role: Option<crate::ast::Role>, end: usize) -> TypeName {
     TypeName::unresolved(name, Vec::new(), role, crate::lexer::SourceSpan::new(0, end))
@@ -19,26 +19,10 @@ fn generic_specialization_preserves_structured_contracts() {
         ownership:
             The caller keeps the input owner.
         """
-        verb identity[T](abs item: T) -> T { return item; }
+        verb identity[T](dat item: T) -> T { return item; }
     "#;
-    let (tokens, errors) = crate::lexer::scan(source);
-    assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
-    let mut program = crate::parser::parse(tokens).expect("generic contract should parse");
-    crate::modules::DeclarationRegistry::resolve_standalone(&mut program);
-    let TopLevelDecl::Verb(generic) = &program.declarations[0] else {
-        panic!("expected the generic verb")
-    };
-    let instance = GenericInstance {
-        name: "identity".to_owned(),
-        arguments: vec![fixture_type("Int", None, 0)],
-        identity: TypeIdentity::from_verb_application("identity", &[fixture_type("Int", None, 0)]),
-        canonical_key: "identity[Int]".to_owned(),
-        caller: None,
-        call_span: crate::lexer::SourceSpan::new(0, 0),
-        verb: generic.identity,
-        caller_verb: None,
-    };
-    let specialized = specialize_program(&program, &[instance], &[]).expect("specialization");
+    let source = format!("{source} verb main() -> Int {{ return identity(item: 1); }}");
+    let specialized = instances_of(&source);
     let TopLevelDecl::Verb(verb) = &specialized.declarations[0] else {
         panic!("expected specialized verb")
     };
@@ -54,22 +38,12 @@ fn generic_specialization_preserves_structured_contracts() {
 
 #[test]
 fn specialization_trace_separates_structural_and_abi_identity() {
-    let instance = GenericInstance {
-        name: "Result".to_owned(),
-        arguments: vec![fixture_type("Item", Some(crate::ast::Role::Abs), 4)],
-        identity: TypeIdentity::from_verb_application(
-            "Result",
-            &[fixture_type("Item", Some(crate::ast::Role::Abs), 4)],
-        ),
-        canonical_key: "Result[abs Item]".to_owned(),
-        caller: None,
-        call_span: crate::lexer::SourceSpan::new(0, 4),
-        verb: None,
-        caller_verb: None,
-    };
+    let item = [fixture_type("Item", Some(crate::ast::Role::Abs), 4)];
 
-    assert_eq!(instance.identity().verb_key(), "Result[Item]");
-    assert_eq!(instance.canonical_key, "Result[abs Item]");
+    let identity = TypeIdentity::from_verb_application("Result", &item);
+
+    assert_eq!(identity.verb_key(), "Result[Item]");
+    assert_eq!(super::type_names::canonical_type_name(&item[0]), "abs Item");
 }
 
 /// REQ-CG-0017
@@ -86,18 +60,9 @@ fn an_imported_specialization_is_named_by_its_verb_not_by_the_call_spelling() {
     imported.module_import = true;
     imported.name = "math::pick".to_owned();
     imported.provider_namespace = Some("actus_mod_4_math".to_owned());
-    let instance = GenericInstance {
-        name: "other_alias::renamed".to_owned(),
-        arguments: vec![fixture_type("Int", None, 0)],
-        identity: TypeIdentity::from_verb_application("renamed", &[fixture_type("Int", None, 0)]),
-        canonical_key: "renamed[Int]".to_owned(),
-        caller: None,
-        call_span: crate::lexer::SourceSpan::new(0, 0),
-        verb: None,
-        caller_verb: None,
-    };
+    let given = [fixture_type("Int", None, 0)];
 
-    let specialized = specialize_external_verb(&imported, &instance).expect("specialize");
+    let specialized = specialize_external_verb(&imported, &given).expect("specialize");
 
     assert_eq!(specialized.native_symbol.as_deref(), Some("pick%Int"));
     assert_eq!(specialized.provider_namespace.as_deref(), Some("actus_mod_4_math"));
@@ -106,15 +71,21 @@ fn an_imported_specialization_is_named_by_its_verb_not_by_the_call_spelling() {
 /// The instances of `source`, as the build makes them: the program that holds them in place
 /// of its generic verbs, analysed as an accepted program.
 fn instances_of(source: &str) -> crate::ast::Program {
+    judged_instances(source).0
+}
+
+/// [`instances_of`] with what the bodies of `source` name.
+fn judged_instances(source: &str) -> (crate::ast::Program, JudgedBodies) {
     let (tokens, errors) = crate::lexer::scan(source);
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
     let mut program = crate::parser::parse(tokens).expect("the fixture parses");
     crate::modules::DeclarationRegistry::resolve_standalone(&mut program);
     let program = crate::codegen::normalize_program(&program);
-    let model = crate::semantic::analyze_resolved(&program).expect("the fixture is accepted").model;
-    let instances = super::instances::expand_generic_instances(&program, &model.generic_instances)
-        .expect("the instances expand");
-    specialize_program(&program, &instances, &model.written_verbs).expect("specialization")
+    let analysis = crate::semantic::analyze_resolved(&program).expect("the fixture is accepted");
+    let units = [(program.clone(), analysis.judged_bodies(&program))];
+    let (instances, [(_, bodies)]) = (Instances::of(&units), units);
+    let made = specialize_program(&program, &instances, &analysis.model.written_verbs, &bodies);
+    (made.expect("specialization"), bodies)
 }
 
 fn instance<'a>(program: &'a crate::ast::Program, name: &str) -> &'a crate::ast::VerbDecl {
@@ -137,41 +108,21 @@ verb main() -> Int {
 }
 ";
 
-/// The names that the constructors and the patterns of `verb` write for their slots.
-fn written_names(verb: &crate::ast::VerbDecl) -> Vec<String> {
-    let mut names = Vec::new();
-    let owner = crate::ast::Program {
-        file_metadata: Vec::new(),
-        declarations: vec![TopLevelDecl::Verb(verb.clone())],
-    };
-    for owner in owner.owners() {
-        owner.for_each_node(|node| match node {
-            crate::ast::Node::Expression(crate::ast::Expr::Constructor { arguments, .. }) => {
-                names.extend(arguments.iter().map(|argument| format!("{:?}", argument.name)));
-            }
-            crate::ast::Node::Pattern(crate::ast::Pattern::Variant { payload, .. }) => {
-                names.push(match payload {
-                    crate::ast::VariantPayload::Named(items) => {
-                        format!("named {:?}", items.iter().map(|i| &i.name).collect::<Vec<_>>())
-                    }
-                    other => format!("{other:?}"),
-                });
-            }
-            _ => {}
-        });
-    }
-    names
-}
-
 /// `Mid.Three(x)` in a verb over `Mid[T] { Three(Void, T) }`
 /// stands for the second slot, also in the instance for `Void`, where no slot holds something.
-/// REQ-CG-0057
+/// REQ-CG-0057, REQ-CG-0096
 #[test]
-fn an_instance_names_the_slot_that_its_verb_writes_for() {
-    let program = instances_of(MIDDLE);
+fn an_instance_keeps_the_slot_that_its_verb_writes_for() {
+    let made = accepted(&judged_instances(MIDDLE));
     for name in ["again%Void", "again%Int"] {
-        let names = written_names(instance(&program, name));
-        assert_eq!(names, ["named [\"1\"]", "Some(\"1\")", "Unit"], "{name}");
+        let instance = made.program().owners().find(|owner| owner.name == name);
+        let instance = instance.expect("the instance exists");
+        let recorded = made.resolutions().body(instance.id).expect("the instance was judged");
+        let slots = instance.node_ids.given().filter_map(|node| recorded.slots_of(node));
+        let mut slots = slots.collect::<Vec<_>>();
+        slots.sort();
+        // The pattern and the constructor of `Three`, and those of `Nil`.
+        assert_eq!(slots, [&[][..], &[], &[1], &[1]], "{name}");
     }
 }
 
@@ -187,19 +138,16 @@ fn an_instance_keeps_the_nodes_of_a_type_parameter_that_it_gives_void() {
     assert!(instance(&program, "main").instance.is_none());
 }
 
-/// The records of `program`, analysed as an accepted program: the gate of the records stops
-/// the analysis at a fault (REQ-CG-0054).
-fn accepted(program: &crate::ast::Program) -> Vec<crate::semantic::TypeFault> {
-    let decisions = crate::semantic::ReceiverDecisions::default();
-    crate::semantic::analyze_accepted(program, &decisions)
-        .expect("the instances are accepted")
-        .type_faults()
+/// The analysis of the instances `program`, whose bodies name what `bodies` holds: the gate of
+/// the records stops it at a fault (REQ-CG-0054).
+fn accepted((program, bodies): &(crate::ast::Program, JudgedBodies)) -> crate::semantic::Analysis {
+    crate::semantic::analyze_accepted(program, bodies).expect("the instances are accepted")
 }
 
 /// REQ-CG-0054, REQ-CG-0057
 #[test]
 fn the_listed_nodes_of_an_instance_may_hand_over_nothing() {
-    assert_eq!(accepted(&instances_of(MIDDLE)), []);
+    assert_eq!(accepted(&judged_instances(MIDDLE)).type_faults(), []);
 }
 
 /// The exemption is decided node by node: the instance for `Void` stops the gate at a node
@@ -209,8 +157,8 @@ fn the_listed_nodes_of_an_instance_may_hand_over_nothing() {
 #[cfg(debug_assertions)]
 #[should_panic(expected = "again%Void: ValueExpected")]
 fn a_node_that_an_instance_does_not_list_stops_the_gate() {
-    let mut unlisted = instances_of(MIDDLE);
-    for declaration in &mut unlisted.declarations {
+    let mut unlisted = judged_instances(MIDDLE);
+    for declaration in &mut unlisted.0.declarations {
         if let TopLevelDecl::Verb(verb) = declaration {
             verb.instance.iter_mut().for_each(|instance| instance.void_values.clear());
         }

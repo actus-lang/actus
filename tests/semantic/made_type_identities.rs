@@ -2,15 +2,18 @@
 //! (REQ-CG-0049): the type parameter or the declared type that an operand has, and a builtin
 //! type only for a name that the language declares. A name alone is never made a type.
 
-use actus::ast::TypeName;
-use actus::semantic::{SemanticModel, analyze};
+use actus::ast::{DeclarationIdentity, HeldType, TypeName};
+use actus::lexer::SourceSpan;
+use actus::semantic::{
+    Analysis, CallableId, Callee, Resolution, ResolvedCall, analyze, analyze_program,
+};
 
 const IDENTITY: &str = "verb id[X](dat x: X) -> X { return x; } ";
 const POINT: &str = "struct P { n: Int, } verb make(erg n: Int) -> P { return P { n: n, }; } ";
 
-fn analyzed(source: &str) -> Result<SemanticModel, String> {
+fn analyzed(source: &str) -> Result<Analysis, String> {
     let program = actus::parser::parse(actus::lexer::scan(source).0).expect(source);
-    analyze(&program).map_err(|error| {
+    analyze_program(&program).map_err(|error| {
         let diagnostic = actus::diagnostics::semantic_diagnostic(&error);
         format!("{} {}", diagnostic.code(), diagnostic.message())
     })
@@ -32,20 +35,36 @@ fn names_declarations(type_name: &TypeName) -> bool {
         && type_name.arguments.iter().all(names_declarations)
 }
 
-/// Whether every type that a generic call of the program gives a type parameter names
-/// declarations.
-fn every_given_type_names_declarations(model: &SemanticModel) -> bool {
-    model.generic_instances.iter().all(|instance| instance.arguments.iter().all(names_declarations))
+/// The verb that each call of the program names, with the types that the call gives it.
+fn called_verbs(analysis: &Analysis) -> Vec<(String, Vec<TypeName>)> {
+    let place = SourceSpan::new(0, 0);
+    let written = |given: &[HeldType]| given.iter().map(|held| held.type_name(place)).collect();
+    let called = analysis.resolutions().iter().filter_map(|resolution| match resolution {
+        Resolution::Call(ResolvedCall {
+            callee: Callee::Callable(CallableId::Verb { verb, type_arguments }),
+            ..
+        }) => match verb.identity() {
+            DeclarationIdentity::Declaration(path) => {
+                Some((path.name().to_owned(), written(type_arguments)))
+            }
+            _ => None,
+        },
+        _ => None,
+    });
+    called.collect()
 }
 
-/// The types that the calls of `id` in the body of the generic verb `caller` give its parameter.
-fn given_to_id(model: &SemanticModel, caller: &str) -> Vec<TypeName> {
-    model
-        .generic_instances
-        .iter()
-        .filter(|instance| instance.name == "id" && instance.caller.as_deref() == Some(caller))
-        .map(|instance| instance.arguments[0].clone())
-        .collect()
+/// Whether every type that a generic call of the program gives a type parameter names
+/// declarations.
+fn every_given_type_names_declarations(analysis: &Analysis) -> bool {
+    called_verbs(analysis).iter().flat_map(|(_, given)| given).all(names_declarations)
+}
+
+/// The types that the calls of `id`, which are all in the body of one generic verb, give its
+/// parameter.
+fn given_to_id(analysis: &Analysis) -> Vec<TypeName> {
+    let called = called_verbs(analysis).into_iter().filter(|(name, _)| name == "id");
+    called.map(|(_, mut given)| given.remove(0)).collect()
 }
 
 /// REQ-CG-0049, REQ-TYPE-0047
@@ -56,9 +75,9 @@ fn an_operator_over_a_number_of_a_type_parameter_computes_a_value_of_the_paramet
          verb main() -> Int {{ return neg(a: 1); }}"
     );
     let model = analyzed(&source).expect("the program is accepted");
-    let given = given_to_id(&model, "neg");
+    let given = given_to_id(&model);
 
-    assert_eq!(given.len(), 1, "{:?}", model.generic_instances);
+    assert_eq!(given.len(), 1, "{:?}", given);
     assert!(given[0].resolved_identity().is_some_and(|identity| identity.is_type_parameter()));
     assert!(every_given_type_names_declarations(&model));
 }
@@ -72,9 +91,9 @@ fn the_copy_of_a_number_of_a_type_parameter_is_a_value_of_the_parameter() {
          verb main() -> Int {{ return twice(v: 4); }}"
     );
     let model = analyzed(&source).expect("the program is accepted");
-    let given = given_to_id(&model, "twice");
+    let given = given_to_id(&model);
 
-    assert_eq!(given.len(), 1, "{:?}", model.generic_instances);
+    assert_eq!(given.len(), 1, "{:?}", given);
     assert!(given[0].resolved_identity().is_some_and(|identity| identity.is_type_parameter()));
     assert!(every_given_type_names_declarations(&model));
 }
@@ -138,7 +157,7 @@ fn the_copy_of_a_value_that_an_operator_computes_is_a_value_of_the_parameter() {
                  verb main() -> Int {{ return f(a: 3); }}"
             );
             let model = analyzed(&source).unwrap_or_else(|error| panic!("{role}, {body}: {error}"));
-            let given = given_to_id(&model, "f");
+            let given = given_to_id(&model);
 
             assert_eq!(given.len(), body.matches("id(").count(), "{role}, {body}");
             let parameter = |given: &TypeName| {
@@ -186,7 +205,7 @@ fn a_binding_of_a_value_that_an_operator_computes_is_a_value_of_the_parameter() 
                  {{ {body} }} verb main() -> Int {{ return f(a: 3, b: 2, flag: true); }}"
             );
             let model = analyzed(&source).unwrap_or_else(|error| panic!("{role}, {body}: {error}"));
-            let given = given_to_id(&model, "f");
+            let given = given_to_id(&model);
 
             assert_eq!(given.len(), body.matches("id(").count(), "{role}, {body}");
             let parameter = |given: &TypeName| {

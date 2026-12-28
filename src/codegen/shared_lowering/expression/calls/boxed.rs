@@ -98,17 +98,12 @@ fn lower_parts(
             }
             return Ok(());
         }
-        Some(WrittenValue::Variant { variant, arguments, .. }) => {
+        Some(WrittenValue::Variant { constructor, variant, arguments }) => {
             if let Some(slots) = variant_slots(provider, place, variant) {
                 write_tag(provider, place, variant, parts, expression_span(value), instructions)?;
-                let named = slots
-                    .iter()
-                    .map(|(name, slot)| (name.as_str(), !slot.ty.holds_nothing()))
-                    .collect::<Vec<_>>();
-                let names = crate::semantic::argument_names(arguments);
-                let filled = crate::semantic::slots_stood_for(names, &named);
+                let filled = provider.slots_of(constructor, expression_span(value))?;
                 for (argument, slot) in arguments.iter().zip(filled) {
-                    let (_, slot) = slot.and_then(|place| slots.get(place)).ok_or_else(|| {
+                    let slot = slots.get(*slot).ok_or_else(|| {
                         unsupported(
                             expression_span(value),
                             "internal compiler error: this argument has no payload field",
@@ -130,15 +125,15 @@ fn lower_parts(
     Ok(())
 }
 
-/// The places of the payload of `variant` in the enum value at `place`, each by
-/// the name of its payload field. `None` for a value that is one word, such as
+/// The places of the payload slots of `variant` in the enum value at `place`, in the order in
+/// which the variant declares them. `None` for a value that is one word, such as
 /// an `Option` of a view or a variant of an enum that has no payload.
 /// REQ-CG-0056: a slot without bytes is a place like the others, and is paired like them.
 fn variant_slots(
     provider: &SharedExpressionProvider<'_>,
     place: &BackendFieldLayout,
     variant: &str,
-) -> Option<Vec<(String, BackendFieldLayout)>> {
+) -> Option<Vec<BackendFieldLayout>> {
     let layout = provider.enum_layout(&place.ty).filter(|layout| !layout.niche_pointer)?;
     layout.payload?;
     let fields = provider.enum_variant_payload_fields(&place.ty, variant)?;
@@ -146,7 +141,7 @@ fn variant_slots(
     let slots = fields.into_iter().map(|field| {
         let indirect = field.ty.reference_role.is_some();
         let (offset, layout, ty) = (start + field.offset, field.layout, field.ty);
-        (field.name, BackendFieldLayout { offset, layout, ty, indirect })
+        BackendFieldLayout { offset, layout, ty, indirect }
     });
     Some(slots.collect())
 }

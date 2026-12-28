@@ -4,8 +4,8 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use crate::ast::{
-    DeclarationId, DispatchMode, GenericParam, HeldType, Holding, IntrinsicVerb, PerformDecl,
-    ReturnAccess, Role, RoleDecl, RoleId, TypeId, TypeName,
+    DeclarationId, DispatchMode, HeldType, Holding, IntrinsicVerb, PerformDecl, ReturnAccess, Role,
+    RoleDecl, RoleId, TypeId, TypeName,
 };
 use crate::lexer::SourceSpan;
 use crate::semantic::TypeSubstitution;
@@ -25,8 +25,8 @@ pub(crate) struct DeclaredCallees {
     verbs: BTreeMap<(DeclarationId, Vec<HeldType>), VerbSignature>,
     role_methods: BTreeMap<MethodId, VerbSignature>,
     performed: BTreeMap<(MethodId, TypeId), VerbSignature>,
-    /// The actions of the language that a library declares as a verb, with what it declares.
-    actions: BTreeMap<LanguageAction, VerbSignature>,
+    /// What the library declares for `box`, the action of the language that it declares as a verb.
+    boxing: Option<VerbSignature>,
 }
 
 impl DeclaredCallees {
@@ -38,7 +38,7 @@ impl DeclaredCallees {
         given: Option<Vec<HeldType>>,
     ) {
         if signature.intrinsic == Some(IntrinsicVerb::Box) {
-            self.actions.insert(LanguageAction::Box, signature.clone());
+            self.boxing = Some(signature.clone());
         }
         if let (Some(identity), Some(given)) = (signature.identity, given) {
             self.verbs.entry((identity, given)).or_insert_with(|| signature.clone());
@@ -104,20 +104,10 @@ impl DeclaredCallees {
         callee: &Callee,
     ) -> Option<Cow<'_, VerbSignature>> {
         match callee {
-            Callee::Language(action) => self.actions.get(action).map(Cow::Borrowed),
+            Callee::Language(LanguageAction::Box(_)) => self.boxing.as_ref().map(Cow::Borrowed),
+            Callee::Language(_) => None,
             _ => self.signature_of(callee),
         }
-    }
-
-    /// The type parameters that the verb `verb` declares.
-    /// REQ-CG-0095
-    pub(in crate::semantic) fn generic_parameters_of(
-        &self,
-        verb: DeclarationId,
-    ) -> &[GenericParam] {
-        self.verbs
-            .get(&(verb, Vec::new()))
-            .map_or(&[][..], |signature| signature.generic_parameters.as_slice())
     }
 }
 
@@ -174,7 +164,7 @@ impl LanguageAction {
             | Self::ValidateFixedFrame
             | Self::Copy
             | Self::Drop
-            | Self::Box
+            | Self::Box(_)
             | Self::Place
             | Self::MakeArray
             | Self::MakeArena => return None,

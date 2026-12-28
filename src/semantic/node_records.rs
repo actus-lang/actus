@@ -120,7 +120,7 @@ impl<R> ProgramRecords<R> {
     }
 
     /// The records of `owner`, when the analysis kept any.
-    pub(in crate::semantic) fn body(&self, owner: OwnerId) -> Option<&BodyRecords<R>> {
+    pub(crate) fn body(&self, owner: OwnerId) -> Option<&BodyRecords<R>> {
         self.bodies.get(&owner)
     }
 

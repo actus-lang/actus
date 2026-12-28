@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{
-    CaseBranch, DeclarationIdentity, EnumPayload, LiteralPattern, Pattern, TypeName, VariantPayload,
+    CaseBranch, DeclarationIdentity, EnumPayload, LiteralPattern, NodeId, Pattern, TypeName,
+    VariantPayload,
 };
 use crate::lexer::SourceSpan;
 
@@ -149,18 +150,14 @@ impl Analyzer {
                     });
                 };
                 let declared = definition.variants[place].payload.clone();
-                let slots = payload_slots::declared_slots(&declared).into_iter();
-                let names = slots.map(|(name, _)| name).collect::<Vec<_>>();
                 let given = subject.type_name.as_ref();
                 let holds = self.payload_slots_hold(enum_name, &declared, given)?;
                 let stood_for = self.validate_variant_payload(
                     (enum_name, variant),
                     (declared, &holds),
-                    payload,
+                    (payload, *id),
                     *span,
                 )?;
-                let written = stood_for.iter().map(|slot| names[*slot].clone()).collect();
-                self.record_written_slots(*id, written);
                 let asked = given.and_then(|given| self.compared_type(given)).map(|held| held.ty);
                 self.record_variant(*id, asked, place, stood_for);
                 Ok(())
@@ -225,15 +222,14 @@ impl Analyzer {
     /// REQ-DIAG-0032: a sub-pattern written for a `Void` slot is `E1141`, at the sub-pattern:
     /// a pattern has one when it names the slot, or writes a sub-pattern for every slot of the
     /// variant.
-    /// REQ-CG-0057: an instance of a generic verb names the slot at each sub-pattern, also the
-    /// place of a positional slot, which no program can write, and it keeps the sub-pattern
-    /// that its verb writes for a slot of a type parameter where it gives `Void`.
+    /// REQ-CG-0057: an instance of a generic verb keeps the sub-pattern that its verb writes for a
+    /// slot of a type parameter where it gives `Void`.
     /// Returns the place of the slot that each sub-pattern stands for.
     fn validate_variant_payload(
         &self,
         (enum_name, variant): (&str, &str),
         (payload, holds): (EnumPayload, &[bool]),
-        pattern: &VariantPayload,
+        (pattern, node): (&VariantPayload, NodeId),
         span: SourceSpan,
     ) -> Result<Vec<usize>, SemanticError> {
         let declared = payload_slots::declared_slots(&payload);
@@ -241,7 +237,7 @@ impl Analyzer {
         let slots = slots.collect::<Vec<_>>();
         let written = payload_slots::sub_patterns(pattern);
         let names = written.iter().map(|item| item.name).collect::<Vec<_>>();
-        if !written_shape_fits(&payload, pattern, &slots) {
+        if !written_shape_fits(&payload, pattern) {
             return Err(pattern_type_mismatch(
                 &declared_payload_shape(enum_name, variant, &payload, holds),
                 &written_payload_shape(enum_name, variant, pattern),
@@ -254,7 +250,7 @@ impl Analyzer {
             let slot = slots[stood_for[at]?].0;
             Some(void_slot_pattern((enum_name, variant), slot, written[at].span))
         };
-        let stood_for = self.judged_slots(&names, &slots).map_err(|expected| {
+        let stood_for = self.judged_slots(node, &names, &slots).map_err(|expected| {
             sub_pattern_count((enum_name, variant), expected, written.len(), span)
         })?;
         if let Some(fault) = for_nothing(&stood_for) {
@@ -291,24 +287,15 @@ fn sub_pattern_count(
     SemanticError { kind, span }
 }
 
-/// Whether the pattern `written` has the shape of the declared `payload`, whose slots are
-/// `slots`. Empty parentheses write no sub-pattern for a variant with a payload of either
-/// kind (REQ-TYPE-0058). Sub-patterns with names fit a variant with positional slots only when
-/// each name is the place of a slot, as the instance of a generic verb writes them
-/// (REQ-CG-0057); no program can write such a name.
-fn written_shape_fits(
-    payload: &EnumPayload,
-    written: &VariantPayload,
-    slots: &[(&str, bool)],
-) -> bool {
+/// Whether the pattern `written` has the shape of the declared `payload`. Empty parentheses or
+/// braces write no sub-pattern for a variant with a payload of either kind (REQ-TYPE-0058).
+fn written_shape_fits(payload: &EnumPayload, written: &VariantPayload) -> bool {
     match (payload, written) {
         (EnumPayload::Unit, VariantPayload::Unit) => true,
         (EnumPayload::Tuple(_), VariantPayload::Positional(_))
         | (EnumPayload::Struct(_), VariantPayload::Named(_)) => true,
         (EnumPayload::Struct(_), VariantPayload::Positional(bindings)) => bindings.is_empty(),
-        (EnumPayload::Tuple(_), VariantPayload::Named(items)) => {
-            items.iter().all(|item| slots.iter().any(|(slot, _)| *slot == item.name))
-        }
+        (EnumPayload::Tuple(_), VariantPayload::Named(items)) => items.is_empty(),
         _ => false,
     }
 }

@@ -10,6 +10,15 @@ use super::enum_payload::{construct_tag_alone, lower_named_enum_constructor};
 use super::errors::{expression_span, unsupported};
 use super::expression::SharedExpressionProvider;
 
+/// The arguments of a constructor and, for each one, the place of the payload slot that it stands
+/// for among the slots that the variant declares, as the analysis recorded it.
+/// REQ-CG-0056, REQ-CG-0057, REQ-CG-0096
+#[derive(Clone, Copy)]
+pub(super) struct WrittenPayload<'a> {
+    pub(super) arguments: &'a [crate::ast::Argument],
+    pub(super) slots: &'a [usize],
+}
+
 /// REQ-TYPE-0015: lowers a constructor, the value of one variant of an enum
 /// type, `Option`, `Result` and a variant without a payload included.
 pub(super) fn lower_constructor(
@@ -18,7 +27,12 @@ pub(super) fn lower_constructor(
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
     let Expr::Constructor {
-        variant: method, arguments, enum_type: Some(result_type), span, ..
+        variant: method,
+        arguments,
+        enum_type: Some(result_type),
+        span,
+        id,
+        ..
     } = expression
     else {
         return Err(unsupported(
@@ -26,16 +40,15 @@ pub(super) fn lower_constructor(
             "constructor of a known type expected",
         ));
     };
+    let written = WrittenPayload { arguments, slots: provider.slots_of(*id, *span)? };
     match result_type.language_enum() {
         Some(LanguageEnum::Option) => {
-            lower_option_constructor(provider, result_type, method, arguments, *span, instructions)
+            lower_option_constructor(provider, result_type, method, written, *span, instructions)
         }
         Some(LanguageEnum::Result) => {
-            lower_result_constructor(provider, result_type, method, arguments, *span, instructions)
+            lower_result_constructor(provider, result_type, method, written, *span, instructions)
         }
-        None => {
-            lower_named_unit_enum(provider, result_type, method, arguments, *span, instructions)
-        }
+        None => lower_named_unit_enum(provider, result_type, method, written, *span, instructions),
     }
 }
 
@@ -43,7 +56,7 @@ fn lower_option_constructor(
     provider: &mut SharedExpressionProvider<'_>,
     option_type: &TypeName,
     method: &str,
-    arguments: &[crate::ast::Argument],
+    written: WrittenPayload<'_>,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
@@ -55,7 +68,7 @@ fn lower_option_constructor(
             provider,
             option_type,
             method,
-            arguments,
+            written,
             span,
             instructions,
         );
@@ -65,7 +78,7 @@ fn lower_option_constructor(
         option_type,
         layout,
         method,
-        arguments,
+        written,
         span,
         instructions,
     )
@@ -78,15 +91,15 @@ fn lower_regular_option_constructor(
     option_type: &TypeName,
     layout: BackendEnumLayout,
     method: &str,
-    arguments: &[crate::ast::Argument],
+    written: WrittenPayload<'_>,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
     let (discriminant, payload) = match (method, option_type.arguments.as_slice()) {
-        ("None", _) if arguments.is_empty() => (OPTION_NONE, None),
+        ("None", _) if written.arguments.is_empty() => (OPTION_NONE, None),
         // A `Some` of the type `Void` holds nothing: the tag alone says that it is one.
         ("Some", [held]) => {
-            (OPTION_SOME, lower_only_slot(provider, ("0", held), arguments, span, instructions)?)
+            (OPTION_SOME, lower_only_slot(provider, held, written, span, instructions)?)
         }
         _ => return Err(unsupported(span, "invalid Option constructor")),
     };
@@ -116,7 +129,7 @@ fn lower_niche_option_constructor(
     provider: &mut SharedExpressionProvider<'_>,
     option_type: &TypeName,
     method: &str,
-    arguments: &[crate::ast::Argument],
+    written: WrittenPayload<'_>,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
@@ -125,10 +138,10 @@ fn lower_niche_option_constructor(
         .filter(|layout| layout.niche_pointer)
         .ok_or_else(|| unsupported(span, "Option payload is not a pointer reference"))?;
     let (discriminant, payload) = match method {
-        "None" if arguments.is_empty() => (OPTION_NONE, None),
-        "Some" if arguments.len() == 1 => {
+        "None" if written.arguments.is_empty() => (OPTION_NONE, None),
+        "Some" if written.arguments.len() == 1 => {
             let declared = option_type.arguments.first();
-            let value = &arguments[0].expression;
+            let value = &written.arguments[0].expression;
             (OPTION_SOME, Some(lower_payload(provider, value, declared, instructions)?))
         }
         _ => return Err(unsupported(span, "invalid pointer Option constructor")),
@@ -170,7 +183,7 @@ fn lower_result_constructor(
     provider: &mut SharedExpressionProvider<'_>,
     result_type: &TypeName,
     method: &str,
-    arguments: &[crate::ast::Argument],
+    written: WrittenPayload<'_>,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
@@ -179,7 +192,7 @@ fn lower_result_constructor(
         ("Err", [_, declared]) => (RESULT_ERR, declared),
         _ => return Err(unsupported(span, "unknown Result constructor")),
     };
-    let payload = lower_only_slot(provider, ("0", declared), arguments, span, instructions)?;
+    let payload = lower_only_slot(provider, declared, written, span, instructions)?;
     let Some(payload) = payload else {
         return construct_result_unit(provider, result_type, discriminant, span, instructions);
     };
@@ -211,38 +224,29 @@ fn payload_type(
     stored.ok_or_else(|| unsupported(span, "the type of a payload is unavailable"))
 }
 
-/// The value that `arguments` of a constructor give the payload slot `slot` (its name and its
-/// declared type), the only slot of the variant; `None` for a slot of the type `Void`.
+/// The value that the constructor `written` gives the payload slot of the type `declared`, the only
+/// slot of the variant; `None` for a slot of the type `Void`.
 /// REQ-CG-0056, REQ-TYPE-0057: a slot of the type `Void` holds nothing, so it stores nothing.
-/// REQ-CG-0057: the arguments are paired with the slot as everywhere
-/// ([`crate::semantic::slots_stood_for`]). An argument that the instance of a generic verb keeps
-/// for a slot of the type `Void` is evaluated where it stands, and nothing of it is stored.
+/// REQ-CG-0057: an argument that the instance of a generic verb keeps for a slot of the type `Void`
+/// is evaluated where it stands, and nothing of it is stored.
 pub(super) fn lower_only_slot(
     provider: &mut SharedExpressionProvider<'_>,
-    (name, declared): (&str, &TypeName),
-    arguments: &[crate::ast::Argument],
+    declared: &TypeName,
+    written: WrittenPayload<'_>,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<Option<BackendValueId>, BackendContractError> {
-    let holds = !declared.holds_nothing();
-    let names = crate::semantic::argument_names(arguments);
-    let stood_for = crate::semantic::slots_stood_for(names, &[(name, holds)]);
-    let mut payload = None;
-    for (argument, slot) in arguments.iter().zip(stood_for) {
-        if slot.is_none() || payload.is_some() {
-            return Err(unsupported(span, "an argument of this constructor has no payload slot"));
+    match (written.arguments, written.slots) {
+        ([], []) if declared.holds_nothing() => Ok(None),
+        ([argument], [0]) if declared.holds_nothing() => {
+            provider.lower_expression(&argument.expression, instructions)?;
+            Ok(None)
         }
-        let value = &argument.expression;
-        if holds {
-            payload = Some(lower_payload(provider, value, Some(declared), instructions)?);
-        } else {
-            provider.lower_expression(value, instructions)?;
+        ([argument], [0]) => {
+            lower_payload(provider, &argument.expression, Some(declared), instructions).map(Some)
         }
+        _ => Err(unsupported(span, "the arguments of this constructor do not fill its payload")),
     }
-    if holds && payload.is_none() {
-        return Err(unsupported(span, "the payload slot of this constructor has no argument"));
-    }
-    Ok(payload)
 }
 
 /// The value of `expression` as a payload of the declared type `declared`: one that the payload
@@ -341,7 +345,7 @@ pub(super) fn lower_named_unit_enum(
     provider: &mut SharedExpressionProvider<'_>,
     type_name: &TypeName,
     variant: &str,
-    arguments: &[crate::ast::Argument],
+    written: WrittenPayload<'_>,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
@@ -356,7 +360,7 @@ pub(super) fn lower_named_unit_enum(
             provider,
             type_name,
             variant,
-            arguments,
+            written,
             span,
             instructions,
         );
@@ -368,7 +372,7 @@ pub(super) fn lower_named_unit_enum(
         discriminant,
         is_unit,
         layout,
-        arguments,
+        written,
         span,
         instructions,
     )

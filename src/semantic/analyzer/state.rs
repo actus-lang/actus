@@ -114,8 +114,10 @@ pub(crate) struct Analyzer {
         (crate::ast::TypeId, String),
         BTreeMap<String, super::super::calls::VerbSignature>,
     >,
-    /// What the calls of the program mean, when an analysis decided it before.
-    pub(crate) receiver_decisions: super::super::methods::ReceiverDecisions,
+    /// What the bodies of the program name, when they were judged before (REQ-CG-0096).
+    pub(crate) judged_bodies: crate::semantic::JudgedBodies,
+    /// The first judgement of the body that is judged now (REQ-CG-0096).
+    pub(crate) judged_before: Option<std::sync::Arc<crate::semantic::JudgedBody>>,
     /// The drop contract of each type that has one (REQ-CLEAN-0007, REQ-CLEAN-0104).
     pub(crate) drop_contracts: BTreeMap<crate::ast::TypeId, WrittenPerformance>,
     pub(crate) binding_type_names: BTreeMap<usize, crate::ast::TypeName>,
@@ -146,6 +148,8 @@ pub(crate) struct Analyzer {
     pub(crate) const_generic_scopes: Vec<BTreeSet<String>>,
     pub(crate) generic_bounds: BTreeMap<String, Vec<String>>,
     pub(crate) generic_instances: super::super::generics::GenericInstanceCache,
+    /// What each call gives for the type parameters of its verb (REQ-VIEW-0108, REQ-STD-0021).
+    pub(crate) given_types: Vec<crate::semantic::zeroed_elements::GivenType>,
     /// The types that the program writes or makes, each with the generic verb
     /// or type around it (REQ-TYPE-0038).
     pub(crate) held_types: Vec<(Option<String>, crate::ast::TypeName)>,

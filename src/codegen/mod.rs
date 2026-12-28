@@ -63,6 +63,6 @@ pub(crate) use signature::{is_one_address, lower_parameter, lower_return};
 pub use symbols::{BackendSymbolBindings, SymbolError, SymbolIdentity, SymbolKind, SymbolRegistry};
 pub(crate) use symbols::{canonical_slot_order, vtable_symbol};
 
-pub(crate) use generic::expand_generic_instances;
+pub(crate) use generic::Instances;
 pub(crate) use generic::specialize_program;
 pub(crate) use generic::specialized_symbol_bindings;

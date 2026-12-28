@@ -1,4 +1,4 @@
-use crate::ast::{CaseMode, VariantPayload};
+use crate::ast::CaseMode;
 use crate::lexer::SourceSpan;
 
 use super::super::super::abi::RESULT_ERR;
@@ -21,42 +21,26 @@ pub(super) fn lower_enum_variant_condition_value(
     constructors::lower_enum_variant_condition_value(provider, subject, variant, span, instructions)
 }
 
-/// REQ-CG-0057: each sub-pattern of a pattern receives what the payload slot it stands for
-/// holds ([`crate::semantic::slots_stood_for`]): one that names its slot stands for the slot
-/// of that name, and the ones without a name for the slots that hold something, in the order
-/// of those slots. A pattern has no sub-pattern for a slot of the type `Void`, which has no
-/// bytes to read; the instance of a generic verb names the slot of each sub-pattern its verb
-/// writes.
+/// REQ-CG-0057: binds each of `bindings` to what the payload slot at its place holds. A pattern
+/// has no sub-pattern for a slot of the type `Void`, which has no bytes to read, except in the
+/// instance of a generic verb whose sub-pattern stands for a slot of a type parameter.
 pub(super) fn bind_enum_variant_payload(
     provider: &mut SharedExpressionProvider<'_>,
     subject: BackendValueId,
     variant: &str,
-    payload: Option<&VariantPayload>,
+    bindings: &[(&str, usize)],
     mode: CaseMode,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(), BackendContractError> {
-    let Some(payload) = payload else {
-        return Err(unsupported(span, "enum case payload binding"));
-    };
     constructors::variant_tag(provider, subject, variant, span)?;
     let layout = neutral_enum_layout(provider, subject, span)?;
     let fields = provider
         .nominal_type(subject)
         .and_then(|type_name| provider.enum_variant_payload_fields(type_name, variant))
         .ok_or_else(|| unsupported(span, "enum case payload fields"))?;
-    let slots = fields.iter().map(|field| (field.name.as_str(), !field.ty.holds_nothing()));
-    let written = crate::semantic::sub_patterns(payload);
-    let names = written.iter().map(|item| item.name);
-    let stood_for = crate::semantic::slots_stood_for(names, &slots.collect::<Vec<_>>());
-    if stood_for.contains(&None) {
-        return Err(unsupported(span, "enum case payload shape"));
-    }
-    for (item, field) in written.iter().zip(stood_for.into_iter().flatten()) {
-        let (binding, field) = (item.binding.name.as_str(), &fields[field]);
-        if binding == "_" {
-            continue;
-        }
+    for (binding, slot) in bindings.iter().copied().filter(|(binding, _)| *binding != "_") {
+        let field = fields.get(slot).ok_or_else(|| unsupported(span, "enum case payload shape"))?;
         if field.ty.holds_nothing() {
             bind_nothing(provider, field, binding, span, instructions)?;
         } else {

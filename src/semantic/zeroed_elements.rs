@@ -18,8 +18,9 @@ use crate::lexer::SourceSpan;
 
 use super::TypeSubstitution;
 use super::analyzer::Analyzer;
+use super::calls::VerbSignature;
 use super::errors::{SemanticError, SemanticErrorKind, ZeroedElementsError, ZeroedPart};
-use super::model::{GenericInstance, SemanticModel};
+use super::model::SemanticModel;
 use crate::semantic::types::canonical_type_name;
 
 /// What a program zeroes inside its generic verbs. A verb is named by its
@@ -33,18 +34,27 @@ pub struct ZeroedParameters {
     arguments: Vec<TypeArgument>,
 }
 
-/// The type that the call at `span` gives for the parameter `parameter` of `callee`.
+/// The type that a call gives for a type parameter, and what a zeroed value of it holds.
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct TypeArgument {
+    given: GivenType,
+    value: ZeroedValue,
+}
+
+/// The type that the call at `span` gives for the parameter `parameter` of `callee`. The arguments
+/// of the call are not judged yet when the call is, so the type may be one that is rejected: what
+/// a zeroed value of it holds is asked once the program was accepted.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(in crate::semantic) struct GivenType {
     /// The generic verb whose body makes the call.
     caller: Option<String>,
     callee: String,
     /// The verb as the call spells it.
     spelling: String,
     parameter: String,
-    /// The type as a message shows it.
-    type_name: String,
-    value: ZeroedValue,
+    ty: TypeName,
+    /// The type parameters in scope where the call stands.
+    in_scope: BTreeSet<String>,
     span: SourceSpan,
 }
 
@@ -83,33 +93,45 @@ impl Analyzer {
         Ok(())
     }
 
-    /// Records what every call of a generic verb gives for its type parameters.
-    pub(in crate::semantic) fn record_zeroed_arguments(&mut self) {
-        let arguments =
-            self.generic_instances.instances().filter(|instance| !instance.is_of_a_type());
-        let arguments = arguments.flat_map(|call| self.type_arguments_of(call));
-        self.model.zeroed_parameters.arguments = arguments.collect();
+    /// Keeps what the call at `span` of the generic verb `name`, whose signature is `signature`,
+    /// gives for its type parameters: the types `given`, in the order of the parameters.
+    /// REQ-VIEW-0108, REQ-STD-0021
+    pub(in crate::semantic) fn keep_given_types(
+        &mut self,
+        name: &str,
+        signature: &VerbSignature,
+        given: &[TypeName],
+        span: SourceSpan,
+    ) {
+        if given.len() != signature.generic_parameters.len() {
+            return;
+        }
+        let owner = self.current_generic_owner.as_deref();
+        let caller = owner.map(|owner| verb_key(self.current_generic_owner_verb, owner));
+        let in_scope = self.generic_scopes.iter().flatten().cloned().collect::<BTreeSet<_>>();
+        let given = signature.generic_parameters.iter().zip(given);
+        let given = given.filter(|(parameter, _)| is_type_parameter(parameter));
+        self.given_types.extend(given.map(|(parameter, given)| GivenType {
+            caller: caller.clone(),
+            callee: verb_key(signature.identity, name),
+            spelling: name.to_owned(),
+            parameter: parameter.name.clone(),
+            ty: given.clone(),
+            in_scope: in_scope.clone(),
+            span: place_of(given, span),
+        }));
     }
 
-    fn type_arguments_of(&self, call: &GenericInstance) -> Vec<TypeArgument> {
-        let parameters = |verb| self.callees.generic_parameters_of(verb);
-        let outer = call.caller_verb.map_or(&[][..], parameters);
-        let is_parameter = |name: &str| outer.iter().any(|parameter| parameter.name == name);
-        let callee = verb_key(call.verb, &call.name);
-        let caller = call.caller.as_deref().map(|caller| verb_key(call.caller_verb, caller));
-        let given = call.verb.map_or(&[][..], parameters).iter().zip(&call.arguments);
-        given
-            .filter(|(parameter, _)| is_type_parameter(parameter))
-            .map(|(parameter, argument)| TypeArgument {
-                caller: caller.clone(),
-                callee: callee.clone(),
-                spelling: call.name.clone(),
-                parameter: parameter.name.clone(),
-                type_name: canonical_type_name(argument),
-                value: self.zeroed_value(argument, &is_parameter),
-                span: place_of(argument, call.call_span),
-            })
-            .collect()
+    /// Records what a zeroed value of each type that a call gives holds, now that every body was
+    /// accepted: only the types of an accepted program have parts to walk.
+    /// REQ-VIEW-0108, REQ-STD-0021
+    pub(in crate::semantic) fn record_zeroed_arguments(&mut self) {
+        let given = std::mem::take(&mut self.given_types).into_iter();
+        let arguments = given.map(|given| TypeArgument {
+            value: self.zeroed_value(&given.ty, &|name| given.in_scope.contains(name)),
+            given,
+        });
+        self.model.zeroed_parameters.arguments = arguments.collect();
     }
 
     /// What a zeroed value of `type_name` holds, where `is_parameter` tells the names of the
@@ -192,12 +214,13 @@ pub(crate) fn reject_zeroed_instances<'a>(
         facts.iter().flat_map(|facts| facts.zeroed.iter().cloned()).collect::<BTreeSet<_>>();
     let arguments = || facts.iter().flat_map(|facts| &facts.arguments);
     let is_zeroed = |zeroed: &BTreeSet<(String, String)>, argument: &TypeArgument| {
-        zeroed.contains(&(argument.callee.clone(), argument.parameter.clone()))
+        zeroed.contains(&(argument.given.callee.clone(), argument.given.parameter.clone()))
     };
     loop {
         let known = zeroed.len();
         for argument in arguments() {
-            if let Some(caller) = argument.caller.as_ref().filter(|_| is_zeroed(&zeroed, argument))
+            if let Some(caller) =
+                argument.given.caller.as_ref().filter(|_| is_zeroed(&zeroed, argument))
             {
                 let parameters = argument.value.parameters.iter();
                 zeroed.extend(parameters.map(|parameter| (caller.clone(), parameter.clone())));
@@ -212,16 +235,16 @@ pub(crate) fn reject_zeroed_instances<'a>(
             .arguments
             .iter()
             .filter(|argument| argument.value.part.is_some() && is_zeroed(&zeroed, argument))
-            .min_by_key(|argument| (argument.span.start, argument.span.end))
+            .min_by_key(|argument| (argument.given.span.start, argument.given.span.end))
     });
     let Some((argument, part)) =
-        rejected.and_then(|argument| argument.value.part.map(|part| (argument, part)))
+        rejected.and_then(|argument| argument.value.part.map(|part| (&argument.given, part)))
     else {
         return Ok(());
     };
     let error = ZeroedElementsError {
         array: Some((argument.spelling.clone(), argument.parameter.clone())),
-        element: argument.type_name.clone(),
+        element: canonical_type_name(&argument.ty),
         part,
     };
     Err(SemanticError { kind: SemanticErrorKind::ZeroedElements(error), span: argument.span })

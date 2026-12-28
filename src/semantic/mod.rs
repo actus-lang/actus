@@ -48,7 +48,7 @@ mod zeroed_elements;
 
 pub(crate) use analyzer::validate_bounded_recursion;
 pub use analyzer::{Analysis, analyze, analyze_program};
-pub(crate) use analyzer::{analyze_accepted, analyze_decided, analyze_resolved};
+pub(crate) use analyzer::{analyze_accepted, analyze_again, analyze_resolved};
 pub(crate) use analyzer::{
     validate_stack_limit_dynamic_dispatch, validate_stack_limit_native_claims,
     validate_stack_limit_recursion,
@@ -60,7 +60,7 @@ pub use cleanup::{
 };
 use distinct_places::assert_distinct_places;
 pub(crate) use dotted_calls::{dotted_call_reached_analysis, report_dotted_calls};
-pub(crate) use enums::payload_slots::{argument_names, slots_stood_for, sub_patterns};
+pub(crate) use enums::payload_slots::sub_patterns;
 pub use errors::{
     ArenaHolderError, ArrayCopyError, BoxedFormError, BranchConstruct, BranchReleaseFault,
     Conditional, ConsoleFormRewrite, ConstantError, DeclaredPlace, DottedCallRewrite,
@@ -85,7 +85,6 @@ pub use history::{
     HistoryDisagreement, OwnershipCause, OwnershipEvent, OwnershipEventKind, OwnershipHistory,
     PlaceState, state_at,
 };
-pub(crate) use methods::ReceiverDecisions;
 pub use model::{
     ArgumentRoleFact, ArgumentRoleSource, Binding, BorrowRecord, ConditionalFact, DynamicRoleType,
     ExclusiveLoan, ExplicitDrop, FatPointerLayout, GenericInstance, ImpliedRelease, LiteralFact,
@@ -103,9 +102,11 @@ pub use resolutions::{
     ProgramResolutions, Resolution, ResolutionFault, ResolutionFaultKind, ResolvedCall,
     ResolvedVariant,
 };
+pub(crate) use resolutions::{JudgedBodies, JudgedBody};
 pub use stack_limit::validate_stack_limit_backend_target;
 pub use state::{AccessState, OwnershipState, ResourceState};
 pub use target_filter::{filter_program_for_target, filter_program_for_target_checked};
+pub(crate) use types::DeclaredTypes;
 pub use types::{SemanticType, TypeRegistry};
 pub use zeroed_elements::ZeroedParameters;
 pub(crate) use zeroed_elements::reject_zeroed_instances;

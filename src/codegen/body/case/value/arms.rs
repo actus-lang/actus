@@ -7,6 +7,7 @@ use super::super::super::{
     BackendBlock, BackendBlockId, BackendContractError, BackendExpressionProvider,
     BackendInstruction, BackendValueId, BodyLowering,
 };
+use super::super::branches::payload_bindings;
 use crate::ast::{Block, CaseBody, Pattern, Stmt};
 use crate::lexer::SourceSpan;
 
@@ -74,11 +75,12 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<BackendBlockId, BackendContractError> {
         let branch = arm.branch;
-        if let Pattern::Variant { variant, payload, .. } = &branch.pattern {
+        if let Pattern::Variant { variant, .. } = &branch.pattern {
+            let bindings = payload_bindings(self.provider, branch)?;
             self.provider.bind_enum_variant_payload(
                 arm.subject,
                 variant,
-                Some(payload),
+                &bindings,
                 arm.mode,
                 branch.span,
                 instructions,

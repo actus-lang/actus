@@ -1,10 +1,12 @@
 use super::super::errors::SemanticError;
 use super::Analyzer;
-use crate::ast::{HeldType, Holding, Program};
+use std::collections::BTreeMap;
+
+use crate::ast::{HeldType, Holding, OwnerId, Program};
 use crate::lexer::SourceSpan;
 use crate::semantic::enums::constructors::ConstructedTypes;
 use crate::semantic::implied_releases::ShortForms;
-use crate::semantic::resolutions::{DeclaredCallees, ProgramResolutions};
+use crate::semantic::resolutions::{CallableId, DeclaredCallees, ProgramResolutions};
 use crate::semantic::structs::reject_types_of_one_name;
 use crate::semantic::types::canonical_type_name;
 
@@ -14,6 +16,8 @@ pub(super) struct Judgement {
     pub(super) types: crate::semantic::expression_types::ProgramTypes,
     /// What the calls and the variants name (REQ-CG-0090, REQ-CG-0092).
     pub(super) resolutions: ProgramResolutions,
+    /// Which body each owner is (REQ-CG-0089).
+    pub(super) bodies: BTreeMap<OwnerId, CallableId>,
     pub(super) callees: DeclaredCallees,
     /// The arguments whose omitted role is `ins` (REQ-OWN-0133).
     pub(super) inferred_loans: crate::semantic::calls::InferredLoans,
@@ -71,13 +75,13 @@ impl Analyzer {
         self.analyze_verbs(program)?;
         self.validate_call_graph_after_types(program)?;
         self.model.unit_facts = self.unit_facts(program);
-        self.record_zeroed_arguments();
         Ok(())
     }
 
     /// The model of a program that `judge` accepted, after the checks of the whole program.
     fn finish(mut self) -> Result<Judgement, SemanticError> {
-        let (types, resolutions) = std::mem::take(&mut self.recording).into_kept();
+        self.record_zeroed_arguments();
+        let (types, resolutions, bodies) = std::mem::take(&mut self.recording).into_kept();
         let callees = std::mem::take(&mut self.callees);
         let inferred_loans = std::mem::take(&mut self.inferred_loans);
         let constructed_types = std::mem::take(&mut self.constructed_types);
@@ -86,7 +90,15 @@ impl Analyzer {
         crate::semantic::reject_zeroed_instances(std::iter::once(&model))?;
         #[cfg(debug_assertions)]
         model.assert_history_agrees();
-        Ok(Judgement { model, types, resolutions, callees, inferred_loans, constructed_types })
+        Ok(Judgement {
+            model,
+            types,
+            resolutions,
+            bodies,
+            callees,
+            inferred_loans,
+            constructed_types,
+        })
     }
 
     fn finalize_model(mut self) -> super::super::model::SemanticModel {

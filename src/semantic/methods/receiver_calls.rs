@@ -6,7 +6,7 @@ use super::super::calls::VerbSignature;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::super::expression_types::Handed;
 use super::super::model::{ReceiverCallFact, ReceiverCallTarget, VerbBody, VerbReceiverCall};
-use crate::semantic::resolutions::{CallableId, Callee, MethodId, NamedCallee};
+use crate::semantic::resolutions::{CallableId, Callee, MethodId, NamedCallee, Resolution};
 use crate::semantic::types::canonical_type_name;
 
 /// The kind of role method a call `name(self: ROLE x, ...)` resolved to.
@@ -85,7 +85,7 @@ impl Analyzer {
             .with_used_values(|analyzer| analyzer.visit_expression_with_expected(receiver, None));
         self.end_pending_call_loans(enclosing);
         judged?;
-        match self.resolve_receiver(callee, receiver, call.span)? {
+        match self.resolve_receiver(callee, receiver, call)? {
             NamedByReceiver::Method(method) => {
                 self.visit_method_call(callee, arguments, call, *method, true)
             }
@@ -149,27 +149,31 @@ impl Analyzer {
         })
     }
 
-    /// REQ-TYPE-0012: what a call of `callee` at `span` names by the type of
+    /// REQ-TYPE-0012: what the call `call` of `callee` names by the type of
     /// its `receiver`: the role method whose `self` parameter takes the type,
     /// or the verb that does. When a verb and a role method, or more than one
     /// role method, take the type, the call is ambiguous and rejected with
     /// every candidate named.
+    ///
+    /// REQ-CG-0096, REQ-MOD-0028: in a body that was judged before, the call names what it named
+    /// then: a verb of the name, or the method of the role that it named, which is searched here
+    /// for the type that the receiver has now.
     pub(in crate::semantic) fn resolve_receiver(
         &self,
         callee: &str,
         receiver: &Expr,
-        span: SourceSpan,
+        call: JudgedNode,
     ) -> Result<NamedByReceiver, SemanticError> {
         let Some(offered) = self.offered_type(receiver) else {
             return Ok(self.named_without_offer(callee));
         };
         let type_name = self.receiver_type(callee, receiver, offered);
         let actual = canonical_type_name(&type_name);
-        let decisions = &self.receiver_decisions;
+        let before = self.named_before(call.id);
         let mut candidates = self.role_method_candidates(callee, receiver, &type_name, &actual);
-        candidates.retain(|method| decisions.allows_role(callee, span, method.kind.role()));
-        let plain =
-            self.plain_verb_takes_type(callee, &actual) && decisions.allows_verb(callee, span);
+        candidates.retain(|method| self.may_be_named(before, method));
+        let plain = self.plain_verb_takes_type(callee, &actual)
+            && before.is_none_or(Resolution::names_verb);
         if plain && let Some(own) = self.signatures.get(callee).filter(|verb| !verb.external) {
             candidates.retain(|method| !self.is_foreign_role(method.kind.role(), own));
         }
@@ -191,8 +195,18 @@ impl Analyzer {
                 callee: callee.to_owned(),
                 candidates: described,
             },
-            span,
+            span: call.span,
         })
+    }
+
+    /// Whether a call that named `before`, when its body was judged before, can name `method`: it
+    /// is a method of the same role.
+    /// REQ-CG-0096
+    fn may_be_named(&self, before: Option<&Resolution>, method: &ReceiverMethod) -> bool {
+        let Some(before) = before else { return true };
+        let role = self.role_types.get(method.kind.role()).and_then(|role| role.identity);
+        let role = role.and_then(RoleId::declared);
+        role.is_some() && before.role() == role
     }
 
     /// Whether another module than the one of the verb `own` declares `role`. A module that

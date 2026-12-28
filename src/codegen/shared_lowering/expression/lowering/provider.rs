@@ -391,16 +391,20 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         case::lower_enum_variant_condition_value(self, subject, variant, span, instructions)
     }
 
+    fn recorded_slots(&self, node: NodeId) -> Option<&[usize]> {
+        self.resolutions?.slots_of(node)
+    }
+
     fn bind_enum_variant_payload(
         &mut self,
         subject: BackendValueId,
         variant: &str,
-        payload: Option<&VariantPayload>,
+        bindings: &[(&str, usize)],
         mode: CaseMode,
         span: SourceSpan,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
-        case::bind_enum_variant_payload(self, subject, variant, payload, mode, span, instructions)
+        case::bind_enum_variant_payload(self, subject, variant, bindings, mode, span, instructions)
     }
 
     fn callee_for(

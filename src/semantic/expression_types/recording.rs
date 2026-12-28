@@ -16,7 +16,7 @@ use crate::semantic::analyzer::{Analyzer, JudgedNodes, expression_span};
 use crate::semantic::errors::SemanticError;
 use crate::semantic::implied_releases::ShortForm;
 use crate::semantic::model::LiteralFact;
-use crate::semantic::resolutions::{Callee, ProgramResolutions};
+use crate::semantic::resolutions::{BodyResolutions, CallableId, Callee, ProgramResolutions};
 
 use super::forms::Handed;
 use super::table::{BodyTypes, NodeYield, ProgramTypes};
@@ -44,13 +44,25 @@ pub(crate) struct Recording {
     kept: ProgramTypes,
     /// What the calls and the variants of those owners name (REQ-CG-0090, REQ-CG-0092).
     resolutions: ProgramResolutions,
+    /// Which body each of those owners is (REQ-CG-0089).
+    bodies: BTreeMap<OwnerId, CallableId>,
 }
 
 impl Recording {
     /// REQ-CG-0053: the records of every owner that was judged: what its nodes hand over, and what
-    /// its calls and its variants name.
-    pub(crate) fn into_kept(self) -> (ProgramTypes, ProgramResolutions) {
-        (self.kept, self.resolutions)
+    /// its calls and its variants name; and which body each of them is.
+    pub(crate) fn into_kept(
+        self,
+    ) -> (ProgramTypes, ProgramResolutions, BTreeMap<OwnerId, CallableId>) {
+        (self.kept, self.resolutions, self.bodies)
+    }
+
+    /// Which body the owner `owner`, which was judged, is, and what its calls and its variants name.
+    pub(in crate::semantic) fn kept_body(
+        &self,
+        owner: OwnerId,
+    ) -> Option<(&CallableId, &BodyResolutions)> {
+        Some((self.bodies.get(&owner)?, self.resolutions.body(owner)?))
     }
 }
 
@@ -71,7 +83,10 @@ impl Analyzer {
         self.keep_parameter_values(owner, &body);
         self.recording.kept.keep(owner, body);
         let resolutions = std::mem::take(&mut self.nodes.resolutions);
+        self.assert_names_what_was_judged(&resolutions);
         self.recording.resolutions.keep(owner, resolutions);
+        let body = self.current_callable.iter().map(|body| (owner.id, body.clone()));
+        self.recording.bodies.extend(body);
         let lent = std::mem::take(&mut self.nodes.inferred_loans);
         self.inferred_loans.entry(owner.id).or_default().extend(lent);
         let constructed = std::mem::take(&mut self.nodes.constructed_types);

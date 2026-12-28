@@ -12,11 +12,34 @@ use crate::semantic::expression_types::{
 };
 use crate::semantic::node_records::{BodyRecords, ProgramRecords};
 
+use super::callable::CallableId;
 use super::model::{Callee, Resolution, ResolvedCall, ResolvedVariant};
 use super::signatures::DeclaredCallees;
 
 /// What the calls and the variants of one owner name (REQ-CG-0090, REQ-CG-0092).
 pub type BodyResolutions = BodyRecords<Resolution>;
+
+impl BodyResolutions {
+    /// The verb that the call `call` names, with its type arguments.
+    pub(in crate::semantic) fn verb_of(&self, call: NodeId) -> Option<&CallableId> {
+        match self.of_node(call) {
+            Some(Resolution::Call(ResolvedCall { callee: Callee::Callable(callee), .. })) => {
+                Some(callee).filter(|callee| matches!(callee, CallableId::Verb { .. }))
+            }
+            _ => None,
+        }
+    }
+
+    /// The payload slot that each argument of the constructor `node`, or each sub-pattern of the
+    /// pattern `node`, stands for, by its place in the declaration of the variant.
+    /// REQ-CG-0092
+    pub(crate) fn slots_of(&self, node: NodeId) -> Option<&[usize]> {
+        match self.of_node(node) {
+            Some(Resolution::Variant(resolved)) => Some(&resolved.slots),
+            _ => None,
+        }
+    }
+}
 
 /// What the calls and the variants of one program name (REQ-CG-0090, REQ-CG-0092).
 pub type ProgramResolutions = ProgramRecords<Resolution>;

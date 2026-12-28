@@ -15,10 +15,10 @@ impl Callee {
         signature: &VerbSignature,
         given: Vec<Option<HeldType>>,
     ) -> Option<Self> {
-        if signature.intrinsic == Some(crate::ast::IntrinsicVerb::Box) {
-            return Some(Self::Language(LanguageAction::Box));
-        }
         let type_arguments = given.into_iter().collect::<Option<Vec<_>>>()?;
+        if signature.intrinsic == Some(crate::ast::IntrinsicVerb::Box) {
+            return Some(Self::Language(LanguageAction::Box(*type_arguments.first()?)));
+        }
         Some(Self::Callable(CallableId::Verb { verb: signature.identity?, type_arguments }))
     }
 

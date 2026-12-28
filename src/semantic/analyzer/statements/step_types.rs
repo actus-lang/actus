@@ -3,7 +3,7 @@
 //! local (`normalization`). The step is written nowhere, so its value takes part where the program
 //! wrote it: at the place that receives the expression, through the operators around it.
 
-use crate::ast::{Argument, Expr, Place, Stmt, StructFieldInit, TypeName};
+use crate::ast::{Argument, Expr, NodeId, Place, Stmt, StructFieldInit, TypeName};
 use crate::semantic::TypeSubstitution;
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::enums::payload_slots;
@@ -77,9 +77,9 @@ impl Analyzer {
             Expr::StructLit { name, resolved_type, fields, .. } => {
                 self.field_type_at((name, resolved_type.as_ref()), fields, step)
             }
-            Expr::Constructor { enum_type, variant, arguments, .. } => {
+            Expr::Constructor { enum_type, variant, arguments, id, .. } => {
                 let built = enum_type.clone().or_else(place)?;
-                self.payload_type_at((&built, variant), arguments, step)
+                self.payload_type_at((&built, variant), (*id, arguments), step)
             }
             Expr::Call { arguments, .. } => {
                 let written = step.with_steps_before_reader(value);
@@ -116,7 +116,7 @@ impl Analyzer {
     fn payload_type_at(
         &self,
         (enum_type, variant): (&TypeName, &str),
-        arguments: &[Argument],
+        (constructor, arguments): (NodeId, &[Argument]),
         step: &Step<'_>,
     ) -> Option<TypeName> {
         let definition = self.enum_types.get(&enum_type.name)?;
@@ -133,7 +133,7 @@ impl Analyzer {
         let slots = slots.collect::<Vec<_>>();
         let holds = slots.iter().map(|(name, slot)| (name.as_str(), !slot.holds_nothing()));
         let names = payload_slots::argument_names(arguments);
-        let places = self.judged_slots(&names, &holds.collect::<Vec<_>>()).ok()?;
+        let places = self.judged_slots(constructor, &names, &holds.collect::<Vec<_>>()).ok()?;
         arguments.iter().zip(places).find_map(|(argument, place)| {
             let declared = || Some(slots[place?].1.clone());
             self.type_at(&argument.expression, step, &declared)

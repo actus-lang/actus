@@ -63,9 +63,10 @@ fn semantic_failure(error: crate::semantic::SemanticError) -> BackendEmitError {
 pub(super) struct BuiltUnits {
     pub(super) object_plan: ModuleObjectPlan,
     /// The instances of the generic verbs of the units.
-    pub(super) instances: Vec<crate::semantic::GenericInstance>,
-    /// What the calls of each unit mean, in the order of the units.
-    decisions: Vec<crate::semantic::ReceiverDecisions>,
+    pub(super) instances: crate::codegen::Instances,
+    /// What the bodies of each unit name, in the order of the units.
+    /// REQ-CG-0096
+    bodies: Vec<crate::semantic::JudgedBodies>,
     /// What the generic verbs of each unit write, in the order of the units.
     written_verbs: Vec<Vec<crate::semantic::WrittenVerb>>,
 }
@@ -83,10 +84,7 @@ pub(super) fn built_units(
             )
         ))
     })?;
-    let mut recorded = Vec::new();
-    let (mut decisions, mut written_verbs) = (Vec::new(), Vec::new());
-    let mut combined_program =
-        crate::ast::Program { file_metadata: Vec::new(), declarations: Vec::new() };
+    let (mut judged, mut written_verbs) = (Vec::new(), Vec::new());
     for unit in object_plan.units() {
         let targeted = crate::semantic::filter_program_for_target_checked(
             unit.program(),
@@ -94,15 +92,15 @@ pub(super) fn built_units(
         )
         .map_err(semantic_failure)?;
         let expansion_program = crate::codegen::normalize_program(&targeted);
-        let model =
-            crate::semantic::analyze_resolved(&expansion_program).map_err(semantic_failure)?.model;
-        decisions.push(crate::semantic::ReceiverDecisions::of(&model));
-        written_verbs.push(model.written_verbs);
-        recorded.extend(model.generic_instances);
-        combined_program.declarations.extend(expansion_program.declarations);
+        let analysis =
+            crate::semantic::analyze_resolved(&expansion_program).map_err(semantic_failure)?;
+        let bodies = analysis.judged_bodies(&expansion_program);
+        written_verbs.push(analysis.model.written_verbs);
+        judged.push((expansion_program, bodies));
     }
-    let instances = crate::codegen::expand_generic_instances(&combined_program, &recorded)?;
-    Ok(BuiltUnits { object_plan, instances, decisions, written_verbs })
+    let instances = crate::codegen::Instances::of(&judged);
+    let bodies = judged.into_iter().map(|(_, bodies)| bodies).collect();
+    Ok(BuiltUnits { object_plan, instances, bodies, written_verbs })
 }
 
 pub(super) fn lower_program(
@@ -164,8 +162,8 @@ fn lower_unit_module(
     .map_err(semantic_failure)?;
     let targeted = crate::codegen::normalize_program(&targeted_program);
     let units = context.units;
-    let written = &units.written_verbs[index];
-    let program = crate::codegen::specialize_program(&targeted, &units.instances, written)?;
+    let (written, bodies) = (&units.written_verbs[index], &units.bodies[index]);
+    let program = crate::codegen::specialize_program(&targeted, &units.instances, written, bodies)?;
     lower_unit_backend_module(index, &object_plan.with_every_type(&program), context)
 }
 
@@ -183,7 +181,7 @@ fn lower_unit_backend_module(
         Some(context.bindings),
         context.configuration.target(),
         context.configuration.entry_contract(),
-        &context.units.decisions[index],
+        &context.units.bodies[index],
         object_plan.package_identity(),
         unit.namespace().module_path(),
     )

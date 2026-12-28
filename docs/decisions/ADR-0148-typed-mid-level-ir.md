@@ -1020,6 +1020,10 @@ The analysis decides what a call performs once, and writes it down:
 - [REQ-CG-0095] After the analysis has resolved a call, no phase decides by a name
   which callable it means. A call that was not resolved has no callee; a
   diagnostic may then list the declarations of its name.
+- [REQ-CG-0096] A body that is judged again takes from its first judgement, node
+  by node, what each call and each constructor names. An instance substitutes its
+  type arguments, and resolves the method of a bound for the type that is given,
+  through a box to its contents.
 
 The records lie in `ProgramResolutions`, beside the types of the nodes and in
 the same form: one list for each body, by `NodeId`. `Callee` has a variant for
@@ -1039,6 +1043,19 @@ record: the origin of a view, the arena that a value lies in, whether a value is
 new, what a guard changes and whether a body calls itself. An argument that the
 callee refuses is reported with what the callee declares for it, and the fix that
 the editor and `actus fix` offer writes that (REQ-CG-0095).
+
+A body is judged more than once: the unit of a module alone and then beside the
+types of every unit, a unit when it is lowered, and an instance of a generic verb.
+Later judgements have more in view. The program that imports a module can perform a
+role of its own for a type of the module, with a method that has the name of a verb
+of the module; a call in the module still names that verb. So the first judgement
+decides. `Analysis::judged_bodies` gives what the calls and the variants of each
+body name, under the identity that the body has as it is written and the node, and
+every later judgement of the body takes it. A build with debug assertions stops
+where a later judgement names something else. The records also say which instances a
+build has: those that the bodies without type parameters call, and from each of them
+those that its body calls (REQ-CG-0035). The lowering reads from them which payload
+slot an argument or a sub-pattern stands for (REQ-CG-0057 in ADR-0154).
 
 ## Programs that change
 
@@ -1400,6 +1417,12 @@ REQ-TYPE-0095 in ADR-0136, GitHub issues #332 and #334).
 - A `meta realtime` method `seek` of one role that calls the `seek` of another role on a
   `dynamic` participant. It was `E1129`, a call of itself by its name. A method that
   reaches itself through the other role stays `E1129`.
+
+**Built now, by the declaration that a type names** (REQ-CG-0035, REQ-CG-0096). A
+program that declares a `struct T` and hands a value of it to another verb inside a
+verb with a type parameter `T`: `verb outer[T](dat t: T) -> T { erg k = hold(x: dat
+made(n: 5)); .. }` with `verb made(erg n: Int) -> T` of the struct. It passed the check
+and did not build: the instance `outer[Int]` took the struct for its parameter.
 
 **Rejected now, by the callee that a call names** (REQ-CG-0095, REQ-VIEW-0091 in ADR-0146). A
 change of the buffer that a view of `raw_slice` observes, when the label `buffer` does not

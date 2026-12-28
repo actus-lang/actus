@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::ast::{TypeName, VerbDecl};
+use crate::semantic::BodyResolutions;
 
 use super::errors::unsupported;
 use super::expression::SharedExpressionProvider;
@@ -14,7 +15,7 @@ use super::{
 
 pub(crate) fn lower_shared_verb(
     namespace: &str,
-    verb: &VerbDecl,
+    (verb, resolutions): (&VerbDecl, Option<&BodyResolutions>),
     entry_name: Option<&str>,
     layouts: &impl BackendLayoutProvider,
     (cleanup_plans, schedule): super::CleanupInputs<'_>,
@@ -45,7 +46,8 @@ pub(crate) fn lower_shared_verb(
         bindings,
         dispatch,
         schedule.verb(&verb.name, verb.span),
-    );
+    )
+    .naming(resolutions);
     let mut function = match entry_name.filter(|name| *name == verb.name) {
         Some(_) => lower_verb_with_expressions_as(
             function_symbol,

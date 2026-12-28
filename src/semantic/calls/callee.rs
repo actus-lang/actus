@@ -9,7 +9,7 @@ use crate::lexer::SourceSpan;
 
 use super::VerbSignature;
 use super::signatures;
-use crate::semantic::analyzer::Analyzer;
+use crate::semantic::analyzer::{Analyzer, JudgedNode};
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 use crate::semantic::methods::{NamedByReceiver, ReceiverMethod, named_receiver};
 use crate::semantic::resolutions::Callee;
@@ -96,7 +96,8 @@ impl Analyzer {
         receiver: Option<&Expr>,
     ) -> Result<NamedByForm, SemanticError> {
         let (callee, arguments, types, span) = call_parts(call);
-        let by_receiver = receiver.map(|receiver| self.resolve_receiver(callee, receiver, span));
+        let node = JudgedNode::of(call);
+        let by_receiver = receiver.map(|receiver| self.resolve_receiver(callee, receiver, node));
         let takes_receiver = match by_receiver.transpose()? {
             Some(NamedByReceiver::Method(method)) => return Ok(NamedByForm::Method(method)),
             Some(NamedByReceiver::MethodOfJudged(methods)) => {

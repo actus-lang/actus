@@ -80,7 +80,7 @@ impl Analyzer {
         let written = payload_slots::sub_patterns(written);
         let stood_for = match self.resolved_slots(pattern) {
             Some(resolved) => resolved.iter().copied().map(Some).collect(),
-            None => self.matched_slots(&written, &slots),
+            None => self.matched_slots(pattern, &written, &slots),
         };
         let slot_type = |place: Option<usize>| place.map(|place| slots[place].1.clone());
         Ok(written
