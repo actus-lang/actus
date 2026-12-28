@@ -1,6 +1,6 @@
 use super::super::{
     BackendBlock, BackendBlockId, BackendContractError, BackendEdgeArgument, BackendFailure,
-    BackendInstruction, BackendIntegerBinaryOp, BackendValueId, SymbolIdentity,
+    BackendInstruction, BackendIntegerBinaryOp, BackendValueId,
 };
 use super::contract::{statement_span, unsupported, unsupported_name};
 use super::provider::{BackendBodyProvider, BackendExpressionProvider};
@@ -115,12 +115,22 @@ impl<P: BackendBodyProvider> BackendExpressionProvider for LegacyExpressionProvi
         self.provider.failure_for(expression)
     }
 
-    fn callee_for(
+    fn lower_unit_call(
         &mut self,
-        callee: &str,
-        span: SourceSpan,
-    ) -> Result<SymbolIdentity, BackendContractError> {
-        self.provider.callee_for(callee, span)
+        call: &Expr,
+        instructions: &mut Vec<BackendInstruction>,
+    ) -> Result<(), BackendContractError> {
+        let Expr::Call { arguments, span, .. } = call else {
+            return Err(unsupported(call.span(), "call"));
+        };
+        let values = arguments.iter().map(|argument| self.provider.value_for(&argument.expression));
+        instructions.push(BackendInstruction::Call {
+            arguments: values.collect::<Result<Vec<_>, _>>()?,
+            callee: self.provider.callee_for(call)?,
+            result: None,
+            span: *span,
+        });
+        Ok(())
     }
 }
 

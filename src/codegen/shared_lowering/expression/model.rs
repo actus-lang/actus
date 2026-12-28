@@ -1,17 +1,14 @@
 use super::super::super::{
-    BackendContractError, BackendExpressionProvider, BackendInstruction, BackendPassingMode,
-    BackendSymbolBindings, BackendValueId, BackendValueType, SymbolIdentity,
+    BackendContractError, BackendExpressionProvider, BackendInstruction, BackendValueId,
+    BackendValueType,
 };
-use super::super::external_callees::ExternalCallee;
-use super::super::parameter_metadata::CalleeParameters;
+use super::super::lowered_callees::LoweredCallees;
 use super::parameter_state;
 use crate::ast::{NodeId, VerbDecl};
 use crate::semantic::BodyResolutions;
 use std::collections::BTreeMap;
 
 pub(crate) struct SharedExpressionProvider<'a> {
-    pub(super) namespace: &'a str,
-    pub(in crate::codegen::shared_lowering) current_symbol: SymbolIdentity,
     pub(super) layouts: &'a dyn super::super::super::BackendLayoutProvider,
     pub(super) parameters: BTreeMap<String, BackendValueId>,
     pub(super) scalar_loan_parameters:
@@ -26,15 +23,9 @@ pub(crate) struct SharedExpressionProvider<'a> {
     pub(super) return_type: Option<BackendValueType>,
     /// Whether the verb returns a value as its owner, not a view (`-> abs T`).
     pub(super) returns_owned_value: bool,
-    pub(super) return_types: &'a BTreeMap<String, Option<BackendValueType>>,
-    pub(super) return_nominal_types: &'a BTreeMap<String, Option<crate::ast::TypeName>>,
-    pub(super) return_payload_types: &'a BTreeMap<String, [Option<BackendValueType>; 2]>,
-    pub(super) parameter_modes: &'a BTreeMap<String, Vec<BackendPassingMode>>,
-    pub(super) callee_parameters: &'a CalleeParameters,
-    pub(super) performance_symbols: &'a BTreeMap<(String, String), SymbolIdentity>,
-    pub(super) external_callees: &'a BTreeMap<String, ExternalCallee>,
-    pub(super) bindings: Option<&'a BackendSymbolBindings>,
-    /// The vtables and dynamic parameters of the program (REQ-CG-0012).
+    /// The verbs and the methods that a call can name.
+    pub(super) callees: &'a LoweredCallees,
+    /// The vtables of the program (REQ-CG-0012).
     pub(super) dispatch: &'a super::super::dynamic_dispatch::DynamicDispatch,
     /// The values that are `abs dynamic` role objects, with their role: the
     /// parameters that take one and the records built for one (REQ-CG-0012).
@@ -63,26 +54,15 @@ pub(crate) struct SharedExpressionProvider<'a> {
 
 impl<'a> SharedExpressionProvider<'a> {
     pub(in crate::codegen::shared_lowering) fn new(
-        namespace: &'a str,
         verb: &VerbDecl,
-        current_symbol: SymbolIdentity,
         return_type: Option<BackendValueType>,
         layouts: &'a impl super::super::super::BackendLayoutProvider,
-        return_types: &'a BTreeMap<String, Option<BackendValueType>>,
-        return_nominal_types: &'a BTreeMap<String, Option<crate::ast::TypeName>>,
-        return_payload_types: &'a BTreeMap<String, [Option<BackendValueType>; 2]>,
-        parameter_modes: &'a BTreeMap<String, Vec<BackendPassingMode>>,
-        callee_parameters: &'a CalleeParameters,
-        performance_symbols: &'a BTreeMap<(String, String), SymbolIdentity>,
-        external_callees: &'a BTreeMap<String, ExternalCallee>,
-        bindings: Option<&'a BackendSymbolBindings>,
+        callees: &'a LoweredCallees,
         dispatch: &'a super::super::dynamic_dispatch::DynamicDispatch,
         exits: Option<&'a super::super::exits::VerbExits>,
     ) -> Self {
         let parameter_state = parameter_state::initialize(verb, layouts);
         Self {
-            namespace,
-            current_symbol,
             layouts,
             parameters: parameter_state.parameters,
             scalar_loan_parameters: parameter_state.scalar_loan_parameters,
@@ -96,14 +76,7 @@ impl<'a> SharedExpressionProvider<'a> {
                 .return_type
                 .as_ref()
                 .is_some_and(|ty| ty.access == crate::ast::ReturnAccess::Owned),
-            return_types,
-            return_nominal_types,
-            return_payload_types,
-            parameter_modes,
-            callee_parameters,
-            performance_symbols,
-            external_callees,
-            bindings,
+            callees,
             dispatch,
             dynamic_objects: parameter_state.dynamic_objects,
             resolutions: None,

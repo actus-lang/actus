@@ -15,6 +15,5 @@ mod void_values;
 pub(crate) use crate::ast::parse_type_name_key;
 use crate::semantic::{analyzer, errors, model, state};
 pub(in crate::semantic) use argument_roles::{InferredLoans, write_inferred_loans};
-pub(crate) use callee::print_uses_label;
 pub(in crate::semantic) use callee::{NamedByForm, written_receiver};
 pub(super) use signatures::VerbSignature;

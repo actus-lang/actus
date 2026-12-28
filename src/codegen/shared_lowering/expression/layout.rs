@@ -1,5 +1,5 @@
-use crate::ast::{IntrinsicKind, lookup_call_intrinsic};
 use crate::lexer::SourceSpan;
+use crate::semantic::LanguageAction;
 
 use super::super::super::{
     BackendContractError, BackendInstruction, BackendLayout, BackendValueId, BackendValueType,
@@ -7,37 +7,26 @@ use super::super::super::{
 use super::super::errors::unsupported;
 use super::SharedExpressionProvider;
 
-pub(super) fn lower_intrinsic(
+/// The size or the alignment of the type `measured`, as `action` asks for it: a constant.
+pub(super) fn lower_measure(
     provider: &mut SharedExpressionProvider<'_>,
-    callee: &str,
-    generic_arguments: &[crate::ast::TypeName],
+    action: LanguageAction,
+    measured: Option<&crate::ast::TypeName>,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
-) -> Result<Option<BackendValueId>, BackendContractError> {
-    let Some(intrinsic) = lookup_call_intrinsic(callee) else { return Ok(None) };
-    if !matches!(intrinsic, IntrinsicKind::SizeOf | IntrinsicKind::AlignOf) {
-        return Ok(None);
-    }
-    let value = layout_intrinsic_value(generic_arguments, intrinsic, provider.layouts)
+) -> Result<BackendValueId, BackendContractError> {
+    let layout = measured
+        .and_then(|type_name| layout_for_type(type_name, provider.layouts))
         .ok_or_else(|| unsupported(span, "layout intrinsic type has no backend layout"))?;
+    let value = match action {
+        LanguageAction::AlignOf(_) => layout.alignment,
+        _ => layout.size,
+    };
     let result = provider.allocate();
     let ty = BackendValueType::Integer { signed: false, width: 64 };
     instructions.push(BackendInstruction::Constant { result, ty, value: u64::from(value), span });
     provider.remember_value(result, ty);
-    Ok(Some(result))
-}
-
-fn layout_intrinsic_value(
-    generic_arguments: &[crate::ast::TypeName],
-    intrinsic: IntrinsicKind,
-    layouts: &dyn super::super::BackendLayoutProvider,
-) -> Option<u32> {
-    let type_name = generic_arguments.first()?;
-    layout_for_type(type_name, layouts).map(|layout| match intrinsic {
-        IntrinsicKind::SizeOf => layout.size,
-        IntrinsicKind::AlignOf => layout.alignment,
-        _ => unreachable!(),
-    })
+    Ok(result)
 }
 
 fn layout_for_type(

@@ -1,11 +1,10 @@
 use crate::ast::{Argument, DeclarationId, DispatchMode, Expr, Role, RoleId, RoleMethod, TypeName};
-use crate::lexer::SourceSpan;
 
 use super::super::analyzer::{Analyzer, JudgedNode};
 use super::super::calls::VerbSignature;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::super::expression_types::Handed;
-use super::super::model::{ReceiverCallFact, ReceiverCallTarget, VerbBody, VerbReceiverCall};
+use super::super::model::VerbBody;
 use crate::semantic::resolutions::{CallableId, Callee, MethodId, NamedCallee, Resolution};
 use crate::semantic::types::canonical_type_name;
 
@@ -119,7 +118,6 @@ impl Analyzer {
         method: ReceiverMethod,
         receiver_judged: bool,
     ) -> Result<Handed, SemanticError> {
-        self.record_receiver_call(callee, call.span, &method);
         let named = NamedCallee {
             callee: self.named_method(callee, &method),
             signature: method.signature,
@@ -312,38 +310,6 @@ impl Analyzer {
         })
     }
 
-    /// REQ-TYPE-0012, REQ-MOD-0004: remembers an unqualified call
-    /// `name(self: ROLE x, ...)` that no role method answers and that resolves
-    /// to the plain verb `name` because its `self` parameter takes the type of
-    /// `x`, so the scope check of the calling module knows that the call names
-    /// that verb and is not a role dispatch.
-    pub(in crate::semantic) fn record_verb_receiver_call(
-        &mut self,
-        callee: &str,
-        call: JudgedNode,
-    ) {
-        let Some(body) = self.current_body() else { return };
-        let call =
-            VerbReceiverCall { body, call: call.id, span: call.span, callee: callee.to_owned() };
-        if !self.model.verb_receiver_calls.contains(&call) {
-            self.model.verb_receiver_calls.push(call);
-        }
-    }
-
-    fn record_receiver_call(&mut self, callee: &str, span: SourceSpan, method: &ReceiverMethod) {
-        let Some(body) = self.current_body() else { return };
-        let fact = ReceiverCallFact {
-            body,
-            span,
-            callee: callee.to_owned(),
-            target: receiver_call_target(&method.kind),
-            role: method.kind.role().to_owned(),
-        };
-        if !self.model.receiver_calls.contains(&fact) {
-            self.model.receiver_calls.push(fact);
-        }
-    }
-
     /// The body that is being analysed; `None` in the initializer of a constant.
     pub(in crate::semantic) fn current_body(&self) -> Option<VerbBody> {
         let record = self.model.verb_cleanups.last()?;
@@ -361,18 +327,6 @@ pub(in crate::semantic) fn named_receiver<'c>(
     let receiver = arguments.first().filter(|argument| argument.name.as_deref() == Some("self"))?;
     let written_alone = !callee.contains("::") && !callee.contains('[');
     written_alone.then_some(&receiver.expression)
-}
-
-/// What a call that resolved to the role method of `kind` takes, as the model
-/// and the direct-recursion checks (REQ-EFF-0004) read it.
-fn receiver_call_target(kind: &ReceiverMethodKind) -> ReceiverCallTarget {
-    match kind {
-        ReceiverMethodKind::Performed { type_name, .. } => {
-            ReceiverCallTarget::Performed(type_name.clone())
-        }
-        ReceiverMethodKind::Bound { type_name, .. } => ReceiverCallTarget::Bound(type_name.clone()),
-        ReceiverMethodKind::Dynamic { .. } => ReceiverCallTarget::Dynamic,
-    }
 }
 
 /// The signature of a role method called through a receiver whose type is

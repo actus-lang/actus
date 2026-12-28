@@ -4,6 +4,9 @@ use super::super::super::{
 use super::super::constructors::lower_constructor;
 use super::super::errors::{expression_kind, expression_span, unsupported, unsupported_operation};
 use super::SharedExpressionProvider;
+use super::literals::{
+    integer_constant, integer_literal_type, lower_buffer_literal, lower_float_literal,
+};
 use crate::ast::Expr;
 use crate::codegen::body::BackendExpressionProvider;
 use crate::codegen::contract::LiteralNumber;
@@ -73,13 +76,9 @@ fn lower_expression_kind(
         Expr::Integer { value, suffix, span, .. } => {
             lower_integer_literal(provider, value, suffix.as_deref(), *span, instructions)
         }
-        Expr::FloatLiteral { value, suffix, span, .. } => super::literals::lower_float_literal(
-            provider,
-            value,
-            suffix.as_deref(),
-            *span,
-            instructions,
-        ),
+        Expr::FloatLiteral { value, suffix, span, .. } => {
+            lower_float_literal(provider, value, suffix.as_deref(), *span, instructions)
+        }
         Expr::BoolLiteral { value, span, .. } => {
             lower_bool_literal(provider, *value, *span, instructions)
         }
@@ -87,7 +86,7 @@ fn lower_expression_kind(
             lower_string(provider, value, *span, instructions)
         }
         Expr::BufferLiteral { length, span, .. } => {
-            super::literals::lower_buffer_literal(provider, length, *span, instructions)
+            lower_buffer_literal(provider, length, *span, instructions)
         }
         Expr::Grouping { expression, .. } => lower_expression(provider, expression, instructions),
         Expr::Borrow { expression, span, .. } => {
@@ -106,7 +105,7 @@ fn lower_expression_kind(
         Expr::Unary { .. } => provider.lower_unary(expression, instructions),
         Expr::Binary { .. } => provider.lower_binary(expression, instructions),
         Expr::If { .. } => lower_if_expression(provider, expression, instructions),
-        Expr::Call { .. } => lower_call_expression(provider, expression, instructions),
+        Expr::Call { .. } => super::calls::lower_call(provider, expression, instructions),
         Expr::DottedCall { span, .. } => Err(unsupported(*span, DOTTED_CALL_IN_CODEGEN)),
         Expr::Constructor { .. } => lower_constructor(provider, expression, instructions),
         Expr::StructLit { .. } | Expr::FieldAccess { .. } | Expr::Index { .. } => {
@@ -118,18 +117,6 @@ fn lower_expression_kind(
             "expression is outside the scalar shared lowering contract",
         )),
     }
-}
-
-/// A call: the intrinsic `raw_slice` (REQ-CG-0021), the explicit `place`, or any other call.
-fn lower_call_expression(
-    provider: &mut SharedExpressionProvider<'_>,
-    expression: &Expr,
-    instructions: &mut Vec<BackendInstruction>,
-) -> Result<BackendValueId, BackendContractError> {
-    if super::raw_slice::is_raw_slice_call(provider, expression) {
-        return super::raw_slice::lower_raw_slice(provider, expression, instructions);
-    }
-    super::arena::lower_call(provider, expression, instructions)
 }
 
 /// An `if` value that a select may compute. Only an `if` of literals and
@@ -212,8 +199,8 @@ fn lower_integer_literal(
 ) -> Result<BackendValueId, BackendContractError> {
     let number = LiteralNumber::parse(value)
         .ok_or_else(|| unsupported(span, format!("invalid scalar integer literal `{value}`")))?;
-    let ty = super::literals::integer_literal_type(suffix, number);
-    Ok(super::literals::integer_constant(provider, ty, number, span, instructions))
+    let ty = integer_literal_type(suffix, number);
+    Ok(integer_constant(provider, ty, number, span, instructions))
 }
 
 fn lower_constant_if(

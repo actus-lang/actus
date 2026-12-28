@@ -89,7 +89,7 @@ pub(crate) fn analyze_compilation_plan(
             super::super::scope::check_role_dispatches(
                 &plan.role_dispatch_candidates,
                 module_path,
-                &model,
+                (&targeted, &bodies),
             )?;
         }
         if index != 0 {

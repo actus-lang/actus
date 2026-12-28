@@ -3,12 +3,11 @@ use super::super::super::{
     BackendLayout, BackendValueId, BackendValueType,
 };
 use super::super::SharedExpressionProvider;
-use super::super::errors::{expression_span, unsupported};
+use super::super::errors::unsupported;
+use super::calls::names_action;
 use crate::ast::{Argument, Expr, Place, TypeName};
 use crate::lexer::SourceSpan;
-
-/// The action that puts a value in an arena, unless a verb of the name is declared.
-pub(super) const PLACE: &str = "place";
+use crate::semantic::LanguageAction;
 
 pub(super) fn lower_constructor(
     provider: &mut SharedExpressionProvider<'_>,
@@ -25,75 +24,22 @@ pub(super) fn lower_constructor(
     Ok(result)
 }
 
-/// REQ-OWN-0081: a call, which is the explicit placement `place(arena: ins a,
-/// value: v)` when it is one, and an ordinary call otherwise.
-pub(super) fn lower_call(
-    provider: &mut SharedExpressionProvider<'_>,
-    expression: &Expr,
-    instructions: &mut Vec<BackendInstruction>,
-) -> Result<BackendValueId, BackendContractError> {
-    if is_explicit_place_call(provider, expression) {
-        return lower_place(provider, expression, instructions);
-    }
-    super::calls::lower_call(provider, expression, instructions)
-}
-
-/// REQ-OWN-0081: the explicit form `place(arena: ins a, value: v)`, unless a
-/// verb of that name is declared; it is lowered as `a.place(value: v)` is.
-pub(super) fn is_explicit_place_call(
-    provider: &SharedExpressionProvider<'_>,
-    expression: &Expr,
-) -> bool {
-    let Expr::Call { callee, arguments, .. } = expression else {
-        return false;
-    };
-    callee == PLACE
-        && provider.return_type_for(PLACE).is_none()
-        && explicit_place_operands(arguments).is_some_and(|(arena, _)| {
-            receiver_type(provider, arena).is_some_and(|type_name| type_name.name == "Arena")
-        })
-}
-
-/// The arena and the value of an explicit `place`, by label or by position.
-fn explicit_place_operands(arguments: &[Argument]) -> Option<(&Expr, &Expr)> {
-    let by_label = |label: &str| {
-        arguments
-            .iter()
-            .find(|argument| argument.name.as_deref() == Some(label))
-            .map(|argument| &argument.expression)
-    };
-    match arguments {
-        [first, second] if first.name.is_none() && second.name.is_none() => {
-            Some((&first.expression, &second.expression))
-        }
-        _ => Some((by_label("arena")?, by_label("value")?)),
-    }
-}
-
-/// REQ-OWN-0081: lowers both spellings of the placement, `a.place(value: v)`
-/// and `place(arena: ins a, value: v)`, through one path.
+/// REQ-OWN-0081: places the value of `place(arena: ins a, value: v)` in the arena. `places` holds the
+/// parameter that each of `arguments` stands for.
 pub(super) fn lower_place(
     provider: &mut SharedExpressionProvider<'_>,
-    expression: &Expr,
-    instructions: &mut Vec<BackendInstruction>,
-) -> Result<BackendValueId, BackendContractError> {
-    match expression {
-        Expr::Call { arguments, span, .. } => {
-            let (arena, value) = explicit_place_operands(arguments)
-                .ok_or_else(|| unsupported(*span, "place requires an arena and a value"))?;
-            lower_placement(provider, arena, value, *span, instructions)
-        }
-        _ => Err(unsupported(expression_span(expression), "arena placement expected")),
-    }
-}
-
-fn lower_placement(
-    provider: &mut SharedExpressionProvider<'_>,
-    receiver: &Expr,
-    placed: &Expr,
+    (arguments, places): (&[Argument], &[usize]),
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
+    let operand = |parameter: usize| {
+        let written = places.iter().position(|place| *place == parameter);
+        let argument = written.and_then(|written| arguments.get(written));
+        argument
+            .map(|argument| &argument.expression)
+            .ok_or_else(|| unsupported(span, "place requires an arena and a value"))
+    };
+    let (receiver, placed) = (operand(0)?, operand(1)?);
     let arena_type = receiver_type(provider, receiver)
         .ok_or_else(|| unsupported(span, "arena receiver has no nominal type"))?;
     let capacity = arena_capacity(&arena_type, span)?;
@@ -120,8 +66,7 @@ pub(super) fn refill(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<bool, BackendContractError> {
-    let fresh =
-        matches!(value.ungrouped(), Expr::Call { callee, .. } if callee.starts_with("Arena["));
+    let fresh = matches!(value.ungrouped(), Expr::Call { id, .. } if names_action(provider, *id, LanguageAction::MakeArena));
     let holds = provider.exits.is_some_and(|exits| match place {
         Place::Binding { .. } => !exits.revives(span),
         Place::Field { .. } | Place::Index { .. } => exits.place_replacement(span).is_some(),

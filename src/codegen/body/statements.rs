@@ -14,12 +14,11 @@ pub(super) fn lower_expression_statement(
     if let Some(operand) = crate::ast::explicit_discard_operand(expression) {
         return lower_expression_statement(provider, operand, _statement_span, instructions);
     }
-    if let Expr::Call { callee, arguments, .. } = expression {
-        if provider.call_produces_value(callee) {
+    if let Expr::Call { id, .. } = expression {
+        if provider.call_produces_value(*id) {
             return provider.lower_expression(expression, instructions).map(|_| ());
         }
-        let place = (expression.span(), expression.id());
-        return provider.lower_unit_call(callee, arguments, place, instructions);
+        return provider.lower_unit_call(expression, instructions);
     }
     provider.lower_discarded_expression(expression, instructions)
 }

@@ -4,7 +4,7 @@
 //! released as the analysis planned. No storage of the value's size exists
 //! outside the block.
 
-use crate::ast::{Expr, WrittenValue};
+use crate::ast::{Argument, Expr, HeldType, WrittenValue};
 use crate::codegen::abi::{RESULT_ERR, RESULT_OK};
 use crate::codegen::{
     BackendAggregateField, BackendCleanupBridge, BackendContractError, BackendEnumLayout,
@@ -15,6 +15,7 @@ use crate::lexer::SourceSpan;
 
 use super::super::super::errors::{expression_span, unsupported};
 use super::super::super::exits::{BoxConstruction, StepRelease};
+use super::super::super::lowered_callees::GivenBack;
 use super::super::SharedExpressionProvider;
 use super::super::cleanup::{emit_steps_when, release_moved_storage};
 
@@ -29,22 +30,21 @@ struct Parts {
 /// REQ-STD-0019: a call of `box` writes the value into its block, never into the frame first.
 pub(super) fn lower_box_call(
     provider: &mut SharedExpressionProvider<'_>,
-    call: &Expr,
+    contents: &HeldType,
+    arguments: &[Argument],
+    span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let Expr::Call { callee, arguments, span, .. } = call else {
-        return Err(unsupported(expression_span(call), "call expression expected"));
-    };
-    let construction = provider.exits.and_then(|exits| exits.box_call(*span)).ok_or_else(|| {
-        unsupported(*span, "internal compiler error: the analysis did not record this `box`")
+    let construction = provider.exits.and_then(|exits| exits.box_call(span)).ok_or_else(|| {
+        unsupported(span, "internal compiler error: the analysis did not record this `box`")
     })?;
-    let [argument] = arguments.as_slice() else {
-        return Err(unsupported(*span, "internal compiler error: `box` takes one argument"));
+    let [argument] = arguments else {
+        return Err(unsupported(span, "internal compiler error: `box` takes one argument"));
     };
     let layout = provider
         .layouts
         .layout_for(&construction.contents)
-        .ok_or_else(|| unsupported(*span, "the contents of the box have no neutral layout"))?;
+        .ok_or_else(|| unsupported(span, "the contents of the box have no neutral layout"))?;
     let mut parts = Parts::default();
     let place = BackendFieldLayout {
         offset: 0,
@@ -53,11 +53,14 @@ pub(super) fn lower_box_call(
         indirect: false,
     };
     lower_parts(provider, &place, &argument.expression, &mut parts, instructions)?;
-    let result = call_allocator(provider, callee, layout, *span, instructions)?;
+    let given = provider.callees.of_box(contents).ok_or_else(|| {
+        unsupported(span, "internal compiler error: the unit does not declare this `box`")
+    })?;
+    let result = call_allocator(provider, given, layout, span, instructions)?;
     let Some(BackendValueType::Enum { layout: result_layout }) = provider.value_type(result) else {
-        return Err(unsupported(*span, "`box` has no result layout"));
+        return Err(unsupported(span, "`box` has no result layout"));
     };
-    let outcome = Outcome::read(provider, (result, result_layout), *span, instructions);
+    let outcome = Outcome::read(provider, (result, result_layout), span, instructions);
     if !parts.fields.is_empty() {
         let condition = outcome.is(provider, RESULT_OK, instructions);
         let base = outcome.block(provider, instructions);
@@ -67,7 +70,7 @@ pub(super) fn lower_box_call(
             base,
             layout,
             fields,
-            span: *span,
+            span,
         });
     }
     release_handed_over(provider, construction, &parts, &outcome, instructions)?;
@@ -180,7 +183,7 @@ fn write_tag(
 /// of the call's result (REQ-FFI-0001).
 fn call_allocator(
     provider: &mut SharedExpressionProvider<'_>,
-    callee: &str,
+    given: &GivenBack,
     layout: BackendLayout,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
@@ -193,12 +196,9 @@ fn call_allocator(
         instructions.push(BackendInstruction::Constant { result, ty: word, value, span });
         arguments.push(result);
     }
-    let result_type = provider
-        .return_type_for(callee)
-        .flatten()
-        .ok_or_else(|| unsupported(span, "`box` has no result type"))?;
+    let result_type = given.ty.ok_or_else(|| unsupported(span, "`box` has no result type"))?;
     let result = provider.allocate_value(result_type);
-    super::lowering::remember_return_metadata(provider, result, callee);
+    super::lowering::remember_given_value(provider, result, given);
     instructions.push(BackendInstruction::Call {
         callee: SymbolIdentity::external_raw(crate::runtime::BOXED_ALLOCATE_SYMBOL)
             .map_err(|error| unsupported(span, error.to_string()))?,

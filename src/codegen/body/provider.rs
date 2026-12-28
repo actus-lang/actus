@@ -17,11 +17,8 @@ pub trait BackendBodyProvider {
         Ok(None)
     }
 
-    fn callee_for(
-        &self,
-        callee: &str,
-        span: SourceSpan,
-    ) -> Result<SymbolIdentity, BackendContractError>;
+    /// The function that the call `call` names.
+    fn callee_for(&self, call: &Expr) -> Result<SymbolIdentity, BackendContractError>;
 }
 
 pub trait BackendExpressionProvider {
@@ -415,20 +412,9 @@ pub trait BackendExpressionProvider {
         Ok(None)
     }
 
-    fn callee_for(
-        &mut self,
-        callee: &str,
-        span: SourceSpan,
-    ) -> Result<SymbolIdentity, BackendContractError>;
-
-    /// Whether the parameter of `callee` that `argument`, the argument written
-    /// at `written`, is given to takes a scalar: a value, not a participant.
-    fn parameter_is_scalar(
-        &self,
-        _callee: &str,
-        _written: usize,
-        _argument: &crate::ast::Argument,
-    ) -> bool {
+    /// Whether the parameter that the argument written at `_argument` of the call `_call` stands
+    /// for takes a scalar: a value, not a participant.
+    fn parameter_is_scalar(&self, _call: crate::ast::NodeId, _argument: usize) -> bool {
         false
     }
 
@@ -439,31 +425,17 @@ pub trait BackendExpressionProvider {
         vec![false; value.evaluated_parts().len()]
     }
 
-    /// Whether a call of `callee` is lowered as an expression, also where nothing takes its value.
-    fn call_produces_value(&self, _callee: &str) -> bool {
+    /// Whether the call `_call` is lowered as an expression, also where nothing takes its value.
+    fn call_produces_value(&self, _call: crate::ast::NodeId) -> bool {
         false
     }
 
-    /// Lowers the call of `callee` with `arguments`, written at `span`, whose value nothing
-    /// takes. REQ-CG-0048: `id` is the identity of the call, which a provider that reads the
-    /// call as an expression gives to that expression.
+    /// Lowers the call `call`, whose value nothing takes.
     fn lower_unit_call(
         &mut self,
-        callee: &str,
-        arguments: &[crate::ast::Argument],
-        (span, _id): (SourceSpan, crate::ast::NodeId),
-        instructions: &mut Vec<BackendInstruction>,
+        call: &Expr,
+        _instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
-        let values = arguments
-            .iter()
-            .map(|argument| self.lower_expression(&argument.expression, instructions))
-            .collect::<Result<Vec<_>, _>>()?;
-        instructions.push(BackendInstruction::Call {
-            callee: self.callee_for(callee, span)?,
-            arguments: values,
-            result: None,
-            span,
-        });
-        Ok(())
+        Err(unsupported(call.span(), "call"))
     }
 }

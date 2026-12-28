@@ -53,10 +53,7 @@ impl Analyzer {
                     analyzer.visit_intrinsic_call(kind, callee, arguments, call, types.arguments)
                 }
             }),
-            NamedByForm::Verb { name, written, takes_receiver } => {
-                if takes_receiver {
-                    self.record_verb_receiver_call(callee, call);
-                }
+            NamedByForm::Verb { name, written } => {
                 self.visit_regular_call(name, written, arguments, call)
             }
             NamedByForm::Unknown(name) => self.visit_unknown_call(name, arguments, call.span),

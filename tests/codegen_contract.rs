@@ -104,15 +104,6 @@ impl BackendExpressionProvider for ConstantExpressionProvider {
         });
         Ok(result)
     }
-
-    fn callee_for(
-        &mut self,
-        callee: &str,
-        _span: SourceSpan,
-    ) -> Result<SymbolIdentity, BackendContractError> {
-        SymbolIdentity::new("test", SymbolKind::Verb, callee)
-            .map_err(|_| BackendContractError::InvalidCallSymbol)
-    }
 }
 
 impl BackendBodyProvider for TestBodyProvider {
@@ -123,11 +114,10 @@ impl BackendBodyProvider for TestBodyProvider {
         Ok(actus::codegen::BackendValueId(7))
     }
 
-    fn callee_for(
-        &self,
-        callee: &str,
-        _span: SourceSpan,
-    ) -> Result<SymbolIdentity, BackendContractError> {
+    fn callee_for(&self, call: &Expr) -> Result<SymbolIdentity, BackendContractError> {
+        let Expr::Call { callee, .. } = call else {
+            return Err(BackendContractError::InvalidCallSymbol);
+        };
         SymbolIdentity::new("test", SymbolKind::Verb, callee)
             .map_err(|_| BackendContractError::InvalidCallSymbol)
     }

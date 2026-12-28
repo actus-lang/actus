@@ -2,9 +2,10 @@ use actus::diagnostics::semantic_diagnostic;
 use actus::lexer::scan;
 use actus::parser::parse;
 use actus::semantic::{
-    ArgumentRoleSource, ReceiverCallTarget, RoleMethodError, SemanticErrorKind, SemanticModel,
-    analyze,
+    ArgumentRoleSource, RoleMethodError, SemanticErrorKind, SemanticModel, analyze,
 };
+
+use super::receiver_calls::{analyze_source as analyze_recorded, called_methods};
 
 fn analyze_source(source: &str) -> Result<SemanticModel, actus::semantic::SemanticError> {
     let (tokens, errors) = scan(source);
@@ -154,25 +155,24 @@ fn rejects_mismatched_and_implicit_performance_receivers() {
 
 #[test]
 fn resolves_performance_calls_and_records_the_performed_method() {
-    let model = analyze_source(
+    let analysis = analyze_recorded(
         "struct File { value: Int, } role Writer { verb write(abs self: Self) -> Int; } perform Writer for File { verb write(abs self: File) -> Int { return 1; } } verb main() -> Int { erg source = File { value: 1, }; abs file = ref source; return write(self: abs file); }",
     )
     .expect("performed method calls should resolve");
-    assert_eq!(model.receiver_calls.len(), 1);
-    assert_eq!(model.receiver_calls[0].role, "Writer");
-    assert_eq!(model.receiver_calls[0].callee, "write");
-    let target = &model.receiver_calls[0].target;
-    assert!(matches!(target, ReceiverCallTarget::Performed(performer) if performer.name == "File"));
+    assert_eq!(called_methods(&analysis), ["Writer.write of File"]);
 }
 
 #[test]
 fn resolves_dat_receivers_and_moves_the_receiver_owner() {
-    let model = analyze_source(
+    let analysis = analyze_recorded(
         "struct File { value: Int, } role Consumer { verb consume(dat self: Self); } perform Consumer for File { verb consume(dat self: File) { } } verb main() { erg file = File { value: 1, }; consume(self: dat file); }",
     )
     .expect("performed dat receiver should resolve");
-    assert_eq!(model.receiver_calls[0].role, "Consumer");
-    assert!(matches!(model.bindings[0].ownership, actus::semantic::OwnershipState::Moved));
+    assert_eq!(called_methods(&analysis), ["Consumer.consume of File"]);
+    assert!(matches!(
+        analysis.model().bindings[0].ownership,
+        actus::semantic::OwnershipState::Moved
+    ));
 }
 
 /// REQ-OWN-0059, REQ-VIEW-0083

@@ -1,4 +1,4 @@
-use crate::ast::{BindingOrigin, NodeId, Role, TypeIdentity, TypeName};
+use crate::ast::{BindingOrigin, Role, TypeIdentity, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::history::OwnershipHistory;
@@ -131,45 +131,6 @@ impl ReleasePlace {
     pub fn is_before_value(self) -> bool {
         matches!(self, Self::BeforeValue | Self::BeforeArmValue)
     }
-}
-
-/// What a call `name(self: ROLE x, ...)` resolved to (REQ-TYPE-0012).
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum ReceiverCallTarget {
-    /// The method of a `perform` for this type of the receiver.
-    Performed(TypeName),
-    /// The method of the role that bounds a receiver of this generic type.
-    Bound(TypeName),
-    /// The method of the role of a `dynamic` receiver.
-    Dynamic,
-}
-
-/// A call `name(self: ROLE x, ...)` that resolved to a role method rather than
-/// to a plain verb (REQ-TYPE-0012). Code generation lowers it as the method
-/// of its receiver.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ReceiverCallFact {
-    /// The body that makes the call.
-    pub body: VerbBody,
-    pub span: SourceSpan,
-    pub callee: String,
-    pub target: ReceiverCallTarget,
-    /// The role whose method it is, as the unit names the role.
-    pub role: String,
-}
-
-/// A call `name(self: ROLE x, ...)` that resolved to the plain verb `name`,
-/// whose `self` parameter takes the type of `x` (REQ-TYPE-0012), and not to a
-/// role method of the same name. The module scope check reads it
-/// (REQ-MOD-0004).
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct VerbReceiverCall {
-    /// The body that makes the call.
-    pub body: VerbBody,
-    /// The call, a node of the body.
-    pub call: NodeId,
-    pub span: SourceSpan,
-    pub callee: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -307,12 +268,6 @@ pub struct SemanticModel {
     pub arena_provenance: std::collections::BTreeMap<usize, usize>,
     pub literal_facts: Vec<LiteralFact>,
     pub conditional_facts: Vec<ConditionalFact>,
-    /// The calls that resolved to a role method by the type of their `self`
-    /// argument (REQ-TYPE-0012).
-    pub receiver_calls: Vec<ReceiverCallFact>,
-    /// The calls `name(self: ROLE x, ...)` that resolved to a plain verb by
-    /// the type of their `self` argument (REQ-TYPE-0012).
-    pub verb_receiver_calls: Vec<VerbReceiverCall>,
     /// What the checks of the whole program read about this unit (ADR-0149).
     pub unit_facts: super::program_facts::UnitFacts,
 }

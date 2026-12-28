@@ -8,20 +8,10 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
 
     fn lower_unit_call(
         &mut self,
-        callee: &str,
-        arguments: &[Argument],
-        (span, id): (crate::lexer::SourceSpan, crate::ast::NodeId),
-        instructions: &mut Vec<crate::codegen::BackendInstruction>,
-    ) -> Result<(), crate::codegen::BackendContractError> {
-        let expression = crate::ast::Expr::Call {
-            callee: callee.to_owned(),
-            resolved_type: None,
-            generic_arguments: Vec::new(),
-            arguments: arguments.to_vec(),
-            span,
-            id,
-        };
-        calls::lower_unit_call(self, &expression, instructions)
+        call: &Expr,
+        instructions: &mut Vec<BackendInstruction>,
+    ) -> Result<(), BackendContractError> {
+        calls::lower_unit_call(self, call, instructions)
     }
 
     fn supports_range_loops(&self) -> bool {
@@ -407,24 +397,16 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         case::bind_enum_variant_payload(self, subject, variant, bindings, mode, span, instructions)
     }
 
-    fn callee_for(
-        &mut self,
-        callee: &str,
-        span: SourceSpan,
-    ) -> Result<SymbolIdentity, BackendContractError> {
-        calls::callee_for(self, callee, span)
-    }
-
-    fn parameter_is_scalar(&self, callee: &str, written: usize, argument: &Argument) -> bool {
-        calls::parameter_is_scalar(self, callee, written, argument)
+    fn parameter_is_scalar(&self, call: NodeId, argument: usize) -> bool {
+        calls::parameter_is_scalar(self, call, argument)
     }
 
     fn observed_parts(&self, value: &Expr) -> Vec<bool> {
         aggregate::observed_parts(self, value)
     }
 
-    fn call_produces_value(&self, callee: &str) -> bool {
-        calls::makes_value(self, callee)
+    fn call_produces_value(&self, call: NodeId) -> bool {
+        calls::makes_value(self, call)
     }
 
     fn lower_array_element(

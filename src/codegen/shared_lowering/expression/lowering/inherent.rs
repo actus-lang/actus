@@ -3,13 +3,6 @@ use crate::ast::BinaryOp;
 use crate::codegen::contract::LiteralNumber;
 
 impl SharedExpressionProvider<'_> {
-    pub(in crate::codegen::shared_lowering) fn return_type_for(
-        &self,
-        callee: &str,
-    ) -> Option<Option<BackendValueType>> {
-        self.return_types.get(callee).copied()
-    }
-
     /// A participant of the type `type_name`, which is `Void`: a value without bytes. An instance
     /// that gives `Void` to a type parameter has one wherever its verb has a participant of that
     /// parameter, and binds it, hands it on and releases it like every other value.

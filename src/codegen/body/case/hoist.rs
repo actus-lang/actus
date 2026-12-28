@@ -23,7 +23,7 @@
 use super::super::BackendExpressionProvider;
 use super::hoist_shapes::{expression_span, lends_named_part, needs_step};
 use super::nested::{normalize_case_branches, normalize_value_block, normalize_value_if_branch};
-use crate::ast::{Argument, BindingOrigin, Expr, NodeIds, Place, Role, Stmt};
+use crate::ast::{Argument, BindingOrigin, Expr, NodeId, NodeIds, Place, Role, Stmt};
 use crate::codegen::select_safe::selects_safely;
 use crate::lexer::SourceSpan;
 
@@ -109,10 +109,10 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
     /// known.
     fn part_uses(&self, expression: &Expr) -> Vec<PartUse> {
         match expression {
-            Expr::Call { callee, arguments, .. } => arguments
+            Expr::Call { id, arguments, .. } => arguments
                 .iter()
                 .enumerate()
-                .map(|(index, argument)| self.argument_use(callee, index, argument))
+                .map(|(index, argument)| self.argument_use(*id, index, argument))
                 .collect(),
             Expr::Index { .. } => vec![PartUse::Participant, PartUse::Value],
             Expr::StructLit { .. } | Expr::Constructor { .. } => {
@@ -125,12 +125,12 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
         }
     }
 
-    fn argument_use(&self, callee: &str, index: usize, argument: &Argument) -> PartUse {
+    fn argument_use(&self, call: NodeId, index: usize, argument: &Argument) -> PartUse {
         let participant = match argument.role {
             None => false,
             Some(Role::Ins) => true,
             Some(Role::Abs | Role::Erg | Role::Dat) => {
-                !self.provider.parameter_is_scalar(callee, index, argument)
+                !self.provider.parameter_is_scalar(call, index)
             }
         };
         if participant { PartUse::Participant } else { PartUse::Value }

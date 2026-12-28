@@ -16,7 +16,7 @@ use crate::lexer::SourceSpan;
 use crate::semantic::TypeSubstitution;
 use crate::semantic::analyzer::{Analysis, Analyzer};
 
-use super::callable::{CallableId, performer_of};
+use super::callable::CallableId;
 use super::faults::BodyResolutions;
 use super::model::{Callee, LanguageAction, Resolution, ResolvedCall, ResolvedVariant};
 
@@ -41,6 +41,11 @@ impl JudgedBody {
     /// What the calls and the variants name, in the order of the identities of their nodes.
     pub(crate) fn named(&self) -> impl Iterator<Item = (NodeId, &Resolution)> {
         self.named.iter().map(|(node, named)| (*node, named))
+    }
+
+    /// Whether the call `call` names a verb.
+    pub(crate) fn calls_verb(&self, call: NodeId) -> bool {
+        self.named.get(&call).is_some_and(Resolution::names_verb)
     }
 
     /// Whether the body is that of a generic verb, which only its instances build.
@@ -72,7 +77,7 @@ impl JudgedBodies {
 
     /// What the body of `method`, which `perform` performs, names.
     pub(crate) fn of_method(&self, perform: &PerformDecl, method: &str) -> Option<&JudgedBody> {
-        let id = CallableId::performed(perform, method, performer_of(&perform.target)?)?;
+        let id = CallableId::of_method(perform, method)?;
         self.bodies.get(&id).map(Arc::as_ref)
     }
 

@@ -48,7 +48,7 @@ mod zeroed_elements;
 
 pub use analyzer::{Analysis, analyze, analyze_program};
 pub(crate) use analyzer::{analyze_accepted, analyze_again, analyze_resolved};
-pub(crate) use calls::{parse_type_name_key, print_uses_label};
+pub(crate) use calls::parse_type_name_key;
 pub use cleanup::{
     BoxCall, CleanupAction, HeldBox, LoopExitKind, LoopUnwindPlan, PlaceReplacement, ReplacedPlace,
     ScopeCleanup, TemporaryRelease, UnwindPlan, VerbCleanup,
@@ -83,8 +83,8 @@ pub use history::{
 pub use model::{
     ArgumentRoleFact, ArgumentRoleSource, Binding, BorrowRecord, ConditionalFact, DynamicRoleType,
     ExclusiveLoan, ExplicitDrop, FatPointerLayout, GenericInstance, ImpliedRelease, LiteralFact,
-    PackFieldContract, PackLayoutContract, ReceiverCallFact, ReceiverCallTarget, ReleasePlace,
-    SemanticModel, SerializationContract, VerbBody, VerbReceiverCall,
+    PackFieldContract, PackLayoutContract, ReleasePlace, SemanticModel, SerializationContract,
+    VerbBody,
 };
 pub(crate) use name_suggestion::closest_name;
 pub use node_records::{BodyRecords, ProgramRecords};

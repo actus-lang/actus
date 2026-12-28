@@ -6,9 +6,9 @@ use crate::target::{EntryContract, TargetSpec};
 
 use super::declarations::{SharedDeclarations, build_backend_externals, scalar_external_symbols};
 use super::errors::unsupported;
-use super::external_callees::external_callees;
+use super::functions::{UnitLowering, lower_shared_functions, verb_symbols};
 use super::layout::ProgramLayouts;
-use super::performance::lower_shared_functions;
+use super::lowered_callees::LoweredCallees;
 use super::runtime_externals;
 use super::runtime_externals::{
     append_boxed_allocate_external, append_buffer_allocate_external, append_buffer_drop_external,
@@ -271,29 +271,29 @@ pub(crate) fn lower_program_to_backend_module_with_layouts_and_context(
         ProgramLayouts::new(program, namespace, package, module_path, pointer_width);
     let Analysis { model: semantic, program, resolutions, .. } =
         analyze_after_validation(program, bodies)?;
-    // A call that resolved to a role method is lowered as the method of its
-    // receiver.
-    let program = &super::name_performed_callees(&program, &semantic.receiver_calls);
-    let declarations = SharedDeclarations::new(namespace, program, &program_layouts)?;
+    let declarations = SharedDeclarations::new(namespace, &program, &program_layouts)?;
     let cleanup_plans = super::lower_semantic_cleanup_with_provider(&semantic, &program_layouts)?;
     let schedule = super::exits::CleanupSchedule::build(&semantic, &program_layouts)?;
-    let external_symbols = scalar_external_symbols(namespace, &declarations.externals, bindings)?;
-    let functions = lower_shared_functions(
-        namespace,
-        (program, &resolutions),
-        entry_name,
-        layouts,
+    let externals = declarations.externals.iter().map(|(external, _)| *external);
+    let external_symbols =
+        scalar_external_symbols(namespace, &externals.collect::<Vec<_>>(), bindings)?;
+    let verb_symbols = verb_symbols(namespace, &declarations, entry_name)?;
+    let callees = LoweredCallees::of_declarations(
         &declarations,
-        (&cleanup_plans, &schedule),
-        &external_callees(&external_symbols, &declarations.externals, &declarations.intrinsics),
-        bindings,
-    )?;
+        &verb_symbols,
+        &external_symbols,
+        &program_layouts,
+    );
+    let unit = UnitLowering {
+        layouts,
+        callees: &callees,
+        dispatch: &declarations.dynamic,
+        cleanup: (&cleanup_plans, &schedule),
+    };
+    let functions =
+        lower_shared_functions(&unit, (&program, &resolutions), &declarations, verb_symbols)?;
     let mut module = BackendModule {
-        externals: build_backend_externals(
-            &declarations.externals,
-            declarations.external_signatures,
-            &external_symbols,
-        )?,
+        externals: build_backend_externals(declarations.externals, external_symbols)?,
         functions,
         runtime_checks: crate::codegen::RuntimeCheckReporting::Trap,
     };

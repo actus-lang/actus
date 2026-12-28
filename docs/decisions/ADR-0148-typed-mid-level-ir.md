@@ -1057,6 +1057,14 @@ build has: those that the bodies without type parameters call, and from each of 
 those that its body calls (REQ-CG-0035). The lowering reads from them which payload
 slot an argument or a sub-pattern stands for (REQ-CG-0057 in ADR-0154).
 
+The lowering of a unit keeps what it needs of a callee in one table by `CallableId`:
+the symbol, what the call gives back and how each parameter takes its argument
+(`LoweredCallees`). A verb, a verb of another unit, a C function and a method that a
+type performs lie in it side by side, so the lowering of a call reads the record and
+looks up one entry. A call without a record, or one whose callee the unit does not
+declare, is a fault of the compiler and is reported as one; the lowering never goes on
+with a callee of the same name.
+
 ## Programs that change
 
 No step changes a program by intent. Each step is a refactoring with a parity
@@ -1423,6 +1431,12 @@ program that declares a `struct T` and hands a value of it to another verb insid
 verb with a type parameter `T`: `verb outer[T](dat t: T) -> T { erg k = hold(x: dat
 made(n: 5)); .. }` with `verb made(erg n: Int) -> T` of the struct. It passed the check
 and did not build: the instance `outer[Int]` took the struct for its parameter.
+
+**Built now, by the body that a call names** (REQ-CG-0089, REQ-CG-0095). A program whose entry verb
+is called by another verb, by a method or by an instance of a generic verb: `verb again(abs n: Int)
+-> Int { if n > 0 { return main(); } return 3; }`. It passed the check and did not build ("callee
+`actus_root__verb_main` is unavailable"): the entry verb has a symbol of its own, and only its own
+body knew that symbol. A call of `main` in `main` built before.
 
 **Rejected now, by the callee that a call names** (REQ-CG-0095, REQ-VIEW-0091 in ADR-0146). A
 change of the buffer that a view of `raw_slice` observes, when the label `buffer` does not

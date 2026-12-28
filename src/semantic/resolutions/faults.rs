@@ -22,8 +22,14 @@ impl BodyResolutions {
     /// What the call `call` names.
     /// REQ-CG-0090
     pub(crate) fn callee_of(&self, call: NodeId) -> Option<&Callee> {
+        self.call(call).map(|call| &call.callee)
+    }
+
+    /// What the call `call` names, with the parameter that each of its arguments stands for.
+    /// REQ-CG-0090
+    pub(crate) fn call(&self, call: NodeId) -> Option<&ResolvedCall> {
         match self.of_node(call) {
-            Some(Resolution::Call(ResolvedCall { callee, .. })) => Some(callee),
+            Some(Resolution::Call(call)) => Some(call),
             _ => None,
         }
     }

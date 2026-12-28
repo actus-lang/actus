@@ -23,9 +23,8 @@ pub(in crate::semantic) enum NamedByForm {
     MethodOfJudged(Vec<VerbSignature>),
     /// An action of the language.
     Action(FormAction),
-    /// A verb, with its type arguments when the call writes them. `takes_receiver` says that the
-    /// call has a receiver and that the verb takes its type.
-    Verb { name: String, written: Option<TypeName>, takes_receiver: bool },
+    /// A verb, with its type arguments when the call writes them.
+    Verb { name: String, written: Option<TypeName> },
     /// Nothing: no verb and no action has this name.
     Unknown(String),
 }
@@ -98,21 +97,20 @@ impl Analyzer {
         let (callee, arguments, types, span) = call_parts(call);
         let node = JudgedNode::of(call);
         let by_receiver = receiver.map(|receiver| self.resolve_receiver(callee, receiver, node));
-        let takes_receiver = match by_receiver.transpose()? {
+        match by_receiver.transpose()? {
             Some(NamedByReceiver::Method(method)) => return Ok(NamedByForm::Method(method)),
             Some(NamedByReceiver::MethodOfJudged(methods)) => {
                 return Ok(NamedByForm::MethodOfJudged(methods));
             }
-            Some(NamedByReceiver::Verb) => true,
-            Some(NamedByReceiver::Nothing) | None => false,
-        };
+            Some(NamedByReceiver::Verb | NamedByReceiver::Nothing) | None => {}
+        }
         if let Some(action) = self.action_of_form(callee, arguments) {
             return Ok(NamedByForm::Action(action));
         }
         let written = types.application(callee, span);
         let name = written.as_ref().map_or(callee, |application| &application.name).to_owned();
         match self.signatures.contains_key(&name) {
-            true => Ok(NamedByForm::Verb { name, written, takes_receiver }),
+            true => Ok(NamedByForm::Verb { name, written }),
             // No other module has a verb at the path, so its arguments say nothing more.
             false if name.contains("::") => {
                 Err(SemanticError { kind: SemanticErrorKind::UnknownVerb { name }, span })
@@ -280,7 +278,7 @@ fn is_console_name(callee: &str) -> bool {
 /// Whether a console call (`print`, `eprint`, `println` or `eprintln`) uses a label of the built-in form, such
 /// as `string:` or `format:`; such a call is built in unless a verb in scope
 /// names all of its labels.
-pub(crate) fn print_uses_label(arguments: &[Argument]) -> bool {
+fn print_uses_label(arguments: &[Argument]) -> bool {
     arguments.iter().any(|argument| {
         matches!(
             argument.name.as_deref(),

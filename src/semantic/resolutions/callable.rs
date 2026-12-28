@@ -46,6 +46,14 @@ impl CallableId {
     }
 }
 
+impl CallableId {
+    /// REQ-CG-0089: the method `name` of `perform`. `None` when no declaration was found for the role
+    /// or for the type that performs it.
+    pub(crate) fn of_method(perform: &PerformDecl, name: &str) -> Option<Self> {
+        Self::performed(perform, name, performer_of(&perform.target)?)
+    }
+}
+
 /// The type of the participant that `performer` names, however it is held.
 pub(in crate::semantic) fn performer_of(performer: &TypeName) -> Option<TypeId> {
     HeldType::of(performer).ok().map(|held| held.ty)

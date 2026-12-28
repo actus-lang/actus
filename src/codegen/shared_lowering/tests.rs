@@ -427,7 +427,7 @@ fn an_imported_verb_takes_the_symbol_of_its_provider_not_of_its_source_name() {
             Some(&bindings),
         )
         .expect("the provider has a symbol");
-        assert_eq!(symbols["module::size"].as_str(), expected);
+        assert_eq!(symbols[0].as_str(), expected);
     }
 }
 

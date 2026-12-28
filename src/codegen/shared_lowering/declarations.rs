@@ -6,8 +6,6 @@ use crate::ast::{
 
 use super::dynamic_dispatch::DynamicDispatch;
 use super::errors::unsupported;
-use super::parameter_metadata::{CalleeParameters, build_parameter_metadata};
-use super::performance;
 use super::{
     BackendContractError, BackendExternal, BackendLayoutProvider, BackendParameter,
     BackendPassingMode, BackendSignature, BackendSymbolBindings, BackendValueType, SymbolIdentity,
@@ -15,44 +13,18 @@ use super::{
 };
 use crate::codegen::{is_one_address, lower_verb_signature};
 
+/// The verbs and the performed methods that a unit declares, each with its signature.
 pub(crate) struct SharedDeclarations<'program> {
-    pub(crate) verbs: Vec<&'program VerbDecl>,
+    pub(crate) verbs: Vec<(&'program VerbDecl, BackendSignature)>,
     /// The verbs that a function performs, in C or in another unit.
-    pub(crate) externals: Vec<&'program ExternalVerbDecl>,
-    /// The signatures of `externals`.
-    pub(crate) external_signatures: Vec<BackendSignature>,
-    /// The verbs that the language performs, by the name that a call writes.
-    pub(crate) intrinsics: BTreeMap<String, IntrinsicVerb>,
-    pub(crate) performances: Vec<(&'program PerformDecl, &'program VerbDecl)>,
-    pub(crate) performance_signatures: Vec<BackendSignature>,
-    pub(crate) return_types: BTreeMap<String, Option<BackendValueType>>,
-    pub(crate) return_nominal_types: BTreeMap<String, Option<TypeName>>,
-    pub(crate) return_payload_types: BTreeMap<String, [Option<BackendValueType>; 2]>,
-    pub(crate) performance_symbols: BTreeMap<(String, String), SymbolIdentity>,
-    pub(crate) parameter_modes: BTreeMap<String, Vec<BackendPassingMode>>,
-    /// The parameters of each callee, in declaration order.
-    pub(crate) parameters: CalleeParameters,
+    pub(crate) externals: Vec<(&'program ExternalVerbDecl, BackendSignature)>,
+    /// REQ-TYPE-0043: the instances of `box`, which the language performs.
+    pub(crate) boxing: Vec<(&'program ExternalVerbDecl, BackendSignature)>,
+    pub(crate) performances: Vec<(&'program PerformDecl, &'program VerbDecl, BackendSignature)>,
     pub(crate) performance_externals: Vec<BackendExternal>,
-    /// The vtables and the dynamic parameters of the program (REQ-CG-0012).
+    /// The vtables of the program (REQ-CG-0012).
     pub(crate) dynamic: DynamicDispatch,
 }
-
-pub(super) struct DeclarationInputs<'program> {
-    pub(super) verbs: Vec<&'program VerbDecl>,
-    pub(super) externals: Vec<&'program ExternalVerbDecl>,
-    pub(super) performances: Vec<(&'program PerformDecl, &'program VerbDecl)>,
-    pub(super) signatures: Vec<BackendSignature>,
-    pub(super) performance_signatures: Vec<BackendSignature>,
-    pub(super) external_signatures: Vec<BackendSignature>,
-}
-
-type ReturnMetadata = (
-    BTreeMap<String, Option<BackendValueType>>,
-    BTreeMap<String, Option<TypeName>>,
-    BTreeMap<String, [Option<BackendValueType>; 2]>,
-);
-
-type PerformanceMetadata = (BTreeMap<(String, String), SymbolIdentity>, Vec<BackendExternal>);
 
 impl<'program> SharedDeclarations<'program> {
     pub(crate) fn new(
@@ -60,166 +32,59 @@ impl<'program> SharedDeclarations<'program> {
         program: &'program Program,
         layouts: &impl BackendLayoutProvider,
     ) -> Result<Self, BackendContractError> {
-        let inputs = collect_declaration_inputs(namespace, program, layouts)?;
-        let (return_types, return_nominal_types, return_payload_types) =
-            build_return_metadata(&inputs, layouts);
-        let (performance_symbols, performance_externals) = build_performance_metadata(&inputs)?;
-        let (mut parameter_modes, mut parameters) = build_parameter_metadata(&inputs);
-        let mut dynamic = DynamicDispatch::from_declarations(namespace, program, &inputs, layouts);
-        let (mut return_types, mut return_nominal_types, mut return_payload_types) =
-            (return_types, return_nominal_types, return_payload_types);
-        register_performance_callees(
-            &inputs,
-            &mut return_types,
-            &mut return_nominal_types,
-            &mut return_payload_types,
-            &mut parameter_modes,
-            &mut parameters,
-            &mut dynamic,
-            layouts,
-        );
-        let (mut externals, mut external_signatures) = (Vec::new(), Vec::new());
-        let mut intrinsics = BTreeMap::new();
-        for (external, signature) in inputs.externals.into_iter().zip(inputs.external_signatures) {
-            if let Some(intrinsic) = external.intrinsic() {
-                intrinsics.insert(external.name.clone(), intrinsic);
-            } else {
-                externals.push(external);
-                external_signatures.push(signature);
+        let (mut verbs, mut externals, mut boxing) = (Vec::new(), Vec::new(), Vec::new());
+        let mut performances = Vec::new();
+        for declaration in &program.declarations {
+            match declaration {
+                TopLevelDecl::Verb(verb) => {
+                    verbs.push((verb, lower_verb_signature(namespace, verb, layouts)?));
+                }
+                TopLevelDecl::ExternalVerb(external) => {
+                    let performed = match external.intrinsic() {
+                        Some(IntrinsicVerb::Box) => &mut boxing,
+                        None => &mut externals,
+                    };
+                    performed.push((external, lower_external_signature(external, layouts)?));
+                }
+                TopLevelDecl::Perform(perform) => {
+                    for method in &perform.methods {
+                        let signature =
+                            lower_performance_signature(namespace, perform, method, layouts)?;
+                        performances.push((perform, method, signature));
+                    }
+                }
+                _ => {}
             }
         }
-        Ok(Self {
-            verbs: inputs.verbs,
-            externals,
-            external_signatures,
-            intrinsics,
-            performances: inputs.performances,
-            performance_signatures: inputs.performance_signatures,
-            return_types,
-            return_nominal_types,
-            return_payload_types,
-            performance_symbols,
-            parameter_modes,
-            parameters,
-            performance_externals,
-            dynamic,
-        })
+        let performance_externals = performance_externals(&performances)?;
+        let dynamic = DynamicDispatch::new(namespace, program, &performances, layouts);
+        Ok(Self { verbs, externals, boxing, performances, performance_externals, dynamic })
     }
 }
 
-/// REQ-TYPE-0012: a performed method is also a callee of its own, as every verb is.
-fn register_performance_callees(
-    inputs: &DeclarationInputs<'_>,
-    return_types: &mut BTreeMap<String, Option<BackendValueType>>,
-    return_nominal_types: &mut BTreeMap<String, Option<TypeName>>,
-    return_payload_types: &mut BTreeMap<String, [Option<BackendValueType>; 2]>,
-    parameter_modes: &mut BTreeMap<String, Vec<BackendPassingMode>>,
-    parameters: &mut CalleeParameters,
-    dynamic: &mut DynamicDispatch,
-    layouts: &impl BackendLayoutProvider,
-) {
-    let performances = inputs
-        .performances
-        .iter()
-        .zip(&inputs.performance_signatures)
-        .map(|((perform, method), signature)| (*perform, *method, signature))
-        .collect::<Vec<_>>();
-    super::receiver_calls::register_performance_callees(
-        &performances,
-        layouts,
-        &mut super::receiver_calls::CalleeMaps {
-            return_types,
-            return_nominal_types,
-            return_payload_types,
-            parameter_modes,
-            parameters,
-            dynamic,
-        },
-    );
-}
-
-fn collect_declaration_inputs<'program>(
-    namespace: &str,
-    program: &'program Program,
-    layouts: &impl BackendLayoutProvider,
-) -> Result<DeclarationInputs<'program>, BackendContractError> {
-    let (verbs, externals) = scalar_declarations(program)?;
-    let performances = scalar_performances(program);
-    let performance_signatures = performances
-        .iter()
-        .map(|(perform, method)| lower_performance_signature(namespace, perform, method, layouts))
-        .collect::<Result<Vec<_>, _>>()?;
-    let signatures = verbs
-        .iter()
-        .map(|verb| lower_verb_signature(namespace, verb, layouts))
-        .collect::<Result<Vec<_>, _>>()?;
-    let external_signatures = externals
-        .iter()
-        .map(|external| lower_external_signature(external, layouts))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(DeclarationInputs {
-        verbs,
-        externals,
-        performances,
-        signatures,
-        performance_signatures,
-        external_signatures,
-    })
-}
-
-fn build_return_metadata(
-    inputs: &DeclarationInputs<'_>,
-    layouts: &impl BackendLayoutProvider,
-) -> ReturnMetadata {
-    let return_types = shared_return_types(
-        &inputs.verbs,
-        &inputs.externals,
-        &inputs.signatures,
-        &inputs.external_signatures,
-    );
-    let return_nominal_types =
-        performance::shared_return_nominal_types(&inputs.verbs, &inputs.externals);
-    let return_payload_types =
-        shared_return_payload_types(&inputs.verbs, &inputs.externals, layouts);
-    (return_types, return_nominal_types, return_payload_types)
-}
-
-fn build_performance_metadata(
-    inputs: &DeclarationInputs<'_>,
-) -> Result<PerformanceMetadata, BackendContractError> {
-    let symbols = performance::performance_dispatch_maps(
-        &inputs.performances,
-        &inputs.performance_signatures,
-    );
-    let local_symbols = inputs
-        .performances
-        .iter()
-        .zip(&inputs.performance_signatures)
-        .filter(|((perform, _), _)| !perform.module_import)
-        .map(|(_, signature)| signature.symbol.as_str().to_owned())
-        .collect::<std::collections::BTreeSet<_>>();
-    let imported_externals = inputs
-        .performances
-        .iter()
-        .zip(&inputs.performance_signatures)
-        .filter(|((perform, _), _)| perform.module_import)
-        .map(|(_, signature)| performance_external(signature))
-        .collect::<Result<Vec<_>, _>>()?;
-    let externals = imported_externals
-        .into_iter()
-        .filter(|external| !local_symbols.contains(external.symbol.as_str()))
-        .collect();
-    Ok((symbols, externals))
+/// The methods that types of other units perform, without those that the unit performs itself.
+fn performance_externals(
+    performances: &[(&PerformDecl, &VerbDecl, BackendSignature)],
+) -> Result<Vec<BackendExternal>, BackendContractError> {
+    let (imported, own) =
+        performances.iter().partition::<Vec<_>, _>(|(perform, _, _)| perform.module_import);
+    let own = own.iter().map(|(_, _, signature)| signature.symbol.as_str());
+    let own = own.collect::<std::collections::BTreeSet<_>>();
+    let imported = imported.iter().map(|(_, _, signature)| signature);
+    imported
+        .filter(|signature| !own.contains(signature.symbol.as_str()))
+        .map(performance_external)
+        .collect()
 }
 
 pub(crate) fn build_backend_externals(
-    externals: &[&ExternalVerbDecl],
-    signatures: Vec<BackendSignature>,
-    symbols: &BTreeMap<String, SymbolIdentity>,
+    externals: Vec<(&ExternalVerbDecl, BackendSignature)>,
+    symbols: Vec<SymbolIdentity>,
 ) -> Result<Vec<BackendExternal>, BackendContractError> {
     let mut unique: BTreeMap<SymbolIdentity, BackendExternal> = BTreeMap::new();
-    for (external, signature) in externals.iter().zip(signatures) {
-        let lowered = scalar_external(external, signature, symbols)?;
+    for ((_, signature), symbol) in externals.into_iter().zip(symbols) {
+        let BackendSignature { parameters, return_value, .. } = signature;
+        let lowered = BackendExternal { symbol, parameters, return_value };
         if let Some(existing) = unique.get(&lowered.symbol) {
             if !compatible_external_signature(existing, &lowered)
                 || existing.return_value != lowered.return_value
@@ -250,32 +115,6 @@ fn performance_external(
         return_value: signature.return_value.clone(),
     })
 }
-fn scalar_declarations(
-    program: &Program,
-) -> Result<(Vec<&VerbDecl>, Vec<&ExternalVerbDecl>), BackendContractError> {
-    let mut verbs = Vec::new();
-    let mut externals = Vec::new();
-    for declaration in &program.declarations {
-        match declaration {
-            TopLevelDecl::Verb(verb) => verbs.push(verb),
-            TopLevelDecl::ExternalVerb(external) => externals.push(external),
-            _ => {}
-        }
-    }
-    Ok((verbs, externals))
-}
-
-fn scalar_performances(program: &Program) -> Vec<(&PerformDecl, &VerbDecl)> {
-    program
-        .declarations
-        .iter()
-        .filter_map(|declaration| match declaration {
-            TopLevelDecl::Perform(perform) => Some(perform),
-            _ => None,
-        })
-        .flat_map(|perform| perform.methods.iter().map(move |method| (perform, method)))
-        .collect()
-}
 
 fn lower_performance_signature(
     namespace: &str,
@@ -302,7 +141,7 @@ fn lower_performance_signature(
     Ok(BackendSignature { symbol, parameters, return_value })
 }
 
-/// The native symbol of every external declaration of a unit. An imported verb
+/// The native symbol of each of `externals`, the verbs that a unit declares without a body. An imported verb
 /// names the unit that defines it (`provider_namespace`), and its symbol is the
 /// one that unit gave it; a source name that two units share never decides
 /// which one a call means.
@@ -312,7 +151,7 @@ pub(crate) fn scalar_external_symbols(
     namespace: &str,
     externals: &[&ExternalVerbDecl],
     bindings: Option<&BackendSymbolBindings>,
-) -> Result<BTreeMap<String, SymbolIdentity>, BackendContractError> {
+) -> Result<Vec<SymbolIdentity>, BackendContractError> {
     externals
         .iter()
         .map(|external| {
@@ -335,28 +174,10 @@ pub(crate) fn scalar_external_symbols(
                     .map(|bindings| bindings.external_symbol(namespace, source))
                     .unwrap_or(source),
             };
-            Ok((
-                external.name.clone(),
-                SymbolIdentity::external_raw(symbol)
-                    .map_err(|error| unsupported(external.span, error.to_string()))?,
-            ))
+            SymbolIdentity::external_raw(symbol)
+                .map_err(|error| unsupported(external.span, error.to_string()))
         })
         .collect()
-}
-
-fn scalar_external(
-    external: &ExternalVerbDecl,
-    signature: BackendSignature,
-    symbols: &BTreeMap<String, SymbolIdentity>,
-) -> Result<BackendExternal, BackendContractError> {
-    let symbol = symbols.get(&external.name).cloned().ok_or_else(|| {
-        unsupported(external.span, format!("external symbol `{}` is unavailable", external.name))
-    })?;
-    Ok(BackendExternal {
-        symbol,
-        parameters: signature.parameters,
-        return_value: signature.return_value,
-    })
 }
 
 /// An external declaration's signature. A C function returns a view directly
@@ -412,5 +233,3 @@ fn passes_itself_to_c(declared: &TypeName, parameter: &BackendParameter) -> bool
 pub(super) fn is_c_function(external: &ExternalVerbDecl) -> bool {
     !external.module_import || external.provider_namespace.is_none()
 }
-
-use super::returns::{shared_return_payload_types, shared_return_types};

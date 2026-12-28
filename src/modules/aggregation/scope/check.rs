@@ -9,8 +9,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ast::{ImportDecl, TopLevelDecl};
-use crate::semantic::{SemanticModel, VerbReceiverCall};
+use crate::ast::{ImportDecl, OwnerBody, Program, TopLevelDecl};
+use crate::semantic::JudgedBodies;
 
 use super::super::types::{ModuleError, ModuleExports, OutOfScopeReference, ScopeViolation};
 use super::super::unit::{ModuleSource, ModuleUnit};
@@ -83,16 +83,23 @@ pub(crate) fn check_plan_scopes(
 /// `name(self: ROLE x, ...)` that the analysis of `unit` resolved to the plain
 /// verb `name` names the verb that only a plain import, or an import of
 /// another module, supplies, so its violation stands; a call that resolved to
-/// a role method is a role dispatch and stays in scope.
+/// a role method is a role dispatch and stays in scope. `bodies` says what the
+/// calls of `program`, the program of the unit, name (REQ-CG-0095).
 pub(crate) fn check_role_dispatches(
     candidates: &[RoleDispatchCandidate],
     unit: &str,
-    model: &SemanticModel,
+    (program, bodies): (&Program, &JudgedBodies),
 ) -> Result<(), ModuleError> {
-    let judged = |call: &VerbReceiverCall| WrittenCall { body: call.body.span, node: call.call };
     let names_verb = |candidate: &&RoleDispatchCandidate| {
-        candidate.unit == unit
-            && model.verb_receiver_calls.iter().any(|call| judged(call) == candidate.call)
+        let WrittenCall { body, node } = candidate.call;
+        let mut judged = program.owners().filter_map(|owner| match owner.body {
+            OwnerBody::Verb(verb) if verb.span == body => bodies.of_verb(verb),
+            OwnerBody::Method { perform, method } if method.span == body => {
+                bodies.of_method(perform, &method.name)
+            }
+            _ => None,
+        });
+        candidate.unit == unit && judged.any(|body| body.calls_verb(node))
     };
     candidates.iter().find(names_verb).map_or(Ok(()), |candidate| {
         Err(ModuleError::OutOfScopeReference(Box::new(candidate.violation.clone())))

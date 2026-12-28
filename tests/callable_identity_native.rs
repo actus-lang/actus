@@ -93,3 +93,26 @@ fn a_module_calls_the_instance_of_its_own_generic_verb() {
         assert_eq!(printed("instances", (&far, &near, main), backend), "1 4 5 8", "{backend}");
     });
 }
+
+/// The verb that starts a program has a symbol of its own, and the calls of it name the same body.
+/// REQ-CG-0089, REQ-CG-0095
+#[test]
+fn a_verb_a_method_and_an_instance_call_the_entry_verb() {
+    let source = r#"
+struct Cell { n: Int, }
+role Starts { verb start(abs self: Self) -> Int; }
+perform Starts for Cell {
+    verb start(abs self: Cell) -> Int { return if self.n > 0 { main() } else { 7 }; }
+}
+verb again(abs n: Int) -> Int { return if n > 0 { main() } else { 3 }; }
+verb hold[T](erg x: T, abs n: Int) -> Int { return if n > 0 { main() } else { 5 }; }
+verb main() -> Int {
+    erg cell = Cell { n: 0, };
+    println(int: again(n: 0));
+    println(int: start(self: abs cell));
+    println(int: hold(x: true, n: 0));
+    return 0;
+}
+"#;
+    checked_runs::assert_prints("entry", source, "3 7 5");
+}
