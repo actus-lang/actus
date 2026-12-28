@@ -219,3 +219,27 @@ fn the_result_of_a_role_method_is_released_once() {
          2 if sink(t: dat renew(self: abs first)) == 2 => 91, _ => 92, }; println(int: read); return 0; }";
     assert_clean_run("role-method", source, "70\n2\n2\n80\n3\n2\n70\n2\n91\n1\n");
 }
+
+/// A new buffer whose byte is read ends after the read, as the result of a call does: as a
+/// condition, in a grouping, as an operand, as an argument, as a pattern's subject, in an index,
+/// as the value of the arm that is chosen, and once in each turn of a loop.
+///
+/// REQ-CLEAN-0040, REQ-CLEAN-0041
+#[test]
+fn a_new_buffer_ends_after_the_read_of_its_byte() {
+    let source = "verb at(erg n: Int) -> Int { return n; } \
+         verb see(abs byte: u8, erg more: Int) -> Int { return byte as Int + more; } \
+         verb plain(erg k: Int) -> Int { return Buffer[3][k as Usize] as Int; } \
+         verb chosen(erg k: Int) -> Int { \
+             return (if k > 0 { Buffer[3] } else { Buffer[4] })[k as Usize] as Int + 2; } \
+         verb main() -> Int { println(int: plain(k: 1)); println(int: chosen(k: 1)); \
+             if Buffer[3][1] == 0u8 { println(int: 5); } \
+             println(int: (Buffer[3])[at(n: 2) as Usize] as Int + 6); \
+             println(int: see(byte: abs Buffer[3][0], more: 7)); \
+             println(int: case Buffer[3][0] { 0u8 => 8, _ => 0, }); \
+             erg bytes = Buffer[4]; bytes[Buffer[3][2] as Usize] = 9u8; \
+             println(int: bytes[0] as Int); Buffer[3][1]; \
+             for erg i in 0..2 { println(int: Buffer[i + 3][i as Usize] as Int + i); } \
+             return 0; }";
+    assert_clean_run("byte-of-a-new-buffer", source, "0\n2\n5\n6\n7\n8\n9\n0\n1\n");
+}

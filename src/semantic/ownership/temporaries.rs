@@ -1,9 +1,11 @@
 //! Values that an expression produces and no binding receives (ADR-0125, bug
 //! #128). A call result that a statement discards (`make();`), the `Ok`
 //! payload of a `?` that a statement discards (`load()?;`, bug #221) and a
-//! call or a struct literal that a field or an element is read from
-//! (`pair().a.id`, `make()[0u32]`, `W { b: buf, n: 3, }.n`) are temporaries: nothing owns them, so the analyzer records their release right
-//! after the expression that last reads them, and code generation runs it.
+//! call or a literal that a field or an element is read from
+//! (`pair().a.id`, `make()[0u32]`, `W { b: buf, n: 3, }.n`, `Buffer[3][0u32]`)
+//! are temporaries: nothing owns them, so the analyzer records their release
+//! right after the expression that last reads them, and code generation runs
+//! it.
 
 use crate::ast::Expr;
 use crate::lexer::SourceSpan;
@@ -294,7 +296,7 @@ impl<'a> TemporaryRead<'a> {
                 let path = path.zip(field).map(|(path, field)| format!("{path}.{field}"));
                 Some(Self { value, path })
             }
-            value @ (Expr::Call { .. } | Expr::StructLit { .. }) => {
+            value @ (Expr::Call { .. } | Expr::StructLit { .. } | Expr::BufferLiteral { .. }) => {
                 Some(Self { value, path: field.cloned() })
             }
             _ => None,

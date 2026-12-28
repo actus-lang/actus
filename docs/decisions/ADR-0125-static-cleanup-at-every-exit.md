@@ -147,8 +147,9 @@ that last reads it has been evaluated:
 - the result of a call, a literal or a constructor that a statement discards
   (`make();`, `Page { body: bytes, };`, also in a branch, and as the value of an
   arm of a `case` that is a statement) is released at the end of that statement;
-- a call that a field or an element is read from (`pair().a.id`,
-  `filled()[0u32]`) is released after the outermost read of the path;
+- a call or a literal that a field or an element is read from (`pair().a.id`,
+  `filled()[0u32]`, `Page { body: bytes, }.body`, `Buffer[3][0u32]`) is released
+  after the outermost read of the path;
 - [REQ-CLEAN-0083] the `Ok` payload of a `?` that a statement discards
   (`load()?;`, also in a loop, a nested block, the arm of a conditional value
   or as an arm of a `case` that is a statement) is released at the end of that statement, on the `Ok` path only: the

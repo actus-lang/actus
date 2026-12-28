@@ -1461,6 +1461,10 @@ contract runs once, at the literal. It never ran, because the field was taken ou
 it is accepted, as it is with `[k]`. For an `erg` field it was accepted, and it **runs otherwise**
 when the type of `ma()` has a `Drop` contract: the contract runs once and never ran before.
 
+**Runs otherwise, the byte of a new buffer** (REQ-CLEAN-0040 in ADR-0125). `Buffer[3][i]` never
+released the buffer, whatever read the byte. It ends after the read, as `mk()[i]` does; what the
+program prints is the same.
+
 **Rejected now, a view of an element of a value that nobody holds** (REQ-CLEAN-0090 in ADR-0125,
 GitHub issue #414). `abs v = ref rows()[if k > 5 { return 9; } else { k }];` is `E1010` for an
 element that owns a resource, as it is with `[k]`. Bind the array with `erg` first.
