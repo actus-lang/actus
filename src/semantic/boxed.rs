@@ -225,16 +225,13 @@ impl Analyzer {
             Some(WrittenValue::Variant { variant, arguments, .. }) => {
                 let accepted = "a variant that was accepted gives every payload field its value";
                 let fields = self.payload_fields(type_name, variant);
-                let slots =
-                    fields.iter().map(|(name, slot)| (name.as_str(), !slot.holds_nothing()));
-                let names = payload_slots::argument_names(arguments);
-                let filled = payload_slots::slots_stood_for(names, &slots.collect::<Vec<_>>());
+                let filled = self.resolved_slots(value.ungrouped().id()).expect(accepted);
                 for (place, (_, declared)) in fields.iter().enumerate().rev() {
                     let views = matches!(declared.reference_role, Some(Role::Abs | Role::Ins));
                     if views || declared.holds_nothing() {
                         continue;
                     }
-                    let written = filled.iter().position(|slot| *slot == Some(place));
+                    let written = filled.iter().position(|slot| *slot == place);
                     let value = &arguments[written.expect(accepted)].expression;
                     self.collect_handed_over(value, declared, call, owners);
                 }

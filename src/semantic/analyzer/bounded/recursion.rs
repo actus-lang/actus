@@ -4,6 +4,7 @@ use crate::ast::{
 use crate::lexer::SourceSpan;
 use crate::semantic::NodeYield;
 use crate::semantic::packs::evaluate_constant_name;
+use crate::semantic::resolutions::{Callee, LanguageAction};
 
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::Analyzer;
@@ -205,9 +206,6 @@ impl Analyzer {
     /// a payload or not. An array and an arena are made by the language too.
     fn bounded_expr_cost(&self, expression: &Expr) -> Result<Cost, SemanticError> {
         let cost = match expression {
-            Expr::Call { callee, arguments, .. } if is_constructor(callee) => {
-                arguments_cost(self, arguments)?
-            }
             Expr::Call { callee, arguments, id, .. } => {
                 call_cost(self, (callee, *id), arguments_cost(self, arguments)?)
             }
@@ -321,26 +319,23 @@ fn arguments_cost(
     })
 }
 
-/// Whether `callee` makes a value of the language itself, which is not a call.
-/// REQ-EFF-0010
-fn is_constructor(callee: &str) -> bool {
-    callee.starts_with("Array[") || callee.starts_with("Arena[")
-}
-
 /// REQ-EFF-0004, BUG-0204: the cost of a call is the contract of the
-/// declaration it resolved to: the role method that a call `name(self: ROLE x,
-/// ...)` takes (REQ-TYPE-0012), otherwise the verb of that name. A call that
-/// names no declaration (an intrinsic) costs one call of depth one.
+/// declaration it resolved to: a role method that a call `name(self: ROLE x,
+/// ...)` takes (REQ-TYPE-0012), or a verb. A call that names no declaration (an
+/// intrinsic) costs one call of depth one. REQ-EFF-0010: an array and an arena
+/// are made by the language, which is not a call.
 ///
 /// REQ-EFF-0011: the calls and the depth of a callee are those that its contract declares. One
 /// that it does not declare is not known, and the callee is noted for the message.
 fn call_cost(analyzer: &Analyzer, (callee, call): (&str, NodeId), arguments: Cost) -> Cost {
-    let Some(signature) = analyzer.call_signature(call) else {
-        return Cost {
-            calls: add_known(arguments.calls, Some(1)),
-            call_depth: add_known(arguments.call_depth, Some(1)),
-            ..arguments
-        };
+    let named = analyzer.resolved_call(call).map(|call| &call.callee);
+    if let Some(Callee::Language(LanguageAction::MakeArray | LanguageAction::MakeArena)) = named {
+        return arguments;
+    }
+    let one = |known| add_known(known, Some(1));
+    let (one_call, one_deep) = (one(arguments.calls), one(arguments.call_depth));
+    let Some(signature) = named.and_then(|named| analyzer.callees.contracts_of(named)) else {
+        return Cost { calls: one_call, call_depth: one_deep, ..arguments };
     };
     let allocation = signature.effects.contains(&crate::ast::Effect::Allocation);
     let io = signature.effects.iter().any(|effect| {
@@ -360,11 +355,8 @@ fn call_cost(analyzer: &Analyzer, (callee, call): (&str, NodeId), arguments: Cos
             arguments.iterations,
             bounded.and_then(|value| value.max_iterations.map(u64::from)),
         ),
-        calls: add_known(add_known(arguments.calls, Some(1)), calls),
-        call_depth: max_known(
-            add_known(arguments.call_depth, Some(1)),
-            add_known(call_depth, Some(1)),
-        ),
+        calls: add_known(one_call, calls),
+        call_depth: max_known(one_deep, one(call_depth)),
         allocations: if allocation {
             add_known(
                 arguments.allocations,

@@ -26,6 +26,7 @@ fn wrong_role(callee: &str, parameter: &str) -> SemanticErrorKind {
     SemanticErrorKind::InvalidArgumentRole {
         callee: callee.to_owned(),
         parameter: parameter.to_owned(),
+        declared: None,
     }
 }
 

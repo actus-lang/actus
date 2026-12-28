@@ -89,9 +89,8 @@ pub(crate) use methods::ReceiverDecisions;
 pub use model::{
     ArgumentRoleFact, ArgumentRoleSource, Binding, BorrowRecord, ConditionalFact, DynamicRoleType,
     ExclusiveLoan, ExplicitDrop, FatPointerLayout, GenericInstance, ImpliedRelease, LiteralFact,
-    PackFieldContract, PackLayoutContract, ReachablePerformance, ReceiverCallFact,
-    ReceiverCallTarget, ReleasePlace, SemanticModel, SerializationContract, VerbBody,
-    VerbReceiverCall,
+    PackFieldContract, PackLayoutContract, ReceiverCallFact, ReceiverCallTarget, ReleasePlace,
+    SemanticModel, SerializationContract, VerbBody, VerbReceiverCall,
 };
 pub(crate) use name_suggestion::closest_name;
 pub use node_records::{BodyRecords, ProgramRecords};

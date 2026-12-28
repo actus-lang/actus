@@ -116,7 +116,6 @@ pub(crate) struct Analyzer {
     >,
     /// What the calls of the program mean, when an analysis decided it before.
     pub(crate) receiver_decisions: super::super::methods::ReceiverDecisions,
-    pub(crate) reachable_performances: BTreeSet<super::super::model::ReachablePerformance>,
     /// The drop contract of each type that has one (REQ-CLEAN-0007, REQ-CLEAN-0104).
     pub(crate) drop_contracts: BTreeMap<crate::ast::TypeId, WrittenPerformance>,
     pub(crate) binding_type_names: BTreeMap<usize, crate::ast::TypeName>,
@@ -196,16 +195,13 @@ pub(crate) struct Analyzer {
     pub(crate) current_deterministic: bool,
     pub(crate) current_realtime: bool,
     pub(crate) current_bounded: Option<crate::ast::BoundedContract>,
-    pub(crate) current_verb_name: Option<String>,
+    /// The body that is judged. The direct-recursion checks compare the callee of a call with it.
+    /// REQ-CG-0089, REQ-EFF-0004
+    pub(crate) current_callable: Option<crate::semantic::resolutions::CallableId>,
     /// REQ-CG-0048: the identities that follow those of the verb being analysed. An operand that
     /// the analysis makes to judge a statement, and that is no node of the verb, takes its
     /// identity from here, so it is never the identity of a node of the verb.
     pub(crate) operand_node_ids: crate::ast::NodeIds,
-    /// The canonical target type of the `perform` whose method is being
-    /// analysed; `None` while a plain verb is analysed. The direct-recursion
-    /// checks read it to tell the method from a verb of the same name
-    /// (REQ-EFF-0004).
-    pub(crate) current_performance_target: Option<String>,
     /// Every binding that a name resolved to since the verb began (REQ-TYPE-0023). A binding is
     /// used when its name is mentioned anywhere in its scope, whatever the role or the path.
     pub(crate) used_bindings: std::cell::RefCell<BTreeSet<usize>>,

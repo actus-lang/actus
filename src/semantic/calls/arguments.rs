@@ -141,10 +141,7 @@ impl Analyzer {
             let Some(index) = signature.params.iter().position(|parameter| parameter.0 == *name)
             else {
                 return Err(SemanticError {
-                    kind: SemanticErrorKind::UnknownParameter {
-                        callee: callee.to_owned(),
-                        name: name.clone(),
-                    },
+                    kind: SemanticErrorKind::unknown_parameter(callee, name),
                     span: argument_span(argument),
                 });
             };
@@ -223,10 +220,7 @@ impl Analyzer {
             return Ok(());
         }
         Err(SemanticError {
-            kind: SemanticErrorKind::InvalidArgumentRole {
-                callee: callee.to_owned(),
-                parameter: parameter.to_owned(),
-            },
+            kind: SemanticErrorKind::invalid_argument_role(callee, parameter),
             span: argument_span(argument),
         })
     }
@@ -273,12 +267,6 @@ impl Analyzer {
     /// Whether the argument is an owner that an `erg` parameter can take over.
     /// REQ-OWN-0095: a field of an owner is one.
     fn is_active_owner_argument(&self, expression: &Expr) -> bool {
-        // The result of a written copy is a new owned value (ADR-0126).
-        if let Expr::Call { callee, arguments, .. } = expression
-            && self.should_use_scalar_copy_intrinsic(callee, arguments)
-        {
-            return true;
-        }
         // Any other expression of scalar type is a value (ADR-0126), and a
         // fresh owned value belongs to nobody else (ADR-0129), and neither does
         // a field of a value that nothing holds (ADR-0125), whose move is
@@ -372,10 +360,7 @@ impl Analyzer {
 /// The fault of the argument `expression`, which cannot take part as `parameter` of `callee` does.
 pub(super) fn unfit_role(callee: &str, parameter: &str, expression: &Expr) -> SemanticError {
     SemanticError {
-        kind: SemanticErrorKind::InvalidArgumentRole {
-            callee: callee.to_owned(),
-            parameter: parameter.to_owned(),
-        },
+        kind: SemanticErrorKind::invalid_argument_role(callee, parameter),
         span: expression_span(expression),
     }
 }

@@ -3,7 +3,6 @@
 use crate::ast::{Argument, HeldType, NodeId, TypeId};
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::calls::VerbSignature;
-use crate::semantic::methods::RoleMethodCall;
 
 use super::callable::CallableId;
 use super::model::{Callee, LanguageAction, Resolution, ResolvedCall, ResolvedVariant};
@@ -22,6 +21,17 @@ impl Callee {
         let type_arguments = given.into_iter().collect::<Option<Vec<_>>>()?;
         Some(Self::Callable(CallableId::Verb { verb: signature.identity?, type_arguments }))
     }
+
+    /// Whether `other` has the declaration of this callee; two calls of one generic verb have, with
+    /// whatever type arguments.
+    /// REQ-CG-0095
+    pub(in crate::semantic) fn has_declaration_of(&self, other: &Self) -> bool {
+        let verb = |callee: &Self| match callee {
+            Self::Callable(CallableId::Verb { verb, .. }) => Some(*verb),
+            _ => None,
+        };
+        self == other || verb(self).is_some_and(|own| verb(other) == Some(own))
+    }
 }
 
 impl Analyzer {
@@ -33,6 +43,7 @@ impl Analyzer {
         callee: Callee,
         parameters: Vec<usize>,
     ) {
+        self.assert_callee_agrees(call, &callee);
         let resolved = Resolution::Call(ResolvedCall { callee, parameters });
         self.nodes.resolutions.record(call, resolved);
     }
@@ -79,6 +90,6 @@ pub(in crate::semantic) struct NamedCallee {
     pub(in crate::semantic) callee: Option<Callee>,
     /// Its signature, with the types spelled as the unit spells them.
     pub(in crate::semantic) signature: VerbSignature,
-    /// The role method that the call resolved to (REQ-TYPE-0012); `None` for a call of a verb.
-    pub(in crate::semantic) role_method: Option<RoleMethodCall>,
+    /// Whether the receiver, the first argument, is judged already: its judgement found the method.
+    pub(in crate::semantic) receiver_judged: bool,
 }

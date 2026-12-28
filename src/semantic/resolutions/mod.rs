@@ -7,6 +7,7 @@ mod faults;
 #[cfg(test)]
 mod faults_tests;
 mod model;
+mod reading;
 #[cfg(test)]
 mod recorded_tests;
 mod recording;

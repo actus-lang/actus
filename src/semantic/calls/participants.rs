@@ -104,10 +104,7 @@ impl Analyzer {
             return Ok(());
         }
         Err(SemanticError {
-            kind: SemanticErrorKind::InvalidArgumentRole {
-                callee: callee.to_owned(),
-                parameter: parameter.to_owned(),
-            },
+            kind: SemanticErrorKind::invalid_argument_role(callee, parameter),
             span: argument_span(argument),
         })
     }

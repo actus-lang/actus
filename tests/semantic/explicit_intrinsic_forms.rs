@@ -74,7 +74,7 @@ fn rejects_the_explicit_place_without_the_ins_role() {
         )))
         .expect_err(label);
         assert!(
-            matches!(&error, SemanticErrorKind::InvalidArgumentRole { callee, parameter }
+            matches!(&error, SemanticErrorKind::InvalidArgumentRole { callee, parameter, .. }
                 if callee == "place" && parameter == "arena"),
             "{label}: {error:?}"
         );
@@ -243,7 +243,7 @@ fn rejects_the_explicit_raw_slice_without_the_abs_role() {
         ))
         .expect_err(label);
         assert!(
-            matches!(&error, SemanticErrorKind::InvalidArgumentRole { callee, parameter }
+            matches!(&error, SemanticErrorKind::InvalidArgumentRole { callee, parameter, .. }
                 if callee == "raw_slice" && parameter == "buffer"),
             "{label}: {error:?}"
         );

@@ -16,7 +16,7 @@ use crate::semantic::analyzer::{Analyzer, JudgedNodes, expression_span};
 use crate::semantic::errors::SemanticError;
 use crate::semantic::implied_releases::ShortForm;
 use crate::semantic::model::LiteralFact;
-use crate::semantic::resolutions::ProgramResolutions;
+use crate::semantic::resolutions::{Callee, ProgramResolutions};
 
 use super::forms::Handed;
 use super::table::{BodyTypes, NodeYield, ProgramTypes};
@@ -33,6 +33,10 @@ pub(crate) struct Recording {
     open: RefCell<Option<BodyTypes>>,
     /// The types that nodes offered before they were judged, in a build with debug assertions.
     offers: RefCell<BTreeMap<NodeId, TypeId>>,
+    /// What calls named before they were judged, in a build with debug assertions.
+    offered_callees: RefCell<BTreeMap<NodeId, Callee>>,
+    /// The offers that were found for the question that is being answered.
+    asked: RefCell<Option<BTreeMap<NodeId, Handed>>>,
     /// The literals of the owner that is being judged, each with its place in the facts of the
     /// editor, which name the type of its record.
     literals: Vec<(usize, NodeId)>,
@@ -94,6 +98,7 @@ impl Analyzer {
     ) -> Result<BodyTypes, SemanticError> {
         *self.recording.open.get_mut() = Some(BodyTypes::default());
         self.recording.offers.get_mut().clear();
+        self.recording.offered_callees.get_mut().clear();
         self.nodes = JudgedNodes::default();
         let judged = judge(self);
         let body = self.recording.open.get_mut().take().unwrap_or_default();
@@ -179,6 +184,46 @@ impl Analyzer {
         if let (true, Some(NodeYield::Value(held))) = (cfg!(debug_assertions), offered) {
             self.recording.offers.borrow_mut().insert(expression.id(), held.ty);
         }
+    }
+
+    /// Keeps, in a build with debug assertions, what the call `call`, which is not judged yet, names.
+    /// REQ-CG-0095
+    pub(in crate::semantic) fn note_offered_callee(&self, call: NodeId, callee: Option<Callee>) {
+        if let (true, Some(callee)) = (cfg!(debug_assertions), callee) {
+            self.recording.offered_callees.borrow_mut().insert(call, callee);
+        }
+    }
+
+    /// The judgement of the call `call` found the callee that the call named before.
+    /// REQ-CG-0095
+    pub(in crate::semantic) fn assert_callee_agrees(&self, call: NodeId, callee: &Callee) {
+        let offered = self.recording.offered_callees.borrow_mut().remove(&call);
+        let agrees = offered.as_ref().is_none_or(|offered| offered.has_declaration_of(callee));
+        assert!(agrees, "the call {call:?} offered {offered:?} and names {callee:?}");
+    }
+
+    /// The answer of `find` to what `node` offers. One question asks a node once, however many
+    /// participants of the calls around it ask for it: nothing is judged while it is answered.
+    /// REQ-TYPE-0084
+    pub(in crate::semantic) fn offer_once(
+        &self,
+        node: NodeId,
+        find: impl FnOnce() -> Handed,
+    ) -> Handed {
+        let asked = &self.recording.asked;
+        let outermost = asked.borrow().is_none();
+        if outermost {
+            *asked.borrow_mut() = Some(BTreeMap::new());
+        }
+        let known = asked.borrow().as_ref().and_then(|asked| asked.get(&node).copied());
+        let offered = known.unwrap_or_else(find);
+        match &mut *asked.borrow_mut() {
+            Some(asked) if !outermost => {
+                asked.insert(node, offered);
+            }
+            asked => *asked = None,
+        }
+        offered
     }
 
     /// The record of `expression`, which was judged, agrees with what it offered before. A

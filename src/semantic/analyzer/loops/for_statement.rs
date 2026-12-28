@@ -21,10 +21,10 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         if binding.role != Role::Erg {
             return Err(SemanticError {
-                kind: SemanticErrorKind::InvalidArgumentRole {
-                    callee: "for".to_owned(),
-                    parameter: "range binding must use `erg`".to_owned(),
-                },
+                kind: SemanticErrorKind::invalid_argument_role(
+                    "for",
+                    "range binding must use `erg`",
+                ),
                 span: binding.span,
             });
         }

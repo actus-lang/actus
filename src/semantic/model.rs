@@ -1,4 +1,4 @@
-use crate::ast::{BindingOrigin, Role, TypeIdentity, TypeName};
+use crate::ast::{BindingOrigin, NodeId, Role, TypeIdentity, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::history::OwnershipHistory;
@@ -170,6 +170,8 @@ pub struct ReceiverCallFact {
 pub struct VerbReceiverCall {
     /// The body that makes the call.
     pub body: VerbBody,
+    /// The call, a node of the body.
+    pub call: NodeId,
     pub span: SourceSpan,
     pub callee: String,
 }
@@ -234,13 +236,6 @@ pub struct SerializationContract {
     pub checksum_start: u16,
     pub checksum_end: u16,
     pub checksum_offset: u16,
-}
-
-#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct ReachablePerformance {
-    pub role_name: String,
-    pub target_type: String,
-    pub method_name: String,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -317,7 +312,6 @@ pub struct SemanticModel {
     pub zeroed_parameters: super::zeroed_elements::ZeroedParameters,
     pub pack_layouts: Vec<PackLayoutContract>,
     pub serialization_contracts: Vec<SerializationContract>,
-    pub reachable_performances: Vec<ReachablePerformance>,
     pub dynamic_roles: Vec<DynamicRoleType>,
     pub drop_types: Vec<String>,
     pub binding_type_names: std::collections::BTreeMap<usize, TypeName>,

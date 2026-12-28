@@ -2,7 +2,7 @@ use crate::ast::Program;
 use crate::lexer::{SourceSpan, TokenKind};
 use crate::semantic::name_suggestion::closest_name;
 
-use super::declarations::{find_enum, find_struct, find_verb};
+use super::declarations::{find_enum, find_struct};
 use super::source_tokens::FileTokens;
 use super::suggestion::{SuggestedEdit, SuggestedFix, SuggestionApplicability};
 
@@ -15,17 +15,16 @@ fn rename(name_span: SourceSpan, name: String) -> SuggestedFix {
     }
 }
 
-/// Renames the unknown parameter name of a call argument to the one declared
-/// parameter it is closest to. Parameters that another argument of the call
+/// Renames the unknown parameter name of a call argument to the one of the
+/// parameters `declared` by the callee that it is closest to. Parameters that another argument of the call
 /// already names are not offered, because this argument cannot mean them.
 ///
 /// The error points at the argument's value, so the name is found as the
 /// identifier and `:` before it (and before a role keyword, when there is one).
 pub(super) fn rename_parameter(
     error_span: SourceSpan,
-    callee: &str,
     wrong: &str,
-    programs: &[&Program],
+    declared: &[String],
     tokens: &FileTokens,
 ) -> Option<SuggestedFix> {
     let value = tokens.starting_at(error_span.start)?;
@@ -41,12 +40,8 @@ pub(super) fn rename_parameter(
         return None;
     }
     let named = tokens.named_entries(tokens.enclosing_open(name)?);
-    let verb = find_verb(programs, callee)?;
-    let candidates = verb
-        .params
-        .iter()
-        .map(|parameter| parameter.name.as_str())
-        .filter(|candidate| !named.contains(candidate));
+    let candidates = declared.iter().map(String::as_str);
+    let candidates = candidates.filter(|candidate| !named.contains(candidate));
     Some(rename(tokens.span(name)?, closest_name(wrong, candidates)?))
 }
 

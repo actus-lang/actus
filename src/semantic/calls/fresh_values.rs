@@ -8,6 +8,7 @@ use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::errors::SemanticError;
+use crate::semantic::resolutions::Callee;
 
 use super::VerbSignature;
 use super::arguments::unfit_role;
@@ -25,11 +26,10 @@ impl Analyzer {
         match expression {
             Expr::Grouping { expression, .. } => self.is_fresh_owned_value(expression),
             Expr::StructLit { .. } | Expr::Constructor { .. } | Expr::BufferLiteral { .. } => true,
-            Expr::Call { callee, arguments, id, .. } => {
-                self.should_use_scalar_copy_intrinsic(callee, arguments)
-                    || callee.split_once('[').is_some_and(|(head, _)| head == "Array")
-                    || self.call_signature(*id).is_some_and(VerbSignature::returns_owned)
-            }
+            Expr::Call { id, .. } => match self.resolved_call(*id).map(|call| &call.callee) {
+                Some(Callee::Language(action)) => action.makes_owned_value(),
+                _ => self.call_signature(*id).is_some_and(|signature| signature.returns_owned()),
+            },
             _ => false,
         }
     }

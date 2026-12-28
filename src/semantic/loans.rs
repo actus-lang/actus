@@ -204,10 +204,10 @@ impl Analyzer {
         // (`validate_exclusive_aliases`).
         if !self.can_be_lent(&argument.expression, root) {
             return Err(SemanticError {
-                kind: SemanticErrorKind::InvalidArgumentRole {
-                    callee: callee.to_owned(),
-                    parameter: signature.params[parameter_index].0.clone(),
-                },
+                kind: SemanticErrorKind::invalid_argument_role(
+                    callee,
+                    &signature.params[parameter_index].0,
+                ),
                 span: argument_span(argument),
             });
         }

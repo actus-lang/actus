@@ -92,7 +92,7 @@ impl DeclaredTypes {
 
     /// Writes in `written`, at every depth, how the unit spells the type that it names. A type of
     /// the language, a type parameter and a capacity have one name everywhere.
-    fn spell(&self, written: &mut TypeName) {
+    pub(in crate::semantic) fn spell(&self, written: &mut TypeName) {
         let spelling = written.resolved.and_then(|named| self.spellings.get(&named));
         if let Some(spelling) = spelling {
             written.name.clone_from(spelling);

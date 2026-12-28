@@ -118,13 +118,6 @@ impl Analyzer {
             }
             return self.move_struct_field(object, field, span, cause);
         }
-        // The result of a written copy is a new owned value that no binding
-        // holds, so there is nothing to move (ADR-0126).
-        if let Expr::Call { callee, arguments, .. } = expression
-            && self.should_use_scalar_copy_intrinsic(callee, arguments)
-        {
-            return Ok(());
-        }
         let Expr::Identifier { name, span: identifier_span, .. } = expression else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidDatArgument {

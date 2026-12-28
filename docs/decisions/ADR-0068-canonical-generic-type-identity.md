@@ -341,7 +341,8 @@ the chosen signature declares.
   judged first, and its method is searched by its record.
 
 An offer comes from declarations: a name offers the type of its binding, a call
-the declared result of its verb, a field and an element what the type before
+the declared result of what it names, a verb, a method or an action of the
+language (REQ-CG-0095 in ADR-0148), a field and an element what the type before
 them holds, a payload binding the slot of its variant, and a conditional what
 its first arm that hands a value over offers. So `f(self: dat none())`, where
 `none[T]` takes `T` from the parameter, and `eat(q: dat t.q)`, which hands over
@@ -355,10 +356,12 @@ A participant without an offer gives no type: a generic call whose own type
 arguments are open, and an action of the language. A type parameter that only
 such participants fill is then open (`E1052`), unless the place gives its type.
 
-A receiver has no offer either when a role method gives it, as the inner call of
-`next(self: next(self: 3))` does: which method that is, only its own receiver
-says. The receiver is the first participant of the action, so it is judged where
-it stands, and only once. The action has begun by then: a place that another
+A receiver has no offer either when such a call gives it, as the action of the
+language in `next(self: buffer_length(buffer: abs b))` does. The call of a method offers what
+the method that takes its receiver gives, so `next(self: next(self: 3))` needs no
+judgement (changed on 2026-12-27 with REQ-CG-0095 in ADR-0148; before, no question
+found the method). A receiver without an offer is the first participant of the
+action, so it is judged where it stands, and only once. The action has begun by then: a place that another
 argument lends with `ins`, in its written role or by the parameter of its name
 in a role method of the action, is lent while the receiver is judged, and a
 receiver that lends or writes the place is rejected (`E1065`). In a guard the

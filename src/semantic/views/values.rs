@@ -16,6 +16,7 @@ use crate::semantic::analyzer::Analyzer;
 use crate::semantic::errors::{
     BranchConstruct, FreshViewOwner, HeldBranchMismatch, SemanticError, SemanticErrorKind,
 };
+use crate::semantic::resolutions::LanguageAction;
 
 impl Analyzer {
     /// REQ-VIEW-0091, REQ-VIEW-0059, REQ-VIEW-0094: the value of `expression` is an `abs` view,
@@ -38,7 +39,7 @@ impl Analyzer {
                     _ => "abs payload".to_owned(),
                 })
             }
-            Expr::Call { callee, id, .. } if self.call_returns_abs_view(callee, *id) => {
+            Expr::Call { callee, id, .. } if self.call_returns_abs_view(*id) => {
                 Some(format!("abs result of {callee}"))
             }
             Expr::If { .. } | Expr::Case { .. } => {
@@ -50,13 +51,11 @@ impl Analyzer {
         }
     }
 
-    /// REQ-VIEW-0059, REQ-VIEW-0065: whether a call yields an `abs` view: the intrinsic
+    /// REQ-VIEW-0059, REQ-VIEW-0065: whether a call yields an `abs` view: the action
     /// `raw_slice`, or a verb or role method whose signature declares an `abs` return.
-    fn call_returns_abs_view(&self, callee: &str, call: NodeId) -> bool {
-        match self.call_signature(call) {
-            Some(signature) => signature.return_access == Some(ReturnAccess::Abs),
-            None => self.makes_raw_slice_view(callee),
-        }
+    fn call_returns_abs_view(&self, call: NodeId) -> bool {
+        let signature = self.call_signature(call);
+        signature.is_some_and(|signature| signature.return_access == Some(ReturnAccess::Abs))
     }
 
     /// REQ-VIEW-0094, REQ-OWN-0005, BUG-0217: how a diagnostic names a branch value that is a
@@ -335,7 +334,7 @@ impl Analyzer {
                 self.makes_fresh_owner(expression)
             }
             // The arena tells where the value lies, not who owns it.
-            Expr::Call { callee, .. } if self.is_placement(callee) => true,
+            Expr::Call { id, .. } if self.names_action(*id, LanguageAction::Place) => true,
             other => self.is_fresh_owned_value(other),
         }
     }

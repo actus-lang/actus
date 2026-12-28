@@ -81,8 +81,9 @@ buffer is only read, and the result is a view of it.
 are reserved like the other intrinsic names. A top-level verb named `place`,
 `raw_slice` or `copy` is rejected with E1022, with or without a `self`
 parameter. A method declared inside a `perform` or `role` block may carry the
-name, because it is called with `self:` and is chosen by the role. This retires
-REQ-TYPE-0007 of ADR-0059.
+name, because it is called with `self:` and is chosen by the role. The same holds
+for a method with the name of a console action, `print(self: abs c, value: 5)`.
+This retires REQ-TYPE-0007 of ADR-0059.
 
 An intrinsic is an action the language itself defines. If a top-level verb of
 the same name could be declared, the call `place(arena: ins a, value: dat v)` would

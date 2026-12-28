@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{
-    Argument, Expr, StructDef, StructField, StructFieldInit, StructFieldRole, TypeName,
+    Argument, Expr, NodeId, StructDef, StructField, StructFieldInit, StructFieldRole, TypeName,
 };
 use crate::lexer::SourceSpan;
 
@@ -91,13 +91,13 @@ impl Analyzer {
         &self,
         enum_type: &TypeName,
         variant: &str,
-        arguments: &[Argument],
+        (constructor, arguments): (NodeId, &[Argument]),
     ) -> BTreeSet<usize> {
         let is_arena =
             |value: &Expr| self.type_of(value).is_some_and(|held| held.is_language_type("Arena"));
         let values = arguments.iter().enumerate().filter(|(position, argument)| {
             !is_arena(&argument.expression)
-                && !self.payload_is_view(enum_type, variant, (*position, arguments))
+                && !self.payload_is_view(enum_type, variant, (constructor, *position))
         });
         values.flat_map(|(_, argument)| self.held_arena_provenances(&argument.expression)).collect()
     }

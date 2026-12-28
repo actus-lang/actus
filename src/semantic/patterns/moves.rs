@@ -1,4 +1,4 @@
-use crate::ast::{EnumPayload, Expr, Pattern, VariantPayload};
+use crate::ast::{EnumPayload, Expr, NodeId, Pattern, VariantPayload};
 
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::enums::payload_slots;
@@ -14,7 +14,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let Expr::Identifier { name, span, .. } = subject else { return Ok(()) };
         let binding_index = self.binding(name, *span)?;
-        let Pattern::Variant { enum_name, variant, payload, span, .. } = pattern else {
+        let Pattern::Variant { enum_name, variant, payload, span, id, .. } = pattern else {
             // A wildcard branch consumes the subject without naming a variant:
             // the branch releases it by its active variant (ADR-0125).
             if matches!(pattern, Pattern::Wildcard { .. })
@@ -47,22 +47,22 @@ impl Analyzer {
             enum_name,
             variant,
             candidate.payload.clone(),
-            payload,
+            (*id, payload),
             substitution.as_ref(),
         );
         Ok(())
     }
 
-    /// REQ-TYPE-0058: a sub-pattern stands for the payload slot that the pairing gives it
-    /// ([`payload_slots::slots_stood_for`]), and a released payload is named by its slot: the
-    /// name of a field, or the place of a positional slot.
+    /// REQ-TYPE-0058, REQ-CG-0092: a sub-pattern stands for the payload slot that the record of
+    /// the pattern gives it, and a released payload is named by its slot: the name of a field, or
+    /// the place of a positional slot.
     fn register_variant_cleanup(
         &mut self,
         binding_index: usize,
         enum_name: &str,
         variant: &str,
         candidate_payload: EnumPayload,
-        payload: &VariantPayload,
+        (pattern, payload): (NodeId, &VariantPayload),
         substitution: Option<&crate::semantic::TypeSubstitution>,
     ) {
         let apply = |ty: &crate::ast::TypeName| match substitution {
@@ -73,9 +73,9 @@ impl Analyzer {
         let slots = declared.into_iter().map(|(name, slot)| (name, apply(slot)));
         let slots = slots.collect::<Vec<_>>();
         let written = payload_slots::sub_patterns(payload);
-        let stood_for = self.matched_slots(&written, &slots);
+        let stood_for = self.resolved_slots(pattern).unwrap_or_default().to_vec();
         for (item, place) in written.iter().zip(stood_for) {
-            let Some((slot, ty)) = place.map(|place| &slots[place]) else { continue };
+            let (slot, ty) = &slots[place];
             if item.binding.name == "_" && self.type_owns_released_resource(ty) {
                 self.register_payload_cleanup(
                     binding_index,

@@ -286,3 +286,34 @@ fn a_raw_slice_view_of_another_origin_is_not_an_abs_return() {
         assert_outcome(label, &with_verbs(declarations), "E1066");
     }
 }
+
+/// The view observes the participant that the label `buffer` names, wherever the label stands, so
+/// the buffer stays frozen until the view ends.
+/// REQ-VIEW-0091, REQ-CG-0095
+#[test]
+fn a_raw_slice_view_freezes_its_buffer_in_every_order_of_the_labels() {
+    for arguments in [
+        "buffer: abs buffer, start: 1, length: 2",
+        "buffer: abs buffer, length: 2, start: 1",
+        "start: 1, buffer: abs buffer, length: 2",
+        "start: 1, length: 2, buffer: abs buffer",
+        "length: 2, buffer: abs buffer, start: 1",
+        "length: 2, start: 1, buffer: abs buffer",
+    ] {
+        let read = "println(int: view[0] as Int);";
+        for (change, expected) in [
+            ("eat(b: dat buffer);", "E1011"),
+            ("buffer = Buffer[9];", "E1011"),
+            ("buffer[1] = 3u8;", "E1011"),
+            ("fill(b: ins buffer);", "E1016"),
+            ("drop(buffer);", "E1009"),
+        ] {
+            let view = format!("abs view = ref raw_slice({arguments});");
+            let label = format!("{arguments} | {change}");
+            let kept = in_main(&format!("{view} {change} {read}"));
+            assert_outcome(&label, &kept, expected);
+            let ended = in_main(&format!("if true {{ {view} {read} }} {change}"));
+            assert_outcome(&label, &ended, "accepted");
+        }
+    }
+}

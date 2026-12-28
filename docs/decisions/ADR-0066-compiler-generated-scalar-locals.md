@@ -1,6 +1,8 @@
 # ADR-0066: Compiler-generated Scalar Locals for Role-qualified Calls
 
-- Status: Accepted and implemented
+- Status: Accepted and implemented; the generated local of a scalar argument was
+  removed on 2026-12-27 (REQ-OWN-0136), and REQ-OWN-0066 stays for the locals of
+  ADR-0125
 - Date: 2026-10-05
 - Decision owners: Actus language and compiler maintainers
 
@@ -57,14 +59,8 @@ Nested calls and branch-valued expressions remain
 explicit until a later normalization profile defines their evaluation order.
 
 [REQ-OWN-0136] A scalar argument of a call is evaluated where it stands, without a
-generated local, when a role method has the name of the called verb. Such a name
-says which action the call takes only with the type of its receiver, which nothing
-knows before the analysis, and the type of the number follows from the action. A
-call of a role method alone was so already. (Added 2026-12-27.)
-
-An argument is held in a generated local only when nothing that is evaluated
-before it acts; behind a call, for example, it is evaluated where it stands
-(ADR-0133, REQ-CG-0038).
+generated local, whatever the call names. (Added 2026-12-27; see "2026-12-27: a
+scalar argument makes no participant" below.)
 
 ## Eligibility
 
@@ -100,11 +96,11 @@ or `dat` argument (REQ-COPY-0022).
 - Generated locals are materialized in deterministic left-to-right order.
 - Generated names are checked against source bindings and remain deterministic.
 - Each initializer is evaluated exactly once.
-- [REQ-OWN-0067] The generated local receives `erg` ownership for the duration of the call
+- [REQ-OWN-0067, retired by ADR-0066] (REQ-OWN-0136 replaces it) The generated local receives `erg` ownership for the duration of the call
   expression and is exposed to the callee only through `abs`.
-- [REQ-CLEAN-0072] The local is cleaned up at the end of its call scope using the same scalar
+- [REQ-CLEAN-0072, retired by ADR-0066] (REQ-OWN-0136 replaces it) The local is cleaned up at the end of its call scope using the same scalar
   cleanup rules as an explicit owner.
-- [REQ-OWN-0068] A generated local never changes the ownership state of an input binding.
+- [REQ-OWN-0068, retired by ADR-0066] (REQ-OWN-0136 replaces it) A generated local never changes the ownership state of an input binding.
 - Native lowering emits scalar computation and the existing call ABI; it must
   not allocate a buffer or introduce a runtime helper symbol.
 - Object and executable emission must produce equivalent normalized behavior.
@@ -162,3 +158,24 @@ Two other forms were considered. A name no identifier can spell would change
 the name the generated local carries in the semantic model, and a block around
 the call cannot hold a declaration whose initializer is the call, whose binding
 must stay visible after it.
+
+## 2026-12-27: a scalar argument makes no participant
+
+`read(value: abs (index + 1u32))` hands the verb a number. Since ADR-0126 a number
+is a value and no participant: it has no role, no state and nothing to release, so
+nobody has to own it for the length of the call. The generated `erg` local was made
+when an `abs` parameter could only be given a binding. It was also wrong in kind.
+The compiler made it before the analysis, when nothing knows what a call performs,
+and took the type of the number from the verb that has the name of the call; for the
+method of a role with that name it had to be left out.
+
+The rewriting is removed. The argument is evaluated where it stands, for a verb, a
+method and an action of the language alike, and it is judged at the type of the
+parameter that the callee declares (REQ-CG-0095 in ADR-0148). No program changes: a
+number that does not fit, a move inside the expression and an index out of bounds
+are reported at the same places. The sections "Eligibility", "Evaluation and
+ownership contract" and "Diagnostics and tooling" describe the removed form.
+
+A local that the compiler does generate holds what a statement with a `?` has
+evaluated before control can leave (ADR-0125). REQ-OWN-0066 is its rule: no source
+can name it.

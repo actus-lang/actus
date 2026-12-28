@@ -9,7 +9,6 @@ use std::ops::Range;
 
 use crate::ast::{Expr, NodeId, TypeName};
 use crate::lexer::SourceSpan;
-use crate::semantic::calls::VerbSignature;
 use crate::semantic::resolutions::BodyResolutions;
 use crate::semantic::views::{ArmValue, ConditionalOrigin};
 
@@ -35,9 +34,6 @@ pub(in crate::semantic) struct JudgedNodes {
     pub(in crate::semantic) conditional_origins: BTreeMap<NodeId, ConditionalOrigin>,
     /// What is known of the value of each judged arm of an `if` or a `case`.
     pub(in crate::semantic) arm_values: BTreeMap<NodeId, ArmValue>,
-    /// The signature that each judged call of the program took: of a verb, a role method, a C
-    /// function or the instance of a generic verb.
-    pub(in crate::semantic) call_signatures: BTreeMap<NodeId, VerbSignature>,
     /// What each judged call and each judged constructor and pattern of a variant names.
     pub(in crate::semantic) resolutions: BodyResolutions,
     /// The arguments that take part in their call as `ins` without the word (REQ-OWN-0133).

@@ -186,7 +186,7 @@ fn rejects_copy_without_an_explicit_read_only_role() {
     .expect_err("copy of a participant must require an explicit abs view");
     assert!(matches!(
         error.kind,
-        SemanticErrorKind::InvalidArgumentRole { callee, parameter }
+        SemanticErrorKind::InvalidArgumentRole { callee, parameter, .. }
             if callee == "copy" && parameter == "value"
     ));
 }
@@ -830,7 +830,7 @@ fn validates_intrinsic_argument_types() {
         .expect_err("append handle must be Buffer");
     assert!(matches!(
         handle_error.kind,
-        SemanticErrorKind::InvalidArgumentRole { callee, parameter }
+        SemanticErrorKind::InvalidArgumentRole { callee, parameter, .. }
             if callee == "append" && parameter == "handle"
     ));
 }
@@ -1003,7 +1003,7 @@ fn rejects_borrow_as_append_handle() {
     )
     .expect_err("append must require an exclusive owner");
     assert!(
-        matches!(error.kind, SemanticErrorKind::InvalidArgumentRole { callee, parameter } if callee == "append" && parameter == "handle")
+        matches!(error.kind, SemanticErrorKind::InvalidArgumentRole { callee, parameter, .. } if callee == "append" && parameter == "handle")
     );
 }
 

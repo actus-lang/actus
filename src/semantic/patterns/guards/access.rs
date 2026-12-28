@@ -1,7 +1,7 @@
 use crate::ast::{Argument, Expr, HeldType, Role, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::Analyzer;
-use crate::semantic::calls::VerbSignature;
+use crate::semantic::calls::{NamedByForm, VerbSignature, written_receiver};
 use crate::semantic::errors::{SemanticError, SemanticErrorKind, SilentGuard};
 use crate::semantic::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
 
@@ -83,8 +83,8 @@ impl Analyzer {
             | Expr::Unary { expression, .. }
             | Expr::Cast { expression, .. } => self.validate_guard_access(expression),
             Expr::Binary { left, right, .. } => self.validate_binary_guard_access(left, right),
-            Expr::Call { callee, arguments, span, .. } => {
-                self.validate_guard_call(callee, arguments, *span)
+            Expr::Call { callee, arguments, .. } => {
+                self.validate_guard_call(expression, callee, arguments)
             }
             // A constructor with a payload takes its payload over, which a
             // guard rejects; one without a payload names a value and reads no
@@ -115,18 +115,18 @@ impl Analyzer {
     /// REQ-OWN-0011, REQ-VIEW-0008.
     fn validate_guard_call(
         &self,
+        call: &Expr,
         callee: &str,
         arguments: &[Argument],
-        span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let judged = self.signatures_named_by(callee, arguments, span);
+        let judged = self.signatures_named_by(call);
         let Some(signature) = judged.first() else { return Ok(()) };
         let gives = |signature: &VerbSignature| {
             let mut parameters = signature.params.iter();
             parameters.all(|taken| self.guard_may_give(signature, taken, arguments))
         };
         if !judged.iter().all(gives) {
-            return Err(self.invalid_guard_access(callee, span));
+            return Err(self.invalid_guard_access(callee, call.span()));
         }
         for (place, argument) in arguments.iter().enumerate() {
             let taken = signature.parameter_of(place, argument);
@@ -142,18 +142,16 @@ impl Analyzer {
         Ok(())
     }
 
-    /// The signatures that the call of `callee` can take, before the visit chooses one: the role
-    /// method that the type of the receiver names, or the verb, and every role method of the name
-    /// when the receiver offers no type.
-    fn signatures_named_by(
-        &self,
-        callee: &str,
-        arguments: &[Argument],
-        span: SourceSpan,
-    ) -> Vec<VerbSignature> {
-        let verb = || self.signatures.get(&self.call_signature_name(callee)?).cloned();
-        let named = self.receiver_method_signature(callee, arguments, span).or_else(verb);
-        named.into_iter().chain(self.methods_without_offer(callee, arguments)).collect()
+    /// The signatures that `call` can take, before the visit chooses one: the role method that the
+    /// type of the receiver names, or the verb, and every role method of the name when the
+    /// receiver offers no type. The error of an ambiguous call belongs to its visit.
+    fn signatures_named_by(&self, call: &Expr) -> Vec<VerbSignature> {
+        match self.resolve_callee(call, written_receiver(call)) {
+            Ok(NamedByForm::Method(method)) => vec![method.into_signature()],
+            Ok(NamedByForm::MethodOfJudged(methods)) => methods,
+            Ok(NamedByForm::Verb { name, .. }) => vec![self.signatures[&name].clone()],
+            Ok(NamedByForm::Action(_) | NamedByForm::Unknown(_)) | Err(_) => Vec::new(),
+        }
     }
 
     /// Whether a guard may give what the parameter `taken` of `signature` takes: a participant
@@ -194,11 +192,14 @@ impl Analyzer {
             made = object.ungrouped();
         }
         let is_owned_result = || {
-            let Expr::Call { callee, arguments, span, .. } = made else { return false };
-            let called = self.signatures_named_by(callee, arguments, *span);
+            if !matches!(made, Expr::Call { .. }) {
+                return self.is_fresh_owned_value(made);
+            }
+            let called = self.signatures_named_by(made);
             !called.is_empty() && called.iter().all(VerbSignature::returns_owned)
+                || self.offers_new_value(made)
         };
-        (self.is_fresh_owned_value(made) || is_owned_result()).then_some(made)
+        is_owned_result().then_some(made)
     }
 
     fn validate_binary_guard_access(&self, left: &Expr, right: &Expr) -> Result<(), SemanticError> {

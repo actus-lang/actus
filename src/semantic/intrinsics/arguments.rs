@@ -92,10 +92,7 @@ impl Analyzer {
                 arguments.iter().find(|argument| argument.name.as_deref() == Some(*parameter_name))
             else {
                 return Err(SemanticError {
-                    kind: SemanticErrorKind::UnknownParameter {
-                        callee: callee.to_owned(),
-                        name: parameter_name.to_string(),
-                    },
+                    kind: SemanticErrorKind::unknown_parameter(callee, parameter_name),
                     span,
                 });
             };
@@ -115,10 +112,7 @@ impl Analyzer {
             argument.name.as_deref().filter(|name| !parameter_names.contains(name))
         }) {
             return Err(SemanticError {
-                kind: SemanticErrorKind::UnknownParameter {
-                    callee: callee.to_owned(),
-                    name: name.to_owned(),
-                },
+                kind: SemanticErrorKind::unknown_parameter(callee, name),
                 span,
             });
         }
@@ -161,10 +155,7 @@ impl Analyzer {
             return Ok(());
         }
         Err(SemanticError {
-            kind: SemanticErrorKind::InvalidArgumentRole {
-                callee: callee.to_owned(),
-                parameter: parameter.to_owned(),
-            },
+            kind: SemanticErrorKind::invalid_argument_role(callee, parameter),
             span: expression_span(&argument.expression),
         })
     }

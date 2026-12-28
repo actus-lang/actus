@@ -1,9 +1,9 @@
 use super::super::TypeSubstitution;
-use super::super::analyzer::Analyzer;
+use super::super::analyzer::{Analyzer, JudgedNode};
 use super::super::enums::payload_slots;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::subjects::Subject;
-use crate::ast::{EnumPayload, Pattern, PatternBinding, Role, VariantPayload};
+use crate::ast::{EnumPayload, NodeId, Pattern, PatternBinding, Role, VariantPayload};
 
 impl Analyzer {
     pub(super) fn bind_pattern_variables(
@@ -13,8 +13,9 @@ impl Analyzer {
         subject: &Subject<'_>,
     ) -> Result<(), SemanticError> {
         match pattern {
-            Pattern::Variant { enum_name, variant, payload, span, .. } => {
-                self.bind_variant_pattern(enum_name, variant, payload, *span, mode, subject)
+            Pattern::Variant { enum_name, variant, payload, span, id, .. } => {
+                let node = JudgedNode { id: *id, span: *span };
+                self.bind_variant_pattern((enum_name, variant), payload, node, mode, subject)
             }
             Pattern::Literal { .. } | Pattern::Wildcard { .. } => Ok(()),
         }
@@ -22,10 +23,9 @@ impl Analyzer {
 
     fn bind_variant_pattern(
         &mut self,
-        enum_name: &str,
-        variant: &str,
+        (enum_name, variant): (&str, &str),
         payload: &VariantPayload,
-        span: crate::lexer::SourceSpan,
+        JudgedNode { id, span }: JudgedNode,
         mode: crate::ast::CaseMode,
         subject: &Subject<'_>,
     ) -> Result<(), SemanticError> {
@@ -46,7 +46,7 @@ impl Analyzer {
         };
         let declared = candidate.payload.clone();
         let given = subject.type_name.as_ref();
-        for (binding, slot) in self.bound_slots(enum_name, &declared, payload, given)? {
+        for (binding, slot) in self.bound_slots(enum_name, &declared, (id, payload), given)? {
             let Some(type_name) = slot else {
                 return Err(SemanticError {
                     kind: SemanticErrorKind::EnumVariantArgumentName {
@@ -64,13 +64,13 @@ impl Analyzer {
 
     /// REQ-TYPE-0058, REQ-CG-0057: the binding of each sub-pattern that `written` writes, with
     /// the type, in the enum `subject`, of the payload slot of `declared` that the
-    /// sub-pattern stands for ([`payload_slots::slots_stood_for`]); `None` for one that stands
-    /// for no slot.
+    /// sub-pattern stands for; `None` for one that stands for no slot. The record of the pattern
+    /// says the slot, and [`payload_slots::slots_stood_for`] before the pattern is judged.
     fn bound_slots<'p>(
         &self,
         enum_name: &str,
         declared: &EnumPayload,
-        written: &'p VariantPayload,
+        (pattern, written): (NodeId, &'p VariantPayload),
         subject: Option<&crate::ast::TypeName>,
     ) -> Result<Vec<(&'p PatternBinding, Option<crate::ast::TypeName>)>, SemanticError> {
         let mut slots = Vec::new();
@@ -78,7 +78,10 @@ impl Analyzer {
             slots.push((name, self.specialize_pattern_type(enum_name, slot, subject)?));
         }
         let written = payload_slots::sub_patterns(written);
-        let stood_for = self.matched_slots(&written, &slots);
+        let stood_for = match self.resolved_slots(pattern) {
+            Some(resolved) => resolved.iter().copied().map(Some).collect(),
+            None => self.matched_slots(&written, &slots),
+        };
         let slot_type = |place: Option<usize>| place.map(|place| slots[place].1.clone());
         Ok(written
             .iter()
@@ -114,11 +117,12 @@ impl Analyzer {
         name: &str,
         subject: Option<&crate::ast::TypeName>,
     ) -> Option<crate::ast::TypeName> {
-        let Pattern::Variant { enum_name, variant, payload, .. } = pattern else { return None };
+        let Pattern::Variant { enum_name, variant, payload, id, .. } = pattern else { return None };
 
         let candidate =
             self.enum_types.get(enum_name)?.variants.iter().find(|item| item.name == *variant)?;
-        let bound = self.bound_slots(enum_name, &candidate.payload, payload, subject).ok()?;
+        let bound =
+            self.bound_slots(enum_name, &candidate.payload, (*id, payload), subject).ok()?;
         bound.into_iter().find(|(binding, _)| binding.name == name).and_then(|(_, slot)| slot)
     }
 

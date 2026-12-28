@@ -2,24 +2,23 @@ use crate::lexer::SourceSpan;
 
 use super::super::analyzer::{Analyzer, type_contains_float};
 use super::super::errors::{RealtimeError, SemanticError, SemanticErrorKind};
-use super::super::model::ReceiverCallTarget;
 use super::VerbSignature;
-use crate::semantic::types::canonical_type_name;
+use crate::semantic::resolutions::{CallableId, Callee};
 
 impl Analyzer {
     /// REQ-EFF-0004: the effect, capability, determinism, realtime and bounded
-    /// contracts of the verb being analysed on one call; `role_method` is the
-    /// role method the call resolved to, `None` for a call of a verb.
+    /// contracts of the verb being analysed on one call; `named` is what the
+    /// call names.
     pub(super) fn validate_effects(
         &self,
         callee: &str,
         signature: &VerbSignature,
-        role_method: Option<&ReceiverCallTarget>,
+        named: Option<&Callee>,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         self.validate_declared_effects(callee, signature, span)?;
         self.validate_capabilities(callee, signature, span)?;
-        self.validate_bounded_call(callee, signature, role_method, span)?;
+        self.validate_bounded_call(callee, signature, named, span)?;
         if self.current_deterministic && signature_contains_float(signature) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::DeterministicFloatingPoint,
@@ -32,7 +31,7 @@ impl Analyzer {
                 span,
             });
         }
-        if self.current_realtime && self.calls_current_verb(callee, role_method) {
+        if self.current_realtime && self.calls_current_body(named) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::Realtime(RealtimeError::UnboundedRecursion),
                 span,
@@ -87,7 +86,7 @@ impl Analyzer {
         &self,
         callee: &str,
         signature: &VerbSignature,
-        role_method: Option<&ReceiverCallTarget>,
+        named: Option<&Callee>,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         if self.current_bounded.is_some() && signature.bounded.is_none() {
@@ -98,31 +97,31 @@ impl Analyzer {
                 span,
             ));
         }
-        if self.current_bounded.is_some() && self.calls_current_verb(callee, role_method) {
+        if self.current_bounded.is_some() && self.calls_current_body(named) {
             return Err(bounded_error("max_call_depth", 0, "recursive call path", span));
         }
         Ok(())
     }
 
-    /// REQ-EFF-0004, BUG-0203: whether a call takes the verb being analysed
-    /// itself, by the declaration it resolved to and not by its name. A plain
-    /// verb calls itself only through a call of the verb, never through a role
-    /// method of its name. A performed method calls itself through the method
-    /// that the same `perform` target performs, or through the role method of
-    /// a generic or `dynamic` receiver, which may dispatch to it; a call of a
-    /// verb of its name or of the method of another type takes another
-    /// declaration.
-    fn calls_current_verb(&self, callee: &str, role_method: Option<&ReceiverCallTarget>) -> bool {
-        if self.current_verb_name.as_deref() != Some(callee) {
-            return false;
-        }
-        match (self.current_performance_target.as_deref(), role_method) {
-            (None, role_method) => role_method.is_none(),
-            (Some(_), None) => false,
-            (Some(target), Some(ReceiverCallTarget::Performed(type_name))) => {
-                canonical_type_name(type_name) == target
-            }
-            (Some(_), Some(ReceiverCallTarget::Bound(_) | ReceiverCallTarget::Dynamic)) => true,
+    /// REQ-EFF-0004, REQ-CG-0095, BUG-0203: whether a call of `named` takes the
+    /// body being analysed itself, by the declaration it resolved to and not by
+    /// its name. A verb calls itself through a call of the verb, also when it is
+    /// generic and the call gives other types. A performed method calls itself
+    /// through the method that the same type performs, or through that method of
+    /// the role on a generic or `dynamic` receiver, which may dispatch to it.
+    fn calls_current_body(&self, named: Option<&Callee>) -> bool {
+        let (Some(current), Some(named)) = (&self.current_callable, named) else { return false };
+        match (current, named) {
+            (
+                CallableId::Verb { verb: current, .. },
+                Callee::Callable(CallableId::Verb { verb, .. }),
+            ) => current == verb,
+            (current @ CallableId::Performed { .. }, Callee::Callable(called)) => current == called,
+            (
+                CallableId::Performed { method: current, .. },
+                Callee::Bound { method, .. } | Callee::Dynamic { method },
+            ) => current == method,
+            (CallableId::Verb { .. }, _) | (_, Callee::Language(_)) => false,
         }
     }
 

@@ -85,10 +85,7 @@ impl Analyzer {
     fn ensure_place_arena_kept(&self, receiver: &Expr, arena: usize) -> Result<(), SemanticError> {
         let Some(index) = self.root_binding_index(receiver) else { return Ok(()) };
         let kind = if !self.holds_place(receiver, index) {
-            SemanticErrorKind::InvalidArgumentRole {
-                callee: "place".to_owned(),
-                parameter: "arena".to_owned(),
-            }
+            SemanticErrorKind::invalid_argument_role("place", "arena")
         } else if self.arena_provenance(receiver) != Some(arena)
             || self.ended_arenas.contains_key(&arena)
         {
@@ -167,9 +164,9 @@ impl Analyzer {
             Expr::Call { id, .. } => {
                 self.nodes.placed_arenas.get(id).copied().into_iter().collect()
             }
-            Expr::Constructor { variant, arguments, .. } => {
+            Expr::Constructor { variant, arguments, id, .. } => {
                 let built = self.judged_type_of(expression);
-                self.payload_arena_provenances(built, variant, arguments)
+                self.payload_arena_provenances(built, variant, (*id, arguments))
             }
             Expr::Grouping { expression, .. }
             | Expr::Borrow { expression, .. }

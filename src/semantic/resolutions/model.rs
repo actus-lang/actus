@@ -128,6 +128,12 @@ impl LanguageAction {
         }
     }
 
+    /// Whether the action gives a new value that nobody holds: a written copy, an array and a box.
+    /// REQ-OWN-0038
+    pub(in crate::semantic) fn makes_owned_value(self) -> bool {
+        matches!(self, Self::Copy | Self::MakeArray | Self::Box)
+    }
+
     /// REQ-CG-0094: the role in which the action takes each of its parameters; `None` for a scalar,
     /// which is a value and carries no role.
     pub(in crate::semantic) fn roles(self) -> &'static [Option<Role>] {

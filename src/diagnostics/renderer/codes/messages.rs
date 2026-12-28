@@ -154,7 +154,7 @@ fn ownership_argument_core_message(kind: &SemanticErrorKind) -> Option<String> {
              `erg {}: {}` to hand it on",
             moved.path, moved.owner_type, moved.owner_type, moved.field, moved.field_type
         ),
-        SemanticErrorKind::UnknownParameter { callee, name } => {
+        SemanticErrorKind::UnknownParameter { callee, name, .. } => {
             format!("unknown parameter `{name}` in call to `{callee}`")
         }
         SemanticErrorKind::UnknownVerb { name } => format!("unknown verb `{name}`"),
@@ -165,7 +165,7 @@ fn ownership_argument_core_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::WrongArgumentCount { callee } => {
             format!("wrong argument count in `{callee}`")
         }
-        SemanticErrorKind::InvalidArgumentRole { callee, parameter } => {
+        SemanticErrorKind::InvalidArgumentRole { callee, parameter, .. } => {
             format!("argument does not satisfy role of `{parameter}` in `{callee}`")
         }
         SemanticErrorKind::MisplacedTry(place) => format!(

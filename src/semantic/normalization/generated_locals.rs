@@ -1,25 +1,11 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
-use crate::ast::{
-    Argument, BindingOrigin, Block, Expr, IfBranch, NodeId, NodeIds, Param, Role, Stmt,
-    TopLevelDecl, TypeName,
-};
-use crate::parser::expression_span;
+use crate::ast::{Block, Expr, IfBranch, NodeId, NodeIds, Stmt, TopLevelDecl};
 
 use super::declared_parts::DeclaredParts;
 use super::evaluation_steps::Steps;
 
-#[derive(Clone)]
-struct ParameterSpec {
-    name: String,
-    role: Role,
-    ty: TypeName,
-}
-
-type SignatureMap = BTreeMap<String, Vec<ParameterSpec>>;
-
 pub(super) struct NormalizationContext<'a> {
-    signatures: &'a SignatureMap,
     constants: &'a BTreeSet<String>,
     pub(in crate::semantic) declared: &'a DeclaredParts,
     counter: usize,
@@ -73,7 +59,6 @@ impl NormalizationContext<'_> {
 }
 
 pub(crate) fn normalize_program(program: &crate::ast::Program) -> crate::ast::Program {
-    let signatures = signatures(program);
     let constants = constant_names(program);
     let declared = DeclaredParts::of(program);
     let mut normalized = program.clone();
@@ -81,7 +66,6 @@ pub(crate) fn normalize_program(program: &crate::ast::Program) -> crate::ast::Pr
     super::conditional_reads::distribute_reads(&mut normalized);
     normalized.rewrite(&mut super::conditional_reads::ObservedParts { declared: &declared });
     let mut context = NormalizationContext {
-        signatures: &signatures,
         constants: &constants,
         declared: &declared,
         counter: 0,
@@ -135,30 +119,6 @@ fn source_names(program: &crate::ast::Program) -> BTreeSet<String> {
     names
 }
 
-/// The parameters of the verbs, by name. A name that a role method has too says which action a call
-/// takes only with the type of its receiver, so a verb that shares it is left out.
-/// REQ-OWN-0136
-fn signatures(program: &crate::ast::Program) -> SignatureMap {
-    let mut verbs = SignatureMap::new();
-    let mut methods = BTreeSet::new();
-    for declaration in &program.declarations {
-        match declaration {
-            TopLevelDecl::Verb(verb) => {
-                verbs.insert(verb.name.clone(), parameter_specs(&verb.params));
-            }
-            TopLevelDecl::Perform(perform) => {
-                methods.extend(perform.methods.iter().map(|method| method.name.as_str()));
-            }
-            TopLevelDecl::Role(role) => {
-                methods.extend(role.methods.iter().map(|method| method.name.as_str()));
-            }
-            _ => {}
-        }
-    }
-    verbs.retain(|name, _| !methods.contains(name.as_str()));
-    verbs
-}
-
 fn constant_names(program: &crate::ast::Program) -> BTreeSet<String> {
     program
         .declarations
@@ -166,17 +126,6 @@ fn constant_names(program: &crate::ast::Program) -> BTreeSet<String> {
         .filter_map(|declaration| match declaration {
             TopLevelDecl::Constant(constant) => Some(constant.name.clone()),
             _ => None,
-        })
-        .collect()
-}
-
-fn parameter_specs(params: &[Param]) -> Vec<ParameterSpec> {
-    params
-        .iter()
-        .map(|param| ParameterSpec {
-            name: param.name.clone(),
-            role: param.role.clone(),
-            ty: param.ty.clone(),
         })
         .collect()
 }
@@ -216,33 +165,22 @@ fn normalize_statement(
     steps.hold_all(values_mut(statement));
     generated.append(&mut steps.statements);
     match statement {
-        Stmt::OwnerDecl { initializer, .. } | Stmt::Return { value: initializer, .. } => {
-            let (prefix, expression) = normalize_expression(initializer, true, context);
-            generated.extend(prefix);
-            *initializer = expression;
+        Stmt::If { then_branch, else_branch, .. } => {
+            normalize_block(then_branch, context);
+            normalize_else(else_branch, context);
         }
-        Stmt::Expression { expression, .. } => {
-            let (prefix, normalized) = normalize_expression(expression, true, context);
-            generated.extend(prefix);
-            *expression = normalized;
-        }
-        Stmt::Assignment { target, value, .. } | Stmt::CompoundAssignment { target, value, .. } => {
-            let quiet = target.indexes().into_iter().all(is_pure_scalar);
-            let (prefix, expression) = normalize_expression(value, quiet, context);
-            generated.extend(prefix);
-            *value = expression;
-        }
-        Stmt::If { condition, then_branch, else_branch, .. } => {
-            normalize_if(condition, then_branch, else_branch, context, generated)
-        }
-        Stmt::Loop(block) | Stmt::Block(block) => normalize_block(block, context),
-        Stmt::ForRange { start, end, body, .. } => {
-            normalize_for_range(start, end, body, context, generated)
-        }
-        Stmt::ForArray { collection, body, .. } => {
-            normalize_for_array(collection, body, context, generated)
-        }
-        Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Drop { .. } => {}
+        Stmt::Loop(block)
+        | Stmt::Block(block)
+        | Stmt::ForRange { body: block, .. }
+        | Stmt::ForArray { body: block, .. } => normalize_block(block, context),
+        Stmt::OwnerDecl { .. }
+        | Stmt::Return { .. }
+        | Stmt::Expression { .. }
+        | Stmt::Assignment { .. }
+        | Stmt::CompoundAssignment { .. }
+        | Stmt::Break { .. }
+        | Stmt::Continue { .. }
+        | Stmt::Drop { .. } => {}
     }
 }
 
@@ -269,17 +207,7 @@ pub(super) fn values_mut(statement: &mut Stmt) -> Vec<&mut Expr> {
     }
 }
 
-fn normalize_if(
-    condition: &mut Expr,
-    then_branch: &mut Block,
-    else_branch: &mut Option<IfBranch>,
-    context: &mut NormalizationContext<'_>,
-    generated: &mut Vec<Stmt>,
-) {
-    let (prefix, expression) = normalize_expression(condition, true, context);
-    generated.extend(prefix);
-    *condition = expression;
-    normalize_block(then_branch, context);
+fn normalize_else(else_branch: &mut Option<IfBranch>, context: &mut NormalizationContext<'_>) {
     match else_branch {
         Some(IfBranch::Block(block)) => normalize_block(block, context),
         Some(IfBranch::ElseIf(nested)) => {
@@ -289,109 +217,6 @@ fn normalize_if(
         }
         None => {}
     }
-}
-
-fn normalize_for_range(
-    start: &mut Expr,
-    end: &mut Expr,
-    body: &mut Block,
-    context: &mut NormalizationContext<'_>,
-    generated: &mut Vec<Stmt>,
-) {
-    let quiet = is_pure_scalar(start);
-    let (prefix, expression) = normalize_expression(start, true, context);
-    generated.extend(prefix);
-    *start = expression;
-    let (prefix, expression) = normalize_expression(end, quiet, context);
-    generated.extend(prefix);
-    *end = expression;
-    normalize_block(body, context);
-}
-
-fn normalize_for_array(
-    collection: &mut Expr,
-    body: &mut Block,
-    context: &mut NormalizationContext<'_>,
-    generated: &mut Vec<Stmt>,
-) {
-    let (prefix, expression) = normalize_expression(collection, true, context);
-    generated.extend(prefix);
-    *collection = expression;
-    normalize_block(body, context);
-}
-
-/// `expression` with its scalar arguments held in generated locals, and the
-/// declarations of these. `quiet` holds when nothing that the statement
-/// evaluates before `expression` acts.
-fn normalize_expression(
-    expression: &mut Expr,
-    quiet: bool,
-    context: &mut NormalizationContext<'_>,
-) -> (Vec<Stmt>, Expr) {
-    let Expr::Call { callee, arguments, .. } = expression else {
-        return (Vec::new(), expression.clone());
-    };
-    let mut prefix = Vec::new();
-    materialize_arguments(callee, arguments, quiet, context, &mut prefix);
-    (prefix, expression.clone())
-}
-
-/// REQ-OWN-0066, REQ-OWN-0067: a generated `erg` local is passed as `abs` and is local to the call.
-/// REQ-OWN-0068: it never changes the ownership state of an input binding. REQ-CLEAN-0072: it is
-/// released with the call scope. An argument behind one that acts is evaluated where it stands
-/// (REQ-CG-0038).
-///
-/// REQ-CG-0048: the value of the argument keeps its identity as the initializer of the local;
-/// the declaration of the local and the read of it are new nodes.
-fn materialize_arguments(
-    callee: &str,
-    arguments: &mut [Argument],
-    mut quiet: bool,
-    context: &mut NormalizationContext<'_>,
-    prefix: &mut Vec<Stmt>,
-) {
-    let Some(parameters) = context.signatures.get(callee) else { return };
-    for (index, argument) in arguments.iter_mut().enumerate() {
-        let pure = is_pure_scalar(&argument.expression);
-        let first = quiet;
-        quiet &= pure;
-        let Some(parameter) = argument_parameter(argument, index, parameters) else { continue };
-        if !first
-            || !pure
-            || argument.role != Some(Role::Abs)
-            || parameter.role != Role::Abs
-            || !parameter.ty.names_scalar()
-            || matches!(&argument.expression, Expr::Identifier { name, .. } if !context.constants.contains(name))
-        {
-            continue;
-        }
-        let name = context.generated_name();
-        let initializer = argument.expression.clone();
-        let span = expression_span(&initializer);
-        prefix.push(Stmt::OwnerDecl {
-            origin: BindingOrigin::Analysis,
-            role: Role::Erg,
-            name: name.clone(),
-            ty: Some(parameter.ty.name.clone()),
-            resolved_type: None,
-            initializer,
-            span,
-            id: context.node_id(),
-        });
-        argument.expression = Expr::Identifier { name, span, id: context.node_id() };
-    }
-}
-
-fn argument_parameter<'a>(
-    argument: &Argument,
-    index: usize,
-    parameters: &'a [ParameterSpec],
-) -> Option<&'a ParameterSpec> {
-    argument
-        .name
-        .as_ref()
-        .and_then(|name| parameters.iter().find(|parameter| parameter.name == *name))
-        .or_else(|| parameters.get(index))
 }
 
 /// Whether evaluating `expression` only computes a value from literals and

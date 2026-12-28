@@ -24,6 +24,16 @@ pub(super) fn find_verb<'a>(programs: &[&'a Program], callee: &str) -> Option<&'
     found
 }
 
+/// Whether a role of `programs`, or a `perform`, has a method called `name`.
+pub(super) fn declares_method(programs: &[&Program], name: &str) -> bool {
+    let mut declarations = programs.iter().flat_map(|program| &program.declarations);
+    declarations.any(|declaration| match declaration {
+        TopLevelDecl::Role(role) => role.methods.iter().any(|method| method.name == name),
+        TopLevelDecl::Perform(perform) => perform.methods.iter().any(|method| method.name == name),
+        _ => false,
+    })
+}
+
 /// The one struct called `name`, written the way the analyzer names a type.
 pub(super) fn find_struct<'a>(programs: &[&'a Program], name: &str) -> Option<&'a StructDef> {
     let simple = type_base_name(name);

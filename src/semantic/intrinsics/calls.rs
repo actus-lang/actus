@@ -1,6 +1,5 @@
 use crate::ast::{
-    Argument, Expr, HeldType, Holding, IntrinsicKind, Role, TypeName, lookup_call_intrinsic,
-    lookup_intrinsic,
+    Argument, Expr, HeldType, Holding, IntrinsicKind, Role, TypeName, lookup_intrinsic,
 };
 use crate::lexer::SourceSpan;
 
@@ -18,27 +17,8 @@ pub(in crate::semantic) fn is_reserved_name(name: &str) -> bool {
 }
 
 impl Analyzer {
+    /// Judges the call of the intrinsic `kind`, which the call names as `callee`.
     pub(in crate::semantic) fn visit_intrinsic_call(
-        &mut self,
-        callee: &str,
-        arguments: &[Argument],
-        call: JudgedNode,
-    ) -> Result<Option<Handed>, SemanticError> {
-        self.visit_intrinsic_call_with_types(callee, arguments, call, &[])
-    }
-
-    pub(in crate::semantic) fn visit_intrinsic_call_with_types(
-        &mut self,
-        callee: &str,
-        arguments: &[Argument],
-        call: JudgedNode,
-        generic_arguments: &[TypeName],
-    ) -> Result<Option<Handed>, SemanticError> {
-        let Some(kind) = lookup_call_intrinsic(callee) else { return Ok(None) };
-        self.dispatch_intrinsic(kind, callee, arguments, call, generic_arguments).map(Some)
-    }
-
-    fn dispatch_intrinsic(
         &mut self,
         kind: IntrinsicKind,
         callee: &str,
@@ -93,10 +73,7 @@ impl Analyzer {
         let parameters = IntrinsicKind::Append.spec().parameters;
         if !self.is_exclusive_owner(handle) || !self.is_buffer(handle) {
             return Err(SemanticError {
-                kind: SemanticErrorKind::InvalidArgumentRole {
-                    callee: callee.to_owned(),
-                    parameter: parameters[0].to_owned(),
-                },
+                kind: SemanticErrorKind::invalid_argument_role(callee, parameters[0]),
                 span: expression_span(handle),
             });
         }
@@ -146,10 +123,7 @@ impl Analyzer {
             return Ok(());
         }
         Err(SemanticError {
-            kind: SemanticErrorKind::InvalidArgumentRole {
-                callee: callee.to_owned(),
-                parameter: "buffer".to_owned(),
-            },
+            kind: SemanticErrorKind::invalid_argument_role(callee, "buffer"),
             span: expression_span(buffer),
         })
     }
@@ -300,10 +274,10 @@ impl Analyzer {
             && (argument.role != Some(Role::Abs) || !self.is_readable_owner(&argument.expression))
         {
             return Err(SemanticError {
-                kind: SemanticErrorKind::InvalidArgumentRole {
-                    callee: callee.to_owned(),
-                    parameter: IntrinsicKind::Copy.spec().parameters[0].to_owned(),
-                },
+                kind: SemanticErrorKind::invalid_argument_role(
+                    callee,
+                    IntrinsicKind::Copy.spec().parameters[0],
+                ),
                 span: expression_span(&argument.expression),
             });
         }

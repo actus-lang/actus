@@ -316,11 +316,10 @@ when the binding itself is `abs` or `ins`. A scalar is a value and needs no
 role, except `ins`, when the verb changes it (ADR-0151).
 
 For a direct call, an explicit `abs` may qualify a pure scalar expression such
-as `abs (index + 1u32)` or `abs values[index]`. The compiler materializes the
-short-lived scalar owner required by the call. Keep aggregates, buffers,
-views, mutation, and ownership transfers in named bindings so that their scope
-and their owner remain visible. The formatter preserves the source expression;
-it never prints the compiler-owned temporary.
+as `abs (index + 1u32)` or `abs values[index]`: a scalar is a value, and the
+call evaluates it where it stands. Keep aggregates, buffers, views, mutation,
+and ownership transfers in named bindings so that their scope and their owner
+remain visible.
 
 ## 7. Canonical Formatting
 
@@ -332,7 +331,7 @@ The canonical formatter must enforce:
 - one space after type-annotation colons;
 - no trailing whitespace;
 - K&R / 1TBS braces.
-- compiler-owned scalar temporaries are never emitted as source declarations;
+- a local that the compiler generates is never emitted as a source declaration;
   their source expression remains the canonical formatted form;
 
 ```actus compiles

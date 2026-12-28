@@ -8,8 +8,8 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{
-    Block, CaseBody, EnumPayload, Expr, GenericParam, IfBranch, Param, Pattern, Place, Program,
-    ReturnType, Stmt, TopLevelDecl, TypeName, VariantPayload,
+    Argument, Block, CaseBody, EnumPayload, Expr, GenericParam, IfBranch, NodeId, Param, Pattern,
+    Place, Program, ReturnType, Stmt, TopLevelDecl, TypeName, VariantPayload,
 };
 use crate::lexer::SourceSpan;
 
@@ -19,9 +19,19 @@ use crate::lexer::SourceSpan;
 pub(super) struct Reference {
     pub(super) path: String,
     pub(super) span: SourceSpan,
-    /// The spelling is the callee of a call that passes a `self` argument:
-    /// a verb or a role method (REQ-OWN-0079).
-    pub(super) receiver_call: bool,
+    /// The call whose callee the spelling is, when it passes a `self` argument:
+    /// a call of a verb or of a role method (REQ-OWN-0079).
+    pub(super) receiver_call: Option<WrittenCall>,
+}
+
+/// A call that a source writes: the node of a body, which is the same node in
+/// the program that the analysis judges.
+/// REQ-CG-0048, REQ-CG-0095
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct WrittenCall {
+    /// The place of the verb or of the method that writes the call.
+    pub(super) body: SourceSpan,
+    pub(super) node: NodeId,
 }
 
 pub(super) fn program_references(program: &Program) -> Vec<Reference> {
@@ -32,15 +42,22 @@ pub(super) fn program_references(program: &Program) -> Vec<Reference> {
     collector.references
 }
 
+fn names_receiver(arguments: &[Argument]) -> bool {
+    arguments.iter().any(|argument| argument.name.as_deref() == Some("self"))
+}
+
 #[derive(Default)]
 struct Collector {
     references: Vec<Reference>,
     locals: BTreeSet<String>,
+    /// The place of the verb or of the method whose body is read.
+    body: Option<SourceSpan>,
 }
 
 impl Collector {
     fn declaration(&mut self, declaration: &TopLevelDecl) {
         self.locals.clear();
+        self.body = None;
         match declaration {
             TopLevelDecl::Constant(value) => {
                 self.type_name(&value.ty);
@@ -49,6 +66,7 @@ impl Collector {
             TopLevelDecl::Verb(value) => {
                 self.callable(&value.generic_parameters, &value.params, &value.return_type);
                 collect_block_bindings(&value.body, &mut self.locals);
+                self.body = Some(value.span);
                 self.block(&value.body);
             }
             TopLevelDecl::ExternalVerb(value) => {
@@ -144,6 +162,7 @@ impl Collector {
             self.locals.clear();
             self.callable(&[], &verb.params, &verb.return_type);
             collect_block_bindings(&verb.body, &mut self.locals);
+            self.body = Some(verb.span);
             self.block(&verb.body);
         }
     }
@@ -162,7 +181,7 @@ impl Collector {
                 self.references.push(Reference {
                     path: path.to_owned(),
                     span,
-                    receiver_call: false,
+                    receiver_call: None,
                 });
             }
         }
@@ -251,13 +270,15 @@ impl Collector {
     fn expr(&mut self, expression: &Expr) {
         match expression {
             Expr::Identifier { name, span, .. } => self.spelling(name, *span),
-            Expr::Call { callee, generic_arguments, arguments, span, .. } => {
+            Expr::Call { callee, generic_arguments, arguments, span, id, .. } => {
                 let first = self.references.len();
                 // The generic arguments are recorded at their own spans below.
                 let verb = callee.split_once('[').map_or(callee.as_str(), |(verb, _)| verb);
                 self.spelling(verb, *span);
-                let receiver_call =
-                    arguments.iter().any(|argument| argument.name.as_deref() == Some("self"));
+                let receiver_call = self
+                    .body
+                    .filter(|_| names_receiver(arguments))
+                    .map(|body| WrittenCall { body, node: *id });
                 self.references[first..]
                     .iter_mut()
                     .for_each(|reference| reference.receiver_call = receiver_call);

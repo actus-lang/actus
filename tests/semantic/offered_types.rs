@@ -146,7 +146,7 @@ fn a_receiver_without_an_offer_is_judged_before_its_method_is_searched() {
         ("return next(self: hand(self: dat page).n);", "accepted"),
         ("return next(self: hand(self: dat page).n) + page.n;", "E1005"),
         ("return next(self: turn(self: abs page));", "E1069"),
-        ("return next(self: same(x: next(self: 3)));", "E1052"),
+        ("return next(self: same(x: next(self: 3)));", "accepted"),
         ("return next(self: buffer_length(buffer: 3));", "E1021"),
         ("return next(self: next(self: missing));", "E1003"),
         ("return nowhere(self: next(self: 3));", "E1069"),
@@ -186,4 +186,19 @@ fn a_guard_asks_every_method_before_it_judges_the_receiver() {
     ] {
         assert_step(&format!("return case page.n {{ 1 if {guard} => 5, _ => 6, }};"), expected);
     }
+}
+
+/// The type of a call is asked once for each call, however deep its receiver is a call too.
+/// REQ-CG-0095, REQ-TYPE-0084
+#[test]
+fn a_call_in_the_receiver_of_a_call_is_asked_once() {
+    let step = |inner: String, _| format!("step(self: dat {inner})");
+    let nested = (0..60).fold("mk(k: 1)".to_owned(), step);
+    let source = format!(
+        "{PRELUDE} role Step {{ verb step(dat self: Self) -> Page; }} \
+         perform Step for Page {{ verb step(dat self: Page) -> Page {{ return self; }} }} \
+         verb step(dat self: Inner) -> Int {{ return 1; }} \
+         verb main() -> Int {{ return same(x: {nested}, y: mk(k: 2)).n; }}"
+    );
+    assert_outcome("sixty calls", &source, "accepted");
 }

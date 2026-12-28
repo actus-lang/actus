@@ -13,6 +13,7 @@ use crate::semantic::errors::{
     ArenaHolderError, LocalArenaEscape, SemanticError, SemanticErrorKind,
 };
 use crate::semantic::loans::loan_place_path;
+use crate::semantic::resolutions::LanguageAction;
 use crate::semantic::state::OwnershipState;
 
 /// A verb-local arena found in an expression, and the value that holds it.
@@ -189,8 +190,8 @@ impl Analyzer {
         moved: bool,
         span: SourceSpan,
     ) -> Result<bool, SemanticError> {
-        let fresh =
-            matches!(value.ungrouped(), Expr::Call { callee, .. } if is_arena_constructor(callee));
+        let fresh = matches!(value.ungrouped(), Expr::Call { id, .. }
+            if self.names_action(*id, LanguageAction::MakeArena));
         if fresh && !moved {
             return Ok(true);
         }
@@ -223,7 +224,7 @@ impl Analyzer {
             | Expr::Unary { .. }
             | Expr::Cast { .. }
             | Expr::Borrow { .. } => None,
-            Expr::Call { callee, .. } if is_arena_constructor(callee) => {
+            Expr::Call { callee, id, .. } if self.names_action(*id, LanguageAction::MakeArena) => {
                 let (arena, depth) = (format!("{callee}()"), self.scopes.len());
                 Some(LocalArena { arena, holder: None, depth })
             }
@@ -277,11 +278,6 @@ impl Analyzer {
         };
         Some(LocalArena { arena, holder: None, depth })
     }
-}
-
-/// Whether a call names the arena constructor, `Arena[N]`.
-fn is_arena_constructor(callee: &str) -> bool {
-    callee.split_once('[').is_some_and(|(name, _)| name == "Arena")
 }
 
 /// A place as written, for diagnostics: `holder.inner.arena`, `items[..]`.

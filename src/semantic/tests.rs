@@ -3,7 +3,7 @@
 
 use super::name_suggestion::closest_name;
 use super::normalization::normalize_program;
-use crate::ast::{Expr, Role, Stmt, TopLevelDecl};
+use crate::ast::{Expr, Stmt, TopLevelDecl};
 
 #[test]
 fn offers_the_unique_closest_name() {
@@ -122,33 +122,15 @@ fn parse_source(source: &str) -> crate::ast::Program {
     crate::parser::parse(tokens).expect("source should parse")
 }
 
-/// REQ-OWN-0067
+/// A scalar is a value: an argument that computes one makes no participant.
+/// REQ-OWN-0136
 #[test]
-fn materializes_pure_scalar_abs_arguments_in_source_order() {
+fn a_scalar_argument_is_evaluated_where_it_stands() {
     let program = parse_source(
-        "verb read(abs value: u32) { } verb main() { erg index: u32 = 1u32; read(value: abs (index + 1u32)); }",
+        "verb read(abs value: u32) { } verb main() { erg index: u32 = 1u32; read(value: abs index + 1u32); }",
     );
-    let normalized = normalize_program(&program);
-    let TopLevelDecl::Verb(main) = &normalized.declarations[1] else {
-        panic!("expected main verb")
-    };
-    assert_eq!(main.body.statements.len(), 3);
-    let Stmt::OwnerDecl { name, role, ty, .. } = &main.body.statements[1] else {
-        panic!("expected generated owner")
-    };
-    assert_eq!(name, "__actus_generated_0");
-    assert_eq!(*role, Role::Erg);
-    assert_eq!(ty.as_deref(), Some("u32"));
-    let Stmt::Expression { expression: Expr::Call { arguments, .. }, .. } =
-        &main.body.statements[2]
-    else {
-        panic!("expected normalized call")
-    };
-    assert!(matches!(
-        arguments[0].expression,
-        Expr::Identifier { ref name, .. } if name == "__actus_generated_0"
-    ));
-    crate::semantic::analyze(&program).expect("generated scalar call should remain valid");
+    assert_eq!(normalize_program(&program), program);
+    crate::semantic::analyze(&program).expect("the scalar argument is accepted");
 }
 
 #[test]
@@ -189,7 +171,7 @@ fn leaves_borrowed_and_aggregate_arguments_outside_the_generated_boundary() {
 #[test]
 fn avoids_source_name_collisions_for_generated_locals() {
     let program = parse_source(
-        "verb read(abs value: u32) { } verb main() { erg __actus_generated_0: u32 = 1u32; read(value: abs (1u32 + 1u32)); }",
+        "verb read() -> Result[u32, Bool] { return Ok(1u32); } verb main() -> Result[u32, Bool] { erg __actus_generated_0: u32 = 1u32; erg next: u32 = 1u32 + read()?; return Ok(next); }",
     );
     let normalized = normalize_program(&program);
     let TopLevelDecl::Verb(main) = &normalized.declarations[1] else {
@@ -201,9 +183,9 @@ fn avoids_source_name_collisions_for_generated_locals() {
     assert_eq!(name, "__actus_generated_1");
 }
 
-/// REQ-OWN-0068
+/// REQ-OWN-0136
 #[test]
-fn generated_read_does_not_hide_a_prior_move() {
+fn a_scalar_argument_does_not_hide_a_prior_move() {
     let program = parse_source(
         "verb consume(dat value: Buffer) { } verb read(abs value: Int) { } verb main() { erg source: Buffer = Buffer[4]; consume(value: dat source); read(value: abs (buffer_length(buffer: abs source) + 1)); }",
     );

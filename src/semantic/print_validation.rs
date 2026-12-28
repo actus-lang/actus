@@ -35,10 +35,7 @@ impl Analyzer {
             && !matches!(label, "value" | "string" | "int" | "byte" | "bool" | "buffer")
         {
             return Err(SemanticError {
-                kind: SemanticErrorKind::UnknownParameter {
-                    callee: callee.to_owned(),
-                    name: label.to_owned(),
-                },
+                kind: SemanticErrorKind::unknown_parameter(callee, label),
                 span: expression_span(&argument.expression),
             });
         }

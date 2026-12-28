@@ -354,7 +354,7 @@ fn a_callee_of_every_form_has_one_signature() {
         let signature = judged.analysis.callees.signature_of(&callee).expect("it is declared");
         let parameters = signature.params.iter();
         let roles = parameters.map(|(name, role, ty)| format!("{role:?} {name}: {ty}"));
-        let result = signature.return_type_name.map(|result| result.to_string());
+        let result = signature.return_type_name.as_ref().map(|result| result.to_string());
         (roles.collect::<Vec<_>>().join(", "), result.expect("it gives a value"))
     };
     let shown = |parameters: &str, result: &str| (parameters.to_owned(), result.to_owned());
@@ -379,7 +379,7 @@ fn an_action_of_the_language_has_the_roles_of_its_parameters() {
     let signature = |action| analysis.callees.signature_of(&Callee::Language(action));
     let slice = signature(LanguageAction::RawSlice).expect("its parameters have one type each");
     assert_eq!(slice.params.len(), LanguageAction::RawSlice.roles().len());
-    assert_eq!(slice.return_type_name.map(|ty| ty.to_string()).as_deref(), Some("Buffer"));
+    assert_eq!(slice.return_type_name.as_ref().map(|ty| ty.to_string()).as_deref(), Some("Buffer"));
     assert!(signature(LanguageAction::Flush).is_some_and(|flush| flush.return_type_name.is_none()));
     assert!(signature(LanguageAction::Copy).is_none());
     assert_eq!(LanguageAction::Copy.roles(), [Some(Role::Abs)]);

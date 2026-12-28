@@ -2,6 +2,8 @@ use super::{
     ArenaHolderError, ConsoleFormRewrite, ConstantError, DottedCallRewrite, DuplicatePerformance,
     PackLayoutError, RealtimeError, RoleMethodError, ScalarViewTypeError, UnhandledValue,
 };
+use crate::ast::Role;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SemanticErrorKind {
     DuplicateBinding {
@@ -61,6 +63,7 @@ pub enum SemanticErrorKind {
     UnknownParameter {
         callee: String,
         name: String,
+        parameters: Vec<String>, // The names of the parameters of the callee.
     },
     UnknownVerb {
         name: String,
@@ -77,6 +80,7 @@ pub enum SemanticErrorKind {
     InvalidArgumentRole {
         callee: String,
         parameter: String,
+        declared: Option<Role>, // The role that the callee declares.
     },
     InvalidAbsReturnOrigin {
         reason: String,
@@ -251,8 +255,7 @@ pub enum SemanticErrorKind {
         field: String,
         role: String,
     },
-    /// An explicit receiver call that more than one verb or role method takes
-    /// (REQ-TYPE-0012); `candidates` describes each of them.
+    /// A call whose receiver more than one verb or role method takes (REQ-TYPE-0012).
     AmbiguousReceiverCall {
         callee: String,
         candidates: Vec<String>,
@@ -333,8 +336,7 @@ pub enum SemanticErrorKind {
         target: String,
         literal: String,
     },
-    /// The two operands of an arithmetic or bitwise operator have different
-    /// integer types and neither is an unsuffixed literal (ADR-0119).
+    /// The operands of an arithmetic or bitwise operator are of two integer types (ADR-0119).
     MixedIntegerOperands {
         operator: String,
         left: String,

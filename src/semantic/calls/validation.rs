@@ -1,4 +1,4 @@
-use crate::ast::{Argument, Expr, Role};
+use crate::ast::{Argument, Expr, Role, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::VerbSignature;
@@ -7,7 +7,7 @@ use super::errors::{SemanticError, SemanticErrorKind};
 use super::shapes::argument_span;
 use super::state::OwnershipState;
 use crate::semantic::expression_types::{Handed, NodeYield, handed_value};
-use crate::semantic::resolutions::{LanguageAction, NamedCallee};
+use crate::semantic::resolutions::{CallableId, Callee, LanguageAction, NamedCallee};
 
 use super::paths::{format_field_path, paths_overlap, root_binding};
 
@@ -41,50 +41,36 @@ impl Analyzer {
         }
     }
 
-    pub(super) fn visit_special_call(
+    /// Judges `Arena[Region]()`, which makes an arena of the type `made`.
+    pub(super) fn visit_arena_constructor(
         &mut self,
         callee: &str,
         arguments: &[Argument],
-        resolved_type: Option<&crate::ast::TypeName>,
-        generic_arguments: &[crate::ast::TypeName],
+        made: &TypeName,
         call: JudgedNode,
-    ) -> Result<Option<Handed>, SemanticError> {
-        let span = call.span;
-        if is_arena_constructor(callee) {
-            let type_name = resolved_type.expect(
-                "internal compiler error: arena constructor reached semantic analysis unresolved",
-            );
-            self.validate_type_reference(type_name)?;
-            if !arguments.is_empty() {
-                return Err(SemanticError {
-                    kind: SemanticErrorKind::WrongArgumentCount { callee: callee.to_owned() },
-                    span,
-                });
-            }
-            self.record_action(call.id, LanguageAction::MakeArena, &[], arguments);
-            return Ok(Some(handed_value(type_name)));
-        }
-        if is_array_constructor(callee) {
-            let mut normalized_type_name = resolved_type.cloned().expect(
-                "internal compiler error: array constructor reached semantic analysis unresolved",
-            );
-            self.normalize_array_capacities(&mut normalized_type_name)?;
-            self.validate_written_elements(&normalized_type_name)?;
-            self.validate_zeroed_elements(&normalized_type_name, span)?;
-            self.record_held_type(&normalized_type_name)?;
-            if !arguments.is_empty() {
-                return Err(SemanticError {
-                    kind: SemanticErrorKind::WrongArgumentCount { callee: callee.to_owned() },
-                    span,
-                });
-            }
-            self.record_action(call.id, LanguageAction::MakeArray, &[], arguments);
-            return Ok(Some(handed_value(&normalized_type_name)));
-        }
-        if self.signatures.contains_key(callee) {
-            return Ok(None);
-        }
-        self.visit_intrinsic_call_with_types(callee, arguments, call, generic_arguments)
+    ) -> Result<Handed, SemanticError> {
+        self.validate_type_reference(made)?;
+        reject_constructor_arguments(callee, arguments, call.span)?;
+        self.record_action(call.id, LanguageAction::MakeArena, &[], arguments);
+        Ok(handed_value(made))
+    }
+
+    /// Judges `Array[T, N]()`, which makes an array of zeroes of the type `made`.
+    pub(super) fn visit_array_constructor(
+        &mut self,
+        callee: &str,
+        arguments: &[Argument],
+        made: &TypeName,
+        call: JudgedNode,
+    ) -> Result<Handed, SemanticError> {
+        let mut made = made.clone();
+        self.normalize_array_capacities(&mut made)?;
+        self.validate_written_elements(&made)?;
+        self.validate_zeroed_elements(&made, call.span)?;
+        self.record_held_type(&made)?;
+        reject_constructor_arguments(callee, arguments, call.span)?;
+        self.record_action(call.id, LanguageAction::MakeArray, &[], arguments);
+        Ok(handed_value(&made))
     }
 
     /// Analyses every argument expression against its parameter type, without the first `judged`
@@ -120,26 +106,31 @@ impl Analyzer {
         named: &NamedCallee,
     ) -> Result<Handed, SemanticError> {
         let span = call.span;
-        let NamedCallee { signature, role_method, .. } = named;
-        let role_method = role_method.as_ref();
-        self.nodes.call_signatures.insert(call.id, signature.clone());
+        let NamedCallee { callee: resolved, signature, receiver_judged } = named;
+        let is_method = !matches!(
+            resolved,
+            Some(Callee::Callable(CallableId::Verb { .. }) | Callee::Language(_))
+        );
         self.reject_void_call_value(callee, signature, span)?;
-        self.validate_effects(callee, signature, role_method.map(|called| &called.target), span)?;
+        self.validate_effects(callee, signature, resolved.as_ref(), span)?;
         let discarded = std::mem::replace(&mut self.discarded_expression, false);
-        let parameter_indices = self.bind_arguments(callee, signature, arguments, span)?;
-        if let Some(callee) = &named.callee {
-            self.record_callee(call.id, callee.clone(), parameter_indices.clone());
+        let of_callee = |error: SemanticError| error.declared_by(signature);
+        let parameter_indices =
+            self.bind_arguments(callee, signature, arguments, span).map_err(of_callee)?;
+        if let Some(resolved) = resolved {
+            self.record_callee(call.id, resolved.clone(), parameter_indices.clone());
         }
         let resolved_arguments = self.resolve_argument_roles(
             callee,
             arguments,
             &parameter_indices,
-            (signature, role_method.is_some()),
+            (signature, is_method),
             span,
         );
         let enclosing =
-            self.begin_pending_call_loans(&resolved_arguments, &parameter_indices, signature)?;
-        let judged = usize::from(role_method.is_some_and(|called| called.receiver_judged));
+            self.begin_pending_call_loans(&resolved_arguments, &parameter_indices, signature);
+        let enclosing = enclosing.map_err(of_callee)?;
+        let judged = usize::from(*receiver_judged);
         let visited =
             self.visit_call_arguments(&resolved_arguments, &parameter_indices, signature, judged);
         self.end_pending_call_loans(enclosing);
@@ -148,11 +139,8 @@ impl Analyzer {
         for argument in &resolved_arguments {
             self.ensure_participants_alive(&argument.expression)?;
         }
-        for (argument, parameter_index) in resolved_arguments.iter().zip(&parameter_indices) {
-            self.validate_call_argument(callee, argument, *parameter_index, signature)?;
-            self.record_lent_contents(argument, &signature.params[*parameter_index]);
-        }
-        self.act_on_participants(callee, &resolved_arguments, &parameter_indices, signature, span)?;
+        self.act_on_participants(callee, &resolved_arguments, &parameter_indices, signature, span)
+            .map_err(of_callee)?;
         let handed = match &signature.return_type_name {
             Some(result) => handed_value(&signature.held_result(result.clone())),
             None => Some(NodeYield::Nothing),
@@ -162,7 +150,8 @@ impl Analyzer {
         Ok(handed)
     }
 
-    /// What the call of `callee`, whose arguments were judged, does to its participants: it takes
+    /// What the call of `callee`, whose arguments were judged, does to its participants once each
+    /// of them fits its parameter: it takes
     /// the ones that it is given, observes the others and gives back the ones that it is lent.
     fn act_on_participants(
         &mut self,
@@ -172,6 +161,10 @@ impl Analyzer {
         signature: &VerbSignature,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
+        for (argument, parameter_index) in arguments.iter().zip(parameter_indices) {
+            self.validate_call_argument(callee, argument, *parameter_index, signature)?;
+            self.record_lent_contents(argument, &signature.params[*parameter_index]);
+        }
         self.validate_argument_aliases(arguments, parameter_indices, signature)?;
         self.validate_given_arenas(arguments, parameter_indices, signature)?;
         self.move_transferred_arguments(callee, arguments, parameter_indices, signature)?;
@@ -241,19 +234,6 @@ impl Analyzer {
         }
         self.validate_explicit_owner_view(callee, argument, parameter_index, signature, role)
     }
-
-    pub(in crate::semantic) fn mark_reachable_performance(
-        &mut self,
-        target_type: &str,
-        method: &str,
-        role_name: &str,
-    ) {
-        self.reachable_performances.insert(super::model::ReachablePerformance {
-            role_name: role_name.to_owned(),
-            target_type: target_type.to_owned(),
-            method_name: method.to_owned(),
-        });
-    }
 }
 
 fn call_role_matches(role: &Role, argument: &Argument) -> bool {
@@ -268,18 +248,25 @@ fn invalid_call_role(
     signature: &VerbSignature,
 ) -> SemanticError {
     SemanticError {
-        kind: SemanticErrorKind::InvalidArgumentRole {
-            callee: callee.to_owned(),
-            parameter: signature.params[parameter_index].0.clone(),
-        },
+        kind: SemanticErrorKind::invalid_argument_role(
+            callee,
+            &signature.params[parameter_index].0,
+        ),
         span: argument_span(argument),
     }
 }
 
-fn is_arena_constructor(callee: &str) -> bool {
-    callee.starts_with("Arena[")
-}
-
-fn is_array_constructor(callee: &str) -> bool {
-    callee.starts_with("Array[")
+/// The constructors of the language take no arguments.
+fn reject_constructor_arguments(
+    callee: &str,
+    arguments: &[Argument],
+    span: SourceSpan,
+) -> Result<(), SemanticError> {
+    match arguments.is_empty() {
+        true => Ok(()),
+        false => Err(SemanticError {
+            kind: SemanticErrorKind::WrongArgumentCount { callee: callee.to_owned() },
+            span,
+        }),
+    }
 }

@@ -1,10 +1,11 @@
 //! What the callees of a program declare: the one way from a callee to its signature.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use crate::ast::{
-    DeclarationId, DispatchMode, HeldType, Holding, PerformDecl, ReturnAccess, Role, RoleDecl,
-    RoleId, TypeId, TypeName,
+    DeclarationId, DispatchMode, GenericParam, HeldType, Holding, IntrinsicVerb, PerformDecl,
+    ReturnAccess, Role, RoleDecl, RoleId, TypeId, TypeName,
 };
 use crate::lexer::SourceSpan;
 use crate::semantic::TypeSubstitution;
@@ -24,6 +25,8 @@ pub(crate) struct DeclaredCallees {
     verbs: BTreeMap<(DeclarationId, Vec<HeldType>), VerbSignature>,
     role_methods: BTreeMap<MethodId, VerbSignature>,
     performed: BTreeMap<(MethodId, TypeId), VerbSignature>,
+    /// The actions of the language that a library declares as a verb, with what it declares.
+    actions: BTreeMap<LanguageAction, VerbSignature>,
 }
 
 impl DeclaredCallees {
@@ -34,6 +37,9 @@ impl DeclaredCallees {
         signature: &VerbSignature,
         given: Option<Vec<HeldType>>,
     ) {
+        if signature.intrinsic == Some(IntrinsicVerb::Box) {
+            self.actions.insert(LanguageAction::Box, signature.clone());
+        }
         if let (Some(identity), Some(given)) = (signature.identity, given) {
             self.verbs.entry((identity, given)).or_insert_with(|| signature.clone());
         }
@@ -65,25 +71,53 @@ impl DeclaredCallees {
     /// parameters and with the type that takes part as `self`. `None` for a callee that nothing
     /// declares, and for an action of the language whose parameters take the types of what they
     /// are given.
-    pub(in crate::semantic) fn signature_of(&self, callee: &Callee) -> Option<VerbSignature> {
+    pub(in crate::semantic) fn signature_of(
+        &self,
+        callee: &Callee,
+    ) -> Option<Cow<'_, VerbSignature>> {
         match callee {
             Callee::Callable(CallableId::Verb { verb, type_arguments }) => {
                 let instance = self.verbs.get(&(*verb, type_arguments.clone()));
                 let written =
                     || instantiated(self.verbs.get(&(*verb, Vec::new()))?, type_arguments);
-                instance.cloned().or_else(written)
+                instance.map(Cow::Borrowed).or_else(|| written().map(Cow::Owned))
             }
             Callee::Callable(CallableId::Performed { method, target }) => {
-                self.performed.get(&(method.clone(), *target)).cloned()
+                self.performed.get(&(method.clone(), *target)).map(Cow::Borrowed)
             }
             Callee::Bound { method, parameter } => {
-                Some(received_by(self.role_methods.get(method)?, *parameter))
+                Some(Cow::Owned(received_by(self.role_methods.get(method)?, *parameter)))
             }
             Callee::Dynamic { method } => {
-                Some(received_by(self.role_methods.get(method)?, method.role.declaration()?))
+                let role = method.role.declaration()?;
+                Some(Cow::Owned(received_by(self.role_methods.get(method)?, role)))
             }
-            Callee::Language(action) => action.signature(),
+            Callee::Language(action) => action.signature().map(Cow::Owned),
         }
+    }
+
+    /// The signature with the contracts that a call of `callee` is held to: the effects and the
+    /// limits that its declaration states. `None` for an action that the language alone defines.
+    /// REQ-CG-0095, REQ-EFF-0004
+    pub(in crate::semantic) fn contracts_of(
+        &self,
+        callee: &Callee,
+    ) -> Option<Cow<'_, VerbSignature>> {
+        match callee {
+            Callee::Language(action) => self.actions.get(action).map(Cow::Borrowed),
+            _ => self.signature_of(callee),
+        }
+    }
+
+    /// The type parameters that the verb `verb` declares.
+    /// REQ-CG-0095
+    pub(in crate::semantic) fn generic_parameters_of(
+        &self,
+        verb: DeclarationId,
+    ) -> &[GenericParam] {
+        self.verbs
+            .get(&(verb, Vec::new()))
+            .map_or(&[][..], |signature| signature.generic_parameters.as_slice())
     }
 }
 

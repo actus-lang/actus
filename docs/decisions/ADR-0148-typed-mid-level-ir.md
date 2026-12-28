@@ -32,7 +32,7 @@ up by source span.
 2. **Rewrite before analysis.** `analyze_resolved` first runs
    `normalize_generated_locals` (`src/semantic/normalization/generated_locals.rs`), which
    rewrites each statement: generated `erg` locals for `abs` arguments
-   (ADR-0066), every `?` nested in an expression hoisted into a generated
+   (ADR-0066; removed on 2026-12-27 with REQ-OWN-0136), every `?` nested in an expression hoisted into a generated
    local in evaluation order (`normalization/tries/nested.rs`), every arm of a conditional
    that holds a `?` turned into a block, and an `else if` with a `?` in its
    condition split into nested blocks (`normalization/tries/conditional.rs`).
@@ -267,7 +267,7 @@ that changes its check result is shown to the owner before the step lands.
 | M2 | MIR types, builder from (AST, typed table, `SemanticModel`), validator (typed locals, terminated blocks, spans present), printer for tests | every program of the corpus builds valid MIR; ~40 MIR snapshot tests | +3 000 lines |
 | M3 | MIR to `BackendModule`; both lowerings run side by side; switch when outputs agree; delete the AST lowering, hoisting and `result_constructors` | every native test runs both pipelines on both back ends and compares exit status and output; then the old path is deleted | +7 000, -13 000 lines |
 | M4 | ownership, views, loans and cleanup as MIR dataflow, in shadow mode; then authoritative | diagnostics (code and span) and exit lists equal on the whole corpus, std and the downstream corpus; deviations listed for the owner | +9 000, -11 000 lines |
-| M5 | delete the rewrites before analysis (`?`, arms, generated locals for `abs` arguments) | as M4 | -3 000 lines |
+| M5 | delete the rewrites before analysis (`?`, arms; the generated locals for `abs` arguments went in M1) | as M4 | -3 000 lines |
 | M6 | monomorphization on MIR; delete `src/codegen/generic` specialization and the repeated analyses in `generic_inputs` and `orchestration.rs` | as M3 | +1 500, -2 000 lines |
 | M7 | call-graph checks on MIR, keyed by `DeclarationId`; the per-unit facts of ADR-0149 come from MIR | as M4 | +1 000, -1 500 lines |
 
@@ -1017,6 +1017,9 @@ The analysis decides what a call performs once, and writes it down:
 - [REQ-CG-0094] The role of an argument is the role of the parameter that it
   stands for. The program that code generation lowers holds each role that the
   analysis inferred.
+- [REQ-CG-0095] After the analysis has resolved a call, no phase decides by a name
+  which callable it means. A call that was not resolved has no callee; a
+  diagnostic may then list the declarations of its name.
 
 The records lie in `ProgramResolutions`, beside the types of the nodes and in
 the same form: one list for each body, by `NodeId`. `Callee` has a variant for
@@ -1024,8 +1027,18 @@ each of the five ways to be called, and `DeclaredCallees::signature_of` gives
 the parameters and the result of each. A participant that acts is an argument
 like any other: the call names its method, and the record says which argument
 stands for `self`. `resolution_faults` is the gate of REQ-CG-0093 and runs with
-the gate of the types. The gate is the one reader of the records so far: the
-phases after the analysis still search a callee by its name.
+the gate of the types.
+
+One search finds the callee of a call by its form: `resolve_callee`. A call that
+names its receiver takes the method that the type of the receiver has, whatever else
+has the name; any other call takes the action of the language or the verb of the
+name. The judgement asks it, and so does a question about the type of a call that is
+not judged yet, so an offer (REQ-TYPE-0084) and the record name one callee; a build
+with debug assertions compares them. Every later question of the analysis reads the
+record: the origin of a view, the arena that a value lies in, whether a value is
+new, what a guard changes and whether a body calls itself. An argument that the
+callee refuses is reported with what the callee declares for it, and the fix that
+the editor and `actus fix` offer writes that (REQ-CG-0095).
 
 ## Programs that change
 
@@ -1372,6 +1385,37 @@ REQ-TYPE-0095 in ADR-0136, GitHub issues #332 and #334).
   `take` that takes an `Int` (REQ-OWN-0136 in ADR-0066). The number was made for the
   verb.
 
+**Accepted now, by the callee that a call names** (REQ-CG-0095).
+
+- A method of a role with the name `print`, called as a value or as a statement.
+  `erg x = print(self: abs c, value: 5);` was `E1141` and `print(self: abs c, value: 5);`
+  was `E1021`: the call was taken for the action of the language. A call that names its
+  receiver is chosen by the role (REQ-TYPE-0014 in ADR-0134), for every such name alike.
+- An argument of a generic verb that is a call of a method: `same(x: tag(self: abs c))`
+  with `verb same[T](erg x: T) -> T`. It was `E1052`, and `E1025` beside a verb `tag` that
+  takes another type, because `T` was asked from that verb or from none. The same holds
+  for a field of what the method gives, `same(x: pair(self: abs c).a)`.
+- `raw_slice(length: 2, start: 1, buffer: abs input)` as the result of a verb. It was
+  `E1066` (no origin for the view) unless the buffer was written first.
+- A `meta realtime` method `seek` of one role that calls the `seek` of another role on a
+  `dynamic` participant. It was `E1129`, a call of itself by its name. A method that
+  reaches itself through the other role stays `E1129`.
+
+**Rejected now, by the callee that a call names** (REQ-CG-0095, REQ-VIEW-0091 in ADR-0146). A
+change of the buffer that a view of `raw_slice` observes, when the label `buffer` does not
+stand first: `abs v = ref raw_slice(length: 2, start: 1, buffer: abs b); eat(b: dat b);
+println(int: v[0] as Int);`. The view had no origin, the buffer was not frozen, and the
+program read memory that `eat` had released. Handing the buffer over, assigning it or an
+element of it is `E1011`, lending it with `ins` is `E1016` and dropping it is `E1009`, as with
+`buffer` first. The change is accepted after the block that the view ends with. The order of
+the labels decided nothing for any other action of the language.
+
+**The fix of an argument, by the callee that the call names** (REQ-CG-0095). `take(self: abs c,
+other: d)` takes the method `take` of a role, whose `other` is `abs`. The fix of `E1016` was
+offered as safe and wrote the role that a verb `take` declares, `dat`; it writes `abs`, and
+there is a fix also without such a verb and for a function of C. The same holds for the
+label that `E1012` proposes.
+
 **Accepted now, by one judgement of a test program** (REQ-MOD-0032 in ADR-0149).
 A test that calls a verb of a `serialize` contract, `frame_encode(...)`, was `E1069`
 in `actus test` and accepted by `actus check`. It now builds and runs.
@@ -1621,7 +1665,7 @@ element beside a field, a payload, an element of an owner or the view that a ver
   not change.
 - **Docs.** AGENTS.md section 1 and 2 (pipeline and source structure);
   `docs/guide` compiler chapters; chapter 01 section 5 of the Manuscript
-  (pipeline diagram); ADR-0066 (generated locals become MIR temporaries),
+  (pipeline diagram); ADR-0066 (the remaining generated locals become MIR temporaries),
   ADR-0133 (conditional values), ADR-0136 (contextual constructors), ADR-0125
   (where exit lists are computed): each gets a dated note.
 - **Traceability.** Rules whose enforcing code moves keep their identifiers;

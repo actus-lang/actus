@@ -27,7 +27,14 @@ impl Analyzer {
         if let Some(recorded) = self.recorded(expression.id()) {
             return Some(recorded);
         }
-        let offered = match expression {
+        let offered = self.offer_once(expression.id(), || self.offered_by_form(expression));
+        self.note_offer(expression, offered);
+        offered
+    }
+
+    /// What the form of `expression`, which is not judged yet, offers.
+    fn offered_by_form(&self, expression: &Expr) -> Handed {
+        match expression {
             Expr::Call { callee, resolved_type: Some(made), .. }
                 if crate::ast::is_type_constructor_callee(callee) =>
             {
@@ -39,9 +46,7 @@ impl Analyzer {
             }
             Expr::Case { subject, branches, .. } => self.offered_by_case(subject, branches),
             _ => self.yield_of_form(expression, &|part| self.offered(part)),
-        };
-        self.note_offer(expression, offered);
-        offered
+        }
     }
 
     /// What the first arm of an `if` that hands a value over offers.

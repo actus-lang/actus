@@ -3,7 +3,9 @@
 
 use actus::lexer::scan;
 use actus::parser::parse;
-use actus::semantic::{SemanticError, SemanticErrorKind, SemanticModel, analyze};
+use actus::semantic::{
+    ReceiverCallTarget, SemanticError, SemanticErrorKind, SemanticModel, analyze,
+};
 
 fn analyze_source(source: &str) -> Result<SemanticModel, SemanticError> {
     let (tokens, errors) = scan(source);
@@ -32,9 +34,9 @@ fn resolves_an_ins_receiver_to_the_method_of_a_perform() {
     let model = analyze_source(&source).expect("the performed method should resolve");
     assert_eq!(model.receiver_calls.len(), 1);
     assert_eq!(model.receiver_calls[0].callee, "bump");
-    assert_eq!(model.reachable_performances.len(), 1);
-    assert_eq!(model.reachable_performances[0].role_name, "Counter");
-    assert_eq!(model.reachable_performances[0].target_type, "C");
+    assert_eq!(model.receiver_calls[0].role, "Counter");
+    let target = &model.receiver_calls[0].target;
+    assert!(matches!(target, ReceiverCallTarget::Performed(performer) if performer.name == "C"));
 }
 
 /// REQ-TYPE-0012
@@ -45,7 +47,7 @@ fn resolves_an_abs_receiver_to_the_method_of_a_perform() {
     );
     let model = analyze_source(&source).expect("the abs method should resolve");
     assert_eq!(model.receiver_calls.len(), 1);
-    assert_eq!(model.reachable_performances[0].method_name, "peek");
+    assert_eq!(model.receiver_calls[0].callee, "peek");
 }
 
 /// REQ-TYPE-0012
@@ -81,9 +83,7 @@ fn resolves_a_dynamic_receiver_to_the_method_of_its_role() {
     let model = analyze_source(&source).expect("the dynamic method should resolve");
     assert_eq!(model.receiver_calls.len(), 1);
     assert_eq!(model.receiver_calls[0].callee, "write");
-    assert!(
-        model.reachable_performances.iter().any(|performance| performance.method_name == "write")
-    );
+    assert_eq!(model.receiver_calls[0].target, ReceiverCallTarget::Dynamic);
 }
 
 /// REQ-TYPE-0012
@@ -135,7 +135,7 @@ fn checks_the_written_receiver_role_against_the_method() {
     let error = analyze_source(&source).expect_err("an abs receiver does not satisfy `ins self`");
     assert!(matches!(
         error.kind,
-        SemanticErrorKind::InvalidArgumentRole { ref callee, ref parameter }
+        SemanticErrorKind::InvalidArgumentRole { ref callee, ref parameter, .. }
             if callee == "bump" && parameter == "self"
     ));
 }

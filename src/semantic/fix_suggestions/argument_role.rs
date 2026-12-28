@@ -1,13 +1,14 @@
 use crate::ast::{Program, Role};
 use crate::lexer::{SourceSpan, TokenKind};
 
-use super::declarations::{binding_role, find_verb};
+use super::declarations::binding_role;
 use super::ins_local_calls;
 use super::source_tokens::FileTokens;
 use super::suggestion::{SuggestedEdit, SuggestedFix, SuggestionApplicability};
 
-/// The fix that writes the role the parameter declares at the call, in place
-/// of the role the call wrote or where the call wrote none.
+/// The fix that writes `declared`, the role of the parameter in the callee that
+/// the call was resolved to, at the call, in place of the role the call wrote
+/// or where the call wrote none.
 ///
 /// The error points at the argument's value. The role keyword is the token
 /// before it (after the `name:` of a named argument). A fix is offered only
@@ -21,29 +22,24 @@ use super::suggestion::{SuggestedEdit, SuggestedFix, SuggestionApplicability};
 /// (REQ-OWN-0089, REQ-DIAG-0028).
 pub(super) fn use_declared_role(
     error_span: SourceSpan,
-    callee: &str,
-    parameter: &str,
+    declared: &Role,
     programs: &[&Program],
     tokens: &FileTokens,
 ) -> Option<SuggestedFix> {
-    let Some(verb) = find_verb(programs, callee) else {
-        return use_intrinsic_role(error_span, callee, parameter, tokens);
-    };
-    let declared = verb.params.iter().find(|candidate| candidate.name == parameter)?.role.clone();
     let value = tokens.starting_at(error_span.start)?;
     let (root, last) = argument_path(tokens, value)?;
     if !matches!(tokens.kind(last + 1)?, TokenKind::Comma | TokenKind::RightParen) {
         return None;
     }
     let held = binding_role(programs, error_span, root)?;
-    if !can_play(&held, &declared) {
+    if !can_play(&held, declared) {
         return None;
     }
-    let keyword = keyword(&declared);
+    let keyword = keyword(declared);
     let before = value.checked_sub(1)?;
     let plain = last == value;
     let (edit, applicability) = match written_role(tokens, before) {
-        Some(written) if written == declared => return None,
+        Some(written) if written == *declared => return None,
         Some(_) if plain => (
             SuggestedEdit { span: tokens.span(before)?, replacement: keyword.to_owned() },
             SuggestionApplicability::Review,
@@ -53,10 +49,10 @@ pub(super) fn use_declared_role(
         }
         // A participant given to an `abs` parameter writes its role; the call observed it
         // before the rule, so writing `abs` changes only the source.
-        None if declared == Role::Abs => {
+        None if *declared == Role::Abs => {
             (insertion(tokens, value, keyword)?, SuggestionApplicability::Safe)
         }
-        None if plain && declared == Role::Ins => {
+        None if plain && *declared == Role::Ins => {
             (insertion(tokens, value, keyword)?, SuggestionApplicability::Review)
         }
         _ => return None,
@@ -69,7 +65,7 @@ pub(super) fn use_declared_role(
 /// the `String` or `Buffer` a console call writes. The intrinsic already
 /// executed that role, so writing it changes nothing but the source and the
 /// fix is `Safe` (REQ-OWN-0090, REQ-DIAG-0028).
-fn use_intrinsic_role(
+pub(super) fn use_intrinsic_role(
     error_span: SourceSpan,
     callee: &str,
     parameter: &str,

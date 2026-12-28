@@ -210,7 +210,7 @@ fn rejects_placing_through_an_abs_holder_as_a_mutation_through_a_view() {
     ] {
         let error = analyze_source(&format!("{PRELUDE}{source}")).expect_err(label);
         assert!(
-            matches!(&error, SemanticErrorKind::InvalidArgumentRole { callee, parameter }
+            matches!(&error, SemanticErrorKind::InvalidArgumentRole { callee, parameter, .. }
                 if callee == "place" && parameter == "arena"),
             "{label}: {error:?}"
         );

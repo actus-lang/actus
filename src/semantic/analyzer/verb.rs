@@ -58,7 +58,6 @@ impl Analyzer {
             crate::ast::MetaAttribute::Bounded(contract) => Some(contract.clone()),
             _ => None,
         });
-        self.current_verb_name = Some(verb.name.clone());
         self.current_return_access =
             verb.return_type.as_ref().map(|return_type| return_type.access);
         self.current_return_type_name =

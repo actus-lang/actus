@@ -10,18 +10,6 @@ use super::model::{DynamicRoleType, FatPointerLayout};
 use crate::lexer::SourceSpan;
 
 impl Analyzer {
-    pub(super) fn mark_dynamic_role_performances(&mut self, role: &str, method: &str) {
-        let targets = self
-            .performances
-            .iter()
-            .filter(|((candidate_role, _), _)| candidate_role == role)
-            .map(|(_, performance)| performance.target.clone())
-            .collect::<Vec<_>>();
-        for target in targets {
-            self.mark_reachable_performance(&target, method, role);
-        }
-    }
-
     pub(super) fn dynamic_role_for_expression(
         &self,
         expression: &crate::ast::Expr,

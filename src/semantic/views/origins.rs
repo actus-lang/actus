@@ -18,6 +18,7 @@ use crate::semantic::analyzer::{Analyzer, JudgedNode};
 use crate::semantic::calls::VerbSignature;
 use crate::semantic::enums::payload_slots;
 use crate::semantic::loans::loan_place_path;
+use crate::semantic::resolutions::{Callee, LanguageAction};
 
 impl Analyzer {
     /// REQ-VIEW-0102: what a view of `value` observes. A place, and a part of it, is the
@@ -50,9 +51,7 @@ impl Analyzer {
                 Some(owner) => Origin::of_part(OriginRoot::Binding(owner), loan_place_path(value)),
                 None => self.viewed_by(base),
             },
-            Expr::Call { callee, arguments, .. } => {
-                self.viewed_by_call(callee, arguments, JudgedNode::of(value))
-            }
+            Expr::Call { arguments, .. } => self.viewed_by_call(arguments, JudgedNode::of(value)),
             Expr::If { id, .. } | Expr::Case { id, .. } => self.conditional_origin(*id).viewed,
             Expr::Try { expression, .. } if self.is_observed(value) => self.views_in(expression),
             Expr::Constructor { .. }
@@ -94,9 +93,9 @@ impl Analyzer {
             Expr::StructLit { name, fields, resolved_type, .. } => {
                 self.views_in_literal(name, resolved_type.as_ref(), fields)
             }
-            Expr::Constructor { variant, arguments, .. } => {
+            Expr::Constructor { variant, arguments, id, .. } => {
                 let built = self.judged_type_of(value);
-                self.views_in_payload(built, variant, arguments)
+                self.views_in_payload(built, variant, (*id, arguments))
             }
             Expr::Call { arguments, .. } => self.views_in_call(value, arguments),
             Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
@@ -181,42 +180,45 @@ impl Analyzer {
     }
 
     /// REQ-VIEW-0060: a scalar argument is a value, and no view observes it.
-    fn viewed_by_call(&self, callee: &str, arguments: &[Argument], call: JudgedNode) -> Origin {
-        if let Some(signature) = self.call_signature(call.id) {
-            if signature.return_access != Some(ReturnAccess::Abs) {
-                return self.unheld();
-            }
-            return participants(signature, arguments)
-                .filter(|(role, _, value)| **role == Role::Abs && !self.is_scalar_value(value))
-                .map(|(_, _, value)| self.viewed_by(value))
-                .collect::<Origin>()
-                .given_by(call.span, self.gives_any_place(signature));
+    /// REQ-CG-0095: a placed value lies in its arena, and a range of a buffer in the buffer. Any
+    /// other action of the language makes a value of its own.
+    fn viewed_by_call(&self, arguments: &[Argument], call: JudgedNode) -> Origin {
+        let Some(resolved) = self.resolved_call(call.id) else { return self.unheld() };
+        if let Callee::Language(LanguageAction::Place | LanguageAction::RawSlice) = resolved.callee
+        {
+            let holder = resolved.argument_of(0, arguments);
+            return holder.map_or_else(Origin::none, |holder| self.viewed_by(&holder.expression));
         }
-        if self.makes_raw_slice_view(callee) {
-            return arguments
-                .first()
-                .map_or_else(Origin::none, |buffer| self.viewed_by(&buffer.expression));
-        }
-        if self.is_placement(callee) {
-            return arguments
-                .first()
-                .map_or_else(Origin::none, |arena| self.viewed_by(&arena.expression));
-        }
-        self.unheld()
+        let signature = self.call_signature(call.id);
+        let views = |signature: &VerbSignature| signature.return_access == Some(ReturnAccess::Abs);
+        let Some(signature) = signature.filter(|signature| views(signature)) else {
+            return self.unheld();
+        };
+        resolved
+            .participants(&signature, arguments)
+            .filter(|(role, _, value)| **role == Role::Abs && !self.is_scalar_value(value))
+            .map(|(_, _, value)| self.viewed_by(value))
+            .collect::<Origin>()
+            .given_by(call.span, self.gives_any_place(&signature))
     }
 
     fn views_in_call(&self, call: &Expr, arguments: &[Argument]) -> Origin {
-        if let Some(signature) = self.call_signature(call.id()) {
-            return participants(signature, arguments)
-                .map(|(role, _, value)| match role {
-                    Role::Abs if !self.is_scalar_value(value) => self.views_through(value),
-                    Role::Abs | Role::Erg | Role::Dat | Role::Ins => self.views_in(value),
-                })
-                .collect::<Origin>()
-                .given_by(call.span(), self.gives_any_place(signature));
-        }
-        // An action of the language holds what its participants hold.
-        arguments.iter().map(|argument| self.views_in(&argument.expression)).collect()
+        let called = self
+            .resolved_call(call.id())
+            .filter(|resolved| !matches!(resolved.callee, Callee::Language(_)))
+            .and_then(|resolved| Some((resolved, self.call_signature(call.id())?)));
+        let Some((resolved, signature)) = called else {
+            // An action of the language holds what its participants hold.
+            return arguments.iter().map(|argument| self.views_in(&argument.expression)).collect();
+        };
+        resolved
+            .participants(&signature, arguments)
+            .map(|(role, _, value)| match role {
+                Role::Abs if !self.is_scalar_value(value) => self.views_through(value),
+                Role::Abs | Role::Erg | Role::Dat | Role::Ins => self.views_in(value),
+            })
+            .collect::<Origin>()
+            .given_by(call.span(), self.gives_any_place(&signature))
     }
 
     /// The views that the literal of the struct or the pack `name` puts into its fields. A field
@@ -242,14 +244,14 @@ impl Analyzer {
         &self,
         enum_type: &TypeName,
         variant: &str,
-        arguments: &[Argument],
+        (constructor, arguments): (NodeId, &[Argument]),
     ) -> Origin {
         arguments
             .iter()
             .enumerate()
             .map(|(position, argument)| {
                 let value = &argument.expression;
-                match self.payload_is_view(enum_type, variant, (position, arguments)) {
+                match self.payload_is_view(enum_type, variant, (constructor, position)) {
                     true => self.views_through(value),
                     false => self.views_in(value),
                 }
@@ -257,15 +259,14 @@ impl Analyzer {
             .collect()
     }
 
-    /// Whether the payload slot that the argument at `position` of `arguments` stands for
-    /// ([`payload_slots::slots_stood_for`]) is a view, in the value of `enum_type` that the
-    /// constructor of `variant` makes.
-    /// REQ-TYPE-0057, REQ-VIEW-0018
+    /// Whether the payload slot that the argument at `position` of the judged constructor
+    /// `constructor` stands for is a view, in the value of `enum_type` that it makes of `variant`.
+    /// REQ-TYPE-0057, REQ-VIEW-0018, REQ-CG-0092
     pub(in crate::semantic) fn payload_is_view(
         &self,
         enum_type: &TypeName,
         variant: &str,
-        (position, arguments): (usize, &[Argument]),
+        (constructor, position): (NodeId, usize),
     ) -> bool {
         let unknown = || -> ! {
             panic!(
@@ -283,16 +284,10 @@ impl Analyzer {
             enum_type.span,
         );
         let Ok(given) = substitution else { unknown() };
+        let stood_for = self.resolved_slots(constructor).and_then(|slots| slots.get(position));
         let slots = payload_slots::declared_slots(&declared.payload);
-        let slots = slots.into_iter().map(|(name, slot)| (name, given.apply(slot)));
-        let slots = slots.collect::<Vec<_>>();
-        let holds = slots.iter().map(|(name, slot)| (name.as_str(), !slot.holds_nothing()));
-        let holds = holds.collect::<Vec<_>>();
-        let names = payload_slots::argument_names(arguments);
-        let by_names = |_| payload_slots::slots_stood_for(names.iter().copied(), &holds);
-        let stood_for = self.judged_slots(&names, &holds).unwrap_or_else(by_names);
-        let Some(slot) = stood_for.get(position).copied().flatten() else { unknown() };
-        slots[slot].1.reference_role.is_some()
+        let Some((_, slot)) = stood_for.and_then(|place| slots.get(*place)) else { unknown() };
+        given.apply(slot).reference_role.is_some()
     }
 
     /// Whether `value`, which the analysis has judged, is read as a value where it is observed: a
@@ -302,23 +297,6 @@ impl Analyzer {
         self.type_of(value)
             .filter(|held| held.holding == Holding::Owned)
             .is_some_and(|held| self.is_released_by_nobody(held))
-    }
-
-    /// Whether a call of `callee` is the intrinsic `raw_slice`, whose result is an `abs` view of
-    /// its buffer argument; a verb the program declares under that name is an ordinary call.
-    pub(super) fn makes_raw_slice_view(&self, callee: &str) -> bool {
-        callee == "raw_slice" && !self.signatures.contains_key(callee)
-    }
-
-    /// Whether `callee` is the action of the language that places a value in an arena.
-    pub(super) fn is_placement(&self, callee: &str) -> bool {
-        callee == "place" && !self.signatures.contains_key(callee)
-    }
-
-    /// The signature that `call`, which was analysed, took: of a verb, a role method,
-    /// a C function or the instance of a generic verb. `None` for an action of the language.
-    pub(in crate::semantic) fn call_signature(&self, call: NodeId) -> Option<&VerbSignature> {
-        self.nodes.call_signatures.get(&call)
     }
 }
 
@@ -362,15 +340,4 @@ impl Analyzer {
         self.binding_origins.insert(index, origin.clone());
         origin
     }
-}
-
-/// The role, the type and the value of each participant of a call, as `signature` declares it.
-fn participants<'a>(
-    signature: &'a VerbSignature,
-    arguments: &'a [Argument],
-) -> impl Iterator<Item = (&'a Role, &'a TypeName, &'a Expr)> {
-    arguments.iter().enumerate().filter_map(|(position, argument)| {
-        let (_, role, ty) = signature.parameter_of(position, argument)?;
-        Some((role, ty, &argument.expression))
-    })
 }

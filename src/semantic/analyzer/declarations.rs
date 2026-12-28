@@ -5,7 +5,7 @@ use crate::ast::{
 use super::super::analyzer::Analyzer;
 use super::super::calls::VerbSignature;
 use super::super::errors::{DeclaredPlace, ReservedName, SemanticError, SemanticErrorKind};
-use crate::semantic::types::canonical_type_name;
+use crate::semantic::resolutions::CallableId;
 
 struct SignatureRegistration<'a> {
     name: &'a str,
@@ -143,6 +143,7 @@ impl Analyzer {
             self.instance_gives_void = verb.gives_void();
             self.void_participants =
                 verb.instance.as_ref().map(|made| made.void_values.clone()).unwrap_or_default();
+            self.current_callable = CallableId::of_verb(verb.identity, verb.instance.as_ref());
             self.open_written_verb(verb);
             let result = self.judge_owner(&owner, |analyzer| {
                 analyzer
@@ -160,10 +161,12 @@ impl Analyzer {
             if perform.module_import {
                 continue;
             }
-            self.current_performance_target = Some(canonical_type_name(&perform.target));
+            let performer = self.performer(&perform.target);
+            self.current_callable = performer
+                .and_then(|performer| CallableId::performed(perform, &method.name, performer));
             self.judge_owner(&owner, |analyzer| analyzer.analyze_verb_body(method))?;
-            self.current_performance_target = None;
         }
+        self.current_callable = None;
         Ok(())
     }
 }

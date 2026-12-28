@@ -127,10 +127,10 @@ impl Analyzer {
             return Ok(());
         }
         Err(SemanticError {
-            kind: SemanticErrorKind::InvalidArgumentRole {
-                callee: binary_operator_name(operator).to_owned(),
-                parameter: "left operand".to_owned(),
-            },
+            kind: SemanticErrorKind::invalid_argument_role(
+                binary_operator_name(operator),
+                "left operand",
+            ),
             span: expression_span(left),
         })
     }

@@ -92,15 +92,12 @@ impl Analyzer {
     }
 
     fn type_arguments_of(&self, call: &GenericInstance) -> Vec<TypeArgument> {
-        let Some(signature) = self.signatures.get(&call.name) else { return Vec::new() };
-        let outer = call.caller.as_deref().map_or(&[][..], |caller| {
-            let caller = self.signatures.get(caller);
-            caller.expect("the caller of a generic verb is a verb").generic_parameters.as_slice()
-        });
+        let parameters = |verb| self.callees.generic_parameters_of(verb);
+        let outer = call.caller_verb.map_or(&[][..], parameters);
         let is_parameter = |name: &str| outer.iter().any(|parameter| parameter.name == name);
         let callee = verb_key(call.verb, &call.name);
         let caller = call.caller.as_deref().map(|caller| verb_key(call.caller_verb, caller));
-        let given = signature.generic_parameters.iter().zip(&call.arguments);
+        let given = call.verb.map_or(&[][..], parameters).iter().zip(&call.arguments);
         given
             .filter(|(parameter, _)| is_type_parameter(parameter))
             .map(|(parameter, argument)| TypeArgument {
