@@ -41,6 +41,10 @@ called verb costs what its own `meta bounded` declares: one that declares no
 `max_calls` or no `max_call_depth` makes that limit of its caller unprovable,
 so declare it in the callee.
 Making a value of an enum, an array or an arena is not a call.
+An owner that ends costs one call of the drop contract of its type, and of the contract of each value
+that it owns: every element of an array, and the largest variant of an enum. It counts once
+each time its scope is entered, whichever way leaves the scope. Freeing a `Buffer` or a box is no
+call. A drop contract without `meta bounded` makes the budget unprovable (REQ-EFF-0013).
 
 All budget arithmetic is checked. Overflow, an unknown bound, or a computed
 budget greater than `max_iterations` is a compile-time error.

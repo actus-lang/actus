@@ -4,10 +4,12 @@
 
 use std::collections::BTreeSet;
 
-use crate::ast::{GenericParam, Role, TypeName};
+use crate::ast::{BoundedContract, Capability, Effect, GenericParam, Role, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::errors::SemanticError;
 use crate::semantic::resolutions::{CallableId, Callee};
+
+use super::budget::CostPlan;
 
 /// REQ-MOD-0022: the bodies a unit defines, the drop contracts it performs and
 /// the parts of the types it knows.
@@ -40,11 +42,15 @@ pub(crate) struct UnclaimedVerb {
 pub(crate) struct Body {
     /// REQ-CG-0089
     pub(crate) id: CallableId,
+    pub(crate) span: SourceSpan,
     /// A performed method as a message names it; `None` for a verb, which a
     /// message names as its caller spells it.
     pub(crate) spelling: Option<String>,
     /// The contracts of the body that no call may return to on its way.
     pub(crate) path_contracts: Vec<PathContract>,
+    pub(crate) contracts: BodyContracts,
+    /// What the body costs without its releases, when it declares `meta bounded`.
+    pub(crate) budget: Option<CostPlan>,
     /// The type parameters of a generic verb.
     pub(crate) parameters: Vec<GenericParam>,
     /// The places of the type parameters whose participant the body itself owns or lends with `ins`.
@@ -74,6 +80,17 @@ pub(crate) enum PathContract {
     Realtime,
 }
 
+/// What the metadata of a body promises of everything that the body does.
+/// REQ-EFF-0004, REQ-EFF-0013
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct BodyContracts {
+    pub(crate) effects: Vec<Effect>,
+    pub(crate) capabilities: Vec<Capability>,
+    pub(crate) deterministic: bool,
+    pub(crate) realtime: bool,
+    pub(crate) bounded: Option<BoundedContract>,
+}
+
 /// An owner that ends inside a body: its type, where the body creates or
 /// receives it, and the binding that holds it, if a source binding does.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -81,6 +98,19 @@ pub(crate) struct Release {
     pub(crate) type_name: TypeName,
     pub(crate) span: SourceSpan,
     pub(crate) binding: Option<String>,
+    pub(crate) end: ReleaseEnd,
+    /// The whole values that end, for each exit that can end the owner; one of them runs. A value
+    /// that gave a part away is no whole value any more: what it still holds ends (ADR-0046).
+    pub(crate) exits: Vec<Vec<TypeName>>,
+}
+
+/// Where in its body an owner ends.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ReleaseEnd {
+    /// With the scope of this span.
+    Scope(SourceSpan),
+    /// By the action of this span.
+    Action(SourceSpan),
 }
 
 /// A call a body makes. It names a verb or a method of a role: an action of the language enters no

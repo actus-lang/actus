@@ -48,6 +48,13 @@ registered effect, that effect must remain visible in the caller's checked
 contract. Imports, aliases, generic specialization, facades, external ABI
 declarations, and dynamic dispatch must not hide it.
 
+An owner that ends runs the drop contract of its type, and that counts as a call in the verb in
+which it ends (REQ-EFF-0013): at the end of its scope, by `drop`, by an assignment that replaces it, or
+as a value that no binding receives. A verb that ends a `File` therefore declares `filesystem` and
+`blocking`, also when it calls nothing. A verb that observes or borrows the file ends nothing.
+[`meta deterministic`](deterministic.md), [`meta realtime`](realtime.md) and
+[`meta bounded`](bounded.md) count a release in the same way.
+
 Effects do not grant permissions, insert runtime code, change ownership roles,
 or imply that an operation is safe in a realtime or bounded context.
 [`meta deterministic`](deterministic.md) and [`meta realtime`](realtime.md)

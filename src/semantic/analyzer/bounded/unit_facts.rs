@@ -11,13 +11,13 @@ use crate::ast::{
 use crate::lexer::SourceSpan;
 
 use super::Analyzer;
+use crate::semantic::UnitFacts;
 use crate::semantic::program_facts::{
-    Body, Call, DropContract, ForeignViewCheck, PathContract, Release, Storage, TypeShape,
-    UnclaimedVerb, identity_key,
+    Body, BodyContracts, Call, CostPlan, DropContract, ForeignViewCheck, PathContract, Storage,
+    TypeShape, UnclaimedVerb, identity_key,
 };
 use crate::semantic::resolutions::{CallableId, Callee};
 use crate::semantic::types::canonical_type_name;
-use crate::semantic::{CleanupAction, ReplacedPlace, TypeSubstitution, UnitFacts};
 
 /// The calls that each body of a unit makes, in source order.
 type CallsOfBodies = BTreeMap<CallableId, Vec<Call>>;
@@ -73,6 +73,13 @@ impl Analyzer {
             _ => None,
         });
         functions.collect()
+    }
+
+    /// What the body `name` at `span` costs without its releases, when it declares `meta bounded`.
+    fn budget_of(&self, name: &str, span: SourceSpan) -> Option<CostPlan> {
+        let budgets = self.budgets.borrow();
+        let own = budgets.iter().find(|((body, at), _)| body == name && *at == span);
+        own.map(|(_, plan)| plan.clone())
     }
 
     /// What of the body `name` at `span` depends on the foreign views of the program.
@@ -156,8 +163,11 @@ impl Analyzer {
         Body {
             calls: calls.remove(&id).expect("a body of the unit was judged"),
             id,
+            span: verb.span,
             spelling: None,
             path_contracts: path_contracts(&verb.metadata),
+            contracts: body_contracts(&verb.metadata),
+            budget: self.budget_of(&verb.name, verb.span),
             parameters: verb.generic_parameters.clone(),
             owned: self.owned_places(verb),
             releases: self.releases_of(&verb.name, verb.span),
@@ -189,89 +199,17 @@ impl Analyzer {
         Body {
             calls: calls.remove(&id).expect("a body of the unit was judged"),
             id,
+            span: method.span,
             spelling: Some(format!("`{target}`'s `{role}::{}`", method.name)),
             path_contracts: path_contracts(&method.metadata),
+            contracts: body_contracts(&method.metadata),
+            budget: self.budget_of(&method.name, method.span),
             parameters: Vec::new(),
             owned: Vec::new(),
             releases: self.releases_of(&method.name, method.span),
             held: Vec::new(),
             gives_view: self.may_give_view(method.return_type.as_ref(), &[]),
             foreign_view_checks: self.foreign_view_checks_of(&method.name, method.span),
-        }
-    }
-
-    /// The owners released by the exit lists, the explicit drops, the replaced
-    /// values and the temporaries of the body `name` at `span`.
-    fn releases_of(&self, name: &str, span: SourceSpan) -> Vec<Release> {
-        let model = &self.model;
-        let record = model.verb_cleanups.iter().find(|r| r.name == name && r.span == span);
-        let record = record.expect("a body that was judged has the record of its cleanup");
-        let returns = model.return_unwind_plans[record.returns.clone()].iter();
-        let loops = model.loop_unwind_plans[record.loops.clone()].iter();
-        let scopes = model.cleanup_plans[record.scopes.clone()]
-            .iter()
-            .chain(returns.flat_map(|plan| &plan.scopes))
-            .chain(loops.flat_map(|plan| &plan.scopes));
-        let mut indices = scopes
-            .flat_map(|scope| &scope.actions)
-            .filter_map(|action| match action {
-                CleanupAction::DropBinding { binding_index }
-                | CleanupAction::DropRemainingFields { binding_index, .. }
-                | CleanupAction::DropPayloadField { binding_index, .. }
-                | CleanupAction::ReleaseHeldValue { binding_index } => Some(*binding_index),
-                CleanupAction::ResetArena { .. } | CleanupAction::EndBorrow { .. } => None,
-            })
-            .collect::<Vec<_>>();
-        let dropped = model.explicit_drops[record.drops.clone()].iter();
-        let replaced = model.replacement_drops[record.replacements.clone()].iter();
-        indices.extend(dropped.chain(replaced).map(|drop| drop.binding_index));
-        let mut releases =
-            indices.into_iter().map(|index| self.binding_release(index)).collect::<Vec<_>>();
-        for place in &model.place_replacements[record.places.clone()] {
-            let type_name = self.replaced_type(&place.place);
-            releases.push(Release { type_name, span: place.span, binding: None });
-        }
-        for temporary in &model.temporary_releases[record.temporaries.clone()] {
-            let type_name = temporary.type_name.clone();
-            releases.push(Release { type_name, span: temporary.span, binding: None });
-        }
-        releases
-    }
-
-    fn binding_release(&self, index: usize) -> Release {
-        let binding = &self.model.bindings[index];
-        let held = self.model.held_boxes.iter().find(|held| held.binding_index == index);
-        let type_name = match held {
-            Some(held) => held.type_name.clone(),
-            None => {
-                let type_name = self.binding_type_names.get(&index);
-                type_name.expect("an owner that ends has a type").clone()
-            }
-        };
-        let generated = self.binding_is_generated(index);
-        let name = (!generated).then(|| binding.name.clone());
-        Release { type_name, span: binding.span, binding: name }
-    }
-
-    /// The type of the value that an assignment to a field or an element releases.
-    fn replaced_type(&self, place: &ReplacedPlace) -> TypeName {
-        match place {
-            ReplacedPlace::Field { owner_type, field, .. } => {
-                let definition = self.struct_types.get(&owner_type.name);
-                let definition =
-                    definition.expect("the owner of a field that is replaced is a struct");
-                let field = definition.fields.iter().find(|one| &one.name == field);
-                let field = field.expect("an assignment that was accepted names a field");
-                let substitution = TypeSubstitution::for_type(
-                    &owner_type.name,
-                    &definition.generic_parameters,
-                    &owner_type.arguments,
-                    owner_type.span,
-                );
-                let accepted = "a type that was accepted gives every type parameter its argument";
-                substitution.expect(accepted).apply(&field.ty)
-            }
-            ReplacedPlace::Element { element_type } => element_type.clone(),
         }
     }
 
@@ -383,4 +321,30 @@ fn path_contracts(metadata: &[MetaAttribute]) -> Vec<PathContract> {
         _ => None,
     });
     contracts.collect()
+}
+
+/// The contracts among `metadata` that hold for every action of a body.
+fn body_contracts(metadata: &[MetaAttribute]) -> BodyContracts {
+    BodyContracts {
+        effects: metadata
+            .iter()
+            .filter_map(|one| match one {
+                MetaAttribute::Effect(effect) => Some(*effect),
+                _ => None,
+            })
+            .collect(),
+        capabilities: metadata
+            .iter()
+            .filter_map(|one| match one {
+                MetaAttribute::Capability(capability) => Some(*capability),
+                _ => None,
+            })
+            .collect(),
+        deterministic: metadata.iter().any(|one| matches!(one, MetaAttribute::Deterministic)),
+        realtime: metadata.iter().any(|one| matches!(one, MetaAttribute::Realtime)),
+        bounded: metadata.iter().find_map(|one| match one {
+            MetaAttribute::Bounded(contract) => Some(contract.clone()),
+            _ => None,
+        }),
+    }
 }

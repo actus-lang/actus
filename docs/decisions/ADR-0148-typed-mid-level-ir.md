@@ -1461,6 +1461,19 @@ target proves is `E1863`; it now is `E1861` when `helper[Int](x: 3)`, with its t
 written, leads to a C function without a claim, as `helper(x: 3)` was, and it no longer is `E1858`
 for the method of another type.
 
+**Rejected now, by the drop contracts that a release runs** (REQ-EFF-0013 in ADR-0091). The facts of a
+unit say which owners end in a body and which bodies a program has, so a contract of a verb now holds
+for the releases of the verb too.
+
+- `verb quiet() -> Int { erg c = Cell { n: 7, }; return 1; }`, when the drop contract of `Cell` has the
+  effect `filesystem`, is `E1121` until `quiet` declares it. It is `E1125` in a `meta realtime` verb and
+  `E1124` in a `meta deterministic` one. So are `drop(c);`, `c = Cell { n: 9, };`, `make().n`, an
+  owner that holds a `Cell` in a field, a payload, an element or a box, and a `Cell` of another module.
+- `meta bounded(max_calls: 0u32)` over a verb in which a `Cell` ends is `E1130`; one call is what it
+  needs. A `Cell` whose drop contract has no `meta bounded` is `E1130` with any limit.
+- `consume(value: dat c)` with `verb consume[T](dat value: T)` is `E1121` at the call, until
+  `consume` declares the effect.
+
 **The fix of an argument, by the callee that the call names** (REQ-CG-0095). `take(self: abs c,
 other: d)` takes the method `take` of a role, whose `other` is `abs`. The fix of `E1016` was
 offered as safe and wrote the role that a verb `take` declares, `dat`; it writes `abs`, and

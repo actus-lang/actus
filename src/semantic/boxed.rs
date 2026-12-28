@@ -268,12 +268,16 @@ impl Analyzer {
 
     /// The payload fields of `variant` of the enum `type_name`, in declaration order, with the
     /// types they have in it. A field without a name is named by its place.
-    fn payload_fields(&self, type_name: &TypeName, variant: &str) -> Vec<(String, TypeName)> {
+    pub(in crate::semantic) fn payload_fields(
+        &self,
+        type_name: &TypeName,
+        variant: &str,
+    ) -> Vec<(String, TypeName)> {
         let declared = self.enum_types.get(&type_name.name).and_then(|definition| {
             let found = definition.variants.iter().find(|found| found.name == variant)?;
             Some((definition, &found.payload))
         });
-        let (definition, payload) = declared.expect("a constructor names a variant");
+        let (definition, payload) = declared.expect("a value of an enum has a variant of it");
         let fields = payload_slots::declared_slots(payload);
         let substitution = TypeSubstitution::for_type(
             &definition.name,

@@ -13,7 +13,7 @@ use super::unit_facts::{Body, Call, TypeShape, UnitFacts, identity_key};
 
 /// Runs the checks that read the `units` of a program together.
 /// REQ-TYPE-0037, REQ-TYPE-0038, REQ-TYPE-0048, REQ-TYPE-0083, REQ-VIEW-0016,
-/// REQ-VIEW-0116, REQ-CLEAN-0086, REQ-EFF-0006
+/// REQ-VIEW-0116, REQ-CLEAN-0086, REQ-EFF-0006, REQ-EFF-0013
 pub(crate) fn check_program<'a>(
     units: impl IntoIterator<Item = &'a UnitFacts>,
 ) -> Result<(), SemanticError> {
@@ -27,7 +27,8 @@ pub(crate) fn check_program<'a>(
     program.reject_oversized_values()?;
     program.reject_reentered_drop_contracts()?;
     program.reject_foreign_views()?;
-    program.reject_recursive_paths()
+    program.reject_recursive_paths()?;
+    program.reject_releases_beyond_contracts()
 }
 
 /// A body of the program, by the unit that defines it and its place there.
@@ -75,6 +76,11 @@ impl Frame {
         let arguments = self.instance.iter().flat_map(|instance| &instance.arguments);
         let arguments = arguments.map(identity_key).collect::<Vec<_>>();
         (self.place, arguments.join(","))
+    }
+
+    /// The generic verb that the body is an instance of, as a message names it.
+    pub(super) fn verb(&self) -> Option<&str> {
+        self.instance.as_ref().map(|instance| instance.verb.as_str())
     }
 
     pub(super) fn read(&self, type_name: &TypeName) -> TypeName {

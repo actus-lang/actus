@@ -89,25 +89,28 @@ fn a_path_that_returns_from_another_module_is_recursive() {
 }
 
 /// The end of an owner is an action of the verb in which it ends: its drop contract, which calls a
-/// verb of another module here.
+/// verb of another module here. Where the path is not recursive, the drop contract and that verb
+/// declare the contract too, as every callee of a verb with a budget does.
 ///
 /// REQ-EFF-0008
 #[test]
 fn the_end_of_an_owner_is_a_step_of_a_path() {
     let verbs = "open struct Node {\n    erg id: Int,\n}\nopen perform Drop for Node {\n    \
-                 verb drop(ins self: Node) {\n        b::CALL(n: self.id);\n    }\n}\nMETA\nopen \
+                 DECLAREDverb drop(ins self: Node) {\n        b::CALL(n: self.id);\n    }\n}\nMETA\nopen \
                  verb ping(erg n: Int) -> Int {\n    erg node = Node { id: n, };\n    return node.id;\n}\n";
-    let ends = "open verb again(erg n: Int) {\n    if n > 0 { again(n: n - 1); }\n}\nopen verb \
+    let ends = "open verb again(erg n: Int) {\n    if n > 0 { again(n: n - 1); }\n}\nDECLAREDopen verb \
                 once(erg n: Int) {\n    if n > 9 { }\n}\n";
     for &(contract, code, build) in CONTRACTS {
-        for (call, recursive) in [("again", true), ("once", false)] {
-            let verbs = format!("import {{ b, }};\n{}", verbs.replace("CALL", call));
+        for (call, recursive, declared) in [("again", true, ""), ("once", false, "META\n")] {
+            let verbs = verbs.replace("CALL", call).replace("DECLARED", declared);
+            let verbs = format!("import {{ b, }};\n{verbs}");
+            let ends = ends.replace("DECLARED", declared);
             let files = [
                 ("src/main.act", MAIN),
                 ("src/a/a.act", "open verbs;\n"),
                 ("src/a/verbs.act", verbs.as_str()),
                 ("src/b/b.act", "open verbs;\n"),
-                ("src/b/verbs.act", ends),
+                ("src/b/verbs.act", ends.as_str()),
             ];
             let (accepted, errors) = check("ends", (contract, build), &files);
             let unproved = !recursive && code == "E1858";

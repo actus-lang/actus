@@ -105,7 +105,9 @@ pub enum SemanticErrorKind {
     },
     /// REQ-CLEAN-0052 (`E1157`): the type whose drop contract starts itself again, and where.
     ReenteredDropContract(String, String),
-    FreshOwnerInViewField(super::FreshViewOwner), // REQ-VIEW-0098 (`E1160`)
+    ReleasedContract(Box<super::ReleasedContract>), // REQ-EFF-0013
+    ReleasesBeyondBudget(super::ReleasesBeyondBudget), // REQ-EFF-0013 (`E1130`)
+    FreshOwnerInViewField(super::FreshViewOwner),   // REQ-VIEW-0098 (`E1160`)
     MustUseIgnored {
         callee: String,
         reason: String,

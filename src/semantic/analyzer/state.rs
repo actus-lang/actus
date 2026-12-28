@@ -218,6 +218,10 @@ pub(crate) struct Analyzer {
     /// The limits of calls and of depth that a callee of the bounded verb being analysed does not
     /// declare, with the callee (REQ-EFF-0011).
     pub(crate) undeclared_limits: std::cell::RefCell<Vec<(&'static str, String)>>,
+    /// What each body with `meta bounded` costs without its releases, by its name and span.
+    /// REQ-EFF-0013
+    pub(crate) budgets:
+        std::cell::RefCell<Vec<((String, SourceSpan), crate::semantic::program_facts::CostPlan)>>,
     /// The `erg` bindings of the verb being analysed that hold a `Result` or an `Option`, which
     /// are reported at the end of the verb when nothing used them (REQ-TYPE-0023).
     pub(crate) unhandled_candidates: Vec<super::statements::UnhandledCandidate>,

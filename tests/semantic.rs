@@ -232,6 +232,8 @@ mod recorded_operands;
 mod recursive_types;
 #[path = "semantic/ref_branch_views.rs"]
 mod ref_branch_views;
+#[path = "semantic/release_contracts.rs"]
+mod release_contracts;
 #[path = "semantic/repr.rs"]
 mod repr;
 #[path = "semantic/resolved_call_budget.rs"]

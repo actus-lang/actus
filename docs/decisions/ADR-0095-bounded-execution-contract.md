@@ -204,3 +204,12 @@ action is the contract that the callee declares.
   `E1130`, and the message names the callee and the dimension that it should
   declare. A call of an intrinsic costs one call of depth one, and what the
   language makes itself is no call (REQ-EFF-0010).
+
+## 2026-12-28: a release costs what its drop contract costs
+
+A verb with `meta bounded` that ends an owner runs the drop contract of its type, and the budget did
+not hold it. The release counts as a call of that contract (REQ-EFF-0013 in ADR-0091, which says what
+it costs in each limit). A contract without `meta bounded` is a callee without one, so the
+budget of the verb cannot be proven. The calls and loops of the body are judged with the verb; what
+the releases add is judged when every module is known, because a type can perform `Drop` in another
+one.

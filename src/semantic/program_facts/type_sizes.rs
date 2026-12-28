@@ -214,7 +214,7 @@ fn enum_size(payloads: Vec<Size>) -> Size {
 }
 
 /// The number that `capacity` is: none yet for the parameter of a generic declaration.
-fn count(capacity: &TypeName) -> u128 {
+pub(super) fn count(capacity: &TypeName) -> u128 {
     if is_parameter(capacity) {
         return 0;
     }

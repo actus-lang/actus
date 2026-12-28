@@ -66,3 +66,9 @@ role method it resolves to (REQ-EFF-0004).
   no recursive call path: no path of calls from it, through verbs and role
   methods with or without the contract, returns to a verb or method already
   on the path. Such a path is refused with E1129 at the call that closes it.
+
+## 2026-12-28: a realtime verb runs the drop contracts of its owners
+
+An owner that ends in a realtime verb runs its drop contract there. The contract counts as a call of
+the verb (REQ-EFF-0013 in ADR-0091), so one with an effect is `E1125`. A realtime verb observes such
+a value (`abs`) or borrows it (`ins`), and the verb that owns it ends it outside the realtime path.

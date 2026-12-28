@@ -40,3 +40,8 @@ The compiler can reject the most important external nondeterministic sources
 without pretending to prove arbitrary native code. Future clock, scheduler,
 iteration-order, and platform-capability contracts must be represented by
 explicit effects or capabilities before they are included in this guarantee.
+
+## 2026-12-28: the release of an owner counts
+
+An owner that ends in a deterministic verb runs its drop contract there, which counts as a call
+(REQ-EFF-0013 in ADR-0091): one with an effect of the outside world is `E1124`.

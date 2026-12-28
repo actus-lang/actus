@@ -59,9 +59,10 @@ pub(crate) use enums::payload_slots::sub_patterns;
 pub use errors::{
     ArenaHolderError, ArrayCopyError, BoxedFormError, BranchConstruct, BranchReleaseFault,
     Conditional, ConsoleFormRewrite, ConstantError, DeclaredPlace, DottedCallRewrite,
-    DuplicatePerformance, EndlessInstances, EscapingFieldView, FreshViewOwner, GuardAction,
-    GuardFault, HandedCapacity, HeldBranchMismatch, IntrinsicDeclarationError, LocalArenaEscape,
-    OversizedValue, PackLayoutError, RealtimeError, ReservedName, ReturnFault, RoleMethodError,
+    DuplicatePerformance, EndedValue, EndlessInstances, EscapingFieldView, FreshViewOwner,
+    GuardAction, GuardFault, HandedCapacity, HeldBranchMismatch, IntrinsicDeclarationError,
+    LocalArenaEscape, OversizedValue, PackLayoutError, RealtimeError, ReleaseFault,
+    ReleasedContract, ReleasesBeyondBudget, ReservedName, ReturnFault, RoleMethodError,
     ScalarViewTypeError, SemanticError, SemanticErrorKind, SilentGuard, UnhandledCarrier,
     UnhandledValue, UnusedBinding, ValueFieldMove, VoidPlaceFault, ZeroedElementsError, ZeroedPart,
 };
