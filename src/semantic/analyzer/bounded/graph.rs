@@ -1,13 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ast::{Program, TopLevelDecl};
+use crate::ast::{DeclarationId, Program, TopLevelDecl};
 use crate::lexer::SourceSpan;
 
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::Analyzer;
 use super::call_edges::{CallContext, block_calls, role_key};
 use super::call_names::CallNames;
-use crate::semantic::program_facts::{declaration_key, identity_key};
+use crate::semantic::program_facts::identity_key;
 
 pub(super) type CallGraph = BTreeMap<String, Vec<(String, SourceSpan)>>;
 
@@ -389,14 +389,9 @@ fn visit_dynamic_targets(
 /// (REQ-TYPE-0041).
 pub(super) fn performance_node(perform: &crate::ast::PerformDecl, method: &str) -> String {
     let role = role_key(&perform.role_name);
-    let identity = performed_role_key(perform);
+    let declared = perform.role.and_then(crate::ast::RoleId::declaration);
+    let identity = declared.map_or_else(|| role.clone(), DeclarationId::key);
     format!("perform::{role}::{identity}::{}::{method}", identity_key(&perform.target))
-}
-
-/// The identity of the role that `perform` performs.
-pub(super) fn performed_role_key(perform: &crate::ast::PerformDecl) -> String {
-    let named = || role_key(&perform.role_name);
-    perform.role_type.as_ref().map_or_else(named, declaration_key)
 }
 
 fn node_prefix(node: &str) -> &str {

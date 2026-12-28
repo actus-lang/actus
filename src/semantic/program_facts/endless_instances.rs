@@ -66,7 +66,7 @@ impl ProgramFacts<'_> {
         while let Some(place) = open.pop() {
             for call in &self.body(place).calls {
                 let Callee::Body(id) = &call.callee else { continue };
-                let Some(called) = self.called_body(place.unit, id) else { continue };
+                let Some(called) = self.bodies.get(id).copied() else { continue };
                 if self.body(called).parameters.is_empty() {
                     continue;
                 }

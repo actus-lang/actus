@@ -2,6 +2,7 @@ use crate::ast::expr::Expr;
 use crate::lexer::SourceSpan;
 
 use super::super::language::{PrimitiveType, primitive_type};
+use super::DeclarationId;
 use super::callable::{MetaAttribute, Repr};
 use super::types::{GenericParam, Role, TypeName};
 
@@ -273,6 +274,16 @@ pub struct SerializeDecl {
     pub endianness: LayoutEndianness,
     pub sections: Vec<SerializeSection>,
     pub span: SourceSpan,
+    /// The identity of this declaration, set by plan annotation (REQ-CG-0089).
+    pub identity: Option<DeclarationId>,
+}
+
+impl SerializeDecl {
+    /// REQ-CG-0089: the identity of `verb`, a verb that the compiler makes for the contract: that
+    /// of a verb of the name in the module of the contract.
+    pub(crate) fn verb_identity(&self, verb: &str) -> Option<DeclarationId> {
+        self.identity.and_then(|contract| contract.beside(verb))
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

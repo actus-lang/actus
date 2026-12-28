@@ -20,7 +20,7 @@ pub use data::{
 pub use declaration_path::DeclarationPath;
 pub use interning::DeclarationId;
 pub use top_level::{
-    ConstantDecl, ImportDecl, OpenSiblingDecl, PerformDecl, Program, RoleDecl, RoleMethod,
+    ConstantDecl, ImportDecl, OpenSiblingDecl, PerformDecl, Program, RoleDecl, RoleId, RoleMethod,
     TopLevelDecl,
 };
 pub(crate) use types::returns_value;

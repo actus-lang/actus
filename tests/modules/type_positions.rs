@@ -89,10 +89,8 @@ impl Walker {
             TopLevelDecl::Perform(value) => {
                 self.owner = format!("perform {}", value.role_name);
                 self.name("target", &value.target);
-                match &value.role_type {
-                    Some(role) => self.name("role", role),
-                    None if value.role_name == "Drop" => {}
-                    None => self.found.push(format!("{}: role", self.owner)),
+                if value.role.is_none() {
+                    self.found.push(format!("{}: role", self.owner));
                 }
                 for method in &value.methods {
                     self.generics(&method.generic_parameters);

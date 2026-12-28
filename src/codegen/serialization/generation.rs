@@ -121,12 +121,14 @@ fn generated_encoder(
         span,
         id: ids.fresh(),
     });
+    let name = format!("{}_encode", contract.name.to_ascii_lowercase());
+    let identity = contract.verb_identity(&name);
     VerbDecl {
         is_open: false,
         doc: Some(GENERATED_DOC.to_owned()),
         contract: None,
         metadata: Vec::new(),
-        name: format!("{}_encode", contract.name.to_ascii_lowercase()),
+        name,
         generic_parameters: Vec::new(),
         instance: None,
         params: vec![
@@ -136,7 +138,7 @@ fn generated_encoder(
         return_type: Some(ReturnType { access: ReturnAccess::Owned, ty: return_type, span }),
         body: Block { statements, span, id: ids.fresh() },
         span,
-        identity: None,
+        identity,
         node_ids,
     }
 }
@@ -163,12 +165,14 @@ fn generated_decoder(
         span,
         id: ids.fresh(),
     });
+    let name = format!("{}_decode", contract.name.to_ascii_lowercase());
+    let identity = contract.verb_identity(&name);
     VerbDecl {
         is_open: false,
         doc: Some(GENERATED_DOC.to_owned()),
         contract: None,
         metadata: Vec::new(),
-        name: format!("{}_decode", contract.name.to_ascii_lowercase()),
+        name,
         generic_parameters: Vec::new(),
         instance: None,
         params: vec![
@@ -182,7 +186,7 @@ fn generated_decoder(
         }),
         body: Block { statements, span, id: ids.fresh() },
         span,
-        identity: None,
+        identity,
         node_ids,
     }
 }

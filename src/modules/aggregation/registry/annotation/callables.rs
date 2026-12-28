@@ -51,7 +51,7 @@ impl DeclarationRegistry {
             }
             TopLevelDecl::Verb(value) => {
                 value.identity =
-                    value.identity.or_else(|| self.verb_id(scope.module_path, &value.name));
+                    value.identity.or_else(|| self.declared_id(Named::Verb, scope, &value.name));
                 self.annotate_generics(scope, &mut value.generic_parameters);
                 let owner = self.generic_owner(scope, &value.name, &value.generic_parameters);
                 let scope = scope.generic(&owner, &value.generic_parameters);

@@ -34,14 +34,6 @@ impl WrittenVerb {
         Self { owner: verb.name.clone(), verb: verb.identity, ..Self::default() }
     }
 
-    /// Whether this is the record of the verb declared as `name` with `identity`.
-    pub(crate) fn of_verb(&self, identity: Option<DeclarationId>, name: &str) -> bool {
-        match (self.verb, identity) {
-            (Some(verb), Some(identity)) => verb == identity,
-            _ => self.owner == name,
-        }
-    }
-
     /// REQ-CG-0054, REQ-CG-0057: the nodes that hand over nothing in the instance of the verb
     /// that gives its type parameters `parameters` the types `arguments`: the nodes at which
     /// the verb hands over a value of a parameter that the instance gives `Void`.

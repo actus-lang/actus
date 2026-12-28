@@ -1,4 +1,4 @@
-use crate::ast::{MetaAttribute, PerformDecl, RoleDecl, RoleMethod};
+use crate::ast::{MetaAttribute, PerformDecl, RoleDecl, RoleId, RoleMethod};
 use crate::lexer::{SourceSpan, TokenKind};
 
 use super::{ParseError, Parser};
@@ -117,8 +117,8 @@ impl Parser {
             module_import_namespace: None,
             provider_module: None,
             doc,
+            role: RoleId::of_language(&role_name),
             role_name,
-            role_type: None,
             target,
             methods,
             span: SourceSpan::new(start, end),

@@ -126,6 +126,23 @@ fn the_interface_text_has_one_line_for_every_kind_of_public_declaration() {
     assert_eq!(text, expected, "a private verb is not part of the interface");
 }
 
+/// REQ-CG-0089
+#[test]
+fn a_drop_contract_is_a_method_of_a_role_of_the_language() {
+    let package = Package::new(&[(
+        "src/logs/logs.act",
+        "open struct Log { id: Int, }\n\
+         open perform Drop for Log { verb drop(ins self: Log) { println(int: self.id); } }\n",
+    )]);
+    let text = package.interface().text();
+    assert!(
+        text.contains(
+            "perform Drop for figures::logs::Log { verb drop(ins self: figures::logs::Log) }"
+        ),
+        "{text}"
+    );
+}
+
 /// An intrinsic is an action a package offers, like any verb.
 ///
 /// REQ-PKG-0047, REQ-TYPE-0043

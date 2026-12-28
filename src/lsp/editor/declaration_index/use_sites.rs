@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::ast::{
     DeclarationId, DeclarationIdentity, EnumPayload, GenericParam, PackStorage, Param, Program,
-    ReturnType, TopLevelDecl, TypeName,
+    ReturnType, RoleId, TopLevelDecl, TypeName,
 };
 use crate::lexer::SourceSpan;
 
@@ -132,10 +132,9 @@ impl UseCollector {
     }
 
     fn perform(&mut self, value: &crate::ast::PerformDecl) {
-        self.optional_type(value.role_type.as_ref());
+        self.uses.extend(value.role.and_then(RoleId::declaration).map(|role| (value.span, role)));
         self.type_name(&value.target);
         for method in &value.methods {
-            self.generics(&method.generic_parameters);
             self.parameters(&method.params, method.return_type.as_ref());
             self.block(&method.body);
         }

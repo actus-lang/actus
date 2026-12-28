@@ -973,6 +973,27 @@ Decided with the owner on 2026-12-22, as part of this step:
   of it is rejected. An arm of such a conditional that yields no value is
   `E1025`, and a result that must be used is used there (no `E1120`).
 
+## M1: the callee of every call and the variant of every constructor
+
+A verb is an action. Which action a call performs is one question, and the
+answer is a body: the one that is written, or made, for that verb. The body
+and the call that reaches it therefore share one identity.
+
+- [REQ-CG-0089] A body and the callee that reaches it have one identity. It is
+  the declaration of the verb, with its type arguments when the verb is an
+  instance of a generic one, or the method of a role together with the type
+  that performs it. A verb that the compiler makes for a serialization contract
+  has the identity of a verb of its name in the module of the contract, and an
+  instance has the identity of the verb it is made from. `Drop` is a role of the
+  language: no declaration gives it, and it is not a type.
+
+`CallableId` in `src/semantic/resolutions` is this identity. It holds no
+spelling, so two units that reach one body by two paths or under two names give
+it one identity, and two contracts with one name in two modules have verbs with
+two. The walks over the bodies of a program (effects, `meta realtime`,
+`meta bounded`, the reentry of drop contracts, endless instances) read it. A
+`perform` names its role by `RoleId`: the declaration of the role, or `Drop`.
+
 ## Programs that change
 
 No step changes a program by intent. Each step is a refactoring with a parity

@@ -106,7 +106,7 @@ fn specialize_external_verbs(
     Ok(specialized)
 }
 
-/// REQ-CG-0017: the name and the native name of an imported specialization come from the
+/// REQ-CG-0017, REQ-CG-0089: the name and the native name of an imported specialization come from the
 /// verb it specializes, as this unit names it: the instance can be one of a call in another unit,
 /// whose import binds the name of the call to another module.
 pub(super) fn specialize_external_verb(
@@ -139,7 +139,11 @@ pub(super) fn specialize_external_verb(
             .as_ref()
             .map(|return_type| specialize_return_type(return_type, &substitution)),
         span: verb.span,
-        identity: None,
+        identity: verb.identity,
+        instance: Some(VerbInstance {
+            type_arguments: instance.arguments.clone(),
+            void_values: BTreeSet::new(),
+        }),
     })
 }
 
@@ -148,7 +152,8 @@ fn specialize_verbs(
     instances: &[GenericInstance],
     written: &[WrittenVerb],
 ) -> Result<Vec<VerbDecl>, BackendEmitError> {
-    let written = written.iter().find(|written| written.of_verb(verb.identity, &verb.name));
+    let written =
+        written.iter().find(|written| verb.identity.is_some_and(|verb| written.verb == Some(verb)));
     let mut specialized = Vec::new();
     let mut names = BTreeSet::new();
     for instance in
@@ -161,7 +166,8 @@ fn specialize_verbs(
     Ok(specialized)
 }
 
-/// The instance of the generic verb `verb` for the type arguments of `instance`.
+/// The instance of the generic verb `verb` for the type arguments of `instance`. REQ-CG-0089: it
+/// has the identity of the verb.
 /// REQ-CG-0057: `written` holds what the verb writes, as the analysis of the written program
 /// read it. The instance names the payload slots that its constructors and its patterns stand
 /// for there. REQ-CG-0054: it keeps the nodes at which the verb hands over a value of a type
@@ -198,7 +204,7 @@ fn specialize_verb(
             .map(|return_type| specialize_return_type(return_type, &substitution)),
         body: specialize_block(&verb.body, &substitution),
         span: verb.span,
-        identity: None,
+        identity: verb.identity,
         node_ids: verb.node_ids.clone(),
     })
 }

@@ -61,6 +61,7 @@ impl Parser {
             return_type: signature.return_type,
             span,
             identity: None,
+            instance: None,
         })
     }
 

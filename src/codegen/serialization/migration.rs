@@ -50,12 +50,14 @@ fn generated_migration(contract: &SerializeDecl, capacity: u64, span: SourceSpan
     append_version_writes(&mut statements, contract, span, ids);
     append_checksum_write(&mut statements, contract, span, ids);
     statements.push(Stmt::Return { value: result_ok(capacity, span, ids), span, id: ids.fresh() });
+    let name = format!("{}_migrate", contract.name.to_ascii_lowercase());
+    let identity = contract.verb_identity(&name);
     VerbDecl {
         is_open: false,
         doc: Some(GENERATED_DOC.to_owned()),
         contract: None,
         metadata: Vec::new(),
-        name: format!("{}_migrate", contract.name.to_ascii_lowercase()),
+        name,
         generic_parameters: Vec::new(),
         instance: None,
         params: vec![
@@ -67,7 +69,7 @@ fn generated_migration(contract: &SerializeDecl, capacity: u64, span: SourceSpan
         return_type: Some(ReturnType { access: ReturnAccess::Owned, ty: result_type(span), span }),
         body: Block { statements, span, id: ids.fresh() },
         span,
-        identity: None,
+        identity,
         node_ids,
     }
 }

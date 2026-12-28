@@ -119,7 +119,7 @@ impl Analyzer {
         call: JudgedNode,
     ) -> Result<Handed, SemanticError> {
         let span = call.span;
-        let mut explicit_type_application =
+        let explicit_type_application =
             written_type_application(callee, resolved_type, generic_arguments, span);
         let written_name = explicit_type_application.as_ref().map(|type_name| &*type_name.name);
         let lookup_name = self.qualified_call_lookup_name(written_name.unwrap_or(callee), span)?;
@@ -128,9 +128,6 @@ impl Analyzer {
         };
         let declared = signature.clone();
         if !signature.generic_parameters.is_empty() {
-            if let Some(type_name) = explicit_type_application.as_mut() {
-                resolve_generic_call_types(type_name, &signature, &lookup_name);
-            }
             signature = self.instantiate_generic_signature(
                 &lookup_name,
                 &signature,
@@ -187,14 +184,10 @@ impl Analyzer {
         else {
             return None;
         };
-        let mut written =
+        let written =
             written_type_application(callee, resolved_type.as_ref(), generic_arguments, *span);
         let spelled = written.as_ref().map_or(callee.as_str(), |type_name| &type_name.name);
-        let name = self.call_signature_name(spelled)?;
-        let signature = self.signatures.get(&name)?;
-        if let Some(type_name) = written.as_mut() {
-            resolve_generic_call_types(type_name, signature, &name);
-        }
+        let signature = self.signatures.get(&self.call_signature_name(spelled)?)?;
         let written = written.as_ref().map(|type_name| type_name.arguments.as_slice());
         self.returned_type(signature, written, arguments)
     }
@@ -304,33 +297,6 @@ pub(crate) fn print_uses_label(arguments: &[Argument]) -> bool {
                 | Some("buffer")
         )
     })
-}
-
-/// Says what each name of the type application `type_name` of a call of `signature` names, when
-/// nothing has said so yet.
-/// REQ-CG-0049: such a name is the builtin type of that name when the one list of the builtin
-/// names has it ([`TypeName::or_builtin_by_name`]), and otherwise a type parameter of the verb
-/// when the verb declares it.
-fn resolve_generic_call_types(
-    type_name: &mut TypeName,
-    signature: &super::VerbSignature,
-    lookup_name: &str,
-) {
-    for argument in &mut type_name.arguments {
-        resolve_generic_call_types(argument, signature, lookup_name);
-    }
-    *type_name = type_name.clone().or_builtin_by_name();
-    if type_name.resolved.is_none()
-        && signature.generic_parameters.iter().any(|parameter| parameter.name == type_name.name)
-    {
-        *type_name = TypeName::resolved(
-            crate::ast::DeclarationIdentity::generic_parameter(lookup_name, type_name.name.clone()),
-            type_name.name.clone(),
-            type_name.arguments.clone(),
-            type_name.reference_role.clone(),
-            type_name.span,
-        );
-    }
 }
 
 /// The callee with the types that the call writes for its type parameters, when it writes any.

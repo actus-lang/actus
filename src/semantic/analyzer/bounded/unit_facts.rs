@@ -5,20 +5,18 @@ use std::collections::BTreeMap;
 
 use crate::ast::{
     DeclarationId, EnumPayload, GenericParam, MetaAttribute, PerformDecl, Program, Repr,
-    ReturnAccess, Role, StructField, StructFieldRole, TopLevelDecl, TypeName, VerbDecl,
+    ReturnAccess, Role, RoleId, StructField, StructFieldRole, TopLevelDecl, TypeName, VerbDecl,
 };
 use crate::lexer::SourceSpan;
 
 use super::Analyzer;
-use super::call_edges::role_key;
 use super::call_names::CallNames;
-use super::graph::{
-    CallGraph, call_graph, performance_node, performed_role_key, unresolved_call_graph,
-};
+use super::graph::{CallGraph, call_graph, performance_node, unresolved_call_graph};
 use crate::semantic::program_facts::{
-    Body, BodyId, Call, Callee, DropContract, ForeignViewCheck, PathContract, Release, Storage,
-    TypeShape, identity_key,
+    Body, Call, Callee, DropContract, ForeignViewCheck, PathContract, Release, Storage, TypeShape,
+    identity_key,
 };
+use crate::semantic::resolutions::{CallableId, MethodId};
 use crate::semantic::types::canonical_type_name;
 use crate::semantic::{
     CleanupAction, ReceiverCallTarget, ReplacedPlace, TypeSubstitution, UnitFacts, VerbBody,
@@ -32,7 +30,7 @@ struct UnitCalls {
     /// The same calls before the methods are resolved.
     unresolved: CallGraph,
     /// What each verb and performed method is, by call-graph node.
-    nodes: BTreeMap<String, (BodyId, String)>,
+    nodes: BTreeMap<String, (CallableId, String)>,
     /// The type arguments of each call of a generic verb, by the generic verb
     /// whose body makes the call (none outside one), the callee and the call.
     arguments: BTreeMap<(Option<String>, String, usize, usize), Vec<TypeName>>,
@@ -64,7 +62,7 @@ impl Analyzer {
                     for method in &perform.methods {
                         bodies.push(self.performed_body(perform, method, &calls));
                     }
-                    contracts.extend(drop_contract(perform));
+                    contracts.extend(self.drop_contract(perform));
                 }
                 _ => {}
             }
@@ -79,11 +77,11 @@ impl Analyzer {
 
     /// The C functions that `program` declares and that may give a view.
     /// REQ-VIEW-0116
-    fn foreign_functions(&self, program: &Program) -> Vec<BodyId> {
+    fn foreign_functions(&self, program: &Program) -> Vec<CallableId> {
         let functions = program.declarations.iter().filter_map(|declaration| match declaration {
             TopLevelDecl::ExternalVerb(verb) if !verb.module_import && verb.abi.is_some() => {
                 let gives_view = self.may_give_view(verb.return_type.as_ref(), &[]);
-                verb.identity.filter(|_| gives_view).map(BodyId::Verb)
+                gives_view.then(|| CallableId::of_verb(verb.identity, None)).flatten()
             }
             _ => None,
         });
@@ -111,9 +109,56 @@ impl Analyzer {
         UnitCalls {
             graph: call_graph(program, &names),
             unresolved: unresolved_call_graph(program, &names),
-            nodes: unit_nodes(program),
+            nodes: self.unit_nodes(program),
             arguments: instances.collect(),
         }
+    }
+
+    /// What each verb and performed method that a body of `program` may call is,
+    /// by call-graph node, with its name as the source writes it: a verb is its
+    /// name, a performed method `Type.method`.
+    /// REQ-CG-0089
+    fn unit_nodes(&self, program: &Program) -> BTreeMap<String, (CallableId, String)> {
+        let mut nodes = BTreeMap::new();
+        for declaration in &program.declarations {
+            match declaration {
+                TopLevelDecl::Verb(verb) => {
+                    let id = CallableId::of_verb(verb.identity, verb.instance.as_ref())
+                        .expect("a verb with a body is a declaration of its module");
+                    nodes.insert(verb.name.clone(), (id, verb.name.clone()));
+                }
+                TopLevelDecl::ExternalVerb(verb) => {
+                    let id = CallableId::of_verb(verb.identity, verb.instance.as_ref());
+                    let Some(id) = id else { continue };
+                    nodes.entry(verb.name.clone()).or_insert((id, verb.name.clone()));
+                }
+                TopLevelDecl::Perform(perform) if !perform.module_import => {
+                    for method in &perform.methods {
+                        let node = performance_node(perform, &method.name);
+                        let spelling = format!("{}.{}", perform.target.name, method.name);
+                        nodes.insert(node, (self.performed_id(perform, &method.name), spelling));
+                    }
+                }
+                _ => {}
+            }
+        }
+        nodes
+    }
+
+    /// REQ-CG-0089: the method `method` that `perform`, which the analysis accepted, performs.
+    fn performed_id(&self, perform: &PerformDecl, method: &str) -> CallableId {
+        self.performer(&perform.target)
+            .and_then(|target| CallableId::performed(perform, method, target))
+            .expect("a performance that was accepted names a role and a type")
+    }
+
+    /// The drop contract that `perform` is, if it is one.
+    fn drop_contract(&self, perform: &PerformDecl) -> Option<DropContract> {
+        perform.is_drop_contract().then(|| DropContract {
+            target: identity_key(&perform.target),
+            spelling: canonical_type_name(&perform.target),
+            body: self.performed_id(perform, "drop"),
+        })
     }
 
     fn verb_body(&self, verb: &VerbDecl, calls: &UnitCalls) -> Body {
@@ -212,14 +257,13 @@ impl Analyzer {
             }
             ReceiverCallTarget::Dynamic => None,
         };
-        let role = self
-            .role_types
-            .get(&fact.role)
-            .and_then(|role| role.identity)
-            .map_or_else(|| role_key(&fact.role), |identity| identity.canonical_key().to_owned());
+        let role = RoleId::of_language(&fact.role)
+            .or_else(|| self.role_types.get(&fact.role)?.identity.and_then(RoleId::declared))
+            .expect("a role method that the analysis resolved is one of a declared role");
+        let method = MethodId { role, name: method.to_owned() };
         Some(Call {
-            callee: Callee::Method { role, method: method.to_owned(), target },
-            spelling: method.to_owned(),
+            spelling: method.name.clone(),
+            callee: Callee::Method { method, target },
             arguments: Vec::new(),
             span,
         })
@@ -390,50 +434,6 @@ impl UnitCalls {
             span,
         })
     }
-}
-
-/// What each verb and performed method that a body of `program` may call is,
-/// by call-graph node, with its name as the source writes it: a verb is its
-/// name, a performed method `Type.method`.
-fn unit_nodes(program: &Program) -> BTreeMap<String, (BodyId, String)> {
-    let mut nodes = BTreeMap::new();
-    for declaration in &program.declarations {
-        match declaration {
-            TopLevelDecl::Verb(verb) => {
-                let generated = || BodyId::Generated(verb.name.clone());
-                let id = verb.identity.map_or_else(generated, BodyId::Verb);
-                nodes.insert(verb.name.clone(), (id, verb.name.clone()));
-            }
-            TopLevelDecl::ExternalVerb(verb) => {
-                let Some(identity) = verb.identity else { continue };
-                let called = (BodyId::Verb(identity), verb.name.clone());
-                nodes.entry(verb.name.clone()).or_insert(called);
-            }
-            TopLevelDecl::Perform(perform) if !perform.module_import => {
-                for method in &perform.methods {
-                    let node = performance_node(perform, &method.name);
-                    let spelling = format!("{}.{}", perform.target.name, method.name);
-                    nodes.insert(node, (performed_id(perform, &method.name), spelling));
-                }
-            }
-            _ => {}
-        }
-    }
-    nodes
-}
-
-fn performed_id(perform: &PerformDecl, method: &str) -> BodyId {
-    let role = performed_role_key(perform);
-    BodyId::Performed { role, target: identity_key(&perform.target), method: method.to_owned() }
-}
-
-/// The drop contract that `perform` is, if it is one.
-fn drop_contract(perform: &PerformDecl) -> Option<DropContract> {
-    perform.is_drop_contract().then(|| DropContract {
-        target: identity_key(&perform.target),
-        spelling: canonical_type_name(&perform.target),
-        body: performed_id(perform, "drop"),
-    })
 }
 
 /// The contracts among `metadata` that no path of calls may return to.

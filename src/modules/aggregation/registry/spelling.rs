@@ -6,12 +6,24 @@ use super::declarations::{DeclarationRegistry, Named};
 
 impl DeclarationRegistry {
     /// REQ-TYPE-0025: the identity of the struct, enum, pack or role `name` that
-    /// the module of `scope` declares, found by the module and the name alone so
+    /// the module of `scope` declares.
+    pub(super) fn type_id(
+        &self,
+        scope: super::annotation::Scope<'_>,
+        name: &str,
+    ) -> Option<DeclarationId> {
+        self.declared_id(Named::Type, scope, name)
+    }
+
+    /// The identity of the declaration `name` that the module of `scope` has among the
+    /// declarations that are named as `named`, found by the module and the name alone so
     /// an opened import of the same name cannot make it ambiguous. The program
     /// of a unit plan is registered as the root module, so a name that the module
     /// does not hold is looked up there.
-    pub(super) fn type_id(
+    /// REQ-CG-0089
+    pub(super) fn declared_id(
         &self,
+        named: Named,
         scope: super::annotation::Scope<'_>,
         name: &str,
     ) -> Option<DeclarationId> {
@@ -19,7 +31,7 @@ impl DeclarationRegistry {
             let identities = self.index.get(&(module_path.to_owned(), name.to_owned()))?;
             identities
                 .iter()
-                .find(|identity| self.declarations.contains_key(&(Named::Type, identity.key())))
+                .find(|identity| self.declarations.contains_key(&(named, identity.key())))
                 .map(|identity| DeclarationId::intern(identity.clone()))
         })
     }

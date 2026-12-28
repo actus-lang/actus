@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{
-    DeclarationId, DeclarationIdentity, PerformDecl, Program, TopLevelDecl, TypeName,
+    DeclarationId, DeclarationIdentity, PerformDecl, Program, RoleId, TopLevelDecl, TypeName,
 };
 
 use super::super::identity::ModuleNamespace;
@@ -62,8 +62,9 @@ pub(in crate::modules::aggregation) fn append_known_performances(
         })
         .collect::<BTreeSet<_>>();
     for perform in performances {
-        let mut named = perform.role_type.iter().chain([&perform.target]);
-        if named.all(|name| is_known(name, &types)) && held.insert(performance_key(perform)) {
+        let role = perform.role.and_then(RoleId::declaration);
+        let known = role.is_none_or(|role| types.contains(&role));
+        if known && is_known(&perform.target, &types) && held.insert(performance_key(perform)) {
             program.declarations.push(TopLevelDecl::Perform(perform.clone()));
         }
     }
@@ -79,8 +80,6 @@ fn is_known(name: &TypeName, types: &BTreeSet<DeclarationId>) -> bool {
 }
 
 /// A performance by what it is: the module and the place that write it, its role and its type.
-fn performance_key(perform: &PerformDecl) -> (String, String, usize) {
-    let role =
-        perform.role_type.as_ref().map_or_else(|| "Drop".to_owned(), TypeName::canonical_key);
-    (role, perform.target.canonical_key(), perform.span.start)
+fn performance_key(perform: &PerformDecl) -> (Option<RoleId>, String, usize) {
+    (perform.role, perform.target.canonical_key(), perform.span.start)
 }

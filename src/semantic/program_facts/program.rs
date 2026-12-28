@@ -3,12 +3,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ast::{GenericParam, TypeName};
+use crate::ast::{GenericParam, TypeId, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::TypeSubstitution;
 use crate::semantic::errors::SemanticError;
+use crate::semantic::resolutions::{CallableId, MethodId, performer_of};
 
-use super::unit_facts::{Body, BodyId, Call, Callee, TypeShape, UnitFacts, identity_key};
+use super::unit_facts::{Body, Call, Callee, TypeShape, UnitFacts, identity_key};
 
 /// Runs the checks that read the `units` of a program together.
 /// REQ-TYPE-0037, REQ-TYPE-0038, REQ-TYPE-0048, REQ-TYPE-0083, REQ-VIEW-0016,
@@ -39,13 +40,11 @@ pub(super) struct BodyPlace {
 /// The facts of every unit of a program, found by identity.
 pub(super) struct ProgramFacts<'a> {
     pub(super) units: &'a [&'a UnitFacts],
-    /// The bodies with a name that every unit may use.
-    pub(super) bodies: BTreeMap<&'a BodyId, BodyPlace>,
+    pub(super) bodies: BTreeMap<&'a CallableId, BodyPlace>,
     /// The drop contract of each type that has one, by identity key.
     pub(super) contracts: BTreeMap<&'a str, BodyPlace>,
-    /// The methods that types perform, by role and method name, with the
-    /// identity key of the type.
-    methods: BTreeMap<(&'a str, &'a str), Vec<(&'a str, BodyPlace)>>,
+    /// The methods that types perform, each with the types that perform it.
+    methods: BTreeMap<&'a MethodId, Vec<(TypeId, BodyPlace)>>,
     /// The declared types, by declaration key.
     pub(super) types: BTreeMap<&'a str, &'a TypeShape>,
 }
@@ -174,13 +173,8 @@ impl<'a> ProgramFacts<'a> {
     }
 
     fn add_body(&mut self, place: BodyPlace, body: &'a Body) {
-        match &body.id {
-            // Every unit may generate a verb of one name; its own unit calls it.
-            BodyId::Generated(_) => return,
-            BodyId::Verb(_) => {}
-            BodyId::Performed { role, target, method } => {
-                self.methods.entry((role, method)).or_default().push((target, place));
-            }
+        if let CallableId::Performed { method, target } = &body.id {
+            self.methods.entry(method).or_default().push((*target, place));
         }
         self.bodies.insert(&body.id, place);
     }
@@ -260,37 +254,28 @@ impl<'a> ProgramFacts<'a> {
 
     pub(super) fn call_steps(&self, frame: &Frame, call: &Call) -> Vec<Step> {
         let places = match &call.callee {
-            Callee::Body(id) => self.called_body(frame.place.unit, id).into_iter().collect(),
-            Callee::Method { role, method, target } => {
+            Callee::Body(id) => self.bodies.get(id).copied().into_iter().collect(),
+            Callee::Method { method, target } => {
                 let target = target.as_ref().map(|target| frame.read(target));
-                self.performances(role, method, target.as_ref())
+                self.performances(method, target.as_ref())
             }
         };
         places.into_iter().map(|place| self.call_step(frame, call, place)).collect()
     }
 
-    /// The body `id` as the unit `unit` calls it.
-    pub(super) fn called_body(&self, unit: usize, id: &BodyId) -> Option<BodyPlace> {
-        if let BodyId::Generated(_) = id {
-            let body = self.units[unit].bodies.iter().position(|body| body.id == *id)?;
-            return Some(BodyPlace { unit, body });
-        }
-        self.bodies.get(id).copied()
-    }
-
-    /// The performances of `method` of `role` that a call can take: the one of the type `target`,
+    /// The performances of `method` that a call can take: the one of the type `target`,
     /// or, when only a run of the program tells the type, the one of every type.
-    fn performances(&self, role: &str, method: &str, target: Option<&TypeName>) -> Vec<BodyPlace> {
-        let performed = self.methods.get(&(role, method)).into_iter().flatten();
+    fn performances(&self, method: &MethodId, target: Option<&TypeName>) -> Vec<BodyPlace> {
+        let performed = self.methods.get(method).into_iter().flatten();
         let Some(target) = target.filter(|target| !target.names_type_parameter()) else {
             return performed.map(|(_, place)| *place).collect();
         };
-        let key = identity_key(target);
-        let found = performed.filter(|(performer, _)| *performer == key);
+        let named = performer_of(target);
+        let found = performed.filter(|(performer, _)| Some(*performer) == named);
         let found = found.map(|(_, place)| *place).collect::<Vec<_>>();
         match target.boxed_contents() {
             // The contents of a box perform the role for it (ADR-0147).
-            Some(contents) if found.is_empty() => self.performances(role, method, Some(contents)),
+            Some(contents) if found.is_empty() => self.performances(method, Some(contents)),
             _ => found,
         }
     }

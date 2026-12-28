@@ -168,8 +168,8 @@ pub(super) fn imported_constant(
     crate::ast::ConstantDecl { name: qualified_name(namespace, &constant.name), ..constant.clone() }
 }
 
-/// REQ-TYPE-0025: the declaration as the caller sees it. A struct, enum, pack
-/// or role keeps the identity of the module that declares it, whatever
+/// REQ-TYPE-0025, REQ-CG-0089: the declaration as the caller sees it. A struct, enum, pack,
+/// role or serialization contract keeps the identity of the module that declares it, whatever
 /// binding or facade reached it.
 fn caller_declaration(
     declaration: &TopLevelDecl,
@@ -181,7 +181,8 @@ fn caller_declaration(
         TopLevelDecl::Struct(_)
         | TopLevelDecl::Enum(_)
         | TopLevelDecl::Pack(_)
-        | TopLevelDecl::Role(_) => provider_identity(declaration.clone(), unit),
+        | TopLevelDecl::Role(_)
+        | TopLevelDecl::Serialize(_) => provider_identity(declaration.clone(), unit),
         TopLevelDecl::Constant(constant) => TopLevelDecl::Constant(crate::ast::ConstantDecl {
             identity: Some(provider_of(unit, &constant.name)),
             ..imported_constant(constant, namespace)
@@ -202,6 +203,7 @@ fn caller_declaration(
             return_type: verb.return_type.clone(),
             span: verb.span,
             identity: verb.identity.or_else(|| Some(provider_of(unit, &verb.name))),
+            instance: verb.instance.clone(),
         }),
         TopLevelDecl::ExternalVerb(verb) => {
             let mut imported = verb.clone();
@@ -241,6 +243,7 @@ fn provider_identity(mut declaration: TopLevelDecl, unit: &ModuleUnit) -> TopLev
         TopLevelDecl::Enum(value) => value.identity = identity,
         TopLevelDecl::Pack(value) => value.identity = identity,
         TopLevelDecl::Role(value) => value.identity = identity,
+        TopLevelDecl::Serialize(value) => value.identity = identity,
         _ => {}
     }
     declaration

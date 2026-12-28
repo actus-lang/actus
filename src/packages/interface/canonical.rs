@@ -11,14 +11,18 @@ use super::model::{
     VerbSignature,
 };
 use crate::ast::{
-    DeclarationIdentity, DeclarationPath, EnumPayload, GenericParam, GenericParamKind,
-    MetaAttribute, PackField, Param, ReturnAccess, ReturnType, Role, StructField, StructFieldRole,
-    TopLevelDecl, TypeName,
+    DeclarationId, DeclarationIdentity, DeclarationPath, EnumPayload, GenericParam,
+    GenericParamKind, MetaAttribute, PackField, Param, ReturnAccess, ReturnType, Role, RoleId,
+    StructField, StructFieldRole, TopLevelDecl, TypeName,
 };
 
 /// Why a declaration has no canonical form: a type it names did not resolve,
 /// or names a package of no known version.
 pub(super) type Unresolved = String;
+
+fn unresolved(name: impl std::fmt::Display) -> Unresolved {
+    format!("the type `{name}` resolves to no declaration")
+}
 
 /// How the types of one build are named: the identity namespace of the
 /// package being read, and the compatibility series of each dependency
@@ -104,9 +108,10 @@ impl TypeNames<'_> {
         &self,
         perform: &crate::ast::PerformDecl,
     ) -> Result<(String, ItemShape), Unresolved> {
-        let role = match &perform.role_type {
-            Some(role) => self.canonical_type(role)?,
-            None => perform.role_name.clone(),
+        let role = match perform.role.map(RoleId::declaration) {
+            Some(Some(role)) => self.canonical_name(role)?,
+            Some(None) => perform.role_name.clone(),
+            None => return Err(unresolved(&perform.role_name)),
         };
         let methods = self.all(&perform.methods, |method| self.perform_method(method))?;
         let name = format!("{role} for {}", self.type_text(&perform.target)?);
@@ -125,8 +130,7 @@ impl TypeNames<'_> {
     }
 
     fn perform_method(&self, method: &crate::ast::VerbDecl) -> Result<MethodSignature, Unresolved> {
-        let parts =
-            (&method.generic_parameters[..], &method.params[..], method.return_type.as_ref());
+        let parts = (&[][..], &method.params[..], method.return_type.as_ref());
         Ok(MethodSignature {
             name: method.name.clone(),
             signature: self.signature(parts, &method.metadata, false)?,
@@ -187,20 +191,23 @@ impl TypeNames<'_> {
         if ty.name == "Self" && ty.arguments.is_empty() && declared.is_none() {
             return Ok("Self".to_owned());
         }
-        let unresolved = || format!("the type `{ty}` resolves to no declaration");
-        let identity = declared.ok_or_else(unresolved)?;
-        let name = match identity.identity() {
-            DeclarationIdentity::Declaration(path) => self.declaration_path_text(path)?,
-            DeclarationIdentity::Builtin { name } => format!("builtin::{name}"),
-            DeclarationIdentity::GenericParameter { name, .. } => name.clone(),
-            DeclarationIdentity::Const { value } => value.clone(),
-            DeclarationIdentity::Unknown { .. } => return Err(unresolved()),
-        };
+        let name = self.canonical_name(declared.ok_or_else(|| unresolved(ty))?)?;
         if ty.arguments.is_empty() {
             return Ok(name);
         }
         let arguments = self.all(&ty.arguments, |argument| self.type_text(argument))?;
         Ok(format!("{name}[{}]", arguments.join(", ")))
+    }
+
+    /// What `declaration` is named by its identity.
+    fn canonical_name(&self, declaration: DeclarationId) -> Result<String, Unresolved> {
+        Ok(match declaration.identity() {
+            DeclarationIdentity::Declaration(path) => self.declaration_path_text(path)?,
+            DeclarationIdentity::Builtin { name } => format!("builtin::{name}"),
+            DeclarationIdentity::GenericParameter { name, .. } => name.clone(),
+            DeclarationIdentity::Const { value } => value.clone(),
+            DeclarationIdentity::Unknown { spelling } => return Err(unresolved(spelling)),
+        })
     }
 
     /// The package, the module of the package that the plan registers the

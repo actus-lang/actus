@@ -79,6 +79,11 @@ impl DeclarationPath {
         self
     }
 
+    /// The path of the declaration `name` of the same module.
+    pub(super) fn beside(&self, name: &str) -> Self {
+        Self { name: name.to_owned(), ..self.clone() }
+    }
+
     pub(crate) fn dependency_key_segments(&self) -> usize {
         self.dependency_key_segments
     }

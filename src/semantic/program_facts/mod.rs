@@ -22,6 +22,6 @@ pub(crate) use program::check_program;
 pub(crate) use type_sizes::LARGEST_VALUE;
 pub use unit_facts::UnitFacts;
 pub(crate) use unit_facts::{
-    Body, BodyId, Call, Callee, DropContract, ForeignViewCheck, PathContract, Release, Storage,
-    TypeShape, declaration_key, identity_key,
+    Body, Call, Callee, DropContract, ForeignViewCheck, PathContract, Release, Storage, TypeShape,
+    identity_key,
 };

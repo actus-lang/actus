@@ -142,7 +142,7 @@ impl Collector {
         self.type_name(&value.target);
         for verb in &value.methods {
             self.locals.clear();
-            self.callable(&verb.generic_parameters, &verb.params, &verb.return_type);
+            self.callable(&[], &verb.params, &verb.return_type);
             collect_block_bindings(&verb.body, &mut self.locals);
             self.block(&verb.body);
         }

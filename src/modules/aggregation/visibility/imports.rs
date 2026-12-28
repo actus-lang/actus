@@ -110,11 +110,7 @@ fn check_signatures(
             check_imported_type(&perform.role_name, context, perform.span)?;
             check(&perform.target)?;
             perform.methods.iter().try_for_each(|method| {
-                check_callable(
-                    &method.generic_parameters,
-                    &method.params,
-                    method.return_type.as_ref(),
-                )
+                check_callable(&[], &method.params, method.return_type.as_ref())
             })
         }
         _ => Ok(()),

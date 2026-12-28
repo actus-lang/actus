@@ -20,7 +20,7 @@ pub use decl::{
     DispatchMode, Effect, EnumDef, EnumField, EnumPayload, EnumVariant, ExternalVerbDecl,
     GenericParam, GenericParamKind, HeldType, Holding, ImportDecl, LayoutEndianness,
     LimitlessScope, MetaAttribute, OpenSiblingDecl, PackDecl, PackField, PackStorage, Param,
-    PerformDecl, Program, Repr, ReturnAccess, ReturnType, Role, RoleDecl, RoleMethod,
+    PerformDecl, Program, Repr, ReturnAccess, ReturnType, Role, RoleDecl, RoleId, RoleMethod,
     SerializeDecl, SerializeSection, StackLimitContract, StructDef, StructField, StructFieldRole,
     TestFault, TopLevelDecl, TypeId, TypeIdentity, TypeName, UninternedType, VerbContract,
     VerbContractSection, VerbContractSectionKind, VerbDecl, VerbInstance, builtin_enum_definitions,

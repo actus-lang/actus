@@ -2,6 +2,7 @@
 
 use super::verbs::{specialize_external_verb, specialize_program};
 use crate::ast::{TopLevelDecl, TypeIdentity, TypeName};
+use crate::semantic::CallableId;
 use crate::semantic::GenericInstance;
 
 fn fixture_type(name: &str, role: Option<crate::ast::Role>, end: usize) -> TypeName {
@@ -22,7 +23,11 @@ fn generic_specialization_preserves_structured_contracts() {
     "#;
     let (tokens, errors) = crate::lexer::scan(source);
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
-    let program = crate::parser::parse(tokens).expect("generic contract should parse");
+    let mut program = crate::parser::parse(tokens).expect("generic contract should parse");
+    crate::modules::DeclarationRegistry::resolve_standalone(&mut program);
+    let TopLevelDecl::Verb(generic) = &program.declarations[0] else {
+        panic!("expected the generic verb")
+    };
     let instance = GenericInstance {
         name: "identity".to_owned(),
         arguments: vec![fixture_type("Int", None, 0)],
@@ -30,7 +35,7 @@ fn generic_specialization_preserves_structured_contracts() {
         canonical_key: "identity[Int]".to_owned(),
         caller: None,
         call_span: crate::lexer::SourceSpan::new(0, 0),
-        verb: None,
+        verb: generic.identity,
         caller_verb: None,
     };
     let specialized = specialize_program(&program, &[instance], &[]).expect("specialization");
@@ -211,4 +216,34 @@ fn a_node_that_an_instance_does_not_list_stops_the_gate() {
         }
     }
     accepted(&unlisted);
+}
+
+/// An instance is the verb that it is made from, with its type arguments.
+/// REQ-CG-0089
+#[test]
+fn an_instance_is_its_verb_with_its_type_arguments() {
+    let made = instances_of(
+        "verb pick[T](dat a: T, dat b: T) -> T { return b; } \
+         verb main() -> Int { erg a = pick(a: Buffer[0], b: Buffer[0]); \
+         return pick(a: 1, b: 2) + pick(a: 3, b: 4); }",
+    );
+    let given = |verb: &crate::ast::VerbDecl| {
+        let id = CallableId::of_verb(verb.identity, verb.instance.as_ref());
+        let Some(CallableId::Verb { verb, type_arguments }) = id else { panic!("a verb") };
+        let (_, _, name) = verb.declaration_parts().expect("a verb is a declaration");
+        let given = type_arguments.iter().map(|held| held.ty.canonical_key().to_string());
+        (name.to_owned(), given.collect::<Vec<_>>())
+    };
+    let verbs = made.declarations.iter().filter_map(|declaration| match declaration {
+        TopLevelDecl::Verb(verb) => Some(given(verb)),
+        _ => None,
+    });
+    let mut verbs = verbs.collect::<Vec<_>>();
+    verbs.sort();
+    let named = |name: &str, given: &[&str]| {
+        (name.to_owned(), given.iter().map(|&given| given.to_owned()).collect::<Vec<_>>())
+    };
+    let expected =
+        [named("main", &[]), named("pick", &["builtin::Buffer"]), named("pick", &["builtin::Int"])];
+    assert_eq!(verbs, expected);
 }

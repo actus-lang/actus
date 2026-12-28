@@ -2,33 +2,22 @@
 //!
 //! An instance names the generic verb it specializes by identity, so two
 //! same-named verbs of different modules, or one verb reached through several
-//! import bindings, are never confused by spelling. Declarations without an
-//! identity (compiler-generated verbs) match by their exact name only.
+//! import bindings, are never confused by spelling.
 
 use crate::ast::DeclarationId;
 use crate::semantic::GenericInstance;
 
-/// Whether `instance` specializes the verb declared as `name` with `identity`. The instance of a
-/// type of that name does not.
-/// REQ-MOD-0031
-pub(super) fn names(
-    instance: &GenericInstance,
-    identity: Option<DeclarationId>,
-    name: &str,
-) -> bool {
-    match (instance.verb, identity) {
-        (Some(instance_verb), Some(identity)) => instance_verb == identity,
-        _ => instance.name == name && !instance.is_of_a_type(),
-    }
+/// Whether `instance` specializes the verb that is declared as `identity`. The instance of a type
+/// specializes no verb.
+/// REQ-MOD-0031, REQ-CG-0089
+fn names(instance: &GenericInstance, identity: Option<DeclarationId>) -> bool {
+    identity.is_some() && instance.verb == identity
 }
 
 /// Whether `instance` is called from the body of the generic verb that
 /// `caller` specializes.
 pub(super) fn called_from(instance: &GenericInstance, caller: &GenericInstance) -> bool {
-    match (instance.caller_verb, caller.verb) {
-        (Some(caller_verb), Some(verb)) => caller_verb == verb,
-        _ => instance.caller.as_deref() == Some(caller.name.as_str()),
-    }
+    caller.verb.is_some() && instance.caller_verb == caller.verb
 }
 
 /// The generic parameters of the verb `instance` specializes.
@@ -37,12 +26,10 @@ pub(super) fn generic_parameters_for<'a>(
     instance: &GenericInstance,
 ) -> Option<&'a [crate::ast::GenericParam]> {
     program.declarations.iter().find_map(|declaration| match declaration {
-        crate::ast::TopLevelDecl::Verb(verb) if names(instance, verb.identity, &verb.name) => {
+        crate::ast::TopLevelDecl::Verb(verb) if names(instance, verb.identity) => {
             Some(verb.generic_parameters.as_slice())
         }
-        crate::ast::TopLevelDecl::ExternalVerb(verb)
-            if names(instance, verb.identity, &verb.name) =>
-        {
+        crate::ast::TopLevelDecl::ExternalVerb(verb) if names(instance, verb.identity) => {
             Some(verb.generic_parameters.as_slice())
         }
         _ => None,
@@ -50,16 +37,14 @@ pub(super) fn generic_parameters_for<'a>(
 }
 
 pub(super) fn matches_verb(instance: &GenericInstance, verb: &crate::ast::VerbDecl) -> bool {
-    names(instance, verb.identity, &verb.name)
-        && instance.arguments.len() == verb.generic_parameters.len()
+    names(instance, verb.identity) && instance.arguments.len() == verb.generic_parameters.len()
 }
 
 pub(super) fn matches_external(
     instance: &GenericInstance,
     verb: &crate::ast::ExternalVerbDecl,
 ) -> bool {
-    names(instance, verb.identity, &verb.name)
-        && instance.arguments.len() == verb.generic_parameters.len()
+    names(instance, verb.identity) && instance.arguments.len() == verb.generic_parameters.len()
 }
 
 /// The generic instances of the verb `name` declared by `program`: an
@@ -139,10 +124,9 @@ mod tests {
     fn instances_match_verbs_by_identity_not_spelling() {
         let alpha = id("alpha::wrap");
         let beta = id("beta::wrap");
-        assert!(names(&instance("a::wrap", Some(alpha), None), Some(alpha), "wrap"));
-        assert!(!names(&instance("wrap", Some(alpha), None), Some(beta), "wrap"));
-        assert!(names(&instance("wrap__Int", None, None), None, "wrap__Int"));
-        assert!(!names(&instance("a::wrap", None, None), None, "wrap"));
+        assert!(names(&instance("a::wrap", Some(alpha), None), Some(alpha)));
+        assert!(!names(&instance("wrap", Some(alpha), None), Some(beta)));
+        assert!(!names(&instance("wrap", None, None), None));
 
         let caller = instance("a::outer", Some(id("alpha::outer")), None);
         let nested = instance("wrap", Some(alpha), Some(("outer", id("alpha::outer"))));

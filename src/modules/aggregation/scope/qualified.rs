@@ -85,7 +85,7 @@ impl Qualifiers<'_> {
         value.role_name = self.spelling(&value.role_name);
         self.type_name(&mut value.target);
         for verb in &mut value.methods {
-            self.callable(&mut verb.generic_parameters, &mut verb.params, &mut verb.return_type);
+            self.callable(&mut [], &mut verb.params, &mut verb.return_type);
             self.block(&mut verb.body);
         }
     }

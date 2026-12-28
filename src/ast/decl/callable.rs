@@ -32,6 +32,9 @@ pub struct ExternalVerbDecl {
     /// Canonical identity of the verb this declaration names (ADR-0108);
     /// an imported alias carries the identity of its source verb.
     pub identity: Option<super::DeclarationId>,
+    /// REQ-CG-0089: what an instance of a generic verb of another module is made from; `None`
+    /// for a verb as a program writes it, like [`VerbDecl::instance`].
+    pub instance: Option<VerbInstance>,
 }
 
 impl ExternalVerbDecl {

@@ -6,7 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use actus::ast::{DeclarationId, Expr, Pattern, Program, Stmt, TopLevelDecl};
+use actus::ast::{DeclarationId, Expr, Pattern, Program, RoleId, Stmt, TopLevelDecl};
 use actus::lexer::scan;
 use actus::modules::{ModuleResolver, build_compilation_plan};
 use actus::parser::parse;
@@ -147,10 +147,14 @@ fn a_perform_and_a_variant_pattern_name_the_declaration_they_answer() {
     for declaration in &plan.caller().declarations {
         match declaration {
             TopLevelDecl::Perform(perform) if perform.role_name != "Drop" => {
-                role = perform.role_type.as_ref().and_then(|ty| ty.resolved);
+                role = perform.role.and_then(RoleId::declaration);
             }
             TopLevelDecl::Perform(perform) => {
-                assert!(perform.role_type.is_none(), "the compiler's own role has no declaration");
+                assert_eq!(
+                    perform.role,
+                    Some(RoleId::Drop),
+                    "the role of the language is no declaration"
+                );
             }
             TopLevelDecl::Verb(verb) if verb.name == "read" => {
                 let Stmt::Return { value: Expr::Case { branches, .. }, .. } =

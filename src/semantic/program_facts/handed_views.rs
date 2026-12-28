@@ -23,10 +23,10 @@ impl ProgramFacts<'_> {
         let owned = self.owned_places();
         for place in self.places() {
             for call in &self.body(place).calls {
-                let views = self.owned_arguments(place, call, &owned);
+                let views = self.owned_arguments(call, &owned);
                 let is_view = |(_, given): &(usize, &TypeName)| is_view(given);
                 if let Some((parameter, given)) = views.into_iter().find(is_view) {
-                    return Err(self.handed_view(place, call, parameter, given));
+                    return Err(self.handed_view(call, parameter, given));
                 }
             }
         }
@@ -41,7 +41,7 @@ impl ProgramFacts<'_> {
             for place in self.places() {
                 let body = self.body(place);
                 for call in &body.calls {
-                    let given = self.owned_arguments(place, call, &owned).into_iter();
+                    let given = self.owned_arguments(call, &owned).into_iter();
                     let handed_on = given
                         .filter(|(_, given)| !is_view(given))
                         .filter_map(|(_, given)| parameter_place(given, &body.parameters));
@@ -58,37 +58,30 @@ impl ProgramFacts<'_> {
         }
     }
 
-    /// The type arguments that `call` of the body at `caller` gives for what the called verb owns
+    /// The type arguments that `call` gives for what the called verb owns
     /// or lends with `ins`, each with its place.
     fn owned_arguments<'c>(
         &self,
-        caller: BodyPlace,
         call: &'c Call,
         owned: &OwnedPlaces,
     ) -> Vec<(usize, &'c TypeName)> {
-        let Some(places) = self.called_verb(caller, call).and_then(|verb| owned.get(&verb)) else {
+        let Some(places) = self.called_verb(call).and_then(|verb| owned.get(&verb)) else {
             return Vec::new();
         };
         let arguments = call.arguments.iter().enumerate();
         arguments.filter(|(place, _)| places.contains(place)).collect()
     }
 
-    /// The verb that `call` of the body at `caller` names. A role method has no type parameters.
-    fn called_verb(&self, caller: BodyPlace, call: &Call) -> Option<BodyPlace> {
+    /// The verb that `call` names. A role method has no type parameters.
+    fn called_verb(&self, call: &Call) -> Option<BodyPlace> {
         match &call.callee {
-            Callee::Body(id) => self.called_body(caller.unit, id),
+            Callee::Body(id) => self.bodies.get(id).copied(),
             Callee::Method { .. } => None,
         }
     }
 
-    fn handed_view(
-        &self,
-        caller: BodyPlace,
-        call: &Call,
-        parameter: usize,
-        given: &TypeName,
-    ) -> SemanticError {
-        let verb = self.called_verb(caller, call).expect("the call names a generic verb");
+    fn handed_view(&self, call: &Call, parameter: usize, given: &TypeName) -> SemanticError {
+        let verb = self.called_verb(call).expect("the call names a generic verb");
         let expected = TypeName { reference_role: None, ..given.clone() };
         SemanticError {
             kind: SemanticErrorKind::TypeMismatch {

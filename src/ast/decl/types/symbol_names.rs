@@ -1,24 +1,33 @@
 //! How a type is named in a native symbol: by its declaration and its type arguments.
 
-use crate::ast::decl::{DeclarationIdentity, TypeName};
+use crate::ast::decl::{DeclarationId, DeclarationIdentity, TypeName};
 
-impl TypeName {
-    /// The name of a type that two modules declare in a native symbol, built
-    /// from its identity; `None` for every other type, which a symbol names by
-    /// its bare declaration name. The spelling of a shared type carries the
+impl DeclarationId {
+    /// The name in a native symbol of a type or a role that two modules declare, built
+    /// from its identity; `None` for every other one, which a symbol names by
+    /// its bare declaration name. `spelling`, how the program names a shared one, carries the
     /// module path its importer knows (`left::Header`), so a symbol is built
     /// from the canonical package and module instead.
     ///
     /// REQ-CG-0020
-    pub fn shared_symbol_name(&self) -> Option<String> {
-        let DeclarationIdentity::Declaration(path) = self.resolved?.identity() else {
+    pub(in crate::ast) fn shared_symbol_name(self, spelling: &str) -> Option<String> {
+        let DeclarationIdentity::Declaration(path) = self.identity() else {
             return None;
         };
-        let spelled = self.name.len() == path.module_path().len() + 2 + path.name().len()
-            && self.name.starts_with(path.module_path())
-            && self.name.ends_with(path.name())
-            && self.name[path.module_path().len()..].starts_with("::");
+        let spelled = spelling.len() == path.module_path().len() + 2 + path.name().len()
+            && spelling.starts_with(path.module_path())
+            && spelling.ends_with(path.name())
+            && spelling[path.module_path().len()..].starts_with("::");
         spelled.then(|| path.symbol_name())
+    }
+}
+
+impl TypeName {
+    /// [`DeclarationId::shared_symbol_name`] of the declaration that the type names.
+    ///
+    /// REQ-CG-0020
+    pub fn shared_symbol_name(&self) -> Option<String> {
+        self.resolved?.shared_symbol_name(&self.name)
     }
 
     /// Stable declaration-based name for ABI and runtime symbol contracts.

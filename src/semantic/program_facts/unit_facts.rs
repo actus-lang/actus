@@ -4,9 +4,10 @@
 
 use std::collections::BTreeSet;
 
-use crate::ast::{DeclarationId, GenericParam, Role, TypeName};
+use crate::ast::{GenericParam, Role, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::errors::SemanticError;
+use crate::semantic::resolutions::{CallableId, MethodId};
 
 /// REQ-MOD-0022: the bodies a unit defines, the drop contracts it performs and
 /// the parts of the types it knows.
@@ -22,29 +23,14 @@ pub struct UnitFacts {
     /// The types that the unit writes or makes outside its generic verbs.
     pub(crate) held: Vec<TypeName>,
     /// The C functions that the unit declares and that may give a view.
-    pub(crate) foreign: Vec<BodyId>,
-}
-
-/// Which body a fact is about.
-#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub(crate) enum BodyId {
-    Verb(DeclarationId),
-    /// A verb the compiler generated, which has no identity and is called by
-    /// its own unit alone.
-    Generated(String),
-    /// The method `method` that the type `target` performs for `role`, both by
-    /// identity key.
-    Performed {
-        role: String,
-        target: String,
-        method: String,
-    },
+    pub(crate) foreign: Vec<CallableId>,
 }
 
 /// A verb or a performed method.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Body {
-    pub(crate) id: BodyId,
+    /// REQ-CG-0089
+    pub(crate) id: CallableId,
     /// A performed method as a message names it; `None` for a verb, which a
     /// message names as its caller spells it.
     pub(crate) spelling: Option<String>,
@@ -102,13 +88,12 @@ pub(crate) struct Call {
 /// What a call reaches.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Callee {
-    Body(BodyId),
-    /// The method `method` of `role`, performed by the type `target`, which
+    Body(CallableId),
+    /// The method `method` of a role, performed by the type `target`, which
     /// may be a type parameter of the body, or, for a `dynamic` receiver, by
     /// any type of the program.
     Method {
-        role: String,
-        method: String,
+        method: MethodId,
         target: Option<TypeName>,
     },
 }
@@ -118,7 +103,7 @@ pub(crate) enum Callee {
 pub(crate) struct DropContract {
     pub(crate) target: String,
     pub(crate) spelling: String,
-    pub(crate) body: BodyId,
+    pub(crate) body: CallableId,
 }
 
 /// The parts a value of a declared type owns: the types of its owned fields or

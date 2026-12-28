@@ -208,6 +208,7 @@ fn module_scope_program(program: &Program) -> Program {
                 return_type: verb.return_type.clone(),
                 span: verb.span,
                 identity: verb.identity,
+                instance: verb.instance.clone(),
             }),
             _ => declaration.clone(),
         })

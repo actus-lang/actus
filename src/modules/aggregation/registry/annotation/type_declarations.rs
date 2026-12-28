@@ -2,10 +2,11 @@
 //! structs, enums, packs, roles, serialization contracts and `perform`s, and
 //! the generic parameters and variant patterns that name types.
 
-use crate::ast::{GenericParam, GenericParamKind};
+use crate::ast::{GenericParam, GenericParamKind, RoleId};
 
 use super::callables::{Scope, annotate_callable};
 use crate::modules::aggregation::registry::DeclarationRegistry;
+use crate::modules::aggregation::registry::declarations::Named;
 
 impl DeclarationRegistry {
     /// REQ-TYPE-0025: stamps the identity of a struct and resolves its fields.
@@ -35,11 +36,15 @@ impl DeclarationRegistry {
         self.spell_declaration(value.identity, &mut value.name);
     }
 
+    /// REQ-CG-0089: stamps the identity of a serialization contract, which the verbs that the
+    /// compiler makes for it take, and resolves its types.
     pub(super) fn annotate_serialize(
         &self,
         scope: Scope<'_>,
         value: &mut crate::ast::SerializeDecl,
     ) {
+        value.identity =
+            value.identity.or_else(|| self.declared_id(Named::Verb, scope, &value.name));
         self.resolve_scoped_type_name(scope, &mut value.source_type);
         for section in &mut value.sections {
             if let crate::ast::SerializeSection::Version { ty, .. } = section {
@@ -104,30 +109,15 @@ impl DeclarationRegistry {
     pub(super) fn annotate_perform(&self, scope: Scope<'_>, value: &mut crate::ast::PerformDecl) {
         let scope = self.performing_scope(scope, value.provider_module.as_deref());
         self.resolve_scoped_type_name(scope, &mut value.target);
-        if value.role_type.is_none() && value.role_name != "Drop" {
-            let mut role = crate::ast::TypeName::unresolved(
-                value.role_name.clone(),
-                Vec::new(),
-                None,
-                value.span,
-            );
-            self.resolve_scoped_type_name(scope, &mut role);
-            value.role_type = Some(role);
+        if value.role.is_none() {
+            let named = self.resolve_id(scope.module_path, &value.role_name);
+            value.role = named.and_then(RoleId::declared);
         }
         for verb in &mut value.methods {
-            self.annotate_generics(scope, &mut verb.generic_parameters);
-            let owner = if verb.generic_parameters.is_empty() {
-                String::new()
-            } else {
-                format!("{}::{}::{}", value.target.canonical_key(), value.role_name, verb.name)
-            };
-            let scope = scope.generic(&owner, &verb.generic_parameters);
             annotate_callable(self, scope, &mut verb.params, &mut verb.return_type);
             self.annotate_block(scope, &mut verb.body);
         }
-        if let Some(role) = value.role_type.as_ref().filter(|role| self.is_declared_type(role)) {
-            value.role_name = role.name.clone();
-        }
+        self.spell_declaration(value.role.and_then(RoleId::declaration), &mut value.role_name);
     }
 
     /// REQ-TYPE-0025: stamps the identity of a role and resolves its methods.
