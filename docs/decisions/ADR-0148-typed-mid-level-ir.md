@@ -1391,6 +1391,17 @@ or an element, at any depth. For an `erg` field it was accepted, and **runs othe
 field was taken out, so the rest of the value ended before the call and the contract of a value
 that has one never ran. The whole value now ends after the call, with its contract.
 
+**Accepted now, a part of a new value that a field or a payload observes** (REQ-OWN-0138, GitHub
+issue #413). `F { n: k, p: mk().p, m: ask(n: k)?, }` was `E1010` for an `abs` field `p`, and it is
+accepted, as it is with `m: k`. So is an element, an `abs` payload and a literal in a literal.
+With `m: k` the literal **runs otherwise** when the type of `mk()` has a `Drop` contract: the
+contract runs once, at the literal. It never ran, because the field was taken out of the value.
+
+**Rejected now, a new owner in a field that observes** (REQ-VIEW-0098 in ADR-0046, GitHub issue
+#413). `Held { b: make(), n: ask(n: k)?, }` for an `abs` field `b` is `E1160`, as it is with
+`n: k`: nobody owns the buffer. The literal was accepted because of the `?`. Bind the value with
+`erg` first.
+
 **Accepted now, a view of an element of an observed array** (REQ-VIEW-0126 in ADR-0046, GitHub
 issue #410). `abs v = ref k[0];` for an `abs` parameter or binding `k`, and `ref k[0]` for a field
 written with `abs`, were `E1004`, also for a nested array and for a field that is an array.

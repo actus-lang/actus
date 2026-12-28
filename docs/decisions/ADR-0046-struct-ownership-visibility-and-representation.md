@@ -440,6 +440,12 @@ An `if` or `case` value is rejected when any branch makes a fresh owner, and
 so is a branch whose value is an `erg` or `dat` binding declared in that
 branch. A value whose branches all yield views is accepted.
 
+A later field, payload or element that can leave the verb or the loop changes
+nothing about the value before it (REQ-OWN-0138 in ADR-0129): in
+`Held { b: make(), n: ask()?, }` the program names no owner of the buffer, so the
+literal is `E1160` as it is with `n: 1`. (2026-12-27, GitHub issue #413: the step
+that held the buffer until the `?` had acted was taken for its owner.)
+
 Whether a type owns a resource is judged by role: an `abs` field observes and
 owns nothing. A struct whose fields are all `abs`, or hold no resource, owns no
 resource, so `Outer { h: Held { b: ref a } }` is accepted. A pack holds only

@@ -70,6 +70,16 @@ look like one that somebody holds, so a call that gives a view could observe it 
 E1016 with `m: k`. The program names no owner of the value in either call, so nobody holds it when
 the action has given its view. The same holds for a part, `mk().p`, and for `raw_slice`.
 
+2026-12-27, on REQ-OWN-0138 (GitHub issue #413): an `abs` field and an `abs` payload observe as an
+`abs` parameter does, so a later field changes nothing about them either. In
+`F { p: mk().p, m: ask(n: k)?, }` the part was taken out of its value and the literal was E1010.
+The part stays in its value, the statement holds the whole value of `mk()`, and the whole value ends
+once, after the use of the struct or on the way out. Without a `?` behind it the whole value ends
+where its part was read, once and with its contract. For a value field and an `erg` field the
+part had been taken out there, so the contract of `mk()` never ran. What the literal rejects
+without the `?` it rejects with it: a new owner of a resource in an `abs` field has no owner and is
+E1160 (REQ-VIEW-0098 in ADR-0046).
+
 2026-12-27, on REQ-OWN-0038 (GitHub issue #406): the list had no buffer literal, and an argument
 `Buffer[2]` was E1016 for `erg` and E1010 for `dat`. The literal makes a new buffer. No binding
 holds it, so no participant loses it when the verb takes it over, which is what the rule asks.

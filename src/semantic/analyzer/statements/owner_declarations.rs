@@ -91,7 +91,7 @@ impl Analyzer {
     fn record_step(&mut self, initializer: &Expr, binding_index: usize) {
         let written = crate::semantic::methods::written_label(initializer);
         self.written_names.insert(binding_index, written);
-        if self.belongs_to_nobody(initializer) {
+        if self.belongs_to_nobody(initializer) || self.chooses_fresh_owner(initializer) {
             self.steps_of_fresh_values.insert(binding_index);
         }
     }

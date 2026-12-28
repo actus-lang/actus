@@ -223,14 +223,16 @@ impl Steps<'_, '_> {
         }
     }
 
-    /// Binds `part`, which makes a value. What a call observes of a value stays a part of it, so
-    /// the whole value is bound and the call observes the part where it lies.
+    /// Binds `part`, which makes a value. What a call, a field or a payload observes of a value
+    /// stays a part of it, so the whole value is bound and the part is observed where it lies.
     /// REQ-OWN-0138, REQ-CLEAN-0091
     fn hold(&mut self, part: &mut Expr, part_use: &PartUse) {
         match (part, part_use) {
             (Expr::Grouping { expression, .. }, _) => self.hold(expression, part_use),
-            (Expr::FieldAccess { object, .. }, PartUse::Observed) => self.hold(object, part_use),
-            (Expr::Index { target, index, .. }, PartUse::Observed) => {
+            (Expr::FieldAccess { object: whole, .. }, PartUse::Observed | PartUse::Participant) => {
+                self.hold(whole, part_use)
+            }
+            (Expr::Index { target, index, .. }, PartUse::Observed | PartUse::Participant) => {
                 self.hold(target, part_use);
                 self.settle(index, &PartUse::Scalar);
             }

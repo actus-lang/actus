@@ -208,3 +208,54 @@ fn a_view_of_a_new_value_is_rejected_before_an_argument_that_leaves() {
         }
     }
 }
+
+/// A field and a payload that observe judge their value alike, whether a part behind it leaves or
+/// not: a part of a new value lies in the whole value, which the statement holds, and a new owner
+/// of a resource belongs to nobody.
+/// REQ-OWN-0138, REQ-VIEW-0098
+/// GitHub issue #413
+#[test]
+fn a_field_that_observes_a_new_value_is_judged_before_a_part_that_leaves() {
+    let values = [
+        ("P", "mkd().p", "accepted"),
+        ("P", "ref mkd().p", "accepted"),
+        ("P", "(mkd()).h.p", "accepted"),
+        ("P", "mkd().a[k - k]", "accepted"),
+        ("P", "parts()[1]", "accepted"),
+        ("P", "if k > 2 { mkd().p } else { own }", "accepted"),
+        ("P", "own", "accepted"),
+        ("Buffer", "held.b", "accepted"),
+        ("Buffer", "buffer()", "E1160"),
+        ("Buffer", "Buffer[2]", "E1160"),
+        ("Buffer", "mkd().b", "E1160"),
+        ("Buffer", "if k > 2 { buffer() } else { buffer() }", "E1160"),
+        ("D", "mkd()", "E1160"),
+    ];
+    let literals = [
+        "V[@] { p: #, m: *, }.m",
+        "W[@] { v: V[@] { p: #, m: 1, }, m: *, }.m",
+        "W[@] { v: V[@] { p: #, m: *, }, m: 1, }.v.m",
+        "read(o: abs O[@].Seen(#, *))",
+        "read(o: abs O[@].Held(V[@] { p: #, m: 2, }, *))",
+    ];
+    for (ty, value, expected) in values {
+        for (literal, last) in literals.iter().flat_map(|form| LAST.map(|last| (form, last))) {
+            for last in [last, "ask(n: k)?"] {
+                let literal = literal.replace('@', ty).replace('#', value).replace('*', last);
+                if literal.starts_with("read") && last.starts_with("ask") {
+                    continue;
+                }
+                let source = format!(
+                    "{DECLARED} struct V[T] {{ abs p: T, m: Int, }} \
+                     struct W[T] {{ v: V[T], m: Int, }} \
+                     enum O[T] {{ Seen(abs T, Int), Held(V[T], Int), }} \
+                     verb read[T](abs o: O[T]) -> Int {{ return 1; }} \
+                     verb go(erg k: Int) -> Result[Int, Fault] {{ erg own = mk(n: 2); \
+                     erg held = mkd(); for erg i in 0..1 {{ erg r = {literal}; return Ok(r); }} \
+                     return Ok(1); }} verb main() {{ }}"
+                );
+                assert_outcome(&literal, &source, expected);
+            }
+        }
+    }
+}

@@ -240,6 +240,8 @@ impl Analyzer {
     /// value of a type that owns no resource has nothing to release and is unaffected. Inside the
     /// value of a `return` the error waits for the checks of the returned value, so a returned
     /// holder of a temporary keeps its `E1018`.
+    /// REQ-OWN-0138: a value that a step holds, because a later part can leave, is judged as it is
+    /// without that part.
     pub(in crate::semantic) fn reject_fresh_owner_in_view(
         &mut self,
         view_type: &TypeName,
@@ -251,15 +253,25 @@ impl Analyzer {
         let mut arms = Vec::new();
         let held = borrowed_value(value);
         branch_arms(held, None, &mut arms);
-        let fresh = arms.iter().find(|(arm, _)| self.makes_fresh_owner_for(held, arm)).copied();
         let conditional = matches!(held, Expr::If { .. } | Expr::Case { .. });
+        // A later part that can leave changes nothing about the value.
+        let belongs_to_step = !conditional && self.is_in_step_of_fresh_value(held);
+        let is_fresh = |arm: &Expr| belongs_to_step || self.makes_fresh_owner_for(held, arm);
+        let fresh = arms.iter().find(|(arm, _)| is_fresh(arm)).copied();
         let owns = self.type_owns_released_resource(&owned_type)
             || conditional && self.made_box(&owned_type, &arms).is_some();
         let Some((fresh, block)) = fresh.filter(|_| owns) else {
+            for (arm, _) in &arms {
+                self.release_value_of_observed_part(borrowed_value(arm));
+            }
             self.record_viewed_arms(held, &arms);
             return Ok(());
         };
-        let owner = FreshViewOwner { holder, value: describe_fresh_arm(fresh, block) };
+        let value_name = match belongs_to_step {
+            true => format!("`{}`", self.written_path(fresh)),
+            false => describe_fresh_arm(fresh, block),
+        };
+        let owner = FreshViewOwner { holder, value: value_name };
         let kind = SemanticErrorKind::FreshOwnerInViewField(owner);
         let error = SemanticError { kind, span: crate::parser::expression_span(value) };
         if self.analyses_returned_value {
@@ -293,6 +305,16 @@ impl Analyzer {
             Expr::If { .. } | Expr::Case { .. } => self.arm_makes_fresh_owner(arm),
             _ => self.yields_fresh_owner(arm),
         }
+    }
+
+    /// Whether `value` is a conditional with an arm that makes a fresh owner.
+    /// REQ-VIEW-0098, REQ-OWN-0138
+    pub(in crate::semantic) fn chooses_fresh_owner(&self, value: &Expr) -> bool {
+        let chosen = borrowed_value(value);
+        let mut arms = Vec::new();
+        branch_arms(chosen, None, &mut arms);
+        matches!(chosen, Expr::If { .. } | Expr::Case { .. })
+            && arms.iter().any(|(arm, _)| self.arm_makes_fresh_owner(arm))
     }
 
     /// Whether `value` makes a fresh owner (`makes_fresh_owner`), or reads one out of a value

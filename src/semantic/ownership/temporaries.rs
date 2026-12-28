@@ -114,6 +114,15 @@ impl Analyzer {
         self.release_after(value, span);
     }
 
+    /// Records that the value which `part` reads out of ends after the read, whole, because the
+    /// field or the payload that is given `part` only observes it and takes nothing out.
+    /// REQ-OWN-0138, REQ-CLEAN-0101
+    pub(in crate::semantic) fn release_value_of_observed_part(&mut self, part: &Expr) {
+        if let Some(read) = TemporaryRead::of(part) {
+            self.record_temporary(read.value, read.spans(part), None);
+        }
+    }
+
     /// Takes back the release that `release_discarded_value` recorded for
     /// `expression` when it turns out to be the value of its block: the tail
     /// of an `if` branch or a `case` arm, which its receiver owns.

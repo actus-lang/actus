@@ -41,15 +41,18 @@ impl Analyzer {
     }
 
     /// Whether `expression` is the read of a binding that the analysis made for a value that belongs
-    /// to nobody else. The statement makes the value, so its argument is judged like the value.
+    /// to nobody else. The statement makes the value, so its argument is judged like the value. A
+    /// step that observes what a conditional chooses hands nothing over.
     /// REQ-OWN-0138
     pub(super) fn reads_step_of_fresh_value(&self, expression: &Expr) -> bool {
-        matches!(expression, Expr::Identifier { .. }) && self.is_in_step_of_fresh_value(expression)
+        matches!(expression, Expr::Identifier { .. })
+            && !self.is_observed(expression)
+            && self.is_in_step_of_fresh_value(expression)
     }
 
     /// Whether the place `expression` lies in a value that belongs to nobody else and that the
     /// analysis bound because a later part of the statement can leave.
-    fn is_in_step_of_fresh_value(&self, expression: &Expr) -> bool {
+    pub(in crate::semantic) fn is_in_step_of_fresh_value(&self, expression: &Expr) -> bool {
         self.root_binding_index(expression)
             .is_some_and(|root| self.steps_of_fresh_values.contains(&root))
     }

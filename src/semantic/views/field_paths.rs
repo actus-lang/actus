@@ -22,12 +22,14 @@ impl Analyzer {
         span: SourceSpan,
     ) -> SemanticError {
         let value_span = expression_span(escaping);
+        // The value of a step belongs to the statement, whatever a later part of it does.
+        let origin = origin.filter(|index| !self.steps_of_fresh_values.contains(index));
         let (name, origin_span, scope_end) = match origin {
             Some(index) => {
                 let depth = self.binding_scope_depth.get(&index).copied().unwrap_or(1);
                 let block = self.scopes.get(depth.saturating_sub(1)).map_or(value_span, |s| s.span);
                 let last = SourceSpan::new(block.end.saturating_sub(1), block.end);
-                (self.model.bindings[index].name.clone(), self.model.bindings[index].span, last)
+                (self.written_name(index), self.model.bindings[index].span, last)
             }
             None => (TEMPORARY_ORIGIN.to_owned(), value_span, value_span),
         };

@@ -118,3 +118,54 @@ verb look(abs p: Page, erg m: Int, @ q: Page) -> Int { return p.n * 10 + m + p.b
         assert_runs("part", body, &call, &expected);
     }
 }
+
+/// A value with a contract, whose parts a field, a payload, a call or an index observes.
+const SHELF: &str = r#"struct Note { n: Int, }
+struct Shelf { note: Note, erg page: Page, row: Array[Note, 2], erg kept: Note, n: Int, }
+perform Drop for Shelf { verb drop(ins self: Shelf) { println(int: 0 - self.n); } }
+verb shelf() -> Shelf {
+    erg row = Array[Note, 2]();
+    row[1] = Note { n: 4, };
+    erg kept = Note { n: 6, };
+    return Shelf { note: Note { n: 2, }, page: page(n: 1), row: row, kept: kept, n: 9, };
+}
+struct Seen { abs p: Note, m: Int, }
+struct Pair { s: Seen, m: Int, }
+enum Kept { Two(abs Note, Int), None, }
+verb sum(abs k: Kept) -> Int { return case abs k { Kept.Two(p, m) => p.n * 10 + m, Kept.None => 0, }; }
+verb end(erg r: Result[Int, Int]) -> Int { return case r { Result.Ok(n) => n, Result.Err(e) => 100 + e, }; }
+"#;
+
+/// A field and a payload observe a part of a new value and take nothing out of it: the whole value
+/// ends once, with its contract, whether a part behind it leaves, can leave or stays. A value that
+/// a `?` behind it binds to a step ends with the scope, after the use of the struct.
+/// REQ-OWN-0138, REQ-CLEAN-0091, REQ-CLEAN-0101
+/// GitHub issue #413
+#[test]
+fn the_whole_value_that_a_field_observes_ends_once_on_both_ways() {
+    let leaves = "if k > 5 { return Ok(107); } else { k }";
+    let uses = [
+        ("erg s = Seen { p: @, m: #, };", "return Ok(s.p.n * 10 + s.m);"),
+        ("erg s = Pair { s: Seen { p: @, m: #, }, m: 1, };", "return Ok(s.s.p.n * 10 + s.s.m);"),
+        ("erg s = Kept.Two(@, #);", "return Ok(sum(k: abs s));"),
+    ];
+    for (declared, end) in uses {
+        for (part, stays) in [("shelf().note", 23), ("shelf().row[1]", 43), ("shelf().kept", 63)] {
+            for (last, made) in [("ask(n: k)?", "5 -9 -1"), (leaves, "-9 -1 5")] {
+                let declared = declared.replace('@', part).replace('#', last);
+                let body = format!(
+                    "{SHELF} verb tried(@ k: Int) -> Result[Int, Int] {{ {declared} \
+                     println(int: 5); {end} }}"
+                );
+                let expected = format!("{made} {stays} -9 -1 107");
+                assert_runs("field", &body, "end(r: tried(k: k))", &expected);
+            }
+        }
+    }
+    let stays = format!(
+        "{SHELF} verb tried(@ k: Int) -> Result[Int, Int] {{ \
+         erg s = Pair {{ s: Seen {{ p: shelf().note, m: 1, }}, m: k, }}; \
+         return Ok(s.s.p.n * 10 + s.m); }}"
+    );
+    assert_runs("stays", &stays, "end(r: tried(k: k))", "-9 -1 23 -9 -1 27");
+}

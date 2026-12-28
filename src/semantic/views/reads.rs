@@ -35,7 +35,10 @@ impl Analyzer {
         expression: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let Some(path) = view_read_path(expression) else { return Ok(()) };
+        if view_read_path(expression).is_none() {
+            return Ok(());
+        }
+        let path = self.written_path(expression);
         let loan = match self.view_read_through(expression) {
             Some(Role::Ins) => true,
             Some(_) => false,
@@ -49,6 +52,18 @@ impl Analyzer {
         let copyable =
             self.spelled_type(expression).is_some_and(|type_name| self.type_is_copy(&type_name));
         Err(SemanticError { kind: SemanticErrorKind::MoveOutOfView { path, loan, copyable }, span })
+    }
+
+    /// The path `place` as the program wrote it: what the analysis bound to a step of the statement
+    /// is named by the value that stands there.
+    /// REQ-DIAG-0030
+    pub(in crate::semantic) fn written_path(&self, place: &Expr) -> String {
+        let path = path_prefix(place);
+        let Some(root) = self.root_binding_index(place) else { return path };
+        match path.strip_prefix(&self.model.bindings[root].name) {
+            Some(part) if self.binding_is_generated(root) => self.written_name(root) + part,
+            _ => path,
+        }
     }
 
     /// The role, `abs` or `ins`, of the view that the path `expression` reads through: the
