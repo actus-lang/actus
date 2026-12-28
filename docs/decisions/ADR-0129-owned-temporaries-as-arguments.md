@@ -64,6 +64,12 @@ part out of its value and held it alone. A value field cannot leave, so the call
 an `erg` field left a value whose contract then never ran. The role of the argument is `abs`:
 the action observes, and what it only observes is not taken from anyone.
 
+2026-12-27, on REQ-OWN-0138 (GitHub issue #412): the binding of the statement also made the value
+look like one that somebody holds, so a call that gives a view could observe it (REQ-OWN-0105).
+`abs v = ref first(r: abs mk(), m: if k > 5 { return 9; } else { k });` was accepted, and it is
+E1016 with `m: k`. The program names no owner of the value in either call, so nobody holds it when
+the action has given its view. The same holds for a part, `mk().p`, and for `raw_slice`.
+
 2026-12-27, on REQ-OWN-0038 (GitHub issue #406): the list had no buffer literal, and an argument
 `Buffer[2]` was E1016 for `erg` and E1010 for `dat`. The literal makes a new buffer. No binding
 holds it, so no participant loses it when the verb takes it over, which is what the rule asks.
@@ -132,6 +138,7 @@ from (REQ-CLEAN-0040).
   written. The verb that writes the call owns it, and it is released after the
   call, the last of several first.
 - A call that gives a view, or a value that holds one, observes no fresh value:
-  what it gives would outlive the value. It stays E1016.
+  what it gives would outlive the value. It stays E1016, also before an argument that leaves
+  (REQ-OWN-0138).
 
 A new buffer, `Buffer[4]`, is observed the same way.

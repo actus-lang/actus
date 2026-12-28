@@ -7,8 +7,10 @@ use crate::ast::{Argument, Expr, ReturnAccess, Role};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
+use crate::semantic::errors::SemanticError;
 
 use super::VerbSignature;
+use super::arguments::unfit_role;
 
 impl Analyzer {
     /// Whether `expression`, which the analysis has judged, produces a fresh owned value: a struct
@@ -42,10 +44,36 @@ impl Analyzer {
     /// to nobody else. The statement makes the value, so its argument is judged like the value.
     /// REQ-OWN-0138
     pub(super) fn reads_step_of_fresh_value(&self, expression: &Expr) -> bool {
-        matches!(expression, Expr::Identifier { .. })
-            && self
-                .root_binding_index(expression)
-                .is_some_and(|root| self.steps_of_fresh_values.contains(&root))
+        matches!(expression, Expr::Identifier { .. }) && self.is_in_step_of_fresh_value(expression)
+    }
+
+    /// Whether the place `expression` lies in a value that belongs to nobody else and that the
+    /// analysis bound because a later part of the statement can leave.
+    fn is_in_step_of_fresh_value(&self, expression: &Expr) -> bool {
+        self.root_binding_index(expression)
+            .is_some_and(|root| self.steps_of_fresh_values.contains(&root))
+    }
+
+    /// Rejects the view that `callee` gives of the place `expression` in a value that the program
+    /// gives no owner: the value ends with the statement, before the view of it. The step that
+    /// holds the value while a later part can leave changes nothing about that.
+    /// REQ-OWN-0105, REQ-OWN-0138
+    pub(in crate::semantic) fn ensure_outlived(
+        &self,
+        callee: &str,
+        parameter: &str,
+        expression: &Expr,
+    ) -> Result<(), SemanticError> {
+        if self.is_in_step_of_fresh_value(expression) {
+            return Err(unfit_role(callee, parameter, expression));
+        }
+        Ok(())
+    }
+
+    /// Whether a call of `signature` gives a view, or a value that holds one.
+    pub(super) fn gives_view(&self, signature: &VerbSignature) -> bool {
+        signature.return_access == Some(ReturnAccess::Abs)
+            || signature.return_type_name.as_ref().is_some_and(|ty| self.type_holds_view(ty))
     }
 
     /// Whether a call of `signature` may observe the value of `expression`, which nothing holds:
@@ -56,9 +84,7 @@ impl Analyzer {
         expression: &Expr,
         signature: &VerbSignature,
     ) -> bool {
-        let gives_view = signature.return_access == Some(ReturnAccess::Abs)
-            || signature.return_type_name.as_ref().is_some_and(|ty| self.type_holds_view(ty));
-        !gives_view && self.yields_fresh_owner(expression)
+        !self.gives_view(signature) && self.yields_fresh_owner(expression)
     }
 
     /// Records that the values which the call at `span` observes and nothing holds end after it,

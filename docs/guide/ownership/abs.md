@@ -22,7 +22,8 @@ APIs that do not need to modify or consume the input.
 A fresh owned value, such as a literal, a constructor or the result of a call, may
 be observed without a binding (ADR-0129): `area(of: abs make())`. The verb that writes
 the call owns the value, and it ends with the call. A call that gives a view, or a
-value that holds one, observes no fresh value, because the view would outlive it.
+value that holds one, observes no fresh value, because the view would outlive it. What
+the other arguments do, such as leaving with `return` or `?`, changes nothing about that.
 
 A view can also be held by a struct, an `Option` or a `Result`. Such a value may
 be returned only when every view in it comes from an `abs` parameter of the verb,

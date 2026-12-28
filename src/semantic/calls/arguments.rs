@@ -20,19 +20,18 @@ impl Analyzer {
         signature: &VerbSignature,
         role: &Role,
     ) -> Result<(), SemanticError> {
-        if *role == Role::Abs
-            && argument.role == Some(Role::Abs)
+        let parameter = &signature.params[parameter_index].0;
+        let observed = *role == Role::Abs && argument.role == Some(Role::Abs);
+        if observed && self.gives_view(signature) {
+            self.ensure_outlived(callee, parameter, &argument.expression)?;
+        }
+        if observed
             && (self.is_readable_owner(&argument.expression)
                 || self.observes_fresh_value(&argument.expression, signature))
         {
             return Ok(());
         }
-        self.validate_argument_role(
-            callee,
-            &signature.params[parameter_index].0,
-            role,
-            &argument.expression,
-        )
+        self.validate_argument_role(callee, parameter, role, &argument.expression)
     }
 
     pub(in crate::semantic) fn validate_argument_type(
@@ -196,16 +195,7 @@ impl Analyzer {
             Role::Abs => self.is_borrow_argument(expression),
             Role::Ins => self.is_exclusive_owner(expression),
         };
-        if valid {
-            return Ok(());
-        }
-        Err(SemanticError {
-            kind: SemanticErrorKind::InvalidArgumentRole {
-                callee: callee.to_owned(),
-                parameter: parameter.to_owned(),
-            },
-            span: expression_span(expression),
-        })
+        if valid { Ok(()) } else { Err(unfit_role(callee, parameter, expression)) }
     }
 
     /// REQ-OWN-0078: an argument to an `erg` or `dat` parameter that is a
@@ -376,6 +366,17 @@ impl Analyzer {
             _ => return None,
         };
         self.binding(name, *span).ok()
+    }
+}
+
+/// The fault of the argument `expression`, which cannot take part as `parameter` of `callee` does.
+pub(super) fn unfit_role(callee: &str, parameter: &str, expression: &Expr) -> SemanticError {
+    SemanticError {
+        kind: SemanticErrorKind::InvalidArgumentRole {
+            callee: callee.to_owned(),
+            parameter: parameter.to_owned(),
+        },
+        span: expression_span(expression),
     }
 }
 

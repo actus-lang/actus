@@ -1362,6 +1362,12 @@ verb of a `perform` block has no type parameters: `verb more[T](abs self: Page, 
 is `E0003` at the `[`, as it is in a role. It passed the check, no call of it was accepted, and
 the program did not build. Write it as a free verb.
 
+**Rejected now, a view of a value that nobody holds** (REQ-OWN-0105 and REQ-OWN-0138 in ADR-0129,
+GitHub issue #412). `abs v = ref first(r: abs mk(), m: if k > 5 { return 9; } else { k });` is
+`E1016` at `mk()`, as it is with `m: k`. So is a part of such a value, `abs mk().p`, an argument
+of a call that gives a value with a view in it, and the buffer of `raw_slice`. Bind the value with
+`erg` first. An `abs` argument of a call that gives no view is accepted as before.
+
 **Rejected now, by the owners of the language** (REQ-OWN-0137 in ADR-0074, GitHub issue
 #403). The assignment of a region hands it over. After `a = b;` the use of `b` is `E1005`,
 `a = v;` from a view is `E1010`, `a = a;` is `E1096`, and a view of `a` or `b` that is read

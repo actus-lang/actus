@@ -147,3 +147,64 @@ fn a_part_of_a_new_value_is_observed_before_an_argument_that_leaves() {
     }
     assert_alike("erg", "take(r: @, m: #)", &parts[..1], "E1010");
 }
+
+/// A call that gives a view observes no value that nobody holds, whether an argument behind the
+/// value leaves or not: the whole value, a part of it at any depth, and the buffer of `raw_slice`.
+/// The view of a value that the program holds is accepted, and so is the call that gives no view.
+/// REQ-OWN-0105, REQ-OWN-0138
+/// GitHub issue #412
+#[test]
+fn a_view_of_a_new_value_is_rejected_before_an_argument_that_leaves() {
+    let values = [
+        ("mk(n: 1)", "E1016"),
+        ("P { n: 1, }", "E1016"),
+        ("mkh().p", "E1016"),
+        ("mkd().p", "E1016"),
+        ("mkd().h.p", "E1016"),
+        ("mkd().a[1]", "E1016"),
+        ("parts()[k - k]", "E1016"),
+        ("own", "accepted"),
+        ("held.h.p", "accepted"),
+    ];
+    let mut calls = Vec::new();
+    for (value, expected) in values {
+        for call in [
+            "abs s = ref first(p: abs @, m: #); erg r = s.n;",
+            "erg r = first(p: abs @, m: #).n;",
+            "erg r = middle(m: 1, p: abs @, l: #).n;",
+            "erg s = hold(p: abs @, m: #); erg r = s.p.n;",
+            "erg r = watch(self: abs @, m: #).n;",
+        ] {
+            calls.push((call.replace('@', value), expected));
+        }
+        calls.push((format!("erg r = tell(p: abs {value}, m: #);"), "accepted"));
+    }
+    for (buffer, expected) in [
+        ("buffer()", "E1016"),
+        ("Buffer[2]", "E1016"),
+        ("mkd().b", "E1016"),
+        ("held.b", "accepted"),
+    ] {
+        let slice = "abs s = ref raw_slice(buffer: abs @, start: 0, length: #); \
+                     erg r = buffer_length(buffer: abs s);";
+        calls.push((slice.replace('@', buffer), expected));
+    }
+    for (call, expected) in calls {
+        for last in LAST {
+            let call = call.replace('#', last);
+            let source = format!(
+                "{DECLARED} struct V {{ abs p: P, }} role See {{ verb watch(abs self: Self, \
+                 erg m: Int) -> abs P; }} perform See for P {{ verb watch(abs self: P, erg m: Int) \
+                 -> abs P {{ return self; }} }} \
+                 verb first(abs p: P, erg m: Int) -> abs P {{ return p; }} \
+                 verb middle(erg m: Int, abs p: P, erg l: Int) -> abs P {{ return p; }} \
+                 verb hold(abs p: P, erg m: Int) -> V {{ return V {{ p: p, }}; }} \
+                 verb tell(abs p: P, erg m: Int) -> Int {{ return p.n + m; }} \
+                 verb go(erg k: Int) -> Result[Int, Fault] {{ erg own = mk(n: 2); \
+                 erg held = mkd(); for erg i in 0..1 {{ {call} return Ok(r); }} return Ok(1); }} \
+                 verb main() {{ }}"
+            );
+            assert_outcome(&call, &source, expected);
+        }
+    }
+}
