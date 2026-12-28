@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use crate::mcp::protocol::RpcError;
 use crate::project::check::{
-    ConformanceMode, SignatureRequest, VerbSignature, run_project_signatures,
+    ConformanceMode, FoundVerb, SignatureRequest, VerbSignature, run_project_signatures,
 };
 
 use super::arguments::Arguments;
@@ -18,7 +18,7 @@ use super::tool_context::ToolContext;
 
 pub(super) const NAME: &str = "signature";
 
-const DESCRIPTION: &str = "The signature of a verb: its parameters with their ownership roles (erg, abs, dat, ins) and types, its return type, its documentation block and contract, and where it is declared. The name may be qualified by the end of its module path, as in `geometry::area` or `std::io::read_line`; a name that several verbs share returns every match. It searches the verbs of the project and of the modules the project imports, the standard library among them. No match is an error result. Read-only.";
+const DESCRIPTION: &str = "The signature of a verb: its parameters with their ownership roles (erg, abs, dat, ins) and types, its return type, its documentation block and contract, and where it is declared. The name may be qualified by the end of its module path, as in `geometry::area` or `std::io::read_line`; a name that several verbs share returns every match. The methods of roles are verbs too: `Counter::bump` gives the method as the role `Counter` declares it and as each type performs it. It searches the verbs of the project and of the modules the project imports, the standard library among them. No match is an error result. Read-only.";
 
 pub(super) fn descriptor() -> Value {
     tool_description(
@@ -50,6 +50,8 @@ fn match_schema() -> Value {
             "name": { "type": "string" },
             "package": { "type": "string" },
             "module": { "type": "string", "description": "The module path that declares the verb, as an importer writes it; empty for the root module of the package." },
+            "role": { "type": ["string", "null"], "description": "The role whose method the verb is; null for a verb of a module." },
+            "performer": { "type": ["string", "null"], "description": "The type that performs the method; null for a method as its role declares it." },
             "visibility": { "enum": ["open", "private"] },
             "external": { "type": "boolean" },
             "generic_parameters": { "type": "array", "items": { "type": "string" } },
@@ -106,11 +108,14 @@ fn run(context: &ToolContext, request: SignatureArguments) -> Result<ToolOutcome
     })
 }
 
-fn match_json(verb: &VerbSignature) -> Value {
+fn match_json(found: &FoundVerb) -> Value {
+    let verb: &VerbSignature = &found.signature;
     json!({
         "name": verb.name,
         "package": verb.package,
         "module": verb.module,
+        "role": found.role,
+        "performer": found.performer,
         "visibility": if verb.open { "open" } else { "private" },
         "external": verb.external,
         "generic_parameters": verb.generic_parameters,

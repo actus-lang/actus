@@ -43,6 +43,15 @@ impl JudgedBody {
         self.named.iter().map(|(node, named)| (*node, named))
     }
 
+    /// What the call `call` names; `None` for a node that is no call.
+    /// REQ-CG-0091
+    pub(crate) fn callee_of(&self, call: NodeId) -> Option<&Callee> {
+        match self.named.get(&call)? {
+            Resolution::Call(call) => Some(&call.callee),
+            Resolution::Variant(_) => None,
+        }
+    }
+
     /// Whether the call `call` names a verb.
     pub(crate) fn calls_verb(&self, call: NodeId) -> bool {
         self.named.get(&call).is_some_and(Resolution::names_verb)

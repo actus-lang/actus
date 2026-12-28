@@ -5,6 +5,7 @@ use crate::project::check::OpenSources;
 use crate::semantic::{AccessState, OwnershipState};
 use crate::target::TargetSpec;
 
+use super::super::definition::{ParsedText, calls_performer, method_declared_at, possible_methods};
 use super::super::uri::file_uri_to_path;
 use super::formatting::{
     block_info, declaration_documentation, declaration_signature, format_markdown, pack_field_info,
@@ -99,6 +100,34 @@ fn declaration_hover(
     {
         return Some(hover(contents));
     }
+    let path = file_uri_to_path(uri)?;
+    let text = ParsedText { path: &path, uri, source, program };
+    if let Some(method) = method_declared_at(&text, offset) {
+        return Some(hover(identity::method_hover(&method)));
+    }
+    let declared = module_declaration_hover(named, overlays, target);
+    let is_recorded = analysis
+        .and_then(PackageAnalysis::declarations)
+        .is_some_and(|index| index.use_at(&path, offset).is_some());
+    let can_be_method = qualifier_before(tokens, span).is_none() && calls_performer(tokens, offset);
+    if is_recorded || !can_be_method {
+        return declared.map(hover);
+    }
+    let methods = possible_methods(&text, name, overlays, analysis);
+    if methods.is_empty() {
+        return declared.map(hover);
+    }
+    Some(hover(identity::possible_callees_hover(name, declared, &methods)))
+}
+
+/// The declaration of a module that the name has: of the file, of the language or of a module that
+/// the file imports.
+fn module_declaration_hover(
+    named: &Named<'_>,
+    overlays: &OpenSources,
+    target: &TargetSpec,
+) -> Option<String> {
+    let Named { uri, source, tokens, program, name, span, offset } = *named;
     let namespace = qualifier_before(tokens, span);
     // A name written after a module is that module's declaration, never a
     // declaration of the file that has the same name. A declaration of the
@@ -113,13 +142,13 @@ fn declaration_hover(
             let mut offers =
                 imported_infos(uri, program, namespace.as_deref(), name, overlays, target);
             if offers.len() > 1 {
-                return Some(hover(identity::candidates_hover(name, &offers)));
+                return Some(identity::candidates_hover(name, &offers));
             }
             offers.pop()?.1
         }
     };
     append_target_details(&mut info, target);
-    Some(hover(format_markdown(&info, source, span.start)))
+    Some(format_markdown(&info, source, span.start))
 }
 
 fn boolean_literal_hover(
@@ -432,16 +461,7 @@ pub(super) fn declaration_info(
     declaration: &TopLevelDecl,
     name: &str,
 ) -> Option<SymbolInfo> {
-    let matches_name = match declaration {
-        TopLevelDecl::Verb(value) => value.name == name,
-        TopLevelDecl::ExternalVerb(value) => value.name == name,
-        TopLevelDecl::Struct(value) => value.name == name,
-        TopLevelDecl::Enum(value) => value.name == name,
-        TopLevelDecl::Role(value) => value.name == name,
-        TopLevelDecl::Pack(value) => value.name == name,
-        _ => false,
-    };
-    if !matches_name {
+    if declaration_name(declaration) != Some(name) {
         return None;
     }
     let span = match declaration {

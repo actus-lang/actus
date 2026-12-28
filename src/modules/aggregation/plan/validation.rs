@@ -23,6 +23,12 @@ pub(crate) struct AnalyzedProgram {
     /// The program after target filtering and before normalization.
     pub(crate) targeted: Program,
     pub(crate) model: SemanticModel,
+    /// What the calls of each body name (REQ-CG-0096).
+    pub(crate) bodies: JudgedBodies,
+    /// The package and the module path of the program, as an importer writes it; the module path of
+    /// the caller is that of the root module.
+    pub(crate) package: String,
+    pub(crate) module_path: String,
 }
 
 /// The programs of a compilation plan that validated: the caller, then each
@@ -65,8 +71,10 @@ fn analyze_plan_caller(
     target: &TargetSpec,
 ) -> Result<AnalyzedProgram, ModuleError> {
     let targeted = filter_program(plan.caller(), target)?;
-    let (model, _) = validate_program(&targeted)?;
-    Ok(AnalyzedProgram { written: plan.caller().clone(), targeted, model })
+    let (model, bodies) = validate_program(&targeted)?;
+    let (package, module_path) = (plan.package_identity().to_owned(), ROOT_MODULE_PATH.to_owned());
+    let written = plan.caller().clone();
+    Ok(AnalyzedProgram { written, targeted, model, bodies, package, module_path })
 }
 
 /// Validates `plan` exactly as [`validate_compilation_plan`] does and keeps the
@@ -80,26 +88,24 @@ pub(crate) fn analyze_compilation_plan(
     backend: &str,
 ) -> Result<AnalyzedPlan, ModuleError> {
     let mut programs = vec![analyze_plan_caller(plan, target)?];
-    let mut judged = Vec::new();
     let object_plan = plan.object_plan()?;
-    for (index, unit) in object_plan.units().iter().enumerate() {
+    for unit in object_plan.units() {
         let targeted = filter_program(unit.program(), target)?;
         let (model, bodies) = validate_program(&targeted)?;
-        if let ModuleObjectOwner::Imported { module_path } = unit.owner() {
-            super::super::scope::check_role_dispatches(
-                &plan.role_dispatch_candidates,
-                module_path,
-                (&targeted, &bodies),
-            )?;
-        }
-        if index != 0 {
-            programs.push(AnalyzedProgram { written: unit.program().clone(), targeted, model });
-            judged.push(bodies);
-        }
+        let ModuleObjectOwner::Imported { module_path } = unit.owner() else { continue };
+        super::super::scope::check_role_dispatches(
+            &plan.role_dispatch_candidates,
+            module_path,
+            (&targeted, &bodies),
+        )?;
+        let (written, module_path) = (unit.program().clone(), module_path.clone());
+        let package = plan.package_of(&module_path).to_owned();
+        let program = AnalyzedProgram { written, targeted, model, bodies, package, module_path };
+        programs.push(program);
     }
     validate_whole_program(&programs)?;
-    for (imported, bodies) in programs[1..].iter().zip(&judged) {
-        let complete = object_plan.with_every_type(&imported.targeted);
+    for AnalyzedProgram { targeted, bodies, .. } in &programs[1..] {
+        let complete = object_plan.with_every_type(targeted);
         crate::semantic::analyze_again(&crate::codegen::normalize_program(&complete), bodies)
             .map_err(|error| ModuleError::Semantic(Box::new(error)))?;
     }

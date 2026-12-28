@@ -84,14 +84,22 @@ pub(super) fn sibling_programs(
     overlays: &OpenSources,
     package: Option<&PackageAnalysis>,
 ) -> Vec<Program> {
-    let files: Vec<SiblingFile> = match checked_files(current, package) {
+    sibling_files(current, overlays, package).iter().filter_map(parsed).collect()
+}
+
+/// The sibling files of `current` with their text.
+pub(super) fn sibling_files(
+    current: &Path,
+    overlays: &OpenSources,
+    package: Option<&PackageAnalysis>,
+) -> Vec<SiblingFile> {
+    match checked_files(current, package) {
         Some(files) => files
             .into_iter()
             .map(|file| SiblingFile { path: file.path.clone(), source: file.source.clone() })
             .collect(),
         None => scanned_files(current, overlays),
-    };
-    files.iter().filter_map(parsed).collect()
+    }
 }
 
 /// The files of the package, in the directory of `current`, other than it;

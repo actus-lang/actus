@@ -243,16 +243,17 @@ and contract, whether it is `open`, and where it is declared.
 
 | Argument | Meaning |
 | --- | --- |
-| `name` | A verb name, alone or qualified by the end of its module path: `area`, `geometry::area`, `std::io::read_line`. |
+| `name` | A verb name, alone or qualified by the end of its module path: `area`, `geometry::area`, `std::io::read_line`. A method has its role before its name: `Counter::bump`. |
 | `path` | A project directory or a `.act` file, relative to the root. Default: the root. |
 | `files` | Unsaved files, as for `check`. |
 
 The tool searches the verbs of the project and of the modules the project
 imports, the standard library among them: `std::io::read_line` is found when the
 project imports `std::io`. Only whole trailing segments of the qualified name
-match. Verbs declared inside a `perform` block are not listed. A name that no
-verb has is an error result; a project that does not check gives the diagnostics
-as for `binding_state`.
+match. A method of a role is listed as the role declares it and once for each type
+that performs it: `role` names the role and `performer` the type, and both are
+`null` for a verb of a module. A name that no verb has is an error result; a
+project that does not check gives the diagnostics as for `binding_state`.
 
 ```json
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"signature","arguments":{"name":"geometry::area"}}}
@@ -265,6 +266,8 @@ as for `binding_state`.
       "name": "area",
       "package": "served",
       "module": "geometry",
+      "role": null,
+      "performer": null,
       "visibility": "open",
       "external": false,
       "generic_parameters": [],

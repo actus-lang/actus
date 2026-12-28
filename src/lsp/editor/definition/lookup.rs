@@ -1,10 +1,15 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use crate::ast::{Block, Param, Program, Stmt, TopLevelDecl};
+use crate::ast::Program;
 use crate::lexer::{SourceSpan, Token, TokenKind, scan};
 use crate::parser::parse;
 use crate::project::check::OpenSources;
 
+use super::file_declarations::{local_definition, top_level_name};
+use super::method_sites::{
+    MethodSite, ParsedText, calls_performer, method_declared_at, possible_methods,
+};
+use crate::lsp::editor::declaration_index::{DeclarationEntry, DeclarationIndex, NamedDeclaration};
 use crate::lsp::editor::documents::DocumentStore;
 use crate::lsp::editor::package::PackageAnalysis;
 use crate::lsp::editor::position::{LineIndex, LspPosition, LspRange};
@@ -20,18 +25,117 @@ pub struct DefinitionLocation {
 }
 
 /// The one definition of the name at `position`; none when the name has several
-/// candidates, so rename and references leave an ambiguous name alone (REQ-DIAG-0019).
-pub fn find_definition(
+/// candidates (REQ-DIAG-0019).
+pub(in crate::lsp) fn find_definition(
     uri: &str,
     source: &str,
     position: &LspPosition,
     overlays: &OpenSources,
+    knowledge: &PackageKnowledge,
 ) -> Option<DefinitionLocation> {
-    let mut found =
-        resolve_definitions(uri, source, position, overlays, &PackageKnowledge::default());
-    // A name that several declarations answer has no one definition to rename or to
-    // count references of.
+    let mut found = find_definitions(uri, source, position, overlays, knowledge);
     (found.len() == 1).then(|| found.remove(0))
+}
+
+/// Every definition that the name at `position` can have.
+pub(in crate::lsp) fn find_definitions(
+    uri: &str,
+    source: &str,
+    position: &LspPosition,
+    overlays: &OpenSources,
+    knowledge: &PackageKnowledge,
+) -> Vec<DefinitionLocation> {
+    resolve_definitions(uri, source, position, overlays, knowledge).locations
+}
+
+/// What a name stands for in a rename and among the references of a declaration.
+pub(in crate::lsp) enum NamedPlace {
+    /// The declaration that the analysis recorded for the name, or the only one that it can have.
+    /// A method is one action, whoever performs it, so it stands as its role declares it.
+    One {
+        declaration: DefinitionLocation,
+        /// The files that declare it: that of the role and those of its performances for a method.
+        declared_in: Vec<PathBuf>,
+    },
+    /// The name has no record, and each of these declarations can be the one that it names.
+    Unrecorded(Vec<DefinitionLocation>),
+}
+
+/// What the name at `position` stands for; `None` for a name that nothing declares. Where the
+/// analysis recorded a use, the record alone answers.
+///
+/// REQ-DIAG-0036, REQ-DIAG-0037
+pub(in crate::lsp) fn find_named(
+    uri: &str,
+    source: &str,
+    position: &LspPosition,
+    overlays: &OpenSources,
+    knowledge: &PackageKnowledge,
+) -> Option<NamedPlace> {
+    if let Some(recorded) = recorded_use(uri, source, position, knowledge) {
+        return recorded_name(uri, source, &recorded, overlays);
+    }
+    let Definitions { mut locations, can_be_method } =
+        resolve_definitions(uri, source, position, overlays, knowledge);
+    match locations.len() {
+        0 => None,
+        1 if !can_be_method => {
+            let declaration = locations.remove(0);
+            Some(NamedPlace::One { declaration, declared_in: Vec::new() })
+        }
+        _ => Some(NamedPlace::Unrecorded(locations)),
+    }
+}
+
+/// A place of a file that the index of the current analysis has a use for.
+struct RecordedUse<'a> {
+    index: &'a DeclarationIndex,
+    path: PathBuf,
+    offset: usize,
+    named: &'a NamedDeclaration,
+}
+
+fn recorded_use<'a>(
+    uri: &str,
+    source: &str,
+    position: &LspPosition,
+    knowledge: &'a PackageKnowledge,
+) -> Option<RecordedUse<'a>> {
+    let index = knowledge.current.as_ref()?.declarations()?;
+    let path = file_uri_to_path(uri)?;
+    let offset = LineIndex::new(source).byte_offset(source, position)?;
+    let named = index.use_at(&path, offset)?;
+    Some(RecordedUse { index, path, offset, named })
+}
+
+/// The declaration that is named by the word at the place `recorded`. In `left::Header` only
+/// `Header` is the name of the declaration: `left` is a module, `Self` is no name of a type, and a
+/// variant has a name of its own, so a rename of the declaration leaves them.
+///
+/// REQ-DIAG-0018, REQ-DIAG-0036
+fn recorded_name(
+    uri: &str,
+    source: &str,
+    recorded: &RecordedUse<'_>,
+    overlays: &OpenSources,
+) -> Option<NamedPlace> {
+    let RecordedUse { index, path, offset, named } = recorded;
+    let mut entry = index.entry(named)?;
+    if identifier_at(&scan(source).0, *offset)? != entry.name {
+        return None;
+    }
+    let mut declared_in = Vec::new();
+    if let Some(method) = named.method() {
+        let in_role = NamedDeclaration::RoleMethod(method.clone());
+        entry = index.entry(&in_role).unwrap_or(entry);
+        declared_in = index.declarations_of(method).map(|entry| entry.path.clone()).collect();
+    }
+    let declaration = if entry.path == *path {
+        location(uri, source, entry.name_span, None)
+    } else {
+        entry_location(entry, overlays)?
+    };
+    Some(NamedPlace::One { declaration, declared_in })
 }
 
 /// What the language server knows about the package of a document besides its
@@ -47,6 +151,13 @@ pub(in crate::lsp) struct PackageKnowledge {
 }
 
 impl PackageKnowledge {
+    /// The knowledge of the open document `uri` of `store` that holds for its text as it is now:
+    /// a rename and the references read no place of an older text.
+    pub(in crate::lsp) fn of_text(store: &DocumentStore, uri: &str, target: &TargetSpec) -> Self {
+        let current = Self::of_document(store, uri, target).current;
+        Self { analysis: current.clone(), last_valid: None, current }
+    }
+
     /// The knowledge of the open document `uri` of `store`.
     pub(in crate::lsp) fn of_document(
         store: &DocumentStore,
@@ -83,7 +194,7 @@ pub(in crate::lsp) fn find_definitions_in_workspace(
     target: &TargetSpec,
 ) -> Vec<DefinitionLocation> {
     let knowledge = PackageKnowledge::of_document(store, uri, target);
-    resolve_definitions(uri, source, position, &store.source_overlays(), &knowledge)
+    find_definitions(uri, source, position, &store.source_overlays(), &knowledge)
 }
 
 /// The declaration that the identity index of the current analysis names at
@@ -96,7 +207,10 @@ fn indexed_definition(
     overlays: &OpenSources,
 ) -> Option<DefinitionLocation> {
     let index = knowledge.current.as_ref()?.declarations()?;
-    let entry = index.entry(index.use_at(path, offset)?)?;
+    entry_location(index.entry(index.use_at(path, offset)?)?, overlays)
+}
+
+fn entry_location(entry: &DeclarationEntry, overlays: &OpenSources) -> Option<DefinitionLocation> {
     let source = crate::lsp::editor::module_scope::source_for_path(&entry.path, overlays)?;
     let documentation = entry.kind.is_verb().then(|| entry.documentation.clone()).flatten();
     Some(location(&path_to_file_uri(&entry.path), &source, entry.name_span, documentation))
@@ -126,48 +240,117 @@ fn declared_in_file(
     }
 }
 
+/// The definitions that a name can have.
+#[derive(Default)]
+struct Definitions {
+    locations: Vec<DefinitionLocation>,
+    /// Whether no record says what the name is, and it can be the method of a role.
+    can_be_method: bool,
+}
+
 /// The order of the search: a place the identity index names, a parameter or local
 /// binding in scope, then a declaration of the same file, then of a sibling file,
-/// then an import.
+/// then an import. A call that writes `self` and has no record can name a method too:
+/// each method of that name is a definition beside the verb (REQ-DIAG-0037).
 fn resolve_definitions(
     uri: &str,
     source: &str,
     position: &LspPosition,
     overlays: &OpenSources,
     knowledge: &PackageKnowledge,
-) -> Vec<DefinitionLocation> {
+) -> Definitions {
     let tokens = scan(source).0;
     let Some(offset) = LineIndex::new(source).byte_offset(source, position) else {
-        return Vec::new();
+        return Definitions::default();
     };
-    let Some(current_path) = file_uri_to_path(uri) else { return Vec::new() };
-    if let Some(found) = indexed_definition(knowledge, &current_path, offset, overlays) {
-        return vec![found];
+    let Some(path) = file_uri_to_path(uri) else { return Definitions::default() };
+    if let Some(found) = indexed_definition(knowledge, &path, offset, overlays) {
+        return Definitions { locations: vec![found], can_be_method: false };
     }
     let Some((qualified_name, name)) = qualified_identifier_at(source, &tokens, offset) else {
-        return Vec::new();
+        return Definitions::default();
     };
     let parsed = parse(tokens.clone()).ok();
     let Some(program) = parsed.as_ref().or(knowledge.last_valid.as_ref()) else {
-        return Vec::new();
+        return Definitions::default();
     };
-    let local =
-        declared_in_file(source, &tokens, program, parsed.is_some(), &qualified_name, offset);
+    let written = WrittenPlace { tokens: &tokens, qualified_name: &qualified_name, name: &name };
+    let text = ParsedText { path: &path, uri, source, program };
+    if parsed.is_some()
+        && let Some(method) = method_declared_at(&text, offset)
+    {
+        return Definitions { locations: vec![method.location()], can_be_method: true };
+    }
+    let mut locations =
+        written_definitions(&text, &written, offset, parsed.is_some(), (overlays, knowledge));
+    let mut can_be_method = false;
+    if qualified_name == name && calls_performer(&tokens, offset) {
+        let methods = match parsed {
+            Some(_) => possible_methods(&text, &name, overlays, knowledge.analysis.as_deref())
+                .iter()
+                .map(MethodSite::location)
+                .collect(),
+            None => relocated_verbs(uri, source, &tokens, &name),
+        };
+        for method in methods {
+            if !locations.iter().any(|one| one.uri == method.uri && one.range == method.range) {
+                locations.push(method);
+                can_be_method = true;
+            }
+        }
+    }
+    Definitions { locations, can_be_method }
+}
+
+/// Every place of the text that declares a verb or a method `name`, for a text that does not parse:
+/// the words around the name do not say there which of the two it is.
+fn relocated_verbs(
+    uri: &str,
+    source: &str,
+    tokens: &[Token],
+    name: &str,
+) -> Vec<DefinitionLocation> {
+    let declared = tokens.windows(2).filter(|pair| {
+        matches!(pair[0].kind, TokenKind::Verb)
+            && matches!(&pair[1].kind, TokenKind::Identifier(found) if found == name)
+    });
+    declared.map(|pair| location(uri, source, pair[1].span, None)).collect()
+}
+
+/// A name as the text writes it.
+struct WrittenPlace<'a> {
+    tokens: &'a [Token],
+    qualified_name: &'a str,
+    name: &'a str,
+}
+
+/// The definitions that the declarations of the file, of its siblings and of the modules that it
+/// imports give the name. `current` says whether the program of `text` is that of its source.
+fn written_definitions(
+    text: &ParsedText<'_>,
+    written: &WrittenPlace<'_>,
+    offset: usize,
+    current: bool,
+    (overlays, knowledge): (&OpenSources, &PackageKnowledge),
+) -> Vec<DefinitionLocation> {
+    let ParsedText { path: current_path, uri, source, program } = *text;
+    let WrittenPlace { tokens, qualified_name, name } = *written;
+    let local = declared_in_file(source, tokens, program, current, qualified_name, offset);
     if let Some(span) = local {
         let documentation =
-            crate::lsp::editor::hover::contract_documentation_for_name(program, &name);
+            crate::lsp::editor::hover::contract_documentation_for_name(program, name);
         return vec![location(uri, source, span, documentation)];
     }
     if qualified_name == name
         && let Some(site) = crate::lsp::editor::sibling_declarations::declaration_site(
-            &current_path,
-            &name,
+            current_path,
+            name,
             overlays,
             knowledge.analysis.as_deref(),
         )
     {
         let documentation = parse(scan(&site.source).0).ok().and_then(|sibling| {
-            crate::lsp::editor::hover::contract_documentation_for_name(&sibling, &name)
+            crate::lsp::editor::hover::contract_documentation_for_name(&sibling, name)
         });
         return vec![location(
             &path_to_file_uri(&site.path),
@@ -176,7 +359,7 @@ fn resolve_definitions(
             documentation,
         )];
     }
-    super::imports::imported_definitions(&current_path, program, &qualified_name, overlays)
+    super::imports::imported_definitions(current_path, program, qualified_name, overlays)
 }
 
 /// The top-level declaration `name` of the program the document last parsed
@@ -198,220 +381,6 @@ fn relocated_definition(tokens: &[Token], program: &Program, name: &str) -> Opti
         );
         (declares && matches!(&pair[1].kind, TokenKind::Identifier(found) if found == name))
             .then_some(pair[1].span)
-    })
-}
-
-/// The declaration of `name` that a use at `use_offset` sees. A top-level
-/// declaration is visible in the whole file, so it is found wherever it is
-/// written; a parameter or a local binding is visible after its declaration
-/// only, and the nearest declaration before the use wins over a top-level one.
-fn local_definition(
-    source: &str,
-    program: &Program,
-    name: &str,
-    use_offset: usize,
-) -> Option<SourceSpan> {
-    let mut top_level = Vec::new();
-    let mut scoped = Vec::new();
-    for declaration in &program.declarations {
-        collect_top_level_definition(source, declaration, name, &mut top_level);
-        collect_generic_parameter_definitions(source, declaration, name, &mut scoped);
-        if let TopLevelDecl::Struct(definition) = declaration {
-            collect_struct_field_definitions(source, definition, name, &mut scoped);
-        }
-        if let TopLevelDecl::Pack(pack) = declaration {
-            collect_pack_field_definitions(source, pack, name, &mut scoped);
-        }
-        if let TopLevelDecl::Verb(verb) = declaration
-            && verb.span.start <= use_offset
-            && use_offset <= verb.span.end
-        {
-            collect_params(source, &verb.params, name, &mut scoped);
-            collect_block_definitions(source, &verb.body, name, &mut scoped);
-        }
-    }
-    let before_use = scoped
-        .iter()
-        .chain(top_level.iter())
-        .filter(|span| span.start <= use_offset)
-        .max_by_key(|span| span.start)
-        .copied();
-    before_use.or_else(|| top_level.into_iter().min_by_key(|span| span.start))
-}
-
-fn collect_generic_parameter_definitions(
-    source: &str,
-    declaration: &TopLevelDecl,
-    name: &str,
-    definitions: &mut Vec<SourceSpan>,
-) {
-    let parameters = match declaration {
-        TopLevelDecl::Verb(value) => &value.generic_parameters,
-        TopLevelDecl::ExternalVerb(value) => &value.generic_parameters,
-        TopLevelDecl::Struct(value) => &value.generic_parameters,
-        TopLevelDecl::Enum(value) => &value.generic_parameters,
-        _ => return,
-    };
-    for parameter in parameters {
-        if parameter.name == name
-            && let Some(identifier) = identifier_span(source, parameter.span, name)
-        {
-            definitions.push(identifier);
-        }
-    }
-}
-
-fn collect_struct_field_definitions(
-    source: &str,
-    definition: &crate::ast::StructDef,
-    name: &str,
-    definitions: &mut Vec<SourceSpan>,
-) {
-    for field in &definition.fields {
-        if field.name == name
-            && let Some(identifier) = identifier_span(source, field.span, name)
-        {
-            definitions.push(identifier);
-        }
-    }
-}
-
-fn collect_pack_field_definitions(
-    source: &str,
-    pack: &crate::ast::PackDecl,
-    name: &str,
-    definitions: &mut Vec<SourceSpan>,
-) {
-    if pack.storage_name == name
-        && let Some(span) = pack_storage_definition_span(source, pack)
-    {
-        definitions.push(span);
-    }
-    for field in &pack.fields {
-        if field.name == name
-            && let Some(identifier) = identifier_span(source, field.span, name)
-        {
-            definitions.push(identifier);
-        }
-    }
-}
-
-fn pack_storage_definition_span(source: &str, pack: &crate::ast::PackDecl) -> Option<SourceSpan> {
-    let start = pack.span.start.min(source.len());
-    let end = pack.span.end.min(source.len()).max(start);
-    let tokens = scan(&source[start..end]).0;
-    tokens.windows(2).find_map(|window| {
-        if !matches!(window[0].kind, TokenKind::Erg) {
-            return None;
-        }
-        let TokenKind::Identifier(name) = &window[1].kind else { return None };
-        (name == &pack.storage_name)
-            .then_some(SourceSpan::new(start + window[1].span.start, start + window[1].span.end))
-    })
-}
-
-fn collect_top_level_definition(
-    source: &str,
-    declaration: &TopLevelDecl,
-    name: &str,
-    definitions: &mut Vec<SourceSpan>,
-) {
-    if top_level_name(declaration) == Some(name)
-        && let Some(identifier) = identifier_span(source, top_level_extent(declaration), name)
-    {
-        definitions.push(identifier);
-    }
-}
-
-/// The name a top-level declaration introduces into the scope of the file.
-fn top_level_name(declaration: &TopLevelDecl) -> Option<&str> {
-    match declaration {
-        TopLevelDecl::Verb(value) => Some(&value.name),
-        TopLevelDecl::ExternalVerb(value) => Some(&value.name),
-        TopLevelDecl::Struct(value) => Some(&value.name),
-        TopLevelDecl::Enum(value) => Some(&value.name),
-        TopLevelDecl::Role(value) => Some(&value.name),
-        TopLevelDecl::Pack(value) => Some(&value.name),
-        TopLevelDecl::Constant(value) => Some(&value.name),
-        _ => None,
-    }
-}
-
-fn top_level_extent(declaration: &TopLevelDecl) -> SourceSpan {
-    match declaration {
-        TopLevelDecl::Verb(value) => value.span,
-        TopLevelDecl::ExternalVerb(value) => value.span,
-        TopLevelDecl::Struct(value) => value.span,
-        TopLevelDecl::Enum(value) => value.span,
-        TopLevelDecl::Role(value) => value.span,
-        TopLevelDecl::Pack(value) => value.span,
-        TopLevelDecl::Constant(value) => value.span,
-        _ => SourceSpan::new(0, 0),
-    }
-}
-
-fn collect_params(source: &str, params: &[Param], name: &str, definitions: &mut Vec<SourceSpan>) {
-    for parameter in params {
-        if parameter.name == name
-            && let Some(identifier) = identifier_span(source, parameter.span, name)
-        {
-            definitions.push(identifier);
-        }
-    }
-}
-
-fn collect_block_definitions(
-    source: &str,
-    block: &Block,
-    name: &str,
-    definitions: &mut Vec<SourceSpan>,
-) {
-    for statement in &block.statements {
-        match statement {
-            Stmt::OwnerDecl { name: declared, span, .. } if declared == name => {
-                if let Some(identifier) = identifier_span(source, *span, name) {
-                    definitions.push(identifier);
-                }
-            }
-            Stmt::Loop(nested) | Stmt::Block(nested) => {
-                collect_block_definitions(source, nested, name, definitions)
-            }
-            Stmt::ForRange { binding, body, .. } => {
-                if binding.name == name
-                    && let Some(identifier) = identifier_span(source, binding.span, name)
-                {
-                    definitions.push(identifier);
-                }
-                collect_block_definitions(source, body, name, definitions);
-            }
-            Stmt::ForArray { binding, body, .. } => {
-                if binding.name == name
-                    && let Some(identifier) = identifier_span(source, binding.span, name)
-                {
-                    definitions.push(identifier);
-                }
-                collect_block_definitions(source, body, name, definitions);
-            }
-            Stmt::If { then_branch, else_branch, .. } => {
-                collect_block_definitions(source, then_branch, name, definitions);
-                if let Some(crate::ast::IfBranch::Block(block)) = else_branch {
-                    collect_block_definitions(source, block, name, definitions);
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
-pub(in crate::lsp::editor) fn top_level_span(
-    source: &str,
-    program: &Program,
-    name: &str,
-) -> Option<SourceSpan> {
-    program.declarations.iter().find_map(|declaration| {
-        (top_level_name(declaration) == Some(name))
-            .then(|| identifier_span(source, top_level_extent(declaration), name))
-            .flatten()
     })
 }
 
@@ -447,20 +416,6 @@ fn qualified_identifier_at(
     }
     let path = &source[tokens[start].span.start..tokens[token_index].span.end];
     Some((path.to_owned(), name))
-}
-
-pub(in crate::lsp::editor) fn identifier_span(
-    source: &str,
-    span: SourceSpan,
-    name: &str,
-) -> Option<SourceSpan> {
-    let (tokens, _) = scan(source.get(span.start..span.end)?);
-    tokens.into_iter().find_map(|token| match token.kind {
-        TokenKind::Identifier(identifier) if identifier == name => {
-            Some(SourceSpan::new(span.start + token.span.start, span.start + token.span.end))
-        }
-        _ => None,
-    })
 }
 
 pub(super) fn location(

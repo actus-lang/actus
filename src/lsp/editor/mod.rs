@@ -1,3 +1,4 @@
+pub(super) mod call_hierarchy;
 pub(super) mod code_lens;
 pub(super) mod completion;
 pub(super) mod declaration_index;
@@ -9,6 +10,7 @@ pub(super) mod navigation;
 pub(super) mod package;
 pub(super) mod quick_fixes;
 pub(super) mod rename;
+pub(super) mod role_methods;
 pub(super) mod sibling_declarations;
 pub(super) mod signature_help;
 pub(super) mod workflow;

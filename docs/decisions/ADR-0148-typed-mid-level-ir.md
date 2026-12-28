@@ -1708,7 +1708,11 @@ element beside a field, a payload, an element of an owner or the view that a ver
   name says the type, and `TypeName::is_buffer` says whether it is the `Buffer` of
   the language (REQ-CG-0049). A cleanup provider is asked with that name alone.
 - **The editor.** The type of a literal in `actus/semanticModel` is the one of its
-  record (REQ-DIAG-0035 in ADR-0127).
+  record (REQ-DIAG-0035 in ADR-0127). Definition, hover, references, rename, signature
+  help and the call hierarchy take the callee of a call from its record, so the method of
+  a role and a verb of the same name are two declarations; where the package does not
+  check they list every callee that is possible (REQ-DIAG-0036, REQ-DIAG-0037 in ADR-0141).
+  The tool `signature` of the MCP server lists the methods of roles too.
 - **Tests.** The parity harness (M3, M4) is new test infrastructure (about
   1 500 lines). Tests that assert generated names or rewrite shapes
   (`tries::nested`, `tries::conditional`, `hoist` unit tests, `result_constructors`

@@ -58,6 +58,15 @@ ownership and cleanup analysis, but their generated names are omitted from
 semantic-model bindings and source declarations. Hover, completion, formatter,
 and definition results continue to describe the user's source expression.
 
+A call names the verb or the method that the analysis recorded for it, so a verb
+of a module and the method of a role that share a name are never taken for one
+another (REQ-DIAG-0036). Definition, hover and signature help of
+`bump(self: ins meter)` show the `bump` that the type of `meter` performs. A
+rename of a method changes its role, every performance and every call of it, and
+leaves a verb of the same name alone. A text that does not check has no record:
+such a call shows every declaration that it can name, and a rename that it could
+break is not offered (REQ-DIAG-0037).
+
 ## Verification
 
 Run the same checks locally and in CI:

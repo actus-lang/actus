@@ -11,4 +11,6 @@ mod uses_statements;
 #[cfg(test)]
 mod tests;
 
-pub(in crate::lsp) use index::{DeclarationEntry, DeclarationIndex, DeclarationKind};
+pub(in crate::lsp) use index::{
+    DeclarationEntry, DeclarationIndex, DeclarationKind, NamedDeclaration,
+};

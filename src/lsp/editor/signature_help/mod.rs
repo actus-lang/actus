@@ -3,5 +3,6 @@
 
 mod imports;
 mod lookup;
+mod methods;
 
 pub(in crate::lsp) use lookup::dispatch;

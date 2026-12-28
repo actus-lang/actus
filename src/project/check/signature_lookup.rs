@@ -2,14 +2,16 @@
 //!
 //! The lookup answers "what does this verb take and give back" from the
 //! declarations of the validated module plan: the project's own verbs and the
-//! verbs of the modules it imports, the standard library among them. It reads
+//! verbs of the modules it imports, the standard library among them, with the
+//! methods that their roles declare and their types perform. It reads
 //! the parsed declarations; it analyzes nothing beyond what a check does.
 
 use std::path::PathBuf;
 
 use crate::ast::{
-    DeclarationIdentity, ExternalVerbDecl, GenericParam, Param, ReturnAccess, ReturnType, Role,
-    TopLevelDecl, VerbContract, VerbContractSectionKind, VerbDecl,
+    DeclarationIdentity, ExternalVerbDecl, GenericParam, Param, PerformDecl, ReturnAccess,
+    ReturnType, Role, RoleDecl, RoleMethod, TopLevelDecl, TypeName, VerbContract,
+    VerbContractSectionKind, VerbDecl,
 };
 use crate::lexer::SourceSpan;
 use crate::modules::aggregation::registry::ROOT_MODULE_PATH;
@@ -79,7 +81,17 @@ pub(crate) struct VerbSignature {
     pub(crate) column: usize,
 }
 
-/// The parts the two kinds of verb declaration share.
+/// A verb with the role that reaches it, when it is a method.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct FoundVerb {
+    pub(crate) signature: VerbSignature,
+    /// The role whose method it is; `None` for a verb of a module.
+    pub(crate) role: Option<String>,
+    /// The type that performs it; `None` for a method as its role declares it.
+    pub(crate) performer: Option<String>,
+}
+
+/// The parts the kinds of verb declaration share.
 struct VerbParts<'a> {
     name: &'a str,
     is_open: bool,
@@ -92,6 +104,9 @@ struct VerbParts<'a> {
     contract: Option<&'a VerbContract>,
     span: SourceSpan,
     identity: Option<crate::ast::DeclarationId>,
+    /// The role of a method, and the type that performs it.
+    role: Option<&'a str>,
+    performer: Option<&'a TypeName>,
 }
 
 impl<'a> VerbParts<'a> {
@@ -108,6 +123,8 @@ impl<'a> VerbParts<'a> {
             contract: verb.contract.as_ref(),
             span: verb.span,
             identity: verb.identity,
+            role: None,
+            performer: None,
         }
     }
 
@@ -124,6 +141,55 @@ impl<'a> VerbParts<'a> {
             contract: verb.contract.as_ref(),
             span: verb.span,
             identity: verb.identity,
+            role: None,
+            performer: None,
+        }
+    }
+
+    /// The method as `role` declares it.
+    fn of_role(role: &'a RoleDecl, method: &'a RoleMethod) -> Self {
+        Self {
+            name: &method.name,
+            is_open: role.is_open,
+            external: false,
+            imported_alias: false,
+            generic_parameters: &[],
+            params: &method.params,
+            return_type: method.return_type.as_ref(),
+            doc: method.doc.as_ref(),
+            contract: None,
+            span: method.span,
+            identity: role.identity,
+            role: Some(&role.name),
+            performer: None,
+        }
+    }
+
+    /// The method that the target of `perform` performs.
+    fn of_performance(perform: &'a PerformDecl, method: &'a VerbDecl) -> Self {
+        Self {
+            is_open: perform.is_open,
+            imported_alias: perform.module_import,
+            role: Some(&perform.role_name),
+            performer: Some(&perform.target),
+            ..Self::of_verb(method)
+        }
+    }
+
+    /// The verbs and the methods that `declaration` declares.
+    /// REQ-DIAG-0036
+    fn declared_by(declaration: &'a TopLevelDecl) -> Vec<Self> {
+        match declaration {
+            TopLevelDecl::Verb(verb) => vec![Self::of_verb(verb)],
+            TopLevelDecl::ExternalVerb(verb) => vec![Self::of_external(verb)],
+            TopLevelDecl::Role(role) => {
+                role.methods.iter().map(|method| Self::of_role(role, method)).collect()
+            }
+            TopLevelDecl::Perform(perform) => {
+                let methods = perform.methods.iter();
+                methods.map(|method| Self::of_performance(perform, method)).collect()
+            }
+            _ => Vec::new(),
         }
     }
 }
@@ -135,28 +201,35 @@ impl<'a> VerbParts<'a> {
 /// report.
 pub(crate) fn run_project_signatures(
     request: &SignatureRequest,
-) -> Result<Vec<VerbSignature>, CheckOutcome> {
+) -> Result<Vec<FoundVerb>, CheckOutcome> {
     let analyzed = analyze_project(request.input.as_deref(), &request.policy, &request.overlays)?;
-    let mut found: Vec<(usize, VerbSignature)> = Vec::new();
+    let mut found: Vec<(usize, FoundVerb)> = Vec::new();
     for program in &analyzed.plan.programs {
-        for declaration in &program.targeted.declarations {
-            let parts = match declaration {
-                TopLevelDecl::Verb(verb) => VerbParts::of_verb(verb),
-                TopLevelDecl::ExternalVerb(verb) => VerbParts::of_external(verb),
-                _ => continue,
-            };
+        let home = (program.package.as_str(), program.module_path.as_str());
+        for parts in program.targeted.declarations.iter().flat_map(VerbParts::declared_by) {
             // An imported verb appears in its importer as an alias; its own
             // unit has the declaration.
             if parts.imported_alias {
                 continue;
             }
-            let Some(signature) = signature_of(&parts, &analyzed.project.session) else {
+            let Some(signature) = signature_of(&parts, home, &analyzed.project.session) else {
                 continue;
             };
+            // A program holds a copy of a role that it knows; its own unit has the declaration.
+            let is_copy =
+                parts.role.is_some() && declaring_module(&parts, home) != own_module(home);
+            if is_copy {
+                continue;
+            }
             let key = parts.span.start;
-            let matches = name_matches(&request.name, &signature);
+            let role = parts.role.map(|role| role.rsplit("::").next().unwrap_or(role).to_owned());
+            let matches = match &role {
+                Some(role) => method_matches(&request.name, role, &signature),
+                None => name_matches(&request.name, &signature),
+            };
             if matches && !found.iter().any(|(known, _)| *known == key) {
-                found.push((key, signature));
+                let performer = parts.performer.map(TypeName::to_string);
+                found.push((key, FoundVerb { signature, role, performer }));
             }
         }
     }
@@ -175,7 +248,18 @@ pub(super) fn name_matches(query: &str, signature: &VerbSignature) -> bool {
     full == query || full.ends_with(&format!("::{query}"))
 }
 
-fn signature_of(parts: &VerbParts<'_>, session: &CompilationSession) -> Option<VerbSignature> {
+/// Whether `query` names the method `signature` of `role`, whose name has the role before it.
+fn method_matches(query: &str, role: &str, signature: &VerbSignature) -> bool {
+    let name = format!("{role}::{}", signature.name);
+    name_matches(query, &VerbSignature { name, ..signature.clone() })
+}
+
+/// The signature that `parts` writes; `home` is the package and the module path of its program.
+fn signature_of(
+    parts: &VerbParts<'_>,
+    home: (&str, &str),
+    session: &CompilationSession,
+) -> Option<VerbSignature> {
     let (path, line, column) = {
         let map = session.source_map().lock();
         let (path, start, source) = map.file_containing(parts.span.start)?;
@@ -183,7 +267,7 @@ fn signature_of(parts: &VerbParts<'_>, session: &CompilationSession) -> Option<V
             crate::diagnostics::line_column(source, parts.span.start.saturating_sub(start));
         (path.to_path_buf(), line, column)
     };
-    let (package, module) = declaring_module(parts);
+    let (package, module) = declaring_module(parts, home);
     Some(VerbSignature {
         name: parts.name.to_owned(),
         package,
@@ -202,19 +286,22 @@ fn signature_of(parts: &VerbParts<'_>, session: &CompilationSession) -> Option<V
 }
 
 /// The package and the module path of the verb, from its declaration
-/// identity; both are empty for a verb without one. The root module of a
+/// identity; those of its program, `home`, for a method that a type performs, and
+/// empty for another verb without one.
+fn declaring_module(parts: &VerbParts<'_>, home: (&str, &str)) -> (String, String) {
+    let (package, module) = match parts.identity.map(|identity| identity.identity()) {
+        Some(DeclarationIdentity::Declaration(path)) => (path.package(), path.module_path()),
+        _ if parts.performer.is_some() => home,
+        _ => ("", ""),
+    };
+    own_module((package, module))
+}
+
+/// The package and the module path of a program as an answer shows them: the root module of a
 /// package has the empty module path.
-fn declaring_module(parts: &VerbParts<'_>) -> (String, String) {
-    match parts.identity.map(|identity| identity.identity()) {
-        Some(DeclarationIdentity::Declaration(path)) => {
-            let module = match path.module_path() {
-                ROOT_MODULE_PATH => "",
-                module => module,
-            };
-            (path.package().to_owned(), module.to_owned())
-        }
-        _ => (String::new(), String::new()),
-    }
+fn own_module((package, module): (&str, &str)) -> (String, String) {
+    let module = if module == ROOT_MODULE_PATH { "" } else { module };
+    (package.to_owned(), module.to_owned())
 }
 
 fn parameter_signature(parameter: &Param) -> ParameterSignature {

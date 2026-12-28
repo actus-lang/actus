@@ -551,8 +551,10 @@ fixes after them; the rules follow.
   annotated, and never by the spelling alone: the analysis of a package that checks
   holds an index of its structs, enums, packs, roles and verbs by identity (their
   file, the span of their name and their documentation) and of the places of every
-  file that use them (a type position, a verb call, a struct literal). Two
-  declarations of one spelling are two entries.
+  file that use them (a type position, a verb call, a struct literal). The place of
+  a use is the name that is written there, with the module in front of it, and not
+  the declaration or the type arguments around it. Two declarations of one spelling
+  are two entries.
 - [REQ-DIAG-0019] A use that several declarations answer has every candidate as its
   definition: Go to Definition on a name that two `open` imports offer answers each
   of them, and hover lists each offer with its module and the qualified spellings
@@ -574,6 +576,27 @@ fixes after them; the rules follow.
   the struct that an `open` import exports. The detail of a field names the struct
   as written (`field of right::Header: ...`). The verbs that take such a struct as
   `self` are offered as a call qualified with the module when the type was.
+- [REQ-DIAG-0036] The editor finds the callee of a call by the record that the
+  analysis made of it (ADR-0148), and never by the name that the call writes. A
+  verb of a module and the method of a role can have one name; which of them a
+  call reaches depends on who performs the action. A call whose performer has a
+  known type names the method that this type performs, and a call on a type
+  parameter or a `dynamic` participant names the method as the role declares it.
+  Definition, hover, signature help and the call hierarchy show exactly that
+  callee. For a rename and for the references a method is one action, whoever
+  performs it: its declaration in the role, each performance and each call of it
+  are one name. The rename of a method needs every file that declares it to be
+  open. The module in front of a name and `Self` lead to the declaration, but
+  they are not its name: a rename leaves them as they are. The MCP tool `signature` lists the methods of roles beside the verbs of
+  modules, each with its role and its performer.
+- [REQ-DIAG-0037] A call without a record, in a text that does not check, outside a
+  package or in a verb of another target, names every declaration that it can
+  reach: a call that writes the participant `self` can name each method of that
+  name that the file, the files of its module and the modules that it imports
+  declare, beside the verb of that name. Definition, hover, signature help and the
+  call hierarchy show all of them. No rename is offered while a place without a
+  record can name the declaration or another one, and such a place is not among
+  the references.
 
 [D11] **Retired rule.** "A declaration name is unique in a program" (ADR-0110,
 section "Declaration identity", and the E1106/E1110 wording around it) is

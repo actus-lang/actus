@@ -66,7 +66,9 @@ types (`left::Header`, `right::Header`).
 
 Signature help of a call written after a module (`left::make(`) is the signature of
 that module's verb, qualified like the hover when the name has a twin, also while the
-call is being typed; a call with no module before it is answered by name in the file.
+call is being typed. A call with no module before it that the analysis judged shows the
+method or the verb that it names; a call that is still being typed shows the verb of
+the file and each method of that name.
 
 When the package checks, the analysis keeps an index of its declarations and of the
 places that use them, and definition and hover read it, so two declarations of one
@@ -75,6 +77,17 @@ answer comes from the names in the file and its imports: a name written after a
 module is still that module's declaration and never the file's own declaration of
 the same name. The verbs that take a struct of another module as `self` are offered
 after `x.` as a call qualified with that module (`left::read(self: abs x, )`).
+
+A verb of a module and the method of a role can have one name (`bump(self: ins c)` can
+reach either). The analysis records what each call names, by the type of the participant
+that performs the action, and the editor reads that record: definition, hover, signature
+help and the call hierarchy show the one callee. A rename of a method, and its references,
+take the method as one action: its declaration in the role, every performance and every
+call of it, and never the verb of the same name. Every file that declares the method has
+to be open. Without a record (the package does not check, the file has no package, the
+verb is for another target) such a call shows the verb and every method that it can
+name, and no rename is offered that could change the wrong one (REQ-DIAG-0036,
+REQ-DIAG-0037).
 
 A failure of `Actus.toml` (a dependency key that is no module name, a path
 dependency that is no library) or of `Actus.lock` (out of date) is published on

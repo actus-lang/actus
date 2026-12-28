@@ -3,9 +3,11 @@ use std::io::{self, Write};
 use serde_json::{Value, json};
 
 use crate::ast::{GenericParam, IntrinsicKind, Param, TopLevelDecl, TypeName};
-use crate::lexer::{Token, TokenKind, scan};
+use crate::lexer::{SourceSpan, Token, TokenKind, scan};
 use crate::parser::parse;
+use crate::project::check::OpenSources;
 
+use super::methods::MethodSignatures;
 use crate::lsp::editor::cancellation::CancellationToken;
 use crate::lsp::editor::completion::role_name;
 use crate::lsp::editor::definition::PackageKnowledge;
@@ -58,43 +60,74 @@ fn signature_help(params: &Value, store: &DocumentStore, target: &TargetSpec) ->
     else {
         return Value::Null;
     };
-    let Some((namespace, callee, active_parameter)) = call_context(&document.text, &position)
-    else {
-        return Value::Null;
-    };
-    let imported = namespace.as_deref().and_then(|namespace| {
-        let knowledge = PackageKnowledge::of_document(store, uri, target);
-        super::imports::imported_signature(
-            uri,
-            &document.text,
-            namespace,
-            &callee,
-            &store.source_overlays(),
-            &knowledge,
-        )
-    });
-    let Some(signatures) = imported.or_else(|| find_signatures(&document.text, &callee, target))
-    else {
+    let Some(call) = call_context(&document.text, &position) else { return Value::Null };
+    let knowledge = PackageKnowledge::of_document(store, uri, target);
+    let overlays = store.source_overlays();
+    let document = (uri, document.text.as_str());
+    let Some(signatures) = signatures_of(&call, document, &overlays, &knowledge, target) else {
         return Value::Null;
     };
     json!({
         "signatures": signatures,
         "activeSignature": 0,
-        "activeParameter": active_parameter,
+        "activeParameter": call.active_parameter,
     })
 }
 
-/// The call that the cursor is in: the module the callee is written after
-/// (`left` of `left::make(`), the callee, and the parameter under the cursor.
-fn call_context(source: &str, position: &LspPosition) -> Option<(Option<String>, String, u32)> {
+/// The signatures of the callee of `call`, which `document`, a URI and its text, writes; without a
+/// record of the call, of every callee that is possible.
+/// REQ-DIAG-0036, REQ-DIAG-0037
+fn signatures_of(
+    call: &CallContext,
+    (uri, text): (&str, &str),
+    overlays: &OpenSources,
+    knowledge: &PackageKnowledge,
+    target: &TargetSpec,
+) -> Option<Vec<Value>> {
+    match &call.namespace {
+        Some(namespace) => super::imports::imported_signature(
+            uri,
+            text,
+            namespace,
+            &call.callee,
+            overlays,
+            knowledge,
+        )
+        .or_else(|| find_signatures(text, &call.callee, target)),
+        None => match super::methods::method_signatures(uri, text, call, overlays, knowledge) {
+            MethodSignatures::Recorded(signature) => Some(vec![signature]),
+            MethodSignatures::Possible(methods) => {
+                let verbs = find_signatures(text, &call.callee, target);
+                let all = verbs.into_iter().flatten().chain(methods).collect::<Vec<_>>();
+                (!all.is_empty()).then_some(all)
+            }
+        },
+    }
+}
+
+/// The call that the cursor is in.
+pub(super) struct CallContext {
+    /// The module that the callee is written after, `left` of `left::make(`.
+    namespace: Option<String>,
+    pub(super) callee: String,
+    /// The place of the callee.
+    pub(super) span: SourceSpan,
+    /// Whether the call has no participant yet, so that it can still write any.
+    pub(super) is_empty: bool,
+    active_parameter: u32,
+}
+
+/// The call that the cursor is in, with the parameter under the cursor.
+fn call_context(source: &str, position: &LspPosition) -> Option<CallContext> {
     let tokens = scan(source).0;
     let offset = LineIndex::new(source).byte_offset(source, position)?;
     let open_index = tokens.iter().rposition(|token| {
         token.span.start <= offset && matches!(token.kind, TokenKind::LeftParen)
     })?;
-    let callee = match tokens.get(open_index.checked_sub(1)?)?.kind.clone() {
-        TokenKind::Identifier(name) => name,
-        _ => return None,
+    let Token { kind: TokenKind::Identifier(callee), span } =
+        tokens.get(open_index.checked_sub(1)?)?.clone()
+    else {
+        return None;
     };
     if matches!(
         tokens.get(open_index.checked_sub(2)?).map(|token| &token.kind),
@@ -111,8 +144,10 @@ fn call_context(source: &str, position: &LspPosition) -> Option<(Option<String>,
         }
         _ => None,
     };
-    let active = active_parameter(&tokens[open_index + 1..], offset);
-    Some((namespace, callee, active))
+    let active_parameter = active_parameter(&tokens[open_index + 1..], offset);
+    let next = tokens.get(open_index + 1).map(|token| &token.kind);
+    let is_empty = matches!(next, None | Some(TokenKind::RightParen | TokenKind::Eof));
+    Some(CallContext { namespace, callee, span, is_empty, active_parameter })
 }
 
 fn active_parameter(tokens: &[Token], offset: usize) -> u32 {

@@ -35,6 +35,8 @@ mod lsp_production;
 mod lsp_protocol;
 #[path = "lsp/quick_fixes.rs"]
 mod lsp_quick_fixes;
+#[path = "lsp/role_method_calls.rs"]
+mod lsp_role_method_calls;
 #[path = "lsp/semantic.rs"]
 mod lsp_semantic;
 #[path = "lsp/semantic_intelligence.rs"]
