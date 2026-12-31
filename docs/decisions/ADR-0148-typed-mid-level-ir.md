@@ -263,7 +263,7 @@ that changes its check result is shown to the owner before the step lands.
 | step | content | gate | size |
 | --- | --- | --- | --- |
 | M0 (0.8.0) | adopt this ADR | none | docs only |
-| M1 (done on 2026-12-26, but for the last row below) | node ids on expressions and statements; the type checker records the type of every expression, the resolved callee of every call and the resolved constructor type; interned type ids next to `TypeName` | a test asserts every expression of the corpus has a type | +1 200 lines |
+| M1 (done on 2026-12-28) | node ids on expressions and statements; the type checker records the type of every expression, the resolved callee of every call and the resolved constructor type; interned type ids next to `TypeName` | a test asserts every expression of the corpus has a type | +1 200 lines |
 | M2 | MIR types, builder from (AST, typed table, `SemanticModel`), validator (typed locals, terminated blocks, spans present), printer for tests | every program of the corpus builds valid MIR; ~40 MIR snapshot tests | +3 000 lines |
 | M3 | MIR to `BackendModule`; both lowerings run side by side; switch when outputs agree; delete the AST lowering, hoisting and `result_constructors` | every native test runs both pipelines on both back ends and compares exit status and output; then the old path is deleted | +7 000, -13 000 lines |
 | M4 | ownership, views, loans and cleanup as MIR dataflow, in shadow mode; then authoritative | diagnostics (code and span) and exit lists equal on the whole corpus, std and the downstream corpus; deviations listed for the owner | +9 000, -11 000 lines |
@@ -275,14 +275,14 @@ M1 has four parts. The estimate of its size was too low, because the old answers
 disagreed: each place that asked for a type had to be decided, and the owner saw
 every program whose verdict changed (see "Programs that change"). With the faults
 that were repaired on the way and the files that moved, `src` differs from release
-0.8.0 by +23 900 and -11 200 lines.
+0.8.0 by +34 700 and -19 900 lines.
 
 | part of M1 | content | state |
 | --- | --- | --- |
 | M1a | node identities, one list of the builtin types, interned types | done |
 | M1b | a record for every node of an accepted owner, checked against the forms | done |
 | M1c | every rule of the analysis asks the record; the functions that worked a type out again are deleted | done |
-| M1d | code generation reads the records and no longer works the types out | open |
+| M1d | one record of what every call, constructor and pattern names; the analysis, code generation, the call graph and the editor read it | done |
 
 In total roughly +23 000 and -31 000 lines. M3 and M4 carry the risk; each is
 split into sub-steps by construct (straight-line code, calls, conditionals,
