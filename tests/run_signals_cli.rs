@@ -70,7 +70,8 @@ fn a_request_to_end_reaches_the_program() {
 }
 
 /// The program answers the request itself and ends with a status of its own: the command waits for
-/// it and has its status.
+/// it and has its status. The process that the script waits for says that all runs: an older shell
+/// loses a signal that arrives while it starts a process.
 ///
 /// REQ-CLI-0038
 #[test]
@@ -78,7 +79,7 @@ fn the_command_waits_for_a_program_that_goes_on() {
     let world = World::new("run-goes-on");
     let answers = "exec 3> \"$STARTED\"\n\
         trap 'kill $! 2> /dev/null; exit 5' TERM\n\
-        cat \"$NEVER\" 3>&- &\necho $$ >&3\nwait $!\n";
+        sh -c 'echo \"$1\" >&3; exec cat \"$NEVER\" 3>&-' sh $$ &\nwait $!\n";
     let mut started = world.start(&mut run_of(&world, answers));
     send(number_of(&started), libc::SIGTERM);
     let (ended_by, status, errors) = end_of(&mut started);
