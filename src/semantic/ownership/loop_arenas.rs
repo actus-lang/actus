@@ -58,10 +58,11 @@ impl Analyzer {
         let holders = before.held.iter().filter(|(index, _)| self.binding_holds_arena(**index));
         let starts = holders.map(|(_, arena)| *arena).collect::<BTreeSet<_>>();
         self.turn_places = BTreeMap::new();
-        for value in self.values_before(bindings) {
-            if let PlacedValue::Now(index) = value
-                && !self.binding_is_scalar(index)
-            {
+        // Without an arena before the loop, no turn finds a value in one. A turn reads only the
+        // bindings that are in scope.
+        let read = if starts.is_empty() { BTreeSet::new() } else { self.open_binding_indices() };
+        for index in read {
+            if !self.is_arena_owner(index) && !self.binding_is_scalar(index) {
                 let kept = starts.iter().map(|arena| (PlacedValue::AtTurn(index, *arena), *arena));
                 self.turn_places.extend(kept);
             }
@@ -101,7 +102,8 @@ impl Analyzer {
             return Ok(());
         }
         self.keep_joined_owners(&mut arenas.breaks, arenas.bindings);
-        let mut values = self.values_before(arenas.bindings);
+        let paths = arenas.turns.iter().chain(&arenas.breaks).chain([&arenas.before]);
+        let mut values = self.placed_values(paths, arenas.bindings);
         values.extend(arenas.before.turn_places.keys());
         let place = |value| (value, self.place_after_loop(value, &arenas, normal_exit));
         let places = values.into_iter().map(place);

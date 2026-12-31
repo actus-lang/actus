@@ -4,6 +4,7 @@ use crate::ast::{Block, CaseBody, Expr, IfBranch, Place, Stmt};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
+use crate::semantic::analyzer::binding_states::BindingStates;
 use crate::semantic::errors::{
     BranchConstruct, SemanticError, SemanticErrorKind, describe_ownership,
 };
@@ -11,11 +12,12 @@ use crate::semantic::history::{OwnershipCause, OwnershipEventKind, Transition, e
 use crate::semantic::state::OwnershipState;
 
 impl Analyzer {
-    /// Records the ownership of every binding declared before a loop, so the
+    /// Records the ownership of every binding of the verb declared before a loop, so the
     /// back edges of its body can be compared against it (ADR-0016), and
     /// the names that `body` assigns whole before any other use.
     pub(in crate::semantic::analyzer) fn enter_loop_ownership(&mut self, body: &Block) {
-        let entry = self.model.bindings.iter().map(|binding| binding.ownership.clone()).collect();
+        let entry =
+            self.states_before(self.model.bindings.len(), |binding| binding.ownership.clone());
         self.loop_entry_ownership.push(entry);
         self.loop_break_ownership.push(Vec::new());
         self.loop_names.push(LoopNames::of(body));
@@ -31,10 +33,7 @@ impl Analyzer {
         self.break_loop_views();
         self.end_turn_arenas(true);
         let Some(entry) = self.loop_entry_ownership.last() else { return };
-        let state = self.model.bindings[..entry.len()]
-            .iter()
-            .map(|binding| binding.ownership.clone())
-            .collect();
+        let state = self.states_before(entry.end(), |binding| binding.ownership.clone());
         if let Some(breaks) = self.loop_break_ownership.last_mut() {
             breaks.push(state);
         }
@@ -54,17 +53,18 @@ impl Analyzer {
     /// disagree are rejected.
     fn join_loop_exits(
         &mut self,
-        entry: Vec<OwnershipState>,
+        entry: Option<BindingStates<OwnershipState>>,
         normal_exit: bool,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let mut breaks = self.loop_break_ownership.pop().unwrap_or_default();
-        if normal_exit {
+        if let Some(entry) = entry.filter(|_| normal_exit) {
             breaks.insert(0, entry);
         }
         let Some(first) = breaks.first() else { return Ok(()) };
         for other in breaks.iter().skip(1) {
-            for (index, (expected, found)) in first.iter().zip(other).enumerate() {
+            for (index, expected) in first.iter() {
+                let found = &other[index];
                 if expected != found {
                     return Err(SemanticError {
                         kind: SemanticErrorKind::BranchStateMismatch {
@@ -78,7 +78,7 @@ impl Analyzer {
                 }
             }
         }
-        for (index, ownership) in first.iter().enumerate() {
+        for (index, ownership) in first.iter() {
             if self.model.bindings[index].ownership != *ownership {
                 let joined = Transition::new(
                     OwnershipEventKind::Joined,
@@ -111,7 +111,7 @@ impl Analyzer {
             }
         });
         let kept = self.leave_loop_views(normal_exit);
-        let entry = self.loop_entry_ownership.pop().unwrap_or_default();
+        let entry = self.loop_entry_ownership.pop();
         self.loop_names.pop();
         let arenas = self.loop_arenas.pop();
         result?;
@@ -142,7 +142,7 @@ impl Analyzer {
         &self,
     ) -> Result<(), SemanticError> {
         let Some(entry) = self.loop_entry_ownership.last() else { return Ok(()) };
-        for (index, before) in entry.iter().enumerate() {
+        for (index, before) in entry.iter() {
             let now = &self.model.bindings[index].ownership;
             let Some(&span) = self.ownership_change_spans.get(&index) else { continue };
             if before.is_live() && now != before && !now.is_given_back_after(before) {

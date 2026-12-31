@@ -13,7 +13,8 @@ use crate::semantic::calls::shapes::literal_takes_type;
 use crate::semantic::expression_types::agreed_yield;
 use crate::semantic::views::ConditionalOrigin;
 
-use crate::semantic::analyzer::arm_joins::{ArmEnd, BranchState};
+use crate::semantic::analyzer::arm_joins::ArmEnd;
+use crate::semantic::analyzer::binding_states::{BindingStates, BranchState};
 use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
@@ -103,13 +104,12 @@ impl Analyzer {
         }
         self.note_valued_arms(expression.id(), then_branch, else_branch);
         let initial_state = self.snapshot_binding_states();
-        let binding_count = initial_state.len();
         let initial_apart = self.ended_apart.clone();
         let mut views = self.fork_held_views();
         let (then_returns, mut origin) = self.visit_branch_block(then_branch, returning)?;
         let leaves = then_returns || then_branch.always_leaves();
         self.end_held_views(&mut views, leaves, &origin.arenas, then_branch.span);
-        let then_end = (self.arm_end(0, binding_count), leaves);
+        let then_end = (self.arm_end(0, initial_state.end()), leaves);
         let else_span = else_span(then_branch, else_branch);
         self.restore_for_else(&initial_state, else_span);
         self.ended_apart.clone_from(&initial_apart);
@@ -129,7 +129,7 @@ impl Analyzer {
         let arenas = self.join_held_views(views);
         origin = origin.with(yields);
         self.nodes.conditional_origins.insert(expression.id(), origin);
-        let else_end = (self.arm_end(1, binding_count), leaves);
+        let else_end = (self.arm_end(1, initial_state.end()), leaves);
         self.join_if_states((&initial_state, initial_apart), then_end, else_end, expression)?;
         self.join_arenas(arenas, Some(expression.id()));
         Ok(())
@@ -149,7 +149,7 @@ impl Analyzer {
         let views = self.fork_held_views();
         self.visit_operand_of_one_type(right)?;
         self.join_skipped_views(views);
-        let acted = self.snapshot_binding_prefix(skipped.len());
+        let acted = self.snapshot_binding_prefix(skipped.end());
         self.reject_conditional_release(&skipped, &acted, expression_span(right))
     }
 
@@ -159,11 +159,12 @@ impl Analyzer {
     /// REQ-OWN-0018
     fn reject_conditional_release(
         &self,
-        skipped: &[BranchState],
-        acted: &[BranchState],
+        skipped: &BindingStates<BranchState>,
+        acted: &BindingStates<BranchState>,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        for (index, ((before, _), (after, _))) in skipped.iter().zip(acted).enumerate() {
+        for (index, (before, _)) in skipped.iter() {
+            let (after, _) = &acted[index];
             let type_name = self.binding_type_names.get(&index);
             let holds_resource = type_name.is_some_and(|ty| self.type_holds_resource(ty));
             if before != after && holds_resource {
@@ -187,22 +188,18 @@ impl Analyzer {
     /// the state that the right operand leaves it in.
     fn join_operand_states(
         &self,
-        before: &[BranchState],
-        then_state: &[BranchState],
-        else_state: &[BranchState],
+        before: &BindingStates<BranchState>,
+        then_state: &BindingStates<BranchState>,
+        else_state: &BindingStates<BranchState>,
         expression: &Expr,
-    ) -> Result<Vec<BranchState>, SemanticError> {
+    ) -> Result<BindingStates<BranchState>, SemanticError> {
         let span = expression_span(expression);
         self.reject_conditional_release(before, then_state, span)?;
         self.reject_conditional_release(before, else_state, span)?;
-        let paths = before.iter().zip(then_state.iter().zip(else_state));
-        Ok(paths
-            .map(
-                |(before, (then_state, else_state))| {
-                    if then_state == before { else_state.clone() } else { then_state.clone() }
-                },
-            )
-            .collect())
+        Ok(before.map(|index, before| {
+            let acted = if then_state[index] == *before { else_state } else { then_state };
+            acted[index].clone()
+        }))
     }
 
     /// Analyses one branch block of an `if` in a scope of its own (ADR-0125).
@@ -271,7 +268,11 @@ impl Analyzer {
 
     /// Starts the path of the `else` part of an `if` from the state before
     /// the `if`; the path that skips the `then` block starts there too.
-    fn restore_for_else(&mut self, initial_state: &[BranchState], else_span: SourceSpan) {
+    fn restore_for_else(
+        &mut self,
+        initial_state: &BindingStates<BranchState>,
+        else_span: SourceSpan,
+    ) {
         let else_start = Transition::new(
             OwnershipEventKind::Restored,
             OwnershipCause::BranchStart(BranchConstruct::If),
@@ -286,7 +287,7 @@ impl Analyzer {
     fn join_if_states(
         &mut self,
         (initial_state, initial_apart): (
-            &[BranchState],
+            &BindingStates<BranchState>,
             std::collections::BTreeMap<usize, Conditional>,
         ),
         (then_end, then_diverges): (ArmEnd, bool),

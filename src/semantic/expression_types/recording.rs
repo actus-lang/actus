@@ -7,11 +7,12 @@
 //! moment; nothing works it out again afterwards.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{
     Expr, HeldType, Holding, NodeId, Owner, OwnerId, Place, Role, Stmt, TypeId, TypeName,
 };
+use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::{Analyzer, JudgedNodes, expression_span};
 use crate::semantic::errors::SemanticError;
 use crate::semantic::implied_releases::ShortForm;
@@ -40,6 +41,9 @@ pub(crate) struct Recording {
     /// The literals of the owner that is being judged, each with its place in the facts of the
     /// editor, which name the type of its record.
     literals: Vec<(usize, NodeId)>,
+    /// Where the literals stand that the facts of the editor hold. The instances of a generic verb
+    /// repeat the literals of the verb.
+    literal_spans: BTreeSet<SourceSpan>,
     /// The records of the owners that were judged (REQ-CG-0053).
     kept: ProgramTypes,
     /// What the calls and the variants of those owners name (REQ-CG-0090, REQ-CG-0092).
@@ -131,7 +135,7 @@ impl Analyzer {
             _ => return,
         };
         let (span, facts) = (expression_span(literal), &mut self.model.literal_facts);
-        if facts.iter().any(|fact| fact.span == span) {
+        if !self.recording.literal_spans.insert(span) {
             return;
         }
         self.recording.literals.push((facts.len(), literal.id()));

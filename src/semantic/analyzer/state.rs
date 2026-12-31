@@ -11,6 +11,7 @@ use super::super::ownership::{ArenaParts, EndedArenas, LoopArenas, PlacedValue};
 use super::super::performances::WrittenPerformance;
 use super::super::program_facts::ForeignViewCheck;
 use super::super::views::Origin;
+use super::binding_states::BindingStates;
 
 pub(crate) struct ScopeFrame {
     pub(crate) span: crate::lexer::SourceSpan,
@@ -45,13 +46,17 @@ pub(crate) struct Analyzer {
     pub(crate) constants: BTreeMap<String, crate::ast::TypeName>,
     pub(crate) constant_initializers: BTreeMap<String, crate::ast::Expr>,
     pub(crate) loop_boundaries: Vec<usize>,
-    /// Ownership of every binding when each enclosing loop was entered, so a
+    /// The index of the first binding of the verb being judged. The bindings before it belong to
+    /// verbs that were judged, and nothing changes them.
+    pub(crate) first_binding: usize,
+    /// Ownership of every binding of the verb when each enclosing loop was entered, so a
     /// move that survives to the next iteration can be found (ADR-0016).
-    pub(crate) loop_entry_ownership: Vec<Vec<crate::semantic::state::OwnershipState>>,
+    pub(crate) loop_entry_ownership: Vec<BindingStates<crate::semantic::state::OwnershipState>>,
     /// For each enclosing loop, the ownership of the bindings declared before
     /// it at every `break` that targets it. The state after the loop is the
     /// join of these (ADR-0016).
-    pub(crate) loop_break_ownership: Vec<Vec<Vec<crate::semantic::state::OwnershipState>>>,
+    pub(crate) loop_break_ownership:
+        Vec<Vec<BindingStates<crate::semantic::state::OwnershipState>>>,
     /// For each enclosing loop, the names that its body uses (BUG-0246).
     pub(crate) loop_names: Vec<super::loops::LoopNames>,
     /// For each enclosing loop, the views that places outside it keep.

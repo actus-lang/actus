@@ -14,7 +14,12 @@ impl Analyzer {
         self.binding_held_views.clear();
         self.ended_arenas.clear();
         self.arena_parts.clear();
+        self.field_arena_provenance.clear();
+        self.keep_arena_provenance();
         self.ended_apart.clear();
+        self.temporary_view_borrows.clear();
+        self.holder_borrow_ids.clear();
+        self.first_binding = self.model.bindings.len();
         self.begin_verb_cleanup(&verb.name, verb.span);
         self.unhandled_candidates.clear();
         self.used_bindings.get_mut().clear();

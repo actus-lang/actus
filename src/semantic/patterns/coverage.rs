@@ -5,13 +5,13 @@ use crate::ast::{CaseBody, CaseBranch, Expr, NodeId, Stmt};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::arm_joins::ArmEnd;
+use super::analyzer::binding_states::{BindingStates, BranchState};
 use super::analyzer::{Analyzer, JudgedNode};
 use super::arm_values::{ArmValue, arm_mismatch};
 use super::diagnostics::{
     duplicate_pattern, is_wildcard, pattern_key, pattern_name, pattern_span, unreachable_pattern,
 };
 use super::errors::{BranchConstruct, Conditional, SemanticError};
-use super::state::{AccessState, OwnershipState};
 use super::subjects::Subject;
 use crate::semantic::NodeYield;
 use crate::semantic::history::{OwnershipEventKind, Transition, end_of, start_of};
@@ -43,15 +43,8 @@ impl Analyzer {
             crate::ast::CaseMode::Dat => self.consume_case_subject(subject, span)?,
         }
         let branch_state = self.snapshot_binding_states();
-        let branch_count = branch_state.len();
-        let (branch_results, arenas) = self.validate_case_branches(
-            (mode, returning),
-            &asked,
-            branches,
-            &branch_state,
-            branch_count,
-            case,
-        )?;
+        let (branch_results, arenas) =
+            self.validate_case_branches((mode, returning), &asked, branches, &branch_state, case)?;
         if let Some(joined_state) = self.join_arms(&branch_results, Conditional::Case, case)? {
             let joined = Transition::new(
                 OwnershipEventKind::Joined,
@@ -73,8 +66,7 @@ impl Analyzer {
         (mode, returning): (crate::ast::CaseMode, bool),
         subject: &Subject<'_>,
         branches: &[CaseBranch],
-        branch_state: &[(OwnershipState, AccessState)],
-        branch_count: usize,
+        branch_state: &BindingStates<BranchState>,
         case: JudgedNode,
     ) -> Result<(Vec<ArmEnd>, ArenaBranches), SemanticError> {
         let (mut branch_results, mut origin) = (Vec::new(), ConditionalOrigin::default());
@@ -107,7 +99,7 @@ impl Analyzer {
             let handed = self.join_arm(&mut value, branch, value_used || value_tail)?;
             valueless_arm |= !branch.body.always_leaves() && handed.is_none();
             self.leave_scope(!branch.body.always_leaves())?;
-            branch_results.extend((!leaves).then(|| self.arm_end(arm, branch_count)));
+            branch_results.extend((!leaves).then(|| self.arm_end(arm, branch_state.end())));
         }
         let arenas = self.join_held_views(views);
         // A `case` that ends a valued arm is that value.
@@ -170,33 +162,6 @@ impl Analyzer {
             return Err(duplicate_pattern(name, pattern_span(&branch.pattern)));
         }
         Ok(())
-    }
-
-    pub(in crate::semantic) fn snapshot_binding_states(
-        &self,
-    ) -> Vec<(OwnershipState, AccessState)> {
-        self.model
-            .bindings
-            .iter()
-            .map(|binding| (binding.ownership.clone(), binding.access.clone()))
-            .collect()
-    }
-
-    pub(in crate::semantic) fn restore_binding_states(
-        &mut self,
-        snapshot: &[(OwnershipState, AccessState)],
-        transition: &Transition,
-    ) {
-        for (index, (ownership, access)) in snapshot.iter().enumerate() {
-            self.model.record_states(index, (ownership, access), transition);
-        }
-    }
-
-    pub(in crate::semantic) fn snapshot_binding_prefix(
-        &self,
-        count: usize,
-    ) -> Vec<(OwnershipState, AccessState)> {
-        self.snapshot_binding_states().into_iter().take(count).collect()
     }
 
     /// Analyses the body of one arm inside its scope. The value of the arm

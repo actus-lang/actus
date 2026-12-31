@@ -1,5 +1,6 @@
 mod analysis;
 pub(in crate::semantic) mod arm_joins;
+pub(in crate::semantic) mod binding_states;
 mod bounded;
 mod constants;
 mod declarations;
@@ -27,3 +28,6 @@ pub(in crate::semantic) use loops::{Ended, WaitingCheck};
 pub(in crate::semantic) use operator_validation::constant_sign_error;
 pub(crate) use state::{Analyzer, ScopeFrame};
 pub(crate) use validation::{expression_span, try_type_mismatch, type_contains_float};
+
+#[cfg(test)]
+mod tests;

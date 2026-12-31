@@ -346,15 +346,7 @@ impl Analyzer {
         mark: usize,
         span: SourceSpan,
     ) {
-        let mut ended = self
-            .temporary_view_borrows
-            .iter()
-            .copied()
-            .filter(|id| *id >= mark)
-            .collect::<Vec<_>>();
-        ended.sort_unstable();
-        for borrow_id in ended {
-            self.temporary_view_borrows.remove(&borrow_id);
+        for borrow_id in self.temporary_view_borrows.split_off(&mark) {
             self.release_temporary_borrow(borrow_id, span);
         }
     }
@@ -370,8 +362,8 @@ impl Analyzer {
         span: SourceSpan,
     ) {
         let owners = &self.borrow_owner_indices;
-        let of_index = |id: &usize| *id >= mark && owners.get(id) == Some(&index);
-        let ended = self.temporary_view_borrows.iter().copied().filter(of_index);
+        let of_index = |id: &usize| owners.get(id) == Some(&index);
+        let ended = self.temporary_view_borrows.range(mark..).copied().filter(of_index);
         for borrow_id in ended.collect::<Vec<_>>() {
             self.temporary_view_borrows.remove(&borrow_id);
             self.release_temporary_borrow(borrow_id, span);

@@ -101,6 +101,7 @@ impl Analyzer {
     }
 
     fn finalize_model(mut self) -> super::super::model::SemanticModel {
+        self.keep_arena_provenance();
         self.model.generic_instances = self.generic_instances.into_instances();
         self.model.written_verbs = std::mem::take(&mut self.written_verbs);
         let contracts = self.drop_contracts.keys().map(|ty| {
@@ -110,7 +111,12 @@ impl Analyzer {
         self.model.drop_types = contracts.collect();
         self.model.drop_types.sort();
         self.model.binding_type_names = self.binding_type_names.clone();
-        self.model.arena_provenance = self.binding_arena_provenance.clone();
         self.model
+    }
+
+    /// Moves the arenas of the bindings of the verb that was judged into the model, so the next
+    /// verb starts with its own bindings only.
+    pub(super) fn keep_arena_provenance(&mut self) {
+        self.model.arena_provenance.append(&mut self.binding_arena_provenance);
     }
 }

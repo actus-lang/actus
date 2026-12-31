@@ -150,10 +150,9 @@ impl Analyzer {
     /// Whether an active borrow of `owner` already lasts to the end of the
     /// scope at `depth`, so the source needs no second borrow.
     fn owner_frozen_through(&self, owner: usize, depth: usize, held: bool) -> bool {
-        held && self.model.borrows.iter().any(|record| {
-            self.active_borrow_ids.contains(&record.id)
-                && record.scope_depth <= depth
-                && self.borrow_owner_indices.get(&record.id) == Some(&owner)
+        held && self.active_borrow_ids.iter().any(|id| {
+            self.model.borrows[*id].scope_depth <= depth
+                && self.borrow_owner_indices.get(id) == Some(&owner)
         })
     }
 

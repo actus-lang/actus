@@ -160,7 +160,7 @@ impl Analyzer {
             return;
         }
         self.keep_joined_owners(&mut paths, bindings);
-        let mut values = self.values_before(bindings);
+        let mut values = self.placed_values(&paths, bindings);
         values.extend(before.turn_places.keys());
         values.retain(|value| {
             paths.iter().any(|path| path.place_of(*value) != paths[0].place_of(*value))
@@ -179,10 +179,16 @@ impl Analyzer {
         }
     }
 
-    /// The values of the bindings that were declared before a branch or a loop.
-    pub(super) fn values_before(&self, bindings: usize) -> Vec<PlacedValue> {
-        let values = (0..bindings).filter(|index| !self.is_arena_owner(*index));
-        values.map(PlacedValue::Now).collect()
+    /// The values that lie in an arena on one of `paths`, of the bindings that were declared before
+    /// a branch or a loop. Any other value lies in no arena on every path, so the join has nothing
+    /// to say of it.
+    pub(super) fn placed_values<'p>(
+        &self,
+        paths: impl IntoIterator<Item = &'p ArenaPath>,
+        bindings: usize,
+    ) -> Vec<PlacedValue> {
+        let held = bindings_with_arena(paths, bindings).into_iter();
+        held.filter(|index| !self.is_arena_owner(*index)).map(PlacedValue::Now).collect()
     }
 
     /// An owner has its arena after the join only if it is one there: one that a path moved away
@@ -203,8 +209,9 @@ impl Analyzer {
         bindings: usize,
     ) -> Option<usize> {
         self.keep_facts_of_paths(paths);
-        for index in (0..bindings).filter(|index| self.is_arena_owner(*index)).collect::<Vec<_>>() {
-            if paths.iter().any(|path| path.differs(index, &paths[0])) {
+        for index in bindings_with_arena(paths, bindings) {
+            if self.is_arena_owner(index) && paths.iter().any(|path| path.differs(index, &paths[0]))
+            {
                 let arena = self.new_arena(self.binding_scope_depth[&index]);
                 self.binding_arena_provenance.insert(index, arena);
             }
@@ -345,6 +352,16 @@ impl Analyzer {
         place == arena
             || parts.into_iter().any(|part| *part != place && self.lies_in_arena(*part, arena))
     }
+}
+
+/// The bindings below `bindings` that have an arena, or a value that lies in one, on one of
+/// `paths`.
+fn bindings_with_arena<'p>(
+    paths: impl IntoIterator<Item = &'p ArenaPath>,
+    bindings: usize,
+) -> BTreeSet<usize> {
+    let held = paths.into_iter().flat_map(|path| path.held.range(..bindings));
+    held.map(|(index, _)| *index).collect()
 }
 
 impl ArenaPath {

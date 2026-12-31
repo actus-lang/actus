@@ -7,6 +7,7 @@
 //! operand of `&&`, the binding may hold what any of them left in it. Loops
 //! are joined in `analyzer::loop_views`.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::observed::Origin;
@@ -79,10 +80,20 @@ impl Analyzer {
 
 /// What each binding may hold when one of `paths` was taken.
 pub(crate) fn union(paths: impl IntoIterator<Item = HeldViews>) -> HeldViews {
-    let mut joined = HeldViews::new();
-    for (binding, origin) in paths.into_iter().flatten() {
-        let held = joined.remove(&binding).unwrap_or_default();
-        joined.insert(binding, held.with(origin));
+    let mut paths = paths.into_iter();
+    let mut joined = paths.next().unwrap_or_default();
+    for (binding, origin) in paths.flatten() {
+        match joined.entry(binding) {
+            Entry::Vacant(held) => {
+                held.insert(origin);
+            }
+            // A path leaves most of the bindings as they were.
+            Entry::Occupied(held) if *held.get() == origin => {}
+            Entry::Occupied(mut held) => {
+                let before = std::mem::take(held.get_mut());
+                held.insert(before.with(origin));
+            }
+        }
     }
     joined
 }
