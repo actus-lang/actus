@@ -1,6 +1,10 @@
+use std::cell::Cell;
 use std::fs;
+use std::io;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 
+use super::interruption::{Arrival, is_answered, owned};
 use super::{FileAccess, ScratchDirectory, replace_file};
 
 fn entries(directory: &std::path::Path) -> Vec<PathBuf> {
@@ -30,6 +34,40 @@ fn a_directory_of_its_own_is_new() {
     for path in &left {
         assert_eq!(fs::read_to_string(path).expect("the file"), "left behind");
     }
+}
+
+/// A signal is judged by the moment it arrived, however late the command answers it: one that
+/// arrived since the start of the program is the program's, and one before that or after the end is
+/// not.
+///
+/// REQ-CLI-0038
+#[test]
+fn a_signal_belongs_to_the_program_that_ran_when_it_arrived() {
+    let passed_on = Cell::new(0);
+    let is_answered = |arrival| is_answered(arrival, &|_| passed_on.set(passed_on.get() + 1));
+    let (before, at_the_start) = (Arrival::now(true), Cell::new(None));
+    let started = owned().start_program(|| {
+        at_the_start.set(Some(Arrival::now(true)));
+        Command::new("rustc").arg("--version").stdout(Stdio::null()).spawn()
+    });
+    let mut program = started.expect("the program");
+    let at_the_start = at_the_start.get().expect("the start");
+    let (interrupt, request) = (Arrival::now(true), Arrival::now(false));
+
+    assert!(is_answered(interrupt));
+    assert_eq!(passed_on.get(), 0, "the terminal has given the interrupt to the program");
+    assert!([request, at_the_start, before].into_iter().all(is_answered));
+    assert_eq!(passed_on.get(), 3, "the program may not have got these");
+
+    owned().forget_program();
+    program.wait().expect("the end of the program");
+    assert!([interrupt, request, at_the_start].into_iter().all(is_answered));
+    assert!(![before, Arrival::now(true), Arrival::now(false)].into_iter().any(is_answered));
+    assert_eq!(passed_on.get(), 3, "nothing is sent to a program that has ended");
+
+    let failed = owned().start_program(|| Err(io::Error::other("no program")));
+    assert!(failed.is_err());
+    assert!(!is_answered(Arrival::now(false)), "the program has not started");
 }
 
 /// REQ-CLI-0035

@@ -6,7 +6,7 @@ use std::process::{Child, ExitStatus};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
-use super::interruption::Answer;
+use super::interruption::{Answer, Arrival, ProgramState};
 
 pub(super) type ProcessId = libc::pid_t;
 
@@ -14,7 +14,11 @@ pub(super) type ProcessId = libc::pid_t;
 const GRACE: Duration = Duration::from_secs(2);
 const BETWEEN_LOOKS: Duration = Duration::from_millis(5);
 
-/// The end of the pipe that the signal handler writes the number of a signal to.
+/// The signals that ask the command to end.
+const REQUESTS: [libc::c_int; 3] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP];
+
+/// The end of the pipe that the signal handler writes to: the number of the signal, and the one of
+/// the state of the program.
 static ARRIVALS: AtomicI32 = AtomicI32::new(-1);
 
 /// A process that the command waits for ends with the list, which needs its number.
@@ -34,10 +38,14 @@ pub(super) fn listen(is_answered: Answer, release: fn()) -> Result<(), String> {
     std::thread::Builder::new()
         .name("signals".to_owned())
         .spawn(move || {
+            // The thread that waits for the program hears the signals: it has written down each one
+            // that arrived before the end of the program when it goes on after that end.
+            hold_requests(libc::SIG_BLOCK);
             loop {
-                let signal = next_arrival(reader);
+                let (signal, program) = next_arrival(reader);
                 let pass_on = |program| send(program, signal);
-                if is_answered(signal == libc::SIGINT, &pass_on) {
+                let arrival = Arrival { is_interrupt: signal == libc::SIGINT, program };
+                if is_answered(arrival, &pass_on) {
                     continue;
                 }
                 release();
@@ -45,13 +53,27 @@ pub(super) fn listen(is_answered: Answer, release: fn()) -> Result<(), String> {
             }
         })
         .map_err(|error| cannot_listen(&error))?;
-    for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+    for signal in REQUESTS {
         // A signal that is ignored at the start (`nohup`) stays ignored.
         if !is_ignored(signal) {
             hear(signal).map_err(|error| cannot_listen(&error))?;
         }
     }
     Ok(())
+}
+
+/// Blocks the signals of [`REQUESTS`] in this thread, or lets them through again.
+fn hold_requests(how: libc::c_int) {
+    // SAFETY: a set of signals is filled in before it is read, and the call changes this thread
+    // only.
+    unsafe {
+        let mut requests: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&raw mut requests);
+        for signal in REQUESTS {
+            libc::sigaddset(&raw mut requests, signal);
+        }
+        libc::pthread_sigmask(how, &raw const requests, std::ptr::null_mut());
+    }
 }
 
 /// Hears an interrupt also where it was ignored at the start: the command waits for it.
@@ -81,13 +103,15 @@ fn succeeded(result: libc::c_int) -> io::Result<()> {
     if result == -1 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
-fn next_arrival(reader: libc::c_int) -> libc::c_int {
-    let mut number = 0_u8;
+/// The next signal, and what the program did when it arrived.
+fn next_arrival(reader: libc::c_int) -> (libc::c_int, ProgramState) {
+    let mut arrival = [0_u8; 2];
     loop {
-        // SAFETY: `number` has room for the one byte that is read.
-        let read = unsafe { libc::read(reader, (&raw mut number).cast(), 1) };
-        if read == 1 {
-            return libc::c_int::from(number);
+        // SAFETY: `arrival` has room for the two bytes that are read. The handler writes both at
+        // once, and so few bytes are written to a pipe as a whole.
+        let read = unsafe { libc::read(reader, arrival.as_mut_ptr().cast(), arrival.len()) };
+        if read == 2 {
+            return (libc::c_int::from(arrival[0]), ProgramState::of(arrival[1]));
         }
     }
 }
@@ -104,7 +128,7 @@ fn is_ignored(signal: libc::c_int) -> bool {
 
 fn hear(signal: libc::c_int) -> io::Result<()> {
     let handler: extern "C" fn(libc::c_int) = arrived;
-    // SAFETY: `arrived` calls nothing but `write`, which a handler may call, and the action is
+    // SAFETY: `arrived` reads atomics and calls `write`, which a handler may do, and the action is
     // filled in before it is installed.
     succeeded(unsafe {
         let mut action: libc::sigaction = std::mem::zeroed();
@@ -116,13 +140,14 @@ fn hear(signal: libc::c_int) -> io::Result<()> {
 }
 
 extern "C" fn arrived(signal: libc::c_int) {
-    let number = signal.to_le_bytes()[0];
-    // SAFETY: the descriptor is open as long as the process runs, `number` is one byte, and the
-    // error number that the interrupted code may read is restored.
+    let program = Arrival::now(signal == libc::SIGINT).program;
+    let arrival = [signal.to_le_bytes()[0], program as u8];
+    // SAFETY: the descriptor is open as long as the process runs, `arrival` has the two bytes, and
+    // the error number that the interrupted code may read is restored.
     unsafe {
         let error = error_number();
         let before = *error;
-        libc::write(ARRIVALS.load(Ordering::SeqCst), (&raw const number).cast(), 1);
+        libc::write(ARRIVALS.load(Ordering::SeqCst), arrival.as_ptr().cast(), arrival.len());
         *error = before;
     }
 }
@@ -172,6 +197,7 @@ fn end_by(signal: libc::c_int) -> ! {
     // SAFETY: the calls have no condition; the default action of the signal ends the process.
     unsafe {
         libc::signal(signal, libc::SIG_DFL);
+        hold_requests(libc::SIG_UNBLOCK);
         libc::raise(signal);
         libc::_exit(128 + signal)
     }

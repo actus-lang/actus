@@ -4,17 +4,59 @@
 //! directories. While the command stands in for a program of the user, whoever asks the command to
 //! end asks the program, and the command ends as the program did.
 
+use std::io;
 use std::path::PathBuf;
-use std::process::ExitStatus;
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::process::{Child, ExitStatus};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use super::directory::remove_tree;
 use super::platform;
 
-/// Whether the command goes on after an interrupt (`true`) or another request to end, which the
-/// second value passes on to a process.
-pub(super) type Answer = fn(bool, &dyn Fn(platform::ProcessId)) -> bool;
+/// Whether the command goes on after what arrived, which the second value passes on to a process.
+pub(super) type Answer = fn(Arrival, &dyn Fn(platform::ProcessId)) -> bool;
+
+/// An interrupt or another request to end.
+#[derive(Clone, Copy)]
+pub(super) struct Arrival {
+    pub(super) is_interrupt: bool,
+    /// What the program did when it arrived.
+    pub(super) program: ProgramState,
+}
+
+/// The program of the user, as the handler of a signal sees it, which cannot ask the list.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub(super) enum ProgramState {
+    /// There is none.
+    Absent,
+    /// The system starts it: nobody can say whether an interrupt has reached it.
+    Starting,
+    Running,
+}
+
+impl ProgramState {
+    /// The state whose number is `number`.
+    pub(super) fn of(number: u8) -> Self {
+        match number {
+            number if number == Self::Starting as u8 => Self::Starting,
+            number if number == Self::Running as u8 => Self::Running,
+            _ => Self::Absent,
+        }
+    }
+
+    /// The program is in this state from now on.
+    fn enter(self) {
+        PROGRAM_STATE.store(self as u8, Ordering::SeqCst);
+    }
+}
+
+impl Arrival {
+    /// What arrives at this moment. The handler of a signal may ask.
+    pub(super) fn now(is_interrupt: bool) -> Self {
+        Self { is_interrupt, program: ProgramState::of(PROGRAM_STATE.load(Ordering::SeqCst)) }
+    }
+}
 
 /// What the command has to end and to remove.
 #[derive(Default)]
@@ -22,11 +64,12 @@ pub(super) struct Owned {
     pub(super) directories: Vec<PathBuf>,
     pub(super) processes: Vec<platform::ProcessId>,
     /// The program of the user that the command stands in for while it runs.
-    pub(super) program: Option<platform::ProcessId>,
+    program: Option<platform::ProcessId>,
 }
 
 static OWNED: Mutex<Owned> =
     Mutex::new(Owned { directories: Vec::new(), processes: Vec::new(), program: None });
+static PROGRAM_STATE: AtomicU8 = AtomicU8::new(ProgramState::Absent as u8);
 /// Whether the command answers an interrupt itself, and whether one has arrived.
 static AWAITED: AtomicBool = AtomicBool::new(false);
 static ARRIVED: AtomicBool = AtomicBool::new(false);
@@ -39,6 +82,30 @@ pub(super) fn owned() -> MutexGuard<'static, Owned> {
 }
 
 impl Owned {
+    /// Starts the program that the command stands in for from now on. The list is held meanwhile:
+    /// a signal finds the program in it or finds no program.
+    pub(super) fn start_program(
+        &mut self,
+        start: impl FnOnce() -> io::Result<Child>,
+    ) -> io::Result<Child> {
+        ProgramState::Starting.enter();
+        let started = start();
+        match &started {
+            Ok(program) => {
+                self.program = Some(platform::number_of(program));
+                ProgramState::Running.enter();
+            }
+            Err(_) => ProgramState::Absent.enter(),
+        }
+        started
+    }
+
+    /// The program has ended, and its number is its own only until its status is read.
+    pub(super) fn forget_program(&mut self) {
+        self.program = None;
+        ProgramState::Absent.enter();
+    }
+
     /// Ends the processes, then removes the directories they may have written to.
     fn release(&mut self) {
         platform::end_processes(&std::mem::take(&mut self.processes));
@@ -57,19 +124,23 @@ pub(crate) fn listen() -> Result<(), String> {
     LISTENING.get_or_init(|| platform::listen(is_answered, release_for_the_end)).clone()
 }
 
-/// Whether the command goes on after what arrived, an interrupt or another request to end. A
-/// program that the command stands in for gets the request (`pass_on`); an interrupt of the
-/// terminal has reached it already.
+/// Whether the command goes on after `arrival`. A program that the command stands in for gets the
+/// request (`pass_on`), but not an interrupt that arrived while it ran: the terminal has given it
+/// that one. What arrived since the start of a program that has ended meanwhile was the program's,
+/// and the command goes on to end as it did.
 ///
 /// REQ-CLI-0038
-fn is_answered(is_interrupt: bool, pass_on: &dyn Fn(platform::ProcessId)) -> bool {
+pub(super) fn is_answered(arrival: Arrival, pass_on: &dyn Fn(platform::ProcessId)) -> bool {
     if let Some(program) = owned().program {
-        if !is_interrupt {
+        if !(arrival.is_interrupt && arrival.program == ProgramState::Running) {
             pass_on(program);
         }
         return true;
     }
-    let awaited = is_interrupt && AWAITED.load(Ordering::SeqCst);
+    if arrival.program != ProgramState::Absent {
+        return true;
+    }
+    let awaited = arrival.is_interrupt && AWAITED.load(Ordering::SeqCst);
     if awaited {
         ARRIVED.store(true, Ordering::SeqCst);
     }

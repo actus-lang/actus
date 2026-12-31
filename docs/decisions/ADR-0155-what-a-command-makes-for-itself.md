@@ -52,7 +52,10 @@ whichever way it ends. What it hands over, the artifact, is handed over whole.
   SIGHUP that reach the command go to the program; an interrupt has reached the
   program too, because the terminal gives it to both. The program decides what it
   does, and the command waits for its end, then removes its directory and ends as
-  the program ended: with its status, or by the signal that ended it.
+  the program ended: with its status, or by the signal that ended it. The moment
+  at which a signal arrives decides whose it is, however late the command answers
+  it: one that arrived while the program ran does not end the command after the
+  program, and an interrupt that arrived before the program ran goes to it.
 - [REQ-CLI-0039] An output that is a symbolic link names the file at the end of
   the links. The link stays, and `actus build` replaces that file as a whole, or
   makes it where there is none. The sidecars lie beside the path that the user

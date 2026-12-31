@@ -15,7 +15,7 @@ use windows_sys::Win32::System::JobObjects::{
 };
 use windows_sys::core::BOOL;
 
-use super::interruption::Answer;
+use super::interruption::{Answer, Arrival};
 
 pub(super) type ProcessId = u32;
 
@@ -95,7 +95,7 @@ unsafe extern "system" fn arrived(event: u32) -> BOOL {
     if let Some(answers) = ANSWERS.get() {
         let interrupts = matches!(event, CTRL_C_EVENT | CTRL_BREAK_EVENT);
         // The system gives every event of the console to the program too, so nothing is passed on.
-        let is_answered = || (answers.is_answered)(event == CTRL_C_EVENT, &|_| ());
+        let is_answered = || (answers.is_answered)(Arrival::now(event == CTRL_C_EVENT), &|_| ());
         if interrupts && is_answered() {
             return TRUE;
         }

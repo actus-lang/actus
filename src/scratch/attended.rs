@@ -77,16 +77,10 @@ pub(crate) fn status(command: &mut Command) -> io::Result<ExitStatus> {
 ///
 /// REQ-CLI-0038
 pub(crate) fn stand_in_for(command: &mut Command) -> io::Result<ExitStatus> {
-    let mut program = {
-        // As above: a signal finds the program in the list or finds no program.
-        let mut live = owned();
-        let program = command.spawn()?;
-        live.program = Some(platform::number_of(&program));
-        program
-    };
+    let mut program = owned().start_program(|| command.spawn())?;
     let ended = platform::wait_for_end(&mut program);
     let mut live = owned();
-    live.program = None;
+    live.forget_program();
     ended?;
     program.wait()
 }

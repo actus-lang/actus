@@ -107,6 +107,30 @@ fn an_interrupt_ends_the_command_with_its_program() {
     world.assert_nothing_is_left();
 }
 
+/// The command answers a signal aside, so it may do that only after the end of the program. The
+/// signal arrived while the program ran and was the program's: here the command is stopped until
+/// the program has ended, and goes on with both before it.
+///
+/// REQ-CLI-0038
+#[test]
+fn a_signal_that_is_answered_after_the_program_does_not_end_the_command() {
+    let world = World::new("run-late-answer");
+    let program = "exec 3> \"$STARTED\"\necho $$ >&3\nread line < \"$NEVER\"\nexit 5\n";
+    for signal in SIGNALS {
+        let started = world.start(&mut run_of(&world, program));
+        let command = number_of(&started);
+        send(command, libc::SIGSTOP);
+        send(command, signal);
+        std::fs::write(world.path("never"), "end\n").expect("the pipe");
+        started.stand_in.assert_it_has_ended();
+        send(command, libc::SIGCONT);
+        let output = started.child.wait_with_output().expect("the end of the command");
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert_eq!((output.status.signal(), output.status.code()), (None, Some(5)), "{errors}");
+        world.assert_nothing_is_left();
+    }
+}
+
 /// A program that a fault or another process ends by a signal ends the command by that signal.
 ///
 /// REQ-CLI-0038
