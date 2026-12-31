@@ -1075,7 +1075,7 @@ of a body. The module depends on `ast` and `semantic` and on no back end.
 | part of M2 | content | state |
 | --- | --- | --- |
 | M2a | the model, the rules of a body, its text | done |
-| M2b | straight-line code: bindings, operators, fields, constructors, `return` | open |
+| M2b | straight-line code: bindings, operators, fields, constructors, `return` | done, the releases of its owners come with M2e |
 | M2c | calls: verbs, methods, `dynamic`, C functions, actions of the language | open |
 | M2d | `if`, `case`, loops, `&&` and `\|\|`, `?`, `break`, `continue` | open |
 | M2e | releases and views, from the exit lists of the analysis | open |
@@ -1091,12 +1091,14 @@ In M2 bodies are built and checked, and programs are still lowered from the AST.
 - [REQ-CG-0098] Every participant of a body is a local with a type, a role and the
   place in the source that it comes from. It is a parameter, a binding, the one
   result of the body, or a temporary that holds the value of an expression. An
-  owner, a view and a loan have a role; a scalar is a value and has none, unless it
+  owner, a view and a loan have a role; a scalar, and a value of a type parameter
+  that only a number is given for (REQ-COPY-0032), is a value and has none, unless it
   is lent (`ins`). A temporary has no name, so no made name reaches a reader.
 - [REQ-CG-0099] Every operand says how its participant takes part: a scalar is read,
   and any other participant is handed over, observed or lent. What a place only
   observes is neither handed over nor lent, and what it is only lent is not handed
-  over. An argument takes part as the role of its parameter says, and a value has
+  over; this holds for every part of it too, whatever the slot of the part owns. An
+  argument takes part as the role of its parameter says, and a value has
   the type of the place that takes it.
 - [REQ-CG-0100] A block is a list of actions that happen one after another and ends
   with exactly one terminator, which names the blocks that control can go on in. Every
@@ -1116,6 +1118,20 @@ In M2 bodies are built and checked, and programs are still lowered from the AST.
   holds still has storage.
 - [REQ-CG-0104] A body has one text, which holds no address, no number of a run and no
   made name of a participant.
+
+### How a body is made
+
+- [REQ-CG-0105] A body is made from the program that the analysis returns and from the
+  records of its nodes (REQ-CG-0053): the type of a value, how a place takes it and
+  the variant that a constructor names are read and never worked out again. A place
+  that owns is handed its value, a place that observes gets a view, and a scalar is
+  read. What a place observes and an action makes has an owner of its own, a temporary
+  of the same scope. The body of an accepted program keeps every rule of a body.
+- [REQ-CG-0106] The parts of an action are evaluated in the order they are written,
+  each once, and all of them before the action. A part that reads a place stays a read
+  of the place only while no later part can change it, and an element is read before a
+  later part that can stop the program. Otherwise the part is settled first, in a
+  temporary.
 
 **An action that cannot act has no edge.** [R5] planned a terminator `Trap`. An
 operator without a number for its operands, an element that is not there and a

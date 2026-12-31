@@ -1,6 +1,6 @@
 //! The body of a callable: its participants and its blocks.
 
-use crate::ast::{Role, TypeId};
+use crate::ast::{DeclarationIdentity, HeldType, Holding, Role, TypeId, names_scalar_type};
 use crate::lexer::SourceSpan;
 use crate::semantic::CallableId;
 
@@ -25,6 +25,9 @@ pub struct Body {
     pub name: String,
     /// Where the callable is written. The span of every action lies in it.
     pub span: SourceSpan,
+    /// The type parameters of the callable that only a number can be given for. A value of one is a
+    /// scalar (REQ-COPY-0032).
+    pub numeric_parameters: Vec<String>,
     pub locals: Vec<Local>,
     /// The first block is where the body begins.
     pub blocks: Vec<Block>,
@@ -79,9 +82,34 @@ impl Body {
         self.blocks.get(block.0)
     }
 
+    /// Whether a value of the type `ty` is a scalar in this body: a value that takes part in no
+    /// role (ADR-0126).
+    /// REQ-CG-0098
+    pub fn is_scalar(&self, ty: TypeId) -> bool {
+        match ty.declaration().identity() {
+            DeclarationIdentity::Builtin { name } => names_scalar_type(name),
+            DeclarationIdentity::GenericParameter { name, .. } => {
+                self.numeric_parameters.contains(name)
+            }
+            _ => false,
+        }
+    }
+
     /// What the body gives to the caller; `None` for a verb without a result.
     pub fn result(&self) -> Option<LocalId> {
         self.locals.iter().position(|local| local.kind == LocalKind::Result).map(LocalId)
+    }
+}
+
+impl Local {
+    /// The type of the local and how its role holds the value.
+    pub fn held(&self) -> HeldType {
+        let holding = match self.role {
+            Some(Role::Abs) => Holding::Observed,
+            Some(Role::Ins) => Holding::Lent,
+            Some(Role::Erg | Role::Dat) | None => Holding::Owned,
+        };
+        HeldType { ty: self.ty, holding }
     }
 }
 

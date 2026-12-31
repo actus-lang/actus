@@ -1,6 +1,6 @@
 //! How the participants of a body take part: each in its role, and with its type.
 
-use crate::ast::{BinaryOp, HeldType, Holding, Role, UnaryOp, names_scalar_type};
+use crate::ast::{BinaryOp, HeldType, Holding, Role, UnaryOp};
 use crate::mira::action::{Argument, Operand, Rvalue, StatementKind, TerminatorKind};
 use crate::mira::body::{BlockId, Body, LocalId};
 use crate::mira::place::{Part, Place};
@@ -13,11 +13,11 @@ impl Body {
         let mut check = ParticipantCheck { body: self, site: Site::Body, faults: Vec::new() };
         for (place, local) in self.locals.iter().enumerate() {
             check.site = Site::Local(LocalId(place));
-            let held = HeldType { ty: local.ty, holding: Holding::Owned };
+            let scalar = self.is_scalar(local.ty);
             let fits = match local.role {
-                None => is_scalar(held),
+                None => scalar,
                 Some(Role::Ins) => true,
-                Some(Role::Erg | Role::Dat | Role::Abs) => !is_scalar(held),
+                Some(Role::Erg | Role::Dat | Role::Abs) => !scalar,
             };
             check.require(fits, BodyFaultKind::LocalRole(local.role.clone()));
         }
@@ -49,13 +49,20 @@ impl ParticipantCheck<'_> {
         match statement {
             StatementKind::Assign { target, value } => {
                 let made = self.rvalue(value);
-                if let Some((expected, found)) = self.place(target).zip(made) {
-                    self.agree(expected, found);
+                let reached = self.place(target).filter(|_| !target.path.is_empty());
+                if let Some(reached) = reached {
+                    let changeable = reached.holding != Holding::Observed;
+                    self.require(changeable, BodyFaultKind::NotHeldFor(reached));
+                }
+                if let Some((slot, found)) = target.slot(self.body).zip(made) {
+                    // What is lent takes a new value as its owner does.
+                    let lent = slot.holding == Holding::Lent && found.holding == Holding::Owned;
+                    self.agree(if lent { slot.owned() } else { slot }, found);
                 }
             }
             StatementKind::End(place) => {
                 if let Some(held) = self.place(place) {
-                    self.require(!is_scalar(held), BodyFaultKind::ScalarInRole(held));
+                    self.require(!self.body.is_scalar(held.ty), BodyFaultKind::ScalarInRole(held));
                     let owned = held.holding == Holding::Owned;
                     self.require(owned, BodyFaultKind::NotHeldFor(held));
                 }
@@ -113,7 +120,7 @@ impl ParticipantCheck<'_> {
             | Operand::Lent(place) => place,
         };
         let held = self.place(place)?;
-        let scalar = is_scalar(held);
+        let scalar = self.body.is_scalar(held.ty);
         let holding = match operand {
             Operand::Constant(_) | Operand::Read(_) => {
                 self.require(scalar, BodyFaultKind::ReadOfParticipant(held));
@@ -178,8 +185,10 @@ impl ParticipantCheck<'_> {
     fn argument(&mut self, argument: &Argument) {
         let Some(held) = self.operand(&argument.operand) else { return };
         let fits = match (&argument.role, &argument.operand) {
-            (None, Operand::Constant(_)) => is_scalar(held),
-            (Some(Role::Abs | Role::Erg | Role::Dat), Operand::Constant(_)) => !is_scalar(held),
+            (None, Operand::Constant(_)) => self.body.is_scalar(held.ty),
+            (Some(Role::Abs | Role::Erg | Role::Dat), Operand::Constant(_)) => {
+                !self.body.is_scalar(held.ty)
+            }
             (None, Operand::Read(_))
             | (Some(Role::Abs), Operand::Observed(_))
             | (Some(Role::Ins), Operand::Lent(_))
@@ -197,9 +206,4 @@ impl ParticipantCheck<'_> {
         let role = self.body.local(view).and_then(|local| local.role.as_ref());
         self.require(role == Some(&Role::Abs), BodyFaultKind::NotAView(view));
     }
-}
-
-/// Whether the type is a scalar, which is a value and takes part in no role (ADR-0126).
-fn is_scalar(held: HeldType) -> bool {
-    held.language_name().is_some_and(names_scalar_type)
 }

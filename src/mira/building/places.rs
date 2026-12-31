@@ -1,0 +1,77 @@
+//! The place that an expression names: a participant, and the way to a part of it.
+
+use crate::ast::{BOXED_TYPE_NAME, Expr, HeldType, Role};
+use crate::mira::body::{LocalId, LocalKind};
+use crate::mira::place::{Part, Place};
+
+use super::bodies::{BodyBuilder, Unbuilt};
+use super::operands::Taking;
+
+/// Whether `expression` reads a place: a name, a field or an element. The value that a field is
+/// read from may be one that an action makes, and then the place lies in a temporary.
+pub(super) fn is_place(expression: &Expr) -> bool {
+    matches!(expression, Expr::Identifier { .. } | Expr::FieldAccess { .. } | Expr::Index { .. })
+}
+
+impl BodyBuilder<'_> {
+    /// The place that `expression` names. The numbers of the elements on the way are evaluated in
+    /// the order they are written.
+    /// REQ-CG-0083
+    pub(super) fn place(&mut self, expression: &Expr) -> Result<Place, Unbuilt> {
+        let unknown = |form| Unbuilt { form, span: expression.span() };
+        match expression {
+            Expr::Identifier { name, .. } => {
+                self.named(name).map(Place::whole).ok_or(unknown("a name of no participant"))
+            }
+            Expr::FieldAccess { object, field, .. } => {
+                let object = self.place(object)?;
+                let object = self.opened(object);
+                let owner = object.slot(&self.body).ok_or(unknown("an object without a type"))?;
+                let held = self.declarations.field(owner.ty, field);
+                let held = held.ok_or(unknown("a field that no declaration has"))?;
+                Ok(object.then(Part::Field { name: field.clone() }, held))
+            }
+            Expr::Index { target, index, id, span } => {
+                let target = self.place(target)?;
+                let target = self.opened(target);
+                let index = self.temporary_value(index, Taking::Owned)?;
+                let array = target.slot(&self.body).ok_or(unknown("an array without a type"))?;
+                let element = array.ty.arguments().first().copied();
+                let element = element.map_or_else(|| self.value_of(*id, *span), Ok)?;
+                Ok(target.then(Part::Element { index }, element))
+            }
+            _ => self.temporary_value(expression, Taking::Whole).map(Place::whole),
+        }
+    }
+
+    /// The contents of a box at `place`, whose parts are the parts of the box, and any other
+    /// place itself.
+    /// REQ-CG-0082
+    fn opened(&self, place: Place) -> Place {
+        match place.slot(&self.body).and_then(contents) {
+            Some(contents) => place.then(Part::Contents, contents),
+            None => place,
+        }
+    }
+
+    /// A temporary that holds the value of `expression`, for an action that takes it as `taking`
+    /// says.
+    pub(super) fn temporary_value(
+        &mut self,
+        expression: &Expr,
+        taking: Taking,
+    ) -> Result<LocalId, Unbuilt> {
+        let held = self.value_of(expression.id(), expression.span())?;
+        let (held, taking) = taking.settled(held);
+        let role = held.holding.role().unwrap_or(Role::Erg);
+        let local = self.local(LocalKind::Temporary, (held.ty, role), expression.span());
+        let value = self.rvalue(expression, taking)?;
+        self.assign(Place::whole(local), value, expression.span());
+        Ok(local)
+    }
+}
+
+/// What a box holds; `None` for a value that is no box.
+pub(super) fn contents(held: HeldType) -> Option<HeldType> {
+    (held.language_name() == Some(BOXED_TYPE_NAME)).then(|| held.ty.arguments().first().copied())?
+}

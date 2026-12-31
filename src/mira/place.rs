@@ -1,8 +1,8 @@
 //! Where a value lies: a participant, or a part of the value of one.
 
-use crate::ast::{HeldType, Holding, Role};
+use crate::ast::{HeldType, Holding};
 
-use super::body::{Body, LocalId};
+use super::body::{Body, Local, LocalId};
 
 /// The value of a local, or a part of it that `path` leads to.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -15,8 +15,8 @@ pub struct Place {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Projection {
     pub part: Part,
-    /// The type of the part, held as the slot that it lies in holds it: a field that is declared
-    /// `abs` observes.
+    /// What the slot that the part lies in is declared to hold: a field that is declared `abs`
+    /// observes.
     pub held: HeldType,
 }
 
@@ -47,17 +47,23 @@ impl Place {
         self
     }
 
-    /// The type of the value at the place, held as the place holds it; `None` when the body has no
-    /// such local.
+    /// What the slot at the end of the path holds, or the local when the place is a whole one;
+    /// `None` when the body has no such local.
+    pub fn slot(&self, body: &Body) -> Option<HeldType> {
+        let last = self.path.last().map(|projection| projection.held);
+        last.or_else(|| body.local(self.local).map(Local::held))
+    }
+
+    /// The value at the place and how the local reaches it. A part of what is observed is
+    /// observed, whatever its slot owns, and a part of what is lent is lent.
     pub fn held(&self, body: &Body) -> Option<HeldType> {
-        self.path.last().map(|projection| projection.held).or_else(|| {
-            let local = body.local(self.local)?;
-            let holding = match local.role {
-                Some(Role::Abs) => Holding::Observed,
-                Some(Role::Ins) => Holding::Lent,
-                Some(Role::Erg | Role::Dat) | None => Holding::Owned,
-            };
-            Some(HeldType { ty: local.ty, holding })
-        })
+        let slots = self.path.iter().map(|projection| projection.held.holding);
+        let reached = std::iter::once(body.local(self.local)?.held().holding).chain(slots);
+        let holding = reached.fold(Holding::Owned, |reached, slot| match (reached, slot) {
+            (Holding::Observed, _) | (_, Holding::Observed) => Holding::Observed,
+            (Holding::Lent, _) | (_, Holding::Lent) => Holding::Lent,
+            (Holding::Owned, Holding::Owned) => Holding::Owned,
+        });
+        Some(HeldType { ty: self.slot(body)?.ty, holding })
     }
 }

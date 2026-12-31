@@ -73,9 +73,10 @@ pub enum Operand {
 /// A value that the program writes, or that a declaration of a constant gives.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Constant {
-    /// An integer of the type `ty`.
+    /// An integer of the type `ty`: its number without the sign, and the sign.
     Integer {
-        value: i128,
+        magnitude: u128,
+        negative: bool,
         ty: TypeId,
     },
     /// A float of the type `ty`, by the bits of its value as an `f64`.
@@ -94,6 +95,11 @@ pub enum Constant {
     /// The constant that `constant` declares.
     Declared {
         constant: DeclarationId,
+        ty: TypeId,
+    },
+    /// The number that a caller gives for the type parameter `name`.
+    Parameter {
+        name: String,
         ty: TypeId,
     },
 }
@@ -200,7 +206,8 @@ impl Constant {
             | Self::Float { ty, .. }
             | Self::Bool { ty, .. }
             | Self::String { ty, .. }
-            | Self::Declared { ty, .. } => *ty,
+            | Self::Declared { ty, .. }
+            | Self::Parameter { ty, .. } => *ty,
         }
     }
 }

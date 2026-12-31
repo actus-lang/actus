@@ -35,8 +35,9 @@ fn verb(name: &str) -> CallableId {
     CallableId::Verb { verb: declared(name), type_arguments: Vec::new() }
 }
 
-fn number(value: i128) -> Operand {
-    Operand::Constant(Constant::Integer { value, ty: language_type("Int") })
+fn number(magnitude: u128) -> Operand {
+    let ty = language_type("Int");
+    Operand::Constant(Constant::Integer { magnitude, negative: false, ty })
 }
 
 fn local(kind: LocalKind, role: Option<Role>, ty: TypeId) -> Local {
@@ -120,7 +121,8 @@ fn total() -> Body {
     let choice = Origin::Conditional(SourceSpan::new(10, 15));
     blocks[0].terminator.source = source(choice);
     let (name, span) = (named("total"), SourceSpan::new(0, 100));
-    Body { callable: verb("total"), name, span, locals, blocks }
+    let numeric_parameters = Vec::new();
+    Body { callable: verb("total"), name, span, numeric_parameters, locals, blocks }
 }
 
 /// The faults of [`total`] after `change`.
@@ -247,6 +249,21 @@ fn what_is_only_observed_is_neither_handed_over_nor_lent() {
         });
         assert_eq!(faults, expected);
     }
+}
+
+/// REQ-CG-0099
+#[test]
+fn a_part_of_what_is_observed_is_observed() {
+    let part = || field(LocalId(1), "inner", page());
+    let faults = faults_after(|body| arguments(body)[0].operand = Operand::HandedOver(part()));
+    let observed = HeldType { ty: page(), holding: Holding::Observed };
+    assert_eq!(faults, [(Site::Terminator(BlockId(2)), BodyFaultKind::NotHeldFor(observed))]);
+
+    let size = field(LocalId(1), "size", language_type("Int"));
+    let write = StatementKind::Assign { target: size, value: Rvalue::Use(number(1)) };
+    let faults = faults_after(|body| insert(body, 0, 0, write));
+    let size = HeldType { ty: language_type("Int"), holding: Holding::Observed };
+    assert_eq!(faults, [(Site::Statement(BlockId(0), 0), BodyFaultKind::NotHeldFor(size))]);
 }
 
 /// REQ-CG-0099

@@ -139,7 +139,10 @@ impl Display for Operand {
 impl Display for Constant {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Integer { value, .. } => write!(formatter, "{value}: ")?,
+            Self::Integer { magnitude, negative, .. } => {
+                write!(formatter, "{}{magnitude}: ", if *negative { "-" } else { "" })?;
+            }
+            Self::Parameter { name, .. } => write!(formatter, "{name}: ")?,
             Self::Float { bits, .. } => write!(formatter, "{:?}: ", f64::from_bits(*bits))?,
             Self::Bool { value, .. } => write!(formatter, "{value}: ")?,
             Self::String { value, .. } => write!(formatter, "{value:?}: ")?,

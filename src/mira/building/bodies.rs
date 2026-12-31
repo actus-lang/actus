@@ -1,0 +1,161 @@
+//! One body for each callable of a program.
+
+use crate::ast::{
+    HeldType, NodeId, Owner, OwnerBody, ReturnAccess, Role, TypeId, VerbDecl, returns_value,
+};
+use crate::lexer::SourceSpan;
+use crate::mira::action::{Origin, TerminatorKind};
+use crate::mira::body::{Block, Body, Local, LocalId, LocalKind};
+use crate::semantic::{
+    Analysis, BodyResolutions, BodyTypes, CallableId, NodeYield, Resolution, ResolvedVariant,
+};
+
+use super::actions::OpenBlock;
+use super::declarations::Declarations;
+use super::scopes::Scope;
+
+/// A form that has no actions yet.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Unbuilt {
+    pub form: &'static str,
+    pub span: SourceSpan,
+}
+
+/// A callable of a program, as a report names it, and its body.
+pub type BuiltBody = (String, Result<Body, Unbuilt>);
+
+/// The bodies of the callables that `analysis` judged, in the order of the program.
+/// REQ-CG-0097, REQ-CG-0105
+pub fn bodies_of(analysis: &Analysis) -> Vec<BuiltBody> {
+    let declarations = Declarations::of(&analysis.program);
+    let owners = analysis.program.owners();
+    owners.filter_map(|owner| body_of(analysis, &declarations, &owner)).collect()
+}
+
+/// The body of `owner`; `None` for a constant, for a pack, and for a method of another module,
+/// which is judged with that module.
+fn body_of(
+    analysis: &Analysis,
+    declarations: &Declarations<'_>,
+    owner: &Owner<'_>,
+) -> Option<BuiltBody> {
+    let verb = match owner.body {
+        OwnerBody::Verb(verb) => verb,
+        OwnerBody::Method { perform, method } if !perform.module_import => method,
+        OwnerBody::Method { .. } | OwnerBody::Constant(_) | OwnerBody::Pack(_) => return None,
+    };
+    let callable = analysis.bodies.get(&owner.id)?.clone();
+    let types = analysis.types.body(owner.id)?;
+    let named = analysis.resolutions.body(owner.id)?;
+    let builder = BodyBuilder {
+        declarations,
+        types,
+        named,
+        body: declared_body(callable, owner.name.to_string(), verb)?,
+        blocks: Vec::new(),
+        open: Some(OpenBlock::default()),
+        scopes: Vec::new(),
+    };
+    Some((format!("{} ({})", owner.name, owner.id), builder.built(verb)))
+}
+
+/// The body of `verb` with its result and its parameters and without an action.
+/// REQ-CG-0098
+fn declared_body(callable: CallableId, name: String, verb: &VerbDecl) -> Option<Body> {
+    let numeric = verb.generic_parameters.iter().filter(|parameter| {
+        parameter.bounds.iter().chain(&parameter.bound).any(|bound| bound.name == "Numeric")
+    });
+    let mut body = Body {
+        callable,
+        name,
+        span: verb.span,
+        numeric_parameters: numeric.map(|parameter| parameter.name.clone()).collect(),
+        locals: Vec::new(),
+        blocks: Vec::new(),
+    };
+    let result = verb.return_type.as_ref();
+    if let Some(result) = result.filter(|result| returns_value(Some(&result.ty))) {
+        let role = match result.access {
+            ReturnAccess::Owned => Role::Erg,
+            ReturnAccess::Abs => Role::Abs,
+        };
+        let ty = HeldType::of(&result.ty).ok()?.ty;
+        let role = role_of(&body, ty, role);
+        body.locals.push(Local { kind: LocalKind::Result, ty, role, span: result.span });
+    }
+    for parameter in &verb.params {
+        let ty = HeldType::of(&parameter.ty).ok()?.ty;
+        let role = role_of(&body, ty, parameter.role.clone());
+        let kind = LocalKind::Parameter { name: parameter.name.clone() };
+        body.locals.push(Local { kind, ty, role, span: parameter.span });
+    }
+    Some(body)
+}
+
+/// The role of a participant of the type `ty` that is declared with `role`: a scalar has none,
+/// unless it is lent.
+/// REQ-CG-0098
+pub(super) fn role_of(body: &Body, ty: TypeId, role: Role) -> Option<Role> {
+    (role == Role::Ins || !body.is_scalar(ty)).then_some(role)
+}
+
+/// The body of one callable while its actions are written down.
+pub(super) struct BodyBuilder<'a> {
+    pub(super) declarations: &'a Declarations<'a>,
+    /// What the nodes of the callable hand over (REQ-CG-0050).
+    types: &'a BodyTypes,
+    /// What the calls and the variants of the callable name (REQ-CG-0090, REQ-CG-0092).
+    named: &'a BodyResolutions,
+    pub(super) body: Body,
+    /// The blocks that have their terminator.
+    pub(super) blocks: Vec<Block>,
+    /// The block that takes the next action; `None` where control has left.
+    pub(super) open: Option<OpenBlock>,
+    /// The scopes that are open, the outermost first.
+    pub(super) scopes: Vec<Scope>,
+}
+
+impl BodyBuilder<'_> {
+    /// Writes the actions of `verb`. A body that control leaves at its end returns there.
+    fn built(mut self, verb: &VerbDecl) -> Result<Body, Unbuilt> {
+        let parameters = self.body.locals.iter().enumerate().filter_map(|(place, local)| {
+            local.kind.name().map(|name| (name.to_owned(), LocalId(place)))
+        });
+        let parameters = parameters.collect();
+        self.scopes.push(Scope::new(verb.span, parameters));
+        self.block(&verb.body)?;
+        if self.open.is_some() {
+            let end = SourceSpan::new(verb.body.span.end, verb.body.span.end);
+            self.terminate(TerminatorKind::Return, end, Origin::ScopeEnd(verb.body.span));
+        }
+        Ok(Body { blocks: self.blocks, ..self.body })
+    }
+
+    /// What `node` hands over, as its record says.
+    /// REQ-CG-0050
+    pub(super) fn handed(&self, node: NodeId) -> NodeYield {
+        self.types.yield_of(node)
+    }
+
+    /// The variant that the constructor or the pattern `node` names.
+    /// REQ-CG-0092
+    pub(super) fn variant_of(
+        &self,
+        node: NodeId,
+        span: SourceSpan,
+    ) -> Result<&ResolvedVariant, Unbuilt> {
+        match self.named.of_node(node) {
+            Some(Resolution::Variant(named)) => Ok(named),
+            _ => Err(Unbuilt { form: "a variant without a record", span }),
+        }
+    }
+
+    /// The value that `node` hands over.
+    pub(super) fn value_of(&self, node: NodeId, span: SourceSpan) -> Result<HeldType, Unbuilt> {
+        match self.handed(node) {
+            NodeYield::Value(held) => Ok(held),
+            NodeYield::Nothing => Err(Unbuilt { form: "a node that hands over nothing", span }),
+            NodeYield::Leaves { .. } => Err(Unbuilt { form: "a node that control leaves", span }),
+        }
+    }
+}

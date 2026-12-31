@@ -160,6 +160,11 @@ impl HeldType {
         Ok(Self { ty: TypeId::intern(declaration, &arguments), holding })
     }
 
+    /// The same type, held by an owner.
+    pub(crate) fn owned(self) -> Self {
+        Self { holding: Holding::Owned, ..self }
+    }
+
     /// The type as a written type at `span`, named the way its declaration
     /// names it. REQ-CG-0049: it equals every written type that
     /// [`HeldType::of`] gives this value for.

@@ -47,7 +47,9 @@ mod written_names;
 mod zeroed_elements;
 
 pub use analyzer::{Analysis, analyze, analyze_program};
-pub(crate) use analyzer::{analyze_accepted, analyze_again, analyze_resolved};
+pub(crate) use analyzer::{
+    analyze_accepted, analyze_again, analyze_resolved, parse_integer_magnitude,
+};
 pub(crate) use calls::parse_type_name_key;
 pub use cleanup::{
     BoxCall, CleanupAction, HeldBox, LoopExitKind, LoopUnwindPlan, PlaceReplacement, ReplacedPlace,
