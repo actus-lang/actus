@@ -501,16 +501,34 @@ fn plan_frontend_parses_only_through_the_compilation_session() {
 fn compiler_layers_do_not_import_reverse_pipeline_or_backend_logic() {
     assert_layer_excludes(
         "src/lexer",
-        &["crate::parser", "crate::ast", "crate::semantic", "crate::codegen"],
+        &["crate::parser", "crate::ast", "crate::semantic", "crate::mira", "crate::codegen"],
     );
     assert_layer_excludes(
         "src/parser",
-        &["crate::semantic", "crate::codegen", "OwnershipState", "BorrowRecord", "SemanticError"],
+        &[
+            "crate::semantic",
+            "crate::mira",
+            "crate::codegen",
+            "OwnershipState",
+            "BorrowRecord",
+            "SemanticError",
+        ],
     );
-    assert_layer_excludes("src/ast", &["crate::codegen", "cranelift", "NativeType"]);
+    assert_layer_excludes("src/ast", &["crate::mira", "crate::codegen", "cranelift", "NativeType"]);
     assert_layer_excludes(
         "src/semantic",
-        &["crate::codegen", "cranelift", "render_diagnostic", "println!", "eprintln!"],
+        &[
+            "crate::mira",
+            "crate::codegen",
+            "cranelift",
+            "render_diagnostic",
+            "println!",
+            "eprintln!",
+        ],
+    );
+    assert_layer_excludes(
+        "src/mira",
+        &["crate::codegen", "cranelift", "SemanticError", "Analyzer", "println!", "eprintln!"],
     );
     assert_layer_excludes(
         "src/codegen",
@@ -778,7 +796,8 @@ fn target_and_runtime_layers_exclude_cranelift_implementation_types() {
 /// REQ-DIAG-0029, BUG-0269
 #[test]
 fn the_compiler_keeps_nothing_in_the_order_of_a_hash() {
-    for phase in ["lexer", "parser", "ast", "semantic", "codegen", "modules", "diagnostics"] {
+    for phase in ["lexer", "parser", "ast", "semantic", "mira", "codegen", "modules", "diagnostics"]
+    {
         for path in rust_sources(&repository_path("src").join(phase)) {
             let source = fs::read_to_string(&path).expect("a source file should be readable");
             for line in source.lines().filter(|line| !line.contains("use std::collections")) {

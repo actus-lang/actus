@@ -113,8 +113,8 @@ generator both need is the sequence of actions with their participants: a
 control-flow graph whose nodes are actions, whose edges are the paths a `?`,
 an `if`, a `case`, a `break` or a `return` can take, and whose locals are the
 participants with their roles. Today each phase rebuilds that sequence from
-the sentence on its own, and the two rebuilds disagree. A MIR is that
-sequence, built once.
+the sentence on its own, and the two rebuilds disagree. **MIRA**, the typed
+mid-level IR (MIR) of Actus, is that sequence, built once.
 
 The role vocabulary maps onto it directly, and stays on participants:
 
@@ -133,7 +133,7 @@ The role vocabulary maps onto it directly, and stays on participants:
 States (Active, Moved, Partially moved, Dropped; Mutable, Frozen, Suspended)
 are the facts of a forward dataflow over the graph. An exit list (ADR-0125) is
 the set of owners that are Active on the edge that leaves a scope, in reverse
-order of declaration; the MIR makes it explicit as `End` statements on that
+order of declaration; MIRA makes it explicit as `End` statements on that
 edge, which code generation executes and never computes (REQ-CG-0007 holds by
 construction).
 
@@ -141,17 +141,17 @@ construction).
 
 ### Options
 
-**Option 1: a full MIR, with ownership and cleanup on it.** Type checking
-stays on the AST and records the type of every expression; a MIR is built from
+**Option 1: MIRA in full, with ownership and cleanup on it.** Type checking
+stays on the AST and records the type of every expression; MIRA is built from
 the typed AST; ownership, views, loans, cleanup, effects and call-graph checks
-run on the MIR; monomorphization substitutes MIR bodies; code generation
-translates MIR to the existing `BackendModule`. All five bug classes lose their
+run on MIRA; monomorphization substitutes its bodies; code generation
+translates MIRA to the existing `BackendModule`. All five bug classes lose their
 cause.
 
-**Option 2: a MIR for code generation only.** The MIR is built after today's
+**Option 2: MIRA for code generation only.** It is built after today's
 analysis and replaces the AST lowering, the hoisting, `KnownTypes` and the
 AST specialization. Ownership stays on the AST, with its rewrites before
-analysis, and its facts are carried onto the MIR by node id. Classes 2, 4 and
+analysis, and its facts are carried onto MIRA by node id. Classes 2, 4 and
 5 lose their cause; class 1 stays.
 
 **Option 3: a typed AST.** Node ids, interned types and a typed expression
@@ -167,9 +167,9 @@ Option 2 is the first steps of Option 1. The owner can stop after any step.
 step so that no test changes and no program changes its result unless the
 owner has seen the program first.
 
-### What the MIR holds
+### What MIRA holds
 
-[R1] **Bodies.** One MIR body per verb, performed method, drop contract and
+[R1] **Bodies.** One body per verb, performed method, drop contract and
 generated serialization verb, and one per generic instance after
 monomorphization. A body has locals, basic blocks and a return slot.
 
@@ -193,8 +193,8 @@ comparison, cast, length, index.
 [R5] **Terminators.** `Goto`, `SwitchBool`, `SwitchTag` (enum tag, `?`,
 `case`), `Call { callee, arguments: [(operand, role)], result, next }` where
 the callee is a `DeclarationId` with type arguments, a role method (role,
-method, receiver) or a runtime bridge symbol, `Return`, and `Trap` (an
-exhaustiveness or bounds failure).
+method, receiver) or a runtime bridge symbol, and `Return`. A `Trap` was planned
+too and is not needed (see "M2: MIRA").
 
 [R6] **Spans and origins.** Every statement and terminator carries the span
 of the source construct it comes from and an origin: written, the `?` at a
@@ -203,9 +203,9 @@ participant by its written binding, or describes a temporary as "the value of
 the expression at <span>". No generated name reaches a diagnostic or a
 reader (bug #211 cannot recur).
 
-### Which passes move onto the MIR
+### Which passes move onto MIRA
 
-[R7] **Lowering of control flow, once.** The MIR builder lowers `?` (a
+[R7] **Lowering of control flow, once.** The MIRA builder lowers `?` (a
 `SwitchTag` with an early-return edge), `&&`/`||` (branches), `if` and `case`
 values (a merge block that receives the arm's value), `break`/`continue`
 (edges to loop exits), and arms that leave (no edge to the merge). This
@@ -215,13 +215,13 @@ evaluation order is the order of the graph.
 
 [R8] **Constructor typing, once.** The type checker resolves every contextual
 `Ok`, `Err`, `Some`, `None`, literal and generic argument at the place it
-takes part in and records it per expression; the MIR builder reads it. This
+takes part in and records it per expression; the MIRA builder reads it. This
 replaces `src/codegen/result_constructors` and the literal typing of code
 generation. For `Ok` and `Err` this is done since 2026-12-27 (REQ-TYPE-0094 in
 ADR-0136): the analysis writes the type it found into the program that it judged,
 and the module is deleted.
 
-[R9] **Ownership, views, loans and cleanup on the MIR.** A forward dataflow
+[R9] **Ownership, views, loans and cleanup on MIRA.** A forward dataflow
 computes the states of [The model] per local and field path, reports the
 existing diagnostics with the same codes and spans, and inserts `End`
 statements on every exit edge (drop elaboration). There are no drop flags
@@ -230,14 +230,14 @@ another is rejected as today. Call-graph checks (effects, `meta realtime`,
 `meta bounded`, `meta stack_limit`, drop-contract reentry) read call
 terminators keyed by `DeclarationId`.
 
-[R10] **Monomorphization on the MIR.** A generic body is analysed once, on
+[R10] **Monomorphization on MIRA.** A generic body is analysed once, on
 `Param` types; an instance substitutes the types of the analysed body and is
 not analysed again. Analysis of the generic body treats a `T` as an owner;
 an instance at a scalar type turns its moves into copies, which accepts no
 program the generic analysis rejected. Generic instances are discovered from
 call terminators.
 
-Code generation becomes a translation from MIR to `BackendModule`: layouts,
+Code generation becomes a translation from MIRA to `BackendModule`: layouts,
 calling conventions, runtime bridges. It decides nothing about ownership,
 types or order.
 
@@ -245,13 +245,13 @@ types or order.
 
 ```text
 lexer -> parser -> AST -> module plan (resolve) -> type check (AST, typed table)
-      -> MIR build -> ownership / effects / call-graph checks (MIR)
-      -> monomorphize (MIR) -> codegen (MIR -> BackendModule -> LLVM | Cranelift)
+      -> MIRA build -> ownership / effects / call-graph checks (MIRA)
+      -> monomorphize (MIRA) -> codegen (MIRA -> BackendModule -> LLVM | Cranelift)
 ```
 
 Every arrow points forward. `check`, `build`, `test`, the LSP and MCP stop
 after "ownership / effects / call-graph checks"; `build` continues on the same
-MIR. AGENTS.md section 1 is updated in the same change (it also still names a
+MIRA. AGENTS.md section 1 is updated in the same change (it also still names a
 C99 back end).
 
 ## Migration, step by step
@@ -264,12 +264,12 @@ that changes its check result is shown to the owner before the step lands.
 | --- | --- | --- | --- |
 | M0 (0.8.0) | adopt this ADR | none | docs only |
 | M1 (done on 2026-12-28) | node ids on expressions and statements; the type checker records the type of every expression, the resolved callee of every call and the resolved constructor type; interned type ids next to `TypeName` | a test asserts every expression of the corpus has a type | +1 200 lines |
-| M2 | MIR types, builder from (AST, typed table, `SemanticModel`), validator (typed locals, terminated blocks, spans present), printer for tests | every program of the corpus builds valid MIR; ~40 MIR snapshot tests | +3 000 lines |
-| M3 | MIR to `BackendModule`; both lowerings run side by side; switch when outputs agree; delete the AST lowering, hoisting and `result_constructors` | every native test runs both pipelines on both back ends and compares exit status and output; then the old path is deleted | +7 000, -13 000 lines |
-| M4 | ownership, views, loans and cleanup as MIR dataflow, in shadow mode; then authoritative | diagnostics (code and span) and exit lists equal on the whole corpus, std and the downstream corpus; deviations listed for the owner | +9 000, -11 000 lines |
+| M2 (in progress) | MIRA types, builder from (AST, typed table, `SemanticModel`), validator (typed locals, terminated blocks, spans present), printer for tests | every program of the corpus builds valid MIRA; ~40 MIRA snapshot tests | +3 000 lines |
+| M3 | MIRA to `BackendModule`; both lowerings run side by side; switch when outputs agree; delete the AST lowering, hoisting and `result_constructors` | every native test runs both pipelines on both back ends and compares exit status and output; then the old path is deleted | +7 000, -13 000 lines |
+| M4 | ownership, views, loans and cleanup as MIRA dataflow, in shadow mode; then authoritative | diagnostics (code and span) and exit lists equal on the whole corpus, std and the downstream corpus; deviations listed for the owner | +9 000, -11 000 lines |
 | M5 | delete the rewrites before analysis (`?`, arms; the generated locals for `abs` arguments went in M1) | as M4 | -3 000 lines |
-| M6 | monomorphization on MIR; delete `src/codegen/generic` specialization and the repeated analyses in `generic_inputs` and `orchestration.rs` | as M3 | +1 500, -2 000 lines |
-| M7 | call-graph checks on MIR, keyed by `DeclarationId`; the per-unit facts of ADR-0149 come from MIR | as M4 | +1 000, -1 500 lines |
+| M6 | monomorphization on MIRA; delete `src/codegen/generic` specialization and the repeated analyses in `generic_inputs` and `orchestration.rs` | as M3 | +1 500, -2 000 lines |
+| M7 | call-graph checks on MIRA, keyed by `DeclarationId`; the per-unit facts of ADR-0149 come from MIRA | as M4 | +1 000, -1 500 lines |
 
 M1 has four parts. The estimate of its size was too low, because the old answers
 disagreed: each place that asked for a type had to be decided, and the owner saw
@@ -292,14 +292,14 @@ can run per construct.
 ## M1: node identities
 
 Step M1 gives the nodes of the AST identities, so that the facts the type
-checker records (M1) and the MIR builder reads (M2) name a node and not a
+checker records (M1) and the MIRA builder reads (M2) name a node and not a
 source span. A span cannot name a node: a node the compiler makes stands at
 the span of the node it was made from, which is why the analysis keys its
 tables by scope and span today.
 
 **Who owns a node.** The model describes one action at a time: a verb is an
 action, and the participants and the steps written in its body belong to it.
-The MIR has one body per verb ([R1]), so a node belongs to the declaration it
+MIRA has one body per verb ([R1]), so a node belongs to the declaration it
 is written in: a verb, a method of a `perform`, a constant (its initializer) or
 a pack (the default values of its fields). An identity is unique inside its
 owner and means nothing outside it; a fact is recorded under the owner and the
@@ -330,7 +330,7 @@ delete them:
   from, the literal a pattern is compared with), takes an identity past those
   the owner gave to the nodes of its body, so it never equals one of them. No
   fact about such an operand outlives the action it was made for. The lowering
-  makes none once it reads the MIR (M3); the analysis makes none after M4.
+  makes none once it reads MIRA (M3); the analysis makes none after M4.
 
 There is no "not yet numbered" identity and no pass that numbers a program
 afterwards: such a state would let a fact be recorded under an identity that
@@ -1065,6 +1065,68 @@ looks up one entry. A call without a record, or one whose callee the unit does n
 declare, is a fault of the compiler and is reported as one; the lowering never goes on
 with a callee of the same name.
 
+## M2: MIRA
+
+MIRA is the sequence of actions that a sentence means. The source keeps the sentence;
+a body of MIRA keeps who takes part in each action, in which role, and which action
+comes next. `src/mira` holds the model, the rules that every body keeps and the text
+of a body. The module depends on `ast` and `semantic` and on no back end.
+
+| part of M2 | content | state |
+| --- | --- | --- |
+| M2a | the model, the rules of a body, its text | done |
+| M2b | straight-line code: bindings, operators, fields, constructors, `return` | open |
+| M2c | calls: verbs, methods, `dynamic`, C functions, actions of the language | open |
+| M2d | `if`, `case`, loops, `&&` and `\|\|`, `?`, `break`, `continue` | open |
+| M2e | releases and views, from the exit lists of the analysis | open |
+| M2f | the gate on every corpus, the snapshots, the last debt of M1 | open |
+
+In M2 bodies are built and checked, and programs are still lowered from the AST.
+
+### What a body holds
+
+- [REQ-CG-0097] A body belongs to one callable and has its identity (REQ-CG-0089).
+  Its actions name only participants and blocks of the body itself, and control
+  begins in its first block.
+- [REQ-CG-0098] Every participant of a body is a local with a type, a role and the
+  place in the source that it comes from. It is a parameter, a binding, the one
+  result of the body, or a temporary that holds the value of an expression. An
+  owner, a view and a loan have a role; a scalar is a value and has none, unless it
+  is lent (`ins`). A temporary has no name, so no made name reaches a reader.
+- [REQ-CG-0099] Every operand says how its participant takes part: a scalar is read,
+  and any other participant is handed over, observed or lent. What a place only
+  observes is neither handed over nor lent, and what it is only lent is not handed
+  over. An argument takes part as the role of its parameter says, and a value has
+  the type of the place that takes it.
+- [REQ-CG-0100] A block is a list of actions that happen one after another and ends
+  with exactly one terminator, which names the blocks that control can go on in. Every
+  block is reached from the first one, and a choice over an enum has at most one arm
+  for a variant. `&&` and `||` are choices and no operators, because their second side
+  is evaluated on one path only.
+- [REQ-CG-0101] Every action keeps the span of the construct it comes from and its
+  origin: written, or meant by a `?`, by a choice, by an argument or by the end of a
+  scope. Both lie in the callable.
+- [REQ-CG-0102] A body that breaks a rule of this section is a fault of the compiler
+  and never of the program. The faults of a body are listed in the order of the body,
+  each with the action it stands at, so the list is the same in every run.
+- [REQ-CG-0103] A local takes part only where it has storage, and an action needs a
+  value only where every path to it has given one. Where paths meet, a local has
+  storage on all of them or on none. A participant that was handed over or ended holds
+  no value. Where the body returns, its result holds a value and only what the caller
+  holds still has storage.
+- [REQ-CG-0104] A body has one text, which holds no address, no number of a run and no
+  made name of a participant.
+
+**An action that cannot act has no edge.** [R5] planned a terminator `Trap`. An
+operator without a number for its operands, an element that is not there and a
+division by zero stop the program inside the action (ADR-0115): nothing is released
+and no other action follows, so there is no path to describe. The action stays one
+statement, and no terminator `Trap` exists.
+
+**Constructors and operators are statements, calls are terminators.** A constructor
+makes a value of its operands and always goes on. A call performs another body or an
+action of the language, and what comes after it is a block of its own.
+
 ## Programs that change
 
 No step changes a program by intent. Each step is a refactoring with a parity
@@ -1766,11 +1828,11 @@ element beside a field, a payload, an element of an owner or the view that a ver
 - **Tests.** The parity harness (M3, M4) is new test infrastructure (about
   1 500 lines). Tests that assert generated names or rewrite shapes
   (`tries::nested`, `tries::conditional`, `hoist` unit tests, `result_constructors`
-  tests) are replaced by MIR snapshot tests. Native and diagnostic tests do
+  tests) are replaced by MIRA snapshot tests. Native and diagnostic tests do
   not change.
 - **Docs.** AGENTS.md section 1 and 2 (pipeline and source structure);
   `docs/guide` compiler chapters; chapter 01 section 5 of the Manuscript
-  (pipeline diagram); ADR-0066 (the remaining generated locals become MIR temporaries),
+  (pipeline diagram); ADR-0066 (the remaining generated locals become MIRA temporaries),
   ADR-0133 (conditional values), ADR-0136 (contextual constructors), ADR-0125
   (where exit lists are computed): each gets a dated note.
 - **Traceability.** Rules whose enforcing code moves keep their identifiers;
@@ -1806,7 +1868,7 @@ least three times per build; after M6 once.
 
 ## Alternatives Considered
 
-- **Option 2 (MIR for code generation only).** Not adopted as the end state:
+- **Option 2 (MIRA for code generation only).** Not adopted as the end state:
   the `?` and arm rewrites stay, so class 1 stays, and ownership facts still
   travel by key from one representation to another. It is the natural stop
   if M4 turns out larger than estimated.

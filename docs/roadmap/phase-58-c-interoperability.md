@@ -3,7 +3,7 @@
 ## Status: Planned
 
 Step 1 of the order below (building C and exporting headers) is planned for
-0.9.0. Steps 2 to 5 are planned for 0.10.0, after the typed MIR, because the
+0.9.0. Steps 2 to 5 are planned for 0.10.0, after MIRA (ADR-0148), because the
 generated safe layer builds on the ownership and cleanup it decides.
 
 C has the largest body of systems libraries there is: SQLite, zlib, libcurl,
