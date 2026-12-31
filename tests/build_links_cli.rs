@@ -2,6 +2,8 @@
 //! replaced as a whole (ADR-0155).
 #![cfg(unix)]
 
+#[path = "support/executable_script.rs"]
+mod executable_script;
 #[path = "cli/scratch_world.rs"]
 mod scratch_world;
 

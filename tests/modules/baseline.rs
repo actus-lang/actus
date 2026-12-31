@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use actus::lexer::scan;
 use actus::modules::{
@@ -8,13 +8,20 @@ use actus::modules::{
 };
 use actus::parser::parse;
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary directory.
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 struct Fixture {
     root: PathBuf,
 }
 
 impl Fixture {
     fn new() -> Self {
-        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let stamp = unique_suffix();
         let root = std::env::temp_dir().join(format!("actus-module-baseline-{stamp}"));
         fs::create_dir_all(&root).expect("create fixture root");
         Self { root }

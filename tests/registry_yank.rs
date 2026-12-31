@@ -7,16 +7,18 @@
 //! can see that no token is on the command line.
 #![cfg(unix)]
 
+#[path = "support/executable_script.rs"]
+mod executable_script;
 #[path = "support/file_url.rs"]
 mod file_url;
 #[path = "support/publish_world.rs"]
 mod publish_world;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
+use executable_script::write_script;
 use publish_world::{World, stderr, stdout};
 
 const REGISTRY: &str = "https://registry.test";
@@ -66,9 +68,7 @@ impl Fake {
         let fake = Self { world: World::new() };
         fs::create_dir_all(fake.dir()).expect("answers directory");
         fs::create_dir_all(fake.bin()).expect("bin directory");
-        let curl = fake.bin().join("curl");
-        fs::write(&curl, FAKE_CURL).expect("write the fake curl");
-        fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).expect("make it executable");
+        write_script(&fake.bin().join("curl"), FAKE_CURL);
         fake.answer("GET", &format!("{REGISTRY}/config.json"), 200, &config(true));
         fake
     }

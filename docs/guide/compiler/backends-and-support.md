@@ -206,7 +206,7 @@ separate target directory and disable default features:
 CARGO_TARGET_DIR=target-cranelift \
   cargo build --no-default-features --features cranelift --bin actus
 CARGO_TARGET_DIR=target-cranelift \
-  cargo test --no-default-features --features cranelift --all-targets -- --test-threads=1
+  cargo test --no-default-features --features cranelift --all-targets
 ```
 
 Do not copy objects between these target directories. The compiler records the

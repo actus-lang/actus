@@ -5,6 +5,8 @@
 //! through a named pipe that it runs, and the end of that pipe says that it has ended.
 #![cfg(unix)]
 
+#[path = "support/executable_script.rs"]
+mod executable_script;
 #[path = "cli/scratch_world.rs"]
 mod scratch_world;
 

@@ -72,8 +72,8 @@ break is not offered (REQ-DIAG-0037).
 Run the same checks locally and in CI:
 
 ```sh
-cargo test --test lsp --all-features -- --test-threads=1
-cargo test --all-targets --all-features -- --test-threads=1
+cargo test --test lsp --all-features
+cargo test --all-targets --all-features
 ```
 
 The repository CI matrix executes both suites on Linux, macOS, and Windows.

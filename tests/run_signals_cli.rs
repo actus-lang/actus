@@ -4,6 +4,8 @@
 //! No test waits for a time to pass: the program says through a named pipe that it runs.
 #![cfg(unix)]
 
+#[path = "support/executable_script.rs"]
+mod executable_script;
 #[path = "cli/scratch_world.rs"]
 mod scratch_world;
 
