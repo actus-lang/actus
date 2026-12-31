@@ -93,6 +93,13 @@ impl DeclarationId {
         self.0.key.to_string()
     }
 
+    /// The declaration `name` of the module that has this one; `None` when this is no
+    /// declaration of a module.
+    pub(crate) fn beside(self, name: &str) -> Option<Self> {
+        let DeclarationIdentity::Declaration(path) = self.identity() else { return None };
+        Some(Self::intern(DeclarationIdentity::Declaration(path.beside(name))))
+    }
+
     /// The package, module path and name of a declaration written in a source
     /// file; `None` for a built-in type, a generic parameter, a constant value
     /// and a spelling that did not resolve.

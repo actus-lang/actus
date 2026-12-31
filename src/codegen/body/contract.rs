@@ -45,8 +45,8 @@ pub(in crate::codegen) fn statement_span(statement: &Stmt) -> SourceSpan {
         | Stmt::Return { span, .. }
         | Stmt::ForRange { span, .. }
         | Stmt::ForArray { span, .. }
-        | Stmt::Break { span }
-        | Stmt::Continue { span }
+        | Stmt::Break { span, .. }
+        | Stmt::Continue { span, .. }
         | Stmt::Drop { span, .. } => *span,
         Stmt::Loop(block) | Stmt::Block(block) => block.span,
     }

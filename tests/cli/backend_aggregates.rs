@@ -659,7 +659,7 @@ fn cranelift_backend_builds_and_runs_a_shared_scalar_struct_parameter_mutation()
     let output = root.with_extension("bin");
     fs::write(
         &input,
-        "struct Counter { value: Int, }\n\"\"\"Adds 1 to the value of an exclusively borrowed Counter and returns early.\"\"\"\nverb increment(ins counter: Counter) { counter.value += 1; return; }\n\"\"\"Entry point that increments a Counter holding 41 through increment and returns its value.\"\"\"\nverb main() -> Int { erg counter: Counter = Counter { value: 41, }; increment(counter: ins counter); return counter.value; }\n",
+        "struct Counter { value: Int, }\n\"\"\"Adds 1 to the value of an exclusively borrowed Counter.\"\"\"\nverb increment(ins counter: Counter) { counter.value += 1; }\n\"\"\"Entry point that increments a Counter holding 41 through increment and returns its value.\"\"\"\nverb main() -> Int { erg counter: Counter = Counter { value: 41, }; increment(counter: ins counter); return counter.value; }\n",
     )
     .expect("write Cranelift scalar-struct mutation fixture");
     let result = run_with_args(
@@ -691,7 +691,7 @@ fn llvm_backend_builds_and_runs_a_shared_scalar_struct_parameter_mutation() {
     let output = root.with_extension("bin");
     fs::write(
         &input,
-        "struct Counter { value: Int, }\n\"\"\"Adds 1 to the value of an exclusively borrowed Counter and returns early.\"\"\"\nverb increment(ins counter: Counter) { counter.value += 1; return; }\n\"\"\"Entry point that increments a Counter holding 41 through increment and returns its value.\"\"\"\nverb main() -> Int { erg counter: Counter = Counter { value: 41, }; increment(counter: ins counter); return counter.value; }\n",
+        "struct Counter { value: Int, }\n\"\"\"Adds 1 to the value of an exclusively borrowed Counter.\"\"\"\nverb increment(ins counter: Counter) { counter.value += 1; }\n\"\"\"Entry point that increments a Counter holding 41 through increment and returns its value.\"\"\"\nverb main() -> Int { erg counter: Counter = Counter { value: 41, }; increment(counter: ins counter); return counter.value; }\n",
     )
     .expect("write LLVM scalar-struct mutation fixture");
     let result = run_with_args(
@@ -717,7 +717,7 @@ fn llvm_backend_builds_and_runs_a_shared_scalar_struct_parameter_mutation() {
 #[cfg(all(unix, feature = "cranelift", feature = "llvm"))]
 #[test]
 fn both_native_backends_share_structured_ins_caller_owned_storage() {
-    let source = "struct Counter { value: Int, }\n\"\"\"Adds 1 to the value of an exclusively borrowed Counter and returns early.\"\"\"\nverb increment(ins counter: Counter) { counter.value += 1; return; }\n\"\"\"Entry point that increments a Counter holding 41 through increment and returns its value.\"\"\"\nverb main() -> Int { erg counter: Counter = Counter { value: 41, }; increment(counter: ins counter); return counter.value; }\n";
+    let source = "struct Counter { value: Int, }\n\"\"\"Adds 1 to the value of an exclusively borrowed Counter.\"\"\"\nverb increment(ins counter: Counter) { counter.value += 1; }\n\"\"\"Entry point that increments a Counter holding 41 through increment and returns its value.\"\"\"\nverb main() -> Int { erg counter: Counter = Counter { value: 41, }; increment(counter: ins counter); return counter.value; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
             .join(format!("actus-cli-{backend}-structured-ins-{}", unique_suffix()));

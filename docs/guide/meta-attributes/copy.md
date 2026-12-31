@@ -6,7 +6,7 @@ field initializer, an enum payload, an `erg` or `dat` argument and a return all
 move their source, whether the type holds a resource or only plain data
 (ADR-0124).
 
-```actus
+```actus compiles
 meta copy
 struct Header {
     kind: u8,
@@ -19,7 +19,7 @@ struct Header {
 `meta copy` does not make any copy implicit. A copy type is still moved by
 every operation above, and it is duplicated only by the `copy` intrinsic:
 
-```actus
+```actus compiles
 meta copy
 struct Header {
     kind: u8,
@@ -54,7 +54,7 @@ a branch value) is rejected with `E1010` whether or not its type is a copy
 type; a copy type names the written copy as the fix. A scalar element, such as
 `counts[i]` or `points[i].x`, is a value and is read as before.
 
-```actus
+```actus compiles
 meta copy
 struct Point {
     x: Int,
@@ -88,7 +88,8 @@ type:
 
 A `Buffer`, an `Arena`, an `abs` view, a struct, an enum or a pack that is
 not `meta copy`, and a generic parameter are not copy types, and a declaration that
-has a drop contract (`perform Drop`) cannot be `meta copy`. The declaration is
+has a drop contract (`perform Drop`) cannot be `meta copy`. A contract for one instance of
+a generic type, such as `perform Drop for Row[Int]`, is enough. The declaration is
 rejected with [`E1146`](../../language/diagnostics/E1146.md)
 and the message names the field that prevents it.
 
@@ -108,7 +109,7 @@ twice on one declaration is the duplicate metadata error.
 
 An enum can be `meta copy` when its payloads are copy types:
 
-```actus
+```actus compiles
 meta copy
 enum Sample {
     Missing,
@@ -124,7 +125,7 @@ move it, and it is duplicated only by `copy(value: abs x)` once it is declared
 `meta copy`. The attribute goes before `pack` (and before `open pack`); it is the
 only attribute a pack accepts.
 
-```actus
+```actus compiles
 meta copy
 pack Control {
     erg storage: u32;
@@ -138,9 +139,9 @@ pack Control {
 
 verb main() -> Int {
     erg original = Control { storage: 0u32, };
-    original.channel = 3u8;
+    original.channel = 3;
     erg duplicate = copy(value: abs original);
-    duplicate.channel = 9u8;
+    duplicate.channel = 9;
     return (original.channel as Int) + (duplicate.channel as Int);
 }
 ```

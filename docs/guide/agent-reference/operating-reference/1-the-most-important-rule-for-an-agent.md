@@ -1,6 +1,6 @@
-# Complete reference details
+# The most important rule for an agent
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## 1. The most important rule for an agent
 

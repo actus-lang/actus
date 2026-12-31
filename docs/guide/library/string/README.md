@@ -1,11 +1,11 @@
 # `std::string`
 
-`std::string` is the standard library boundary for inspecting borrowed
+`std::string` is the standard library boundary for inspecting
 `String` values and for building a validated, caller-buffer-backed UTF-8
 value. It does not hide allocation, expose raw pointers, decode Unicode for
 the caller, or silently repair malformed bytes.
 
-```actus
+```actus compiles
 import std::string;
 ```
 
@@ -16,7 +16,7 @@ access, or `import { open std::string };` for the unqualified examples below.
 
 The facade exposes two related representations:
 
-- `String` is the runtime-provided, borrowed text value. Access functions
+- `String` is the text value of the runtime, which a verb only observes. Access functions
   inspect it through `abs`, so the caller keeps ownership and the operation
   cannot mutate it.
 - `Utf8Buffer` is an owned aggregate containing a caller-provided `Buffer`
@@ -40,9 +40,9 @@ point therefore occupies several consecutive indexes.
 
 ## Basic choice
 
-Use `string_length` or `string_byte_at` when a borrowed runtime `String` is
+Use `string_length` or `string_byte_at` when a runtime `String` is
 already available. Use `utf8_from_buffer` when bytes already live in a
-`Buffer`. Use `utf8_from_string` when a borrowed `String` must be copied into
+`Buffer`. Use `utf8_from_string` when a `String` must be copied into
 caller-provided storage and retained as a validated value.
 
 The destination capacity must be chosen by the caller. If it is too small,
@@ -52,7 +52,7 @@ a larger buffer behind the caller's back.
 ## Related contracts
 
 - [`std::io`](../io/README.md) defines text and byte output operations.
-- [`std::filesystem`](../filesystem/README.md) defines file operations that
+- [`std::fs`](../filesystem/README.md) defines file operations that
   may receive or produce runtime strings.
 - The canonical implementation is in
   [`library/std/src/string/`](../../../../library/std/src/string/).
@@ -64,5 +64,5 @@ a larger buffer behind the caller's back.
 
 The current facade depends on a hosted string provider. A freestanding target
 may use the same public API only after it supplies an equivalent checked
-provider contract. The public contract remains the same: borrowed inspection,
+provider contract. The public contract remains the same: inspection through `abs`,
 explicit caller storage, typed failure, and no hidden allocation.

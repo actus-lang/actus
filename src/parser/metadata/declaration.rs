@@ -1,5 +1,6 @@
 use crate::ast::{MetaAttribute, TopLevelDecl};
 use crate::lexer::{SourceSpan, TokenKind};
+use crate::parser::roles::VerbPlace;
 use crate::parser::{ParseError, ParseErrorCode, ParseErrorKind, Parser};
 
 impl Parser {
@@ -85,7 +86,8 @@ impl Parser {
             ensure_must_use_return(&verb.metadata, verb.return_type.is_some(), must_use)?;
             return Ok(TopLevelDecl::ExternalVerb(verb));
         }
-        let verb = self.parse_verb_with_metadata(is_open, metadata.clone(), doc)?;
+        let verb =
+            self.parse_verb_with_metadata(VerbPlace::Module { is_open }, metadata.clone(), doc)?;
         ensure_must_use_return(&metadata, verb.return_type.is_some(), must_use)?;
         Ok(TopLevelDecl::Verb(verb))
     }

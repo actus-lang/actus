@@ -22,6 +22,18 @@ fn formats_wrapping_and_saturating_operators_idempotently() {
     assert_eq!(format_source(&formatted), formatted);
 }
 
+/// REQ-TYPE-0072
+#[test]
+fn keeps_the_suffix_of_a_literal_pattern() {
+    let formatted = format_source(
+        "verb sign(erg x: i8) -> Int { return case x { -3i8=>7, -4=>8, 5=>9, 6i8=>2, _=>1, }; }",
+    );
+    for arm in ["-3i8 => 7,", "-4 => 8,", "5 => 9,", "6i8 => 2,"] {
+        assert!(formatted.contains(arm), "{arm}: {formatted}");
+    }
+    assert_eq!(format_source(&formatted), formatted);
+}
+
 #[test]
 fn keeps_a_block_value_without_a_semicolon() {
     let source = "verb pick(erg t: Int) -> Int { erg warm: Bool = if t > 15 { true } else { false }; if warm { report(t); } return 0; }";
@@ -231,7 +243,7 @@ fn preserves_omitted_inferred_roles_without_inventing_source_text() {
 
 #[test]
 fn formatting_is_idempotent() {
-    let source = "verb process() { erg buffer = Buffer[10]; return buffer; }";
+    let source = "verb process() -> Buffer { erg buffer = Buffer[10]; return buffer; }";
     let formatted = format_source(source);
 
     assert_eq!(format_source(&formatted), formatted);
@@ -250,7 +262,7 @@ fn formats_if_else_without_collapsing_branch_boundaries() {
 
 #[test]
 fn formats_statement_if_without_a_trailing_semicolon() {
-    let formatted = format_source("verb main() { if 1 == 1 { return; } }");
+    let formatted = format_source("verb main() { if 1 == 1 { println(int: 1); } }");
     assert!(formatted.contains("if 1 == 1 {\n"));
     assert_eq!(format_source(&formatted), formatted);
 }
@@ -292,10 +304,10 @@ fn keeps_one_blank_line_between_top_level_declarations() {
 #[test]
 fn keeps_one_blank_line_after_braced_top_level_declarations() {
     let formatted = format_source(
-        "enum Error { Invalid, } verb complete() -> Void { return; } verb main() -> Int { return 0; }",
+        "enum Error { Invalid, } verb complete() -> Void { } verb main() -> Int { return 0; }",
     );
     assert!(formatted.contains("}\n\nverb complete"));
-    assert!(formatted.contains("return;\n}\n\nverb main"));
+    assert!(formatted.contains("verb complete() -> Void {}\n\nverb main"));
     assert_eq!(format_source(&formatted), formatted);
 }
 
@@ -490,7 +502,7 @@ fn formats_nested_places_without_collapsing_selectors() {
 #[test]
 fn formats_typed_constants_and_keeps_their_documentation() {
     let formatted = format_source(
-        "\"\"\"Frame size.\"\"\" open const FRAME_SIZE: u16 = 32u16; verb main() { return; }",
+        "\"\"\"Frame size.\"\"\" open const FRAME_SIZE: u16 = 32u16; verb main() { }",
     );
     assert!(formatted.contains("\"\"\"Frame size.\"\"\"\nopen const FRAME_SIZE: u16 = 32u16;"));
     assert_eq!(format_source(&formatted), formatted);

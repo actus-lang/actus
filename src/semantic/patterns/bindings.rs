@@ -1,18 +1,21 @@
 use super::super::TypeSubstitution;
-use super::super::analyzer::Analyzer;
+use super::super::analyzer::{Analyzer, JudgedNode};
+use super::super::enums::payload_slots;
 use super::super::errors::{SemanticError, SemanticErrorKind};
-use crate::ast::{EnumPayload, Expr, Pattern, PatternBinding, Role, VariantPayload};
+use super::subjects::Subject;
+use crate::ast::{EnumPayload, NodeId, Pattern, PatternBinding, Role, VariantPayload};
 
 impl Analyzer {
     pub(super) fn bind_pattern_variables(
         &mut self,
         pattern: &Pattern,
         mode: crate::ast::CaseMode,
-        subject: &Expr,
+        subject: &Subject<'_>,
     ) -> Result<(), SemanticError> {
         match pattern {
-            Pattern::Variant { enum_name, variant, payload, span, .. } => {
-                self.bind_variant_pattern(enum_name, variant, payload, *span, mode, subject)
+            Pattern::Variant { enum_name, variant, payload, span, id, .. } => {
+                let node = JudgedNode { id: *id, span: *span };
+                self.bind_variant_pattern((enum_name, variant), payload, node, mode, subject)
             }
             Pattern::Literal { .. } | Pattern::Wildcard { .. } => Ok(()),
         }
@@ -20,12 +23,11 @@ impl Analyzer {
 
     fn bind_variant_pattern(
         &mut self,
-        enum_name: &str,
-        variant: &str,
+        (enum_name, variant): (&str, &str),
         payload: &VariantPayload,
-        span: crate::lexer::SourceSpan,
+        JudgedNode { id, span }: JudgedNode,
         mode: crate::ast::CaseMode,
-        subject: &Expr,
+        subject: &Subject<'_>,
     ) -> Result<(), SemanticError> {
         let Some(definition) = self.enum_types.get(enum_name) else {
             return Err(SemanticError {
@@ -42,94 +44,97 @@ impl Analyzer {
                 span,
             });
         };
-        match (candidate.payload.clone(), payload) {
-            (EnumPayload::Tuple(types), VariantPayload::Positional(bindings)) => {
-                self.bind_tuple_pattern(enum_name, types, bindings, mode, subject)
-            }
-            (EnumPayload::Struct(fields), VariantPayload::Named(patterns)) => {
-                self.bind_named_pattern(enum_name, variant, fields, patterns, mode, subject)
-            }
-            _ => Ok(()),
-        }
-    }
-
-    fn bind_tuple_pattern(
-        &mut self,
-        enum_name: &str,
-        types: Vec<crate::ast::TypeName>,
-        bindings: &[crate::ast::PatternBinding],
-        mode: crate::ast::CaseMode,
-        subject: &Expr,
-    ) -> Result<(), SemanticError> {
-        for (binding, ty) in bindings.iter().zip(types) {
-            let type_name = self.specialize_pattern_type(enum_name, &ty, subject)?;
+        let declared = candidate.payload.clone();
+        let given = subject.type_name.as_ref();
+        for (binding, slot) in self.bound_slots(enum_name, &declared, (id, payload), given)? {
+            let Some(type_name) = slot else {
+                return Err(SemanticError {
+                    kind: SemanticErrorKind::EnumVariantArgumentName {
+                        enum_name: enum_name.to_owned(),
+                        variant: variant.to_owned(),
+                        name: binding.name.clone(),
+                    },
+                    span: binding.span,
+                });
+            };
             self.bind_pattern_binding(binding, &type_name, mode, subject)?;
         }
         Ok(())
     }
 
-    fn bind_named_pattern(
-        &mut self,
+    /// REQ-TYPE-0058, REQ-CG-0057: the binding of each sub-pattern that `written` writes, with
+    /// the type, in the enum `subject`, of the payload slot of `declared` that the
+    /// sub-pattern stands for; `None` for one that stands for no slot. The record of the pattern
+    /// says the slot, and [`payload_slots::slots_stood_for`] before the pattern is judged.
+    fn bound_slots<'p>(
+        &self,
         enum_name: &str,
-        variant: &str,
-        fields: Vec<crate::ast::EnumField>,
-        patterns: &[crate::ast::NamedPattern],
-        mode: crate::ast::CaseMode,
-        subject: &Expr,
-    ) -> Result<(), SemanticError> {
-        for pattern in patterns {
-            let Some(field) = fields.iter().find(|field| field.name == pattern.name) else {
-                return Err(SemanticError {
-                    kind: SemanticErrorKind::EnumVariantArgumentName {
-                        enum_name: enum_name.to_owned(),
-                        variant: variant.to_owned(),
-                        name: pattern.name.clone(),
-                    },
-                    span: pattern.span,
-                });
-            };
-            let type_name = self.specialize_pattern_type(enum_name, &field.ty, subject)?;
-            self.bind_pattern_binding(&pattern.binding, &type_name, mode, subject)?;
+        declared: &EnumPayload,
+        (pattern, written): (NodeId, &'p VariantPayload),
+        subject: Option<&crate::ast::TypeName>,
+    ) -> Result<Vec<(&'p PatternBinding, Option<crate::ast::TypeName>)>, SemanticError> {
+        let mut slots = Vec::new();
+        for (name, slot) in payload_slots::declared_slots(declared) {
+            slots.push((name, self.specialize_pattern_type(enum_name, slot, subject)?));
         }
-        Ok(())
+        let written = payload_slots::sub_patterns(written);
+        let stood_for = match self.resolved_slots(pattern) {
+            Some(resolved) => resolved.iter().copied().map(Some).collect(),
+            None => self.matched_slots(pattern, &written, &slots),
+        };
+        let slot_type = |place: Option<usize>| place.map(|place| slots[place].1.clone());
+        Ok(written
+            .iter()
+            .zip(stood_for)
+            .map(|(item, place)| (item.binding, slot_type(place)))
+            .collect())
+    }
+
+    /// REQ-TYPE-0058: for each payload slot that `payload` declares for a variant of
+    /// `enum_name`, whether it holds something in the enum `subject`. A slot whose type
+    /// there is `Void` holds nothing, and a pattern writes no sub-pattern for it.
+    pub(super) fn payload_slots_hold(
+        &self,
+        enum_name: &str,
+        payload: &EnumPayload,
+        subject: Option<&crate::ast::TypeName>,
+    ) -> Result<Vec<bool>, SemanticError> {
+        let slots: Vec<&crate::ast::TypeName> = match payload {
+            EnumPayload::Unit => Vec::new(),
+            EnumPayload::Tuple(types) => types.iter().collect(),
+            EnumPayload::Struct(fields) => fields.iter().map(|field| &field.ty).collect(),
+        };
+        let holds =
+            |slot| Ok(!self.specialize_pattern_type(enum_name, slot, subject)?.holds_nothing());
+        slots.into_iter().map(holds).collect()
     }
 
     /// The type of the binding `name` introduced by `pattern` when it matches
-    /// `subject`, keeping the payload's declaration identity.
+    /// a value of the type `subject`, keeping the payload's declaration identity.
     pub(in crate::semantic) fn pattern_binding_type(
         &self,
         pattern: &Pattern,
         name: &str,
-        subject: &Expr,
+        subject: Option<&crate::ast::TypeName>,
     ) -> Option<crate::ast::TypeName> {
-        let Pattern::Variant { enum_name, variant, payload, .. } = pattern else { return None };
+        let Pattern::Variant { enum_name, variant, payload, id, .. } = pattern else { return None };
 
         let candidate =
             self.enum_types.get(enum_name)?.variants.iter().find(|item| item.name == *variant)?;
-        let declared = match (&candidate.payload, payload) {
-            (EnumPayload::Tuple(types), VariantPayload::Positional(bindings)) => bindings
-                .iter()
-                .zip(types)
-                .find_map(|(binding, ty)| (binding.name == name).then_some(ty)),
-            (EnumPayload::Struct(fields), VariantPayload::Named(patterns)) => {
-                patterns.iter().find(|item| item.binding.name == name).and_then(|item| {
-                    fields.iter().find(|field| field.name == item.name).map(|field| &field.ty)
-                })
-            }
-            _ => None,
-        }?;
-        self.specialize_pattern_type(enum_name, declared, subject).ok()
+        let bound =
+            self.bound_slots(enum_name, &candidate.payload, (*id, payload), subject).ok()?;
+        bound.into_iter().find(|(binding, _)| binding.name == name).and_then(|(_, slot)| slot)
     }
 
-    /// REQ-TYPE-0039: the payload type as the enum of `subject` holds it: the enum's arguments stand for its
+    /// REQ-TYPE-0039: the payload type as the enum `subject` holds it: the enum's arguments stand for its
     /// parameters, wherever the payload type names one.
     fn specialize_pattern_type(
         &self,
         enum_name: &str,
         type_name: &crate::ast::TypeName,
-        subject: &Expr,
+        subject: Option<&crate::ast::TypeName>,
     ) -> Result<crate::ast::TypeName, SemanticError> {
-        let Some(application) = self.resolved_type_name(subject) else {
+        let Some(application) = subject else {
             return Ok(type_name.clone());
         };
         let parameters = &self.enum_types[enum_name].generic_parameters;
@@ -146,47 +151,36 @@ impl Analyzer {
     }
 
     /// REQ-VIEW-0112: a payload that is a view is bound as one, in the role `abs`.
+    /// REQ-CG-0052: the binding is recorded with the type of the payload, held by its role.
     fn bind_pattern_binding(
         &mut self,
         binding: &PatternBinding,
         type_name: &crate::ast::TypeName,
         mode: crate::ast::CaseMode,
-        subject: &Expr,
+        subject: &Subject<'_>,
     ) -> Result<(), SemanticError> {
-        if binding.name == "_" {
-            return Ok(());
-        }
         // A payload that is a view is observed, whatever the `case` does with its subject.
         let views = type_name.reference_role.is_some();
         let type_name = &crate::ast::TypeName { reference_role: None, ..type_name.clone() };
+        let role = match mode {
+            crate::ast::CaseMode::Dat if !views => Role::Dat,
+            _ => Role::Abs,
+        };
+        // The binding receives the payload in this role, also when it has no name.
+        self.record_participant(binding.id, &role, Some(type_name), false);
+        if binding.name == "_" {
+            return Ok(());
+        }
         let is_generic_payload = self.enum_types.values().any(|definition| {
             definition.generic_parameters.iter().any(|parameter| parameter.name == type_name.name)
         });
         if !self.is_generic_parameter(&type_name.name) && !is_generic_payload {
-            self.validate_type_reference(type_name)?;
+            self.validate_derived_type(type_name)?;
         }
-        self.bind(
-            match mode {
-                crate::ast::CaseMode::Dat if !views => Role::Dat,
-                _ => Role::Abs,
-            },
-            binding.name.clone(),
-            crate::ast::lookup_builtin_type(&type_name.name),
-            binding.span,
-        )?;
+        self.bind(role, binding.name.clone(), binding.span)?;
         let index = self.binding(&binding.name, binding.span)?;
         self.binding_type_names.insert(index, type_name.clone());
-        if self.struct_types.contains_key(&type_name.name) {
-            self.binding_struct_types.insert(index, type_name.clone());
-            self.binding_struct_type_names.insert(index, type_name.clone());
-        }
-        if self.enum_types.contains_key(&type_name.name) {
-            self.binding_enum_types.insert(index, type_name.clone());
-            if !type_name.arguments.is_empty() {
-                self.binding_enum_type_applications.insert(index, type_name.clone());
-            }
-        }
-        self.record_pattern_views(index, views, subject);
+        self.record_pattern_views(index, views, subject.expression);
         Ok(())
     }
 }

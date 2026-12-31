@@ -1,10 +1,11 @@
 use crate::ast::{GenericParamKind, Program, TopLevelDecl};
 use crate::lexer::{SourceSpan, Token};
 use crate::parser::parse;
-use crate::project_check::OpenSources;
+use crate::project::check::OpenSources;
 use crate::semantic::{AccessState, OwnershipState};
 use crate::target::TargetSpec;
 
+use super::super::definition::{ParsedText, calls_performer, method_declared_at, possible_methods};
 use super::super::uri::file_uri_to_path;
 use super::formatting::{
     block_info, declaration_documentation, declaration_signature, format_markdown, pack_field_info,
@@ -14,7 +15,7 @@ use super::identity;
 use super::imports::imported_infos;
 use super::model::SymbolInfo;
 use super::tokens::{identifier_at, operator_at, qualifier_before, range};
-use crate::lsp::editor::package_analysis::PackageAnalysis;
+use crate::lsp::editor::package::PackageAnalysis;
 use crate::lsp::workspace::position::{LineIndex, LspPosition};
 
 /// `analysis` is the analysis of the current text of the document when its package
@@ -99,13 +100,41 @@ fn declaration_hover(
     {
         return Some(hover(contents));
     }
+    let path = file_uri_to_path(uri)?;
+    let text = ParsedText { path: &path, uri, source, program };
+    if let Some(method) = method_declared_at(&text, offset) {
+        return Some(hover(identity::method_hover(&method)));
+    }
+    let declared = module_declaration_hover(named, overlays, target);
+    let is_recorded = analysis
+        .and_then(PackageAnalysis::declarations)
+        .is_some_and(|index| index.use_at(&path, offset).is_some());
+    let can_be_method = qualifier_before(tokens, span).is_none() && calls_performer(tokens, offset);
+    if is_recorded || !can_be_method {
+        return declared.map(hover);
+    }
+    let methods = possible_methods(&text, name, overlays, analysis);
+    if methods.is_empty() {
+        return declared.map(hover);
+    }
+    Some(hover(identity::possible_callees_hover(name, declared, &methods)))
+}
+
+/// The declaration of a module that the name has: of the file, of the language or of a module that
+/// the file imports.
+fn module_declaration_hover(
+    named: &Named<'_>,
+    overlays: &OpenSources,
+    target: &TargetSpec,
+) -> Option<String> {
+    let Named { uri, source, tokens, program, name, span, offset } = *named;
     let namespace = qualifier_before(tokens, span);
     // A name written after a module is that module's declaration, never a
     // declaration of the file that has the same name. A declaration of the
     // file is what its name means there, also when the language has the name.
-    let after_module = namespace.as_deref().is_some_and(|namespace| {
-        super::super::definition_imports::is_import_binding(program, namespace)
-    });
+    let after_module = namespace
+        .as_deref()
+        .is_some_and(|namespace| super::super::definition::is_import_binding(program, namespace));
     let local = || (!after_module).then(|| local_info(source, program, name, offset)).flatten();
     let mut info = match local().or_else(|| intrinsic_info(name)) {
         Some(info) => info,
@@ -113,13 +142,13 @@ fn declaration_hover(
             let mut offers =
                 imported_infos(uri, program, namespace.as_deref(), name, overlays, target);
             if offers.len() > 1 {
-                return Some(hover(identity::candidates_hover(name, &offers)));
+                return Some(identity::candidates_hover(name, &offers));
             }
             offers.pop()?.1
         }
     };
     append_target_details(&mut info, target);
-    Some(hover(format_markdown(&info, source, span.start)))
+    Some(format_markdown(&info, source, span.start))
 }
 
 fn boolean_literal_hover(
@@ -199,13 +228,11 @@ fn semantic_binding_info(
         .enumerate()
         .filter(|(_, binding)| binding.name == name && binding.span.start <= offset)
         .max_by_key(|(_, binding)| binding.span.start)?;
-    let bound = model.binding_type_names.get(&index);
-    let type_name =
-        bound.map(format_type_name).or_else(|| binding.ty.map(|ty| ty.spec().name.to_owned()))?;
+    let bound = model.binding_type_names.get(&index)?;
+    let type_name = format_type_name(bound);
     let identifier =
         super::tokens::identifier_span(source, binding.span, name).unwrap_or(binding.span);
-    let documentation =
-        bound.and_then(box_documentation).or_else(|| indexed_type_documentation(&type_name));
+    let documentation = box_documentation(bound).or_else(|| indexed_type_documentation(&type_name));
     Some(SymbolInfo {
         signature: format!(
             "{} {name}: {type_name} [ownership: {}; access: {}]",
@@ -434,16 +461,7 @@ pub(super) fn declaration_info(
     declaration: &TopLevelDecl,
     name: &str,
 ) -> Option<SymbolInfo> {
-    let matches_name = match declaration {
-        TopLevelDecl::Verb(value) => value.name == name,
-        TopLevelDecl::ExternalVerb(value) => value.name == name,
-        TopLevelDecl::Struct(value) => value.name == name,
-        TopLevelDecl::Enum(value) => value.name == name,
-        TopLevelDecl::Role(value) => value.name == name,
-        TopLevelDecl::Pack(value) => value.name == name,
-        _ => false,
-    };
-    if !matches_name {
+    if declaration_name(declaration) != Some(name) {
         return None;
     }
     let span = match declaration {

@@ -105,6 +105,36 @@ fn enums_of_one_name_in_two_modules_are_two_types() {
     let _ = fs::remove_dir_all(root);
 }
 
+/// A struct of one module and an enum of another have one name: only the enum has constructors, and
+/// a module offers no constructor of a type that it does not declare.
+/// REQ-TYPE-0093
+/// GitHub issue #397
+#[test]
+fn a_constructor_belongs_to_the_module_that_declares_the_enum() {
+    let home = "\"\"\"Kind of the home owner.\"\"\"\nopen struct Kind {\n    \"\"\"Length.\"\"\"\n    length: Int,\n}\n";
+    let work = "\"\"\"Kind of the work owner.\"\"\"\nopen enum Kind {\n    \"\"\"Ack.\"\"\"\n    Ack,\n    \"\"\"Data.\"\"\"\n    Data(Int),\n}\n";
+    let main = |constructor: &str| {
+        format!(
+            "import wire_home;\nimport wire_work;\n\n\"\"\"Binds a Kind.\"\"\"\nverb main() -> Int {{\n    erg kind = {constructor};\n    return case kind {{\n        wire_work::Kind.Data(length) => length,\n        _ => 0,\n    }};\n}}\n"
+        )
+    };
+    let root = project(&main("wire_work::Kind.Data(7)"), home, work);
+    assert_eq!(run_everywhere(&root), 7);
+    let _ = fs::remove_dir_all(root);
+    for (constructor, code) in [
+        ("wire_home::Kind.Data(7)", "E1152"),
+        ("wire_home::Kind.Ack", "E1031"),
+        ("wire_home::Option[Int].Some(7)", "E1152"),
+        ("wire_home::Option[Int].None", "E1031"),
+        ("nowhere::Kind.Data(7)", "E1152"),
+    ] {
+        let root = project(&main(constructor), home, work);
+        let stderr = rejected(&root);
+        assert!(stderr.contains(&format!("error[{code}]")), "{constructor}: {stderr}");
+        let _ = fs::remove_dir_all(root);
+    }
+}
+
 /// REQ-MOD-0011, REQ-TYPE-0027
 #[test]
 fn identical_structs_of_two_modules_are_two_types_and_are_not_interchangeable() {
@@ -151,6 +181,25 @@ fn a_type_of_the_program_and_one_of_a_module_of_one_name_coexist() {
     let root = project(main, HOME, WORK);
     assert_eq!(run_everywhere(&root), 3);
     let _ = fs::remove_dir_all(root);
+}
+
+/// One struct that two imports reach, one through the module between them, is one declaration,
+/// and the type of the program that writes the same fields is another.
+///
+/// REQ-TYPE-0099, REQ-MOD-0011
+/// GitHub issue #404
+#[test]
+fn a_struct_that_two_imports_reach_is_declared_once() {
+    let home = "\"\"\"A page.\"\"\"\nopen struct Page { \"\"\"The count.\"\"\" n: Int, }\n\
+        \"\"\"Makes a page of the count n.\"\"\"\nopen verb page(erg n: Int) -> Page { \
+        return Page { n: n, }; }\n";
+    let work = "import wire_home;\n\"\"\"The count of a page that is observed.\"\"\"\n\
+        open verb count(abs of: wire_home::Page) -> Int { return of.n; }\n";
+    let main = "import wire_home;\nimport wire_work;\n\"\"\"The program's own.\"\"\"\n\
+        struct Page { \"\"\"The count.\"\"\" n: Int, }\n\"\"\"Adds the counts of two pages.\"\"\"\n\
+        verb main() -> Int { erg own = Page { n: 2, }; erg made = wire_home::page(n: 40); \
+        return wire_work::count(of: abs made) + own.n; }\n";
+    assert_eq!(run_everywhere(&project(main, home, work)), 42);
 }
 
 /// REQ-MOD-0012
@@ -265,4 +314,63 @@ fn a_type_with_the_name_of_a_language_type_is_a_type_of_its_own() {
         "{stderr}"
     );
     let _ = fs::remove_dir_all(root);
+}
+
+/// The message of a rule that reads the type of a value from its record names that type the way the
+/// program spells it, at every depth.
+/// REQ-CG-0078, REQ-TYPE-0027, REQ-OWN-0127, REQ-OWN-0128
+#[test]
+fn a_message_names_the_type_of_a_record_as_the_program_spells_it() {
+    let module = "open struct Page { erg bytes: Buffer, }\nopen struct Hold[T] { erg v: T, }\n";
+    let taker = "verb take[T](dat v: T) -> Int { return 1; }\n";
+    for (verb, message) in [
+        (
+            "verb act(dat p: wire_home::Page) -> Int { return take[abs wire_home::Page](v: dat p); }",
+            "expected `abs wire_home::Page`, found `wire_home::Page`",
+        ),
+        (
+            "verb act(dat p: wire_work::Hold[wire_home::Page]) -> Int { return take[abs wire_work::Hold[wire_home::Page]](v: dat p); }",
+            "expected `abs wire_work::Hold[wire_home::Page]`, found `wire_work::Hold[wire_home::Page]`",
+        ),
+        (
+            "verb act(abs h: wire_work::Hold[abs wire_home::Page]) -> Int { erg z = h.v; return 1; }",
+            "expected `wire_home::Page`, found `abs wire_home::Page`",
+        ),
+        (
+            "verb act(abs h: wire_work::Hold[abs Page]) -> Int { erg z = h.v; return 1; }",
+            "expected `Page`, found `abs Page`",
+        ),
+    ] {
+        let own = "struct Page { n: Int, }";
+        let main = format!(
+            "import wire_home;\nimport wire_work;\n{own}\n{taker}{verb}\nverb main() -> Int {{ return 0; }}\n"
+        );
+        let root = project(&main, module, module);
+        let check = actus(&root, &["check"]);
+        let stderr = String::from_utf8_lossy(&check.stderr);
+        assert!(!check.status.success() && stderr.contains(message), "{verb}: {stderr}");
+        let _ = fs::remove_dir_all(root);
+    }
+}
+
+/// Two modules declare a role `Tell`: a message names the role of a `dynamic` participant the way
+/// the program spells it.
+/// REQ-CG-0078, REQ-TYPE-0027
+#[test]
+fn a_message_names_the_role_of_a_dynamic_participant_as_the_program_spells_it() {
+    let module = "open role Tell { verb tell(abs self: Self) -> Int; }\n";
+    let main = "import wire_home;\nimport wire_work;\n\
+        verb act(abs t: dynamic wire_home::Tell) -> Int { return tell(self: abs t); }\n\
+        verb main() -> Int { return 0; }\n";
+    let accepted = project(main, module, module);
+    let check = actus(&accepted, &["check"]);
+    assert!(check.status.success(), "{}", String::from_utf8_lossy(&check.stderr));
+
+    let rejected = project(&main.replace("tell(self: abs t)", "t"), module, module);
+    let check = actus(&rejected, &["check"]);
+    let stderr = String::from_utf8_lossy(&check.stderr);
+    assert!(stderr.contains("expected `Int`, found `wire_home::Tell`"), "{stderr}");
+    for root in [accepted, rejected] {
+        let _ = fs::remove_dir_all(root);
+    }
 }

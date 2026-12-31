@@ -2,9 +2,10 @@
 
 ## Open, read, publish, and close
 
-```actus
+```actus compiles
 import { open std::region };
 
+meta effect("allocation")
 verb run_region() -> Result[Int, RegionError] {
     erg backing: Buffer = Buffer[4];
     erg opened = region_open[u32](
@@ -31,7 +32,9 @@ closes the capability explicitly.
 
 ## Cancel a mutation
 
-```actus
+```actus compiles
+import { open std::region };
+
 verb write_then_cancel(ins region: Region[u8], abs source: Buffer) -> Result[Int, RegionError] {
     region_write(region: ins region, index: 0u64, source: abs source)?;
     region_cancel(region: ins region)?;
@@ -43,7 +46,9 @@ verb write_then_cancel(ins region: Region[u8], abs source: Buffer) -> Result[Int
 
 ## Handle an out-of-window access
 
-```actus
+```actus compiles
+import { open std::region };
+
 verb read_window(abs region: Region[u8], ins destination: Buffer) -> Result[Int, RegionError] {
     return region_read(region: abs region, index: 1u64, destination: ins destination);
 }

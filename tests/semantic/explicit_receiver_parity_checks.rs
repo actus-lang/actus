@@ -22,13 +22,14 @@ fn guarded(guard: &str, parameter: &str) -> String {
 
 /// REQ-VIEW-0008, REQ-OWN-0011
 #[test]
-fn a_guard_cannot_call_a_plain_verb_with_a_non_abs_parameter() {
+fn a_guard_cannot_call_a_plain_verb_that_takes_ins() {
     assert_outcome("ins self", &guarded("plain_bump(self: ins f) > 0", "ins f: F"), "E1062");
-    assert_outcome(
-        "erg argument",
-        &guarded("plain_add(self: abs f, n: 1) > 0", "abs f: F"),
-        "E1062",
-    );
+}
+
+/// REQ-VIEW-0008, REQ-OWN-0011
+#[test]
+fn a_guard_can_call_a_plain_verb_with_a_number_by_value() {
+    assert_outcome("number", &guarded("plain_add(self: abs f, n: 1) > 0", "abs f: F"), "accepted");
 }
 
 const FAILING: &str = "enum Fail { Bad, } struct F { v: Int, } \

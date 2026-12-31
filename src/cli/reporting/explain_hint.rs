@@ -11,7 +11,7 @@
 use std::sync::Mutex;
 
 use crate::cli::terminal_output::errln;
-use crate::project_check::Finding;
+use crate::project::check::Finding;
 
 /// The first code a report printed. Shared by reference between the threads
 /// of one command: printing and recording happen under one lock, so the code

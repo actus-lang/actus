@@ -6,9 +6,16 @@ Actus has short implementation comments and declaration documentation.
 
 Use `#` for an implementation comment:
 
-```actus
-# The length field excludes the checksum trailer.
-erg payload_length: u16 = frame.payload_length;
+```actus compiles
+struct Frame {
+    payload_length: u16,
+}
+
+verb payload_size(abs frame: Frame) -> Int {
+    # The length field excludes the checksum trailer.
+    erg payload_length: u16 = frame.payload_length;
+    return payload_length as Int;
+}
 ```
 
 `//`, `///`, and foreign-language comment syntax are not Actus comments.
@@ -17,21 +24,32 @@ erg payload_length: u16 = frame.payload_length;
 
 Use `""" ... """` for documentation attached to a declaration:
 
-```actus fragment
-"""
-Reads one bounded frame from the caller-owned input storage.
+```actus compiles
+enum DecodeError {
+    ShortFrame,
+}
 
-The input is inspected through abs. The returned Result reports either the
-parsed frame or a typed decoding error. The operation does not allocate.
 """
-verb read_frame(abs input: Buffer) -> Result[Frame, DecodeError] {
-    ...
+Reads the payload length of one frame from the caller-owned input storage.
+
+The input is observed through abs and stays with the caller. `Ok` holds the
+first byte of the frame, which is the length; `Err(DecodeError.ShortFrame)`
+says that the input is empty. The operation does not allocate.
+"""
+verb read_length(abs input: Buffer) -> Result[Int, DecodeError] {
+    if buffer_length(buffer: abs input) == 0 {
+        return Err(DecodeError.ShortFrame);
+    }
+    return Ok(input[0] as Int);
 }
 ```
 
-Public types, packs, enums, external declarations, constants, and verbs require
-documentation. The block must describe implemented behavior and the source
-contract; it must not describe an unimplemented future API as usable code.
+Document public types, packs, enums, external declarations and constants, and
+every verb. `actus check --strict` reports `E1840` for a verb without a
+documentation block, also a private one, for an `open` struct or enum, and for
+each of its fields or variants; the ordinary check does not. The block must
+describe implemented behavior and the source contract; it must not describe an
+unimplemented future API as usable code.
 
 ## Writing documentation
 

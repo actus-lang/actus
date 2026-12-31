@@ -1,6 +1,6 @@
-# Complete reference details
+# Ownership roles: complete rules
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## 7. Ownership roles
 
@@ -8,12 +8,15 @@ This page preserves the complete technical detail for this source section. The s
 
 `erg` declares the binding that owns a resource or value and may mutate it.
 
-```act
-erg packet: Buffer = Buffer[128];
-append(handle: ins packet, byte: 0x42);
+```actus compiles
+verb main() -> Int {
+    erg packet: Buffer = Buffer[128];
+    append(handle: ins packet, byte: 0x42u8);
+    return buffer_length(buffer: abs packet);
+}
 ```
 
-An `erg` binding may be read, mutated, borrowed, passed by explicit role,
+An `erg` binding may be read, mutated, observed, lent, passed by explicit role,
 moved into another owner, or dropped. It is the normal local role for mutable
 state.
 
@@ -27,40 +30,46 @@ enum moves whether or not it holds a resource (ADR-0124); only a type declared
 
 `abs` creates or accepts a non-owning read-only view:
 
-```act
-verb checksum(abs packet: Buffer) -> Int {
-    return length(packet);
+```actus compiles
+verb packet_size(abs packet: Buffer) -> Int {
+    return buffer_length(buffer: abs packet);
 }
 ```
 
 The view does not consume the source, cannot mutate it, and cannot outlive its
-origin. An owner with an active `abs` borrow is frozen until the borrow ends. An `abs`
+origin. An owner that a view observes is frozen until the view ends. An `abs`
 struct field or `abs` enum payload built from a local freezes that local in
 the same way, until the end of the block that builds the holder.
 
-Explicit borrow construction uses `ref`:
+`ref` makes a view explicitly:
 
-```act
-abs view = ref packet;
+```actus compiles
+verb main() -> Int {
+    erg packet: Buffer = Buffer[128];
+    abs view = ref packet;
+    return buffer_length(buffer: abs view);
+}
 ```
 
 ### 7.3 `dat`: terminal transfer
 
 `dat` transfers ownership into the callee:
 
-```act fragment
+```actus compiles
 verb consume(dat packet: Buffer) -> Int {
-    erg size = length(packet);
+    erg size = buffer_length(buffer: abs packet);
     drop(packet);
     return size;
 }
 
-erg packet = Buffer[16];
-consume(packet: dat packet);
+verb main() -> Int {
+    erg packet = Buffer[16];
+    return consume(packet: dat packet);
+}
 ```
 
 After the transfer the caller binding is `Moved` and cannot be read, mutated,
-borrowed, or dropped again. The receiving scope becomes responsible for
+lent, or dropped again. The receiving scope becomes responsible for
 cleanup.
 
 ### 7.4 `ins`: exclusive call-scope loan
@@ -68,19 +77,22 @@ cleanup.
 `ins` temporarily gives a callee exclusive mutation access while the caller
 retains ownership after the call:
 
-```act fragment
-verb append_marker(ins packet: Buffer) -> Result[Int, IoError] {
-    append(handle: ins packet, byte: 0x7f);
-    return Result[Int, IoError].Ok(1);
+```actus compiles
+verb append_marker(ins packet: Buffer) -> Int {
+    append(handle: ins packet, byte: 0x7fu8);
+    return buffer_length(buffer: abs packet);
 }
 
-erg packet = Buffer[16];
-append_marker(packet: ins packet)?;
-append(handle: ins packet, byte: 0x01);
+verb main() -> Int {
+    erg packet = Buffer[16];
+    append_marker(packet: ins packet);
+    append(handle: ins packet, byte: 0x01u8);
+    return buffer_length(buffer: abs packet);
+}
 ```
 
 During the call the source owner is suspended. It cannot be read, moved,
-borrowed, or passed to another exclusive loan. After the call it returns to an
+observed, or lent a second time. After the call it returns to an
 active mutable state. `ins` is a parameter/call role, not persistent struct
 storage. An `ins` field is rejected because a call-scoped loan cannot be
 stored as aggregate state.
@@ -90,7 +102,7 @@ stored as aggregate state.
 An agent must reason about these states:
 
 ```text
-Active erg -> Frozen while abs borrow exists -> Active after borrow ends
+Active erg -> Frozen while an abs view exists -> Active after the view ends
 Active erg -> Suspended during ins call       -> Active after call returns
 Active erg -> Moved after dat transfer
 Active erg -> Dropped after drop or scope cleanup
@@ -98,7 +110,7 @@ Active erg -> Dropped after drop or scope cleanup
 
 Illegal transitions include mutation of a frozen owner, use of a suspended
 owner, use after move, use after drop, aliased `ins`, double cleanup, and a
-borrow escaping its origin.
+view that outlives its origin.
 
 ### 7.6 Cleanup
 

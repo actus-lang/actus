@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+const FREESTANDING_MANIFEST: &str = "[package]\nname = \"groups\"\nversion = \"0.1.0\"\nedition = \"alpha\"\n\n[build]\nentry_contract = \"freestanding\"\n";
 const OVERFLOW: &str = "meta test\nverb overflows() -> Int {\n    erg x: u8 = 250u8;\n    erg y: u8 = x + 10u8;\n    return y as Int;\n}\n";
 
 /// The process id and a counter unique in this test process, so that tests
@@ -277,6 +278,51 @@ fn a_test_verb_with_parameters_fails_alone() {
         test_line(&stdout, "tests::takes").contains("must not have parameters"),
         "stdout: {stdout}"
     );
+}
+
+/// The runner receives one `Int` from a test, its exit status, so a test with another result fails
+/// alone, at its declaration.
+///
+/// GitHub issue #243.
+/// REQ-CLI-0034
+#[test]
+fn a_test_verb_with_another_result_fails_alone() {
+    let tests = "meta test
+verb good() -> Int { return 0; }
+meta test
+verb nothing() { println(int: 1); }
+meta test
+verb void() -> Void { println(int: 1); }
+meta test
+verb flag() -> Bool { return true; }
+meta test
+verb byte() -> u8 { return 0; }
+meta test
+verb bad() -> Int { return 3; }
+";
+    for (label, manifest) in [("hosted", ""), ("freestanding", FREESTANDING_MANIFEST)] {
+        let mut files = vec![("tests/a.act", tests)];
+        files.extend((!manifest.is_empty()).then_some(("Actus.toml", manifest)));
+        let root = project(&format!("results-{label}"), &files);
+        let (output, stdout) = actus(&root, &["test"], &[]);
+        assert_eq!(output.status.code(), Some(1), "{label}: {stdout}");
+        assert!(test_line(&stdout, "tests::good").contains("... ok"), "{label}: {stdout}");
+        assert!(test_line(&stdout, "tests::bad").contains("exit code 3"), "{label}: {stdout}");
+        for (name, line, declared) in [
+            ("nothing", 4, "returns nothing"),
+            ("void", 6, "returns nothing"),
+            ("flag", 8, "returns `Bool`"),
+            ("byte", 10, "returns `u8`"),
+        ] {
+            let reported = test_line(&stdout, &format!("tests::{name}"));
+            assert!(
+                reported.contains(&format!("tests/a.act: error[E1026] at {line}:1: a `meta test`"))
+                    && reported.contains(&format!("; `{name}` {declared}")),
+                "{label}: {stdout}"
+            );
+        }
+        assert!(stdout.contains("1 passed; 5 failed"), "{label}: {stdout}");
+    }
 }
 
 #[test]

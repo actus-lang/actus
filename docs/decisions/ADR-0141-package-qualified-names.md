@@ -111,7 +111,7 @@ What the code relies on (all at `1ccc03cd`):
   two generic verbs of one name.
 - **ADR-0108 identity is already package + module path + name.**
   `DeclarationIdentity::Declaration(DeclarationPath { package, module_path,
-  name })` (`src/ast/decl/types.rs`), key `package::module::name`. The package
+  name })` (`src/ast/decl/types/model.rs`), key `package::module::name`. The package
   of a module is `module_package_identity`: `std` for `std::*`, the first path
   segment when it is a dependency key (that is, the local name), otherwise the
   identity of the root package (`src/modules/package_sources.rs`). Identity is
@@ -123,10 +123,10 @@ What the code relies on (all at `1ccc03cd`):
   collision check, the semantic maps and the call-site symbol lookup) still use
   the bare name.
 - **Tools.** The package interface of ADR-0139 already keys declarations by
-  `kind module::name` (`src/package_interface/model.rs`), so it is unaffected.
+  `kind module::name` (`src/packages/interface/model.rs`), so it is unaffected.
   The language server and the MCP `signature` tool find a declaration by
   comparing `name` with the spelling under the cursor
-  (`src/lsp/editor/definition.rs`, `signature_help.rs`,
+  (`src/lsp/editor/definition/lookup.rs`, `signature_help/lookup.rs`,
   `src/mcp/tools/signature.rs`); they do not compare identities.
 
 ### Bug #187 (identical declarations)
@@ -418,6 +418,26 @@ for good by D5 and D7 together.
   (2026-12-11: a private type stopped the build, or was taken for a type of the
   same name in the program, whose fields and drop contract then ran.)
 
+- [REQ-MOD-0031] The place of a name says whether it names a type, a verb or a
+  constant, and the name is looked up among the declarations of that kind alone.
+  A type says what a participant is, a verb is the action it takes part in, and
+  a constant is a value; a sentence never puts one where another stands. So a
+  name written as a type is a struct, enum, pack or role, or the type of the
+  language; a call names a verb, with written type arguments or without them;
+  a capacity and a value name a constant. `Array[..]()` and `Arena[..]()`
+  construct a participant and name no verb, and no verb has the name `Array` or
+  `Arena` (REQ-TYPE-0092 in ADR-0134). The method of a role may have the
+  name of an action of the language, such as `append`: the call that names its
+  receiver with `self:` is the method, and has the result of the method.
+  Declarations of two kinds may therefore share a name in one module, and a verb
+  or a constant leaves a type of the language as it is, whichever module declares
+  it. A name that two modules offer stays `E1155`, also when the two are of
+  different kinds (REQ-MOD-0012). (2026-12-24: the three were looked up together.
+  A verb or a constant named like a type, of the language or of the program, took
+  the place of the type in an annotation, and a written generic call of a verb
+  with an uppercase name was built as the instance of a type. 2026-12-25: beside a
+  verb `Arena`, the value of `Arena[64]()` was taken for the result of the verb.)
+
 [D6] **Native contracts keep their written name.** `extern "C"` declarations
 name a C symbol, which has one meaning in the program. Two declarations of one C
 symbol are one declaration only when their roles, types and return type are
@@ -531,8 +551,10 @@ fixes after them; the rules follow.
   annotated, and never by the spelling alone: the analysis of a package that checks
   holds an index of its structs, enums, packs, roles and verbs by identity (their
   file, the span of their name and their documentation) and of the places of every
-  file that use them (a type position, a verb call, a struct literal). Two
-  declarations of one spelling are two entries.
+  file that use them (a type position, a verb call, a struct literal). The place of
+  a use is the name that is written there, with the module in front of it, and not
+  the declaration or the type arguments around it. Two declarations of one spelling
+  are two entries.
 - [REQ-DIAG-0019] A use that several declarations answer has every candidate as its
   definition: Go to Definition on a name that two `open` imports offer answers each
   of them, and hover lists each offer with its module and the qualified spellings
@@ -554,6 +576,27 @@ fixes after them; the rules follow.
   the struct that an `open` import exports. The detail of a field names the struct
   as written (`field of right::Header: ...`). The verbs that take such a struct as
   `self` are offered as a call qualified with the module when the type was.
+- [REQ-DIAG-0036] The editor finds the callee of a call by the record that the
+  analysis made of it (ADR-0148), and never by the name that the call writes. A
+  verb of a module and the method of a role can have one name; which of them a
+  call reaches depends on who performs the action. A call whose performer has a
+  known type names the method that this type performs, and a call on a type
+  parameter or a `dynamic` participant names the method as the role declares it.
+  Definition, hover, signature help and the call hierarchy show exactly that
+  callee. For a rename and for the references a method is one action, whoever
+  performs it: its declaration in the role, each performance and each call of it
+  are one name. The rename of a method needs every file that declares it to be
+  open. The module in front of a name and `Self` lead to the declaration, but
+  they are not its name: a rename leaves them as they are. The MCP tool `signature` lists the methods of roles beside the verbs of
+  modules, each with its role and its performer.
+- [REQ-DIAG-0037] A call without a record, in a text that does not check, outside a
+  package or in a verb of another target, names every declaration that it can
+  reach: a call that writes the participant `self` can name each method of that
+  name that the file, the files of its module and the modules that it imports
+  declare, beside the verb of that name. Definition, hover, signature help and the
+  call hierarchy show all of them. No rename is offered while a place without a
+  record can name the declaration or another one, and such a place is not among
+  the references.
 
 [D11] **Retired rule.** "A declaration name is unique in a program" (ADR-0110,
 section "Declaration identity", and the E1106/E1110 wording around it) is
@@ -994,27 +1037,27 @@ Requirements implemented so far, each with its tests and the code that cites it
 | REQ-MOD-0010 | 8: `semantic/tests.rs`, `tests/identical_declarations_cli.rs`, `tests/module_constants_cli.rs`, `tests/modules/imports.rs` | `codegen/constants.rs`, `declarations.rs`, `plan/validation.rs`, `semantic/analyzer/constants.rs` |
 | REQ-CG-0016 | 4: `shared_lowering/tests.rs`, `symbols/tests.rs`, `tests/modules/plan.rs` | `shared_lowering/declarations.rs`, `symbols/bindings.rs` |
 | REQ-CG-0017 | 2: `codegen/generic/identity.rs`, `codegen/generic/tests.rs` | `generic/identity.rs`, `generic/verbs.rs` |
-| REQ-CG-0018 | 6: `identity.rs`, `tests/package_symbols_cli.rs`, `tests/path_dependency_key_cli.rs`, `tests/registry_lock_build.rs` | `configuration/accessors.rs`, `configuration/dependencies.rs`, `identity.rs`, `modules/package_sources.rs`, `modules/resolver.rs` |
-| REQ-TYPE-0025 | 6: `tests/modules/type_identity.rs`, `tests/std_unit_roles_cli.rs` | `ast/decl/data.rs`, `ast/decl/top_level.rs`, `ast/pattern.rs`, `declarations.rs`, `registry/annotation_types.rs`, `registry/identity.rs`, ... |
-| REQ-TYPE-0026 | 12: `codegen/shared_lowering/tests.rs`, `registry/annotation_types.rs`, `tests/qualified_dynamic_role_cli.rs` | `codegen/shared_lowering/layout/registry/program_layouts.rs`, `registry/annotation.rs`, `registry/annotation_types.rs`, `registry/declarations.rs`, `registry/spelling.rs`, `semantic/analyzer/lifecycle.rs`, ... |
+| REQ-CG-0018 | 6: `identity.rs`, `tests/package_symbols_cli.rs`, `tests/path_dependency_key_cli.rs`, `tests/registry_lock_build.rs` | `configuration/accessors.rs`, `configuration/dependencies/graph.rs`, `identity.rs`, `modules/package_sources.rs`, `modules/resolver.rs` |
+| REQ-TYPE-0025 | 6: `tests/modules/type_identity.rs`, `tests/std_unit_roles_cli.rs` | `ast/decl/data.rs`, `ast/decl/top_level.rs`, `ast/pattern.rs`, `declarations.rs`, `registry/annotation/type_declarations.rs`, `registry/identity.rs`, ... |
+| REQ-TYPE-0026 | 12: `codegen/shared_lowering/tests.rs`, `registry/annotation/type_declarations.rs`, `tests/qualified_dynamic_role_cli.rs` | `codegen/shared_lowering/layout/registry/program_layouts.rs`, `registry/annotation/callables.rs`, `registry/annotation/type_declarations.rs`, `registry/declarations.rs`, `registry/spelling.rs`, `semantic/analyzer/lifecycle.rs`, ... |
 | REQ-TYPE-0027 | 4: `tests/type_coexistence_cli.rs` | `registry/spelling.rs` |
 | REQ-TYPE-0028 | 6: `tests/duplicate_performance_cli.rs` | `diagnostics/renderer/codes/duplicate_performance.rs`, `semantic/analyzer/state.rs`, `semantic/errors/duplicate_performance.rs`, `semantic/roles.rs` |
 | REQ-MOD-0011 | 14: `tests/lsp/shared_names.rs`, `tests/mcp_shared_names.rs`, `tests/module_file_check_cli.rs`, `tests/type_coexistence_cli.rs` | `lsp/editor/hover/lookup.rs`, `declarations.rs`, `plan/validation.rs` |
 | REQ-MOD-0012 | 4: `scope/ambiguity.rs`, `tests/type_coexistence_cli.rs` | `scope/ambiguity.rs` |
-| REQ-MOD-0013 | 8: `tests/duplicate_performance_cli.rs`, `tests/lsp/shared_names.rs`, `tests/mcp_shared_names.rs`, `tests/type_coexistence_cli.rs` | `codegen/shared_lowering/dynamic_dispatch.rs`, `plan/validation.rs`, `registry/annotation_types.rs`, `scope/ambiguity.rs` |
+| REQ-MOD-0013 | 8: `tests/duplicate_performance_cli.rs`, `tests/lsp/shared_names.rs`, `tests/mcp_shared_names.rs`, `tests/type_coexistence_cli.rs` | `codegen/shared_lowering/dynamic_dispatch.rs`, `plan/validation.rs`, `registry/annotation/type_declarations.rs`, `scope/ambiguity.rs` |
 | REQ-MOD-0014 | 14: `registry/constant_value_tests.rs`, `semantic/tests.rs`, `tests/constant_identity_cli.rs`, `tests/lsp/shared_names.rs`, `tests/mcp_shared_names.rs` | `ast/constant_value.rs`, `registry/constant_values.rs` |
 | REQ-CG-0019 | 1: `tests/modules/plan.rs` | `objects/types.rs` |
-| REQ-CG-0020 | 9: `ast/decl/declaration_path.rs`, `ast/decl/interning.rs`, `tests/path_dependency_key_cli.rs`, `tests/type_symbols_cli.rs` | `ast/decl/declaration_path.rs`, `ast/decl/interning.rs`, `ast/decl/top_level.rs`, `ast/decl/types.rs`, `codegen/generic/type_names.rs`, `modules/package_sources.rs` |
-| REQ-PKG-0070 | 9: `ast/decl/declaration_path.rs`, `tests/package_symbols_cli.rs`, `tests/path_dependency_key_cli.rs` | `ast/decl/declaration_path.rs`, `configuration/dependency_source.rs`, `registry/declarations.rs`, `unit.rs`, `modules/package_roots.rs`, `modules/package_sources.rs` |
-| REQ-PKG-0071 | 6: `tests/path_dependency_library_cli.rs` | `configuration/path_dependency_checks.rs` |
-| REQ-PKG-0072 | 2: `tests/configuration.rs`, `tests/path_dependency_library_cli.rs` | `configuration/path_dependency_checks.rs` |
-| REQ-DIAG-0016 | 4: `tests/lsp/manifest_failure.rs` | `lsp/editor/package_failure.rs`, `project_check/document_analysis.rs`, `project_check/finding.rs` |
+| REQ-CG-0020 | 9: `ast/decl/declaration_path.rs`, `ast/decl/interning.rs`, `tests/path_dependency_key_cli.rs`, `tests/type_symbols_cli.rs` | `ast/decl/declaration_path.rs`, `ast/decl/interning.rs`, `ast/decl/top_level.rs`, `ast/decl/types/model.rs`, `codegen/generic/type_names.rs`, `modules/package_sources.rs` |
+| REQ-PKG-0070 | 9: `ast/decl/declaration_path.rs`, `tests/package_symbols_cli.rs`, `tests/path_dependency_key_cli.rs` | `ast/decl/declaration_path.rs`, `configuration/manifest/dependency_source.rs`, `registry/declarations.rs`, `unit.rs`, `modules/package_roots.rs`, `modules/package_sources.rs` |
+| REQ-PKG-0071 | 6: `tests/path_dependency_library_cli.rs` | `configuration/dependencies/path_checks.rs` |
+| REQ-PKG-0072 | 2: `tests/configuration.rs`, `tests/path_dependency_library_cli.rs` | `configuration/dependencies/path_checks.rs` |
+| REQ-DIAG-0016 | 4: `tests/lsp/manifest_failure.rs` | `lsp/editor/package/failure.rs`, `project/check/document_analysis.rs`, `project/check/finding.rs` |
 | REQ-DIAG-0017 | 1: `tests/lsp/manifest_failure.rs` | `lsp/editor/diagnostics.rs` |
-| REQ-DIAG-0018 | 6: `lsp/editor/declaration_index/tests.rs` | `lsp/editor/declaration_index/entries.rs`, `lsp/editor/declaration_index/index.rs`, `lsp/editor/declaration_index/mod.rs`, `lsp/editor/declaration_index/use_sites.rs`, `lsp/editor/definition.rs`, `lsp/editor/package_analysis.rs` |
-| REQ-DIAG-0019 | 8: `tests/lsp/identity_resolution.rs` | `lsp/editor/definition.rs`, `lsp/editor/definition_imports.rs`, `lsp/editor/hover/identity.rs`, `lsp/editor/hover/imports.rs`, `lsp/editor/hover/lookup.rs`, `lsp/queries/handlers.rs` |
+| REQ-DIAG-0018 | 6: `lsp/editor/declaration_index/tests.rs` | `lsp/editor/declaration_index/entries.rs`, `lsp/editor/declaration_index/index.rs`, `lsp/editor/declaration_index/mod.rs`, `lsp/editor/declaration_index/use_sites.rs`, `lsp/editor/definition/lookup.rs`, `lsp/editor/package/analysis.rs` |
+| REQ-DIAG-0019 | 8: `tests/lsp/identity_resolution.rs` | `lsp/editor/definition/lookup.rs`, `lsp/editor/definition/imports.rs`, `lsp/editor/hover/identity.rs`, `lsp/editor/hover/imports.rs`, `lsp/editor/hover/lookup.rs`, `lsp/queries/handlers.rs` |
 | REQ-DIAG-0020 | 2: `tests/lsp/identity_resolution.rs` | `lsp/editor/declaration_index/index.rs`, `lsp/editor/hover/identity.rs` |
-| REQ-DIAG-0021 | 5: `tests/lsp/identity_resolution.rs` | `lsp/editor/declaration_index/index.rs`, `lsp/editor/signature_imports.rs` |
-| REQ-DIAG-0022 | 5: `tests/lsp/identity_resolution.rs` | `lsp/editor/completion_members.rs`, `lsp/editor/imported_programs.rs` |
+| REQ-DIAG-0021 | 5: `tests/lsp/identity_resolution.rs` | `lsp/editor/declaration_index/index.rs`, `lsp/editor/signature_help/imports.rs` |
+| REQ-DIAG-0022 | 5: `tests/lsp/identity_resolution.rs` | `lsp/editor/completion/members.rs`, `lsp/editor/completion/imported_programs.rs` |
 
 Every rule of D1 to D12 has its identifiers. A change to a rule above is
 complete only with a test that cites it, as AGENTS.md says.

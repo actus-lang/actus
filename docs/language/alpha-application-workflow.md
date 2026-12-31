@@ -35,18 +35,17 @@ test logic is embedded in the standard-library implementation.
 
 ## Runtime profile
 
-New projects default to the dependency-free `core` runtime. A project that
-uses the compiler-owned standard library selects it in `Actus.toml`:
+New projects use the hosted `std` runtime. It is selected in `Actus.toml`:
 
 ```toml
 [build]
 runtime = "std"
 ```
 
-The same profile can be written by the project template command:
+For a package without the standard library, pass `--runtime core`:
 
 ```sh
-actus new my_program --runtime std
+actus new my_program --runtime core
 ```
 
 Canonical imports such as `std::io` resolve from the packaged standard-library

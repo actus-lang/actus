@@ -11,5 +11,5 @@ fuzz_target!(|input: &[u8]| {
 
 fn literal_input(input: &[u8]) -> String {
     let content = String::from_utf8_lossy(input);
-    format!("verb main() {{ // {content}\n return \"{content}\"; }}")
+    format!("verb main() -> String {{ // {content}\n return \"{content}\"; }}")
 }

@@ -1,16 +1,21 @@
 use std::collections::BTreeSet;
 
-use crate::ast::{CaseBranch, EnumPayload, Expr, LiteralPattern, Pattern, VariantPayload};
+use crate::ast::{
+    CaseBranch, DeclarationIdentity, EnumPayload, LiteralPattern, NodeId, Pattern, TypeName,
+    VariantPayload,
+};
 use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
 use super::super::analyzer::cast_literal_fits;
+use super::super::enums::payload_slots;
 use super::super::errors::{SemanticError, SemanticErrorKind};
-use super::super::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
 use super::diagnostics::{
     declared_payload_shape, duplicate_pattern, is_wildcard, non_exhaustive, pattern_name,
-    pattern_span, pattern_type_mismatch, unreachable_pattern, variant_key, written_payload_shape,
+    pattern_span, pattern_type_mismatch, unreachable_pattern, variant_key, void_slot_pattern,
+    written_payload_shape,
 };
+use super::subjects::Subject;
 
 /// Whether an arm without a guard matches every value with `_`.
 fn has_unguarded_wildcard(branches: &[CaseBranch]) -> bool {
@@ -63,132 +68,14 @@ fn validate_bool_coverage(branches: &[CaseBranch], span: SourceSpan) -> Result<(
 }
 
 impl Analyzer {
-    /// REQ-TYPE-0001: the guard must have type `Bool`. REQ-OWN-0012: the binding states are
-    /// restored after the guard, whatever its result.
-    pub(super) fn validate_case_guard(
-        &mut self,
-        guard: &Expr,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let state = self.snapshot_binding_states();
-        let guard_end = Transition::new(
-            OwnershipEventKind::Restored,
-            OwnershipCause::Guard,
-            end_of(crate::semantic::analyzer::expression_span(guard)),
-        );
-        self.validate_guard_access(guard)?;
-        self.visit_consumed_expression(guard)?;
-        let found = self.expression_type_name(guard).unwrap_or_else(|| "unknown".to_owned());
-        if found != "Bool" {
-            self.restore_binding_states(&state, &guard_end);
-            return Err(SemanticError {
-                kind: SemanticErrorKind::GuardTypeMismatch { found },
-                span,
-            });
-        }
-        self.restore_binding_states(&state, &guard_end);
-        Ok(())
-    }
-
-    /// REQ-OWN-0011, REQ-VIEW-0008: a guard reads bindings only and cannot move or change one.
-    /// A constructor without a payload, such as `Mode.Idle`, names a value and is accepted; one
-    /// with a payload is rejected (BUG-0166). A dotted call in a guard was reported with `E1152`
-    /// before the analysis (REQ-TYPE-0016).
-    fn validate_guard_access(&self, expression: &Expr) -> Result<(), SemanticError> {
-        match expression {
-            Expr::Identifier { name, span } => {
-                if self.is_const_generic_parameter(name) {
-                    return Ok(());
-                }
-                let index = self.binding(name, *span)?;
-                if self.model.bindings[index].ownership.is_live() {
-                    Ok(())
-                } else {
-                    Err(SemanticError {
-                        kind: SemanticErrorKind::InvalidGuardAccess { name: name.clone() },
-                        span: *span,
-                    })
-                }
-            }
-            Expr::FieldAccess { object, field, span, .. } => {
-                self.validate_field_access(object, field, *span)?;
-                self.ensure_field_access_readable(object, field, *span)
-            }
-            Expr::Grouping { expression, .. }
-            | Expr::Borrow { expression, .. }
-            | Expr::Try { expression, .. }
-            | Expr::Unary { expression, .. }
-            | Expr::Cast { expression, .. } => self.validate_guard_access(expression),
-            Expr::Binary { left, right, .. } => self.validate_binary_guard_access(left, right),
-            Expr::Call { callee, arguments, span, .. } => {
-                self.validate_guard_call(callee, arguments, *span)
-            }
-            // A constructor with a payload takes its payload over, which a
-            // guard rejects; one without a payload names a value and reads no
-            // binding, like a literal.
-            Expr::Constructor { variant, arguments, span, .. } if !arguments.is_empty() => {
-                Err(self.invalid_guard_access(variant, *span))
-            }
-            Expr::Constructor { .. } => Ok(()),
-            Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
-            Expr::Integer { .. }
-            | Expr::BoolLiteral { .. }
-            | Expr::BufferLiteral { .. }
-            | Expr::FloatLiteral { .. }
-            | Expr::StringLiteral { .. } => Ok(()),
-            Expr::StructLit { name, span, .. } => Err(self.invalid_guard_access(name, *span)),
-            Expr::Index { span, .. } => Err(self.invalid_guard_access("index", *span)),
-            Expr::Case { span, .. } => Err(self.invalid_guard_access("case", *span)),
-            Expr::If { span, .. } => Err(self.invalid_guard_access("if", *span)),
-        }
-    }
-
-    /// Accepts a guard call only when the callee takes nothing but `abs`
-    /// parameters, so the call reads values and cannot move or change one.
-    /// A call `name(self: ROLE x, ...)` that resolves to a role method is
-    /// checked against that method's parameters, as the plain verb is.
-    /// REQ-OWN-0011 (a guard call cannot transfer ownership), REQ-VIEW-0008.
-    fn validate_guard_call(
-        &self,
-        callee: &str,
-        arguments: &[crate::ast::Argument],
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let lookup = self.qualified_call_lookup_name(callee, span)?;
-        let method = self.receiver_method_signature(callee, arguments, span);
-        let Some(signature) = method.as_ref().or_else(|| self.signatures.get(&lookup)) else {
-            return Ok(());
-        };
-        if signature.params.iter().any(|(_, role, _)| *role != crate::ast::Role::Abs) {
-            return Err(self.invalid_guard_access(callee, span));
-        }
-        for argument in arguments {
-            self.validate_guard_access(&argument.expression)?;
-        }
-        Ok(())
-    }
-
-    fn validate_binary_guard_access(&self, left: &Expr, right: &Expr) -> Result<(), SemanticError> {
-        self.validate_guard_access(left)?;
-        self.validate_guard_access(right)
-    }
-
-    fn invalid_guard_access(&self, name: &str, span: SourceSpan) -> SemanticError {
-        SemanticError {
-            kind: SemanticErrorKind::InvalidGuardAccess { name: name.to_owned() },
-            span,
-        }
-    }
-
     pub(super) fn validate_pattern_coverage(
         &self,
-        subject: &Expr,
+        subject: &Subject<'_>,
         branches: &[CaseBranch],
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let Some(enum_name) = self.expression_enum_type(subject) else {
-            let subject_type =
-                self.expression_type_name(subject).unwrap_or_else(|| "value".to_owned());
+        let Some(asked) = self.subject_enum(subject) else {
+            let subject_type = subject.name_or("value");
             if subject_type == "Bool" {
                 return validate_bool_coverage(branches, span);
             }
@@ -197,24 +84,22 @@ impl Analyzer {
             }
             return Err(non_exhaustive(&subject_type, vec!["_".to_owned()], span));
         };
-        let variants = self.enum_types[&enum_name]
-            .variants
-            .iter()
-            .map(|variant| variant.name.clone())
-            .collect::<Vec<_>>();
-        reject_redundant_wildcard(branches, &variants, |pattern| variant_key(pattern, &enum_name))?;
+        let enum_name = asked.name.as_str();
+        let variants =
+            asked.variants.iter().map(|variant| variant.name.clone()).collect::<Vec<_>>();
+        reject_redundant_wildcard(branches, &variants, |pattern| variant_key(pattern, enum_name))?;
         if has_unguarded_wildcard(branches) {
             return Ok(());
         }
-        self.validate_variant_names(&enum_name, branches)?;
+        self.validate_variant_names(enum_name, branches)?;
         let covered = branches
             .iter()
             .filter(|branch| branch.guard.is_none())
-            .filter_map(|branch| variant_key(&branch.pattern, &enum_name))
+            .filter_map(|branch| variant_key(&branch.pattern, enum_name))
             .collect::<BTreeSet<_>>();
         let missing =
             variants.into_iter().filter(|variant| !covered.contains(variant)).collect::<Vec<_>>();
-        if missing.is_empty() { Ok(()) } else { Err(non_exhaustive(&enum_name, missing, span)) }
+        if missing.is_empty() { Ok(()) } else { Err(non_exhaustive(enum_name, missing, span)) }
     }
 
     /// Rejects the first variant pattern of `enum_name` that names no variant
@@ -240,23 +125,22 @@ impl Analyzer {
     }
 
     pub(super) fn validate_pattern(
-        &self,
+        &mut self,
         pattern: &Pattern,
-        subject_type: &str,
-        subject: &Expr,
+        subject: &Subject<'_>,
     ) -> Result<(), SemanticError> {
         match pattern {
             Pattern::Wildcard { .. } => Ok(()),
-            Pattern::Literal { value, span } => {
-                self.validate_literal_pattern(value, subject_type, *span)
+            Pattern::Literal { value, span, .. } => {
+                self.validate_literal_pattern(value, &subject.name_or("unknown"), *span)
             }
-            Pattern::Variant { enum_name, variant, payload, span, .. } => {
-                if self.expression_enum_type(subject).as_deref() != Some(enum_name) {
-                    return Err(pattern_type_mismatch(subject_type, enum_name, *span));
-                }
-                let definition = &self.enum_types[enum_name];
-                let Some(candidate) = definition.variants.iter().find(|item| item.name == *variant)
-                else {
+            Pattern::Variant { enum_name, variant, payload, span, id, .. } => {
+                let asked = self.subject_enum(subject).filter(|asked| asked.name == *enum_name);
+                let Some(definition) = asked else {
+                    return Err(self.other_enum_pattern(subject, enum_name, *span));
+                };
+                let declared = definition.variants.iter().position(|item| item.name == *variant);
+                let Some(place) = declared else {
                     return Err(SemanticError {
                         kind: SemanticErrorKind::UnknownEnumVariant {
                             enum_name: enum_name.to_owned(),
@@ -265,103 +149,153 @@ impl Analyzer {
                         span: *span,
                     });
                 };
-                self.validate_variant_payload(
+                let declared = definition.variants[place].payload.clone();
+                let given = subject.type_name.as_ref();
+                let holds = self.payload_slots_hold(enum_name, &declared, given)?;
+                let stood_for = self.validate_variant_payload(
                     (enum_name, variant),
-                    candidate.payload.clone(),
-                    payload,
+                    (declared, &holds),
+                    (payload, *id),
                     *span,
-                )
+                )?;
+                let asked = given.and_then(|given| self.compared_type(given)).map(|held| held.ty);
+                self.record_variant(*id, asked, place, stood_for);
+                Ok(())
             }
         }
     }
 
+    /// The fault of a pattern of the enum `enum_name` for a subject of another type. A subject
+    /// whose type is a type parameter with the name of the enum is named with its declaration.
+    /// REQ-TYPE-0081
+    fn other_enum_pattern(
+        &self,
+        subject: &Subject<'_>,
+        enum_name: &str,
+        span: SourceSpan,
+    ) -> SemanticError {
+        let same_name = subject.type_name.as_ref().filter(|found| found.name == enum_name);
+        let owner = same_name.and_then(TypeName::resolved_identity);
+        let owner = owner.and_then(DeclarationIdentity::parameter_owner);
+        let subject_type = subject.name_or("unknown");
+        let expected = owner.map_or(subject_type.clone(), |owner| format!("{owner}::{enum_name}"));
+        pattern_type_mismatch(&expected, enum_name, span)
+    }
+
+    /// REQ-TYPE-0072: a literal pattern whose suffix names another type than the subject has is
+    /// `E1048`, as one that the type of the subject does not hold.
     fn validate_literal_pattern(
         &self,
         pattern: &LiteralPattern,
         subject_type: &str,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let (pattern_type, fits) = match pattern {
-            LiteralPattern::Integer(literal) => {
+        let (found, fits) = match pattern {
+            LiteralPattern::Integer { suffix: Some(suffix), .. } if suffix != subject_type => {
+                (suffix.clone(), false)
+            }
+            LiteralPattern::Integer { value: literal, suffix } => {
                 // The parser keeps the sign of a negative literal pattern in the text.
                 let (digits, negative) = literal
                     .strip_prefix('-')
                     .map_or((literal.as_str(), false), |rest| (rest, true));
-                ("Int", cast_literal_fits(digits, negative, subject_type))
+                // A literal of the type of the subject is outside its range, so it is named whole.
+                let found = suffix.as_ref().map(|suffix| format!("{literal}{suffix}"));
+                (
+                    found.unwrap_or_else(|| "Int".to_owned()),
+                    cast_literal_fits(digits, negative, subject_type),
+                )
             }
-            LiteralPattern::Bool(_) => ("Bool", subject_type == "Bool"),
+            LiteralPattern::Bool(_) => ("Bool".to_owned(), subject_type == "Bool"),
         };
-        if fits { Ok(()) } else { Err(pattern_type_mismatch(subject_type, pattern_type, span)) }
+        if fits { Ok(()) } else { Err(pattern_type_mismatch(subject_type, &found, span)) }
     }
 
+    /// REQ-TYPE-0058: a pattern writes one sub-pattern for each payload slot that holds
+    /// something and none for a slot of the type `Void` (`holds` says of each declared slot
+    /// whether it holds something): the ones without a name stand for those slots in order, and
+    /// one that names a field for that field ([`payload_slots::slots_stood_for`]). Another
+    /// number of sub-patterns is `E1041`, and the expected count is the number of slots that
+    /// hold something. Empty parentheses write no sub-pattern, whether the variant declares
+    /// its slots by place or by name; any other pattern of another shape than the declaration
+    /// is `E1048`.
+    /// REQ-DIAG-0032: a sub-pattern written for a `Void` slot is `E1141`, at the sub-pattern:
+    /// a pattern has one when it names the slot, or writes a sub-pattern for every slot of the
+    /// variant.
+    /// REQ-CG-0057: an instance of a generic verb keeps the sub-pattern that its verb writes for a
+    /// slot of a type parameter where it gives `Void`.
+    /// Returns the place of the slot that each sub-pattern stands for.
     fn validate_variant_payload(
         &self,
         (enum_name, variant): (&str, &str),
-        payload: EnumPayload,
-        pattern: &VariantPayload,
+        (payload, holds): (EnumPayload, &[bool]),
+        (pattern, node): (&VariantPayload, NodeId),
         span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        match (&payload, pattern) {
-            (EnumPayload::Unit, VariantPayload::Unit) => Ok(()),
-            (EnumPayload::Tuple(types), VariantPayload::Positional(bindings)) => {
-                self.validate_payload_count((enum_name, variant), types.len(), bindings.len(), span)
-            }
-            (EnumPayload::Struct(fields), VariantPayload::Named(patterns)) => {
-                self.validate_named_payload((enum_name, variant), fields, patterns, span)
-            }
-            _ => Err(pattern_type_mismatch(
-                &declared_payload_shape(enum_name, variant, &payload),
+    ) -> Result<Vec<usize>, SemanticError> {
+        let declared = payload_slots::declared_slots(&payload);
+        let slots = declared.iter().zip(holds).map(|((name, _), holds)| (name.as_str(), *holds));
+        let slots = slots.collect::<Vec<_>>();
+        let written = payload_slots::sub_patterns(pattern);
+        let names = written.iter().map(|item| item.name).collect::<Vec<_>>();
+        if !written_shape_fits(&payload, pattern) {
+            return Err(pattern_type_mismatch(
+                &declared_payload_shape(enum_name, variant, &payload, holds),
                 &written_payload_shape(enum_name, variant, pattern),
                 span,
-            )),
+            ));
         }
-    }
-
-    fn validate_payload_count(
-        &self,
-        (enum_name, variant): (&str, &str),
-        expected: usize,
-        found: usize,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        if expected == found {
-            return Ok(());
+        let for_nothing = |stood_for: &[Option<usize>]| {
+            let void = |place: &Option<usize>| place.is_some_and(|place| !slots[place].1);
+            let at = stood_for.iter().position(void).filter(|_| !self.instance_gives_void)?;
+            let slot = slots[stood_for[at]?].0;
+            Some(void_slot_pattern((enum_name, variant), slot, written[at].span))
+        };
+        let stood_for = self.judged_slots(node, &names, &slots).map_err(|expected| {
+            sub_pattern_count((enum_name, variant), expected, written.len(), span)
+        })?;
+        if let Some(fault) = for_nothing(&stood_for) {
+            return Err(fault);
         }
-        Err(SemanticError {
-            kind: SemanticErrorKind::EnumVariantArgumentCount {
-                enum_name: enum_name.to_owned(),
-                variant: variant.to_owned(),
-                expected,
-                found,
-            },
-            span,
-        })
-    }
-
-    fn validate_named_payload(
-        &self,
-        (enum_name, variant): (&str, &str),
-        fields: &[crate::ast::EnumField],
-        patterns: &[crate::ast::NamedPattern],
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        self.validate_payload_count((enum_name, variant), fields.len(), patterns.len(), span)?;
-        let mut names = BTreeSet::new();
-        for item in patterns {
-            if !names.insert(item.name.clone()) {
-                return Err(duplicate_pattern(item.name.clone(), item.span));
+        let mut seen = BTreeSet::new();
+        let mut matched = Vec::with_capacity(written.len());
+        for (item, place) in written.iter().zip(stood_for) {
+            if let Some(name) = item.name.filter(|name| !seen.insert(*name)) {
+                return Err(duplicate_pattern(name.to_owned(), item.span));
             }
-            if !fields.iter().any(|field| field.name == item.name) {
-                return Err(SemanticError {
-                    kind: SemanticErrorKind::EnumVariantArgumentName {
-                        enum_name: enum_name.to_owned(),
-                        variant: variant.to_owned(),
-                        name: item.name.clone(),
-                    },
-                    span: item.span,
-                });
-            }
+            let Some(place) = place else {
+                let (enum_name, variant) = (enum_name.to_owned(), variant.to_owned());
+                let name = item.name.unwrap_or_default().to_owned();
+                let kind = SemanticErrorKind::EnumVariantArgumentName { enum_name, variant, name };
+                return Err(SemanticError { kind, span: item.span });
+            };
+            matched.push(place);
         }
-        Ok(())
+        Ok(matched)
+    }
+}
+
+/// The pattern at `span` writes `found` sub-patterns for a variant with `expected` slots that hold
+/// something.
+fn sub_pattern_count(
+    (enum_name, variant): (&str, &str),
+    expected: usize,
+    found: usize,
+    span: SourceSpan,
+) -> SemanticError {
+    let (enum_name, variant) = (enum_name.to_owned(), variant.to_owned());
+    let kind = SemanticErrorKind::EnumVariantArgumentCount { enum_name, variant, expected, found };
+    SemanticError { kind, span }
+}
+
+/// Whether the pattern `written` has the shape of the declared `payload`. Empty parentheses or
+/// braces write no sub-pattern for a variant with a payload of either kind (REQ-TYPE-0058).
+fn written_shape_fits(payload: &EnumPayload, written: &VariantPayload) -> bool {
+    match (payload, written) {
+        (EnumPayload::Unit, VariantPayload::Unit) => true,
+        (EnumPayload::Tuple(_), VariantPayload::Positional(_))
+        | (EnumPayload::Struct(_), VariantPayload::Named(_)) => true,
+        (EnumPayload::Struct(_), VariantPayload::Positional(bindings)) => bindings.is_empty(),
+        (EnumPayload::Tuple(_), VariantPayload::Named(items)) => items.is_empty(),
+        _ => false,
     }
 }

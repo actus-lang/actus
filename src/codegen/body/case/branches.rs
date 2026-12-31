@@ -3,7 +3,7 @@ use super::super::{
     BackendBlock, BackendBlockId, BackendContractError, BackendExpressionProvider,
     BackendInstruction, BackendValueId, BodyLowering,
 };
-use crate::ast::{CaseMode, Expr, LiteralPattern, Pattern, VariantPayload};
+use crate::ast::{CaseMode, Expr, LiteralPattern, Pattern};
 use crate::codegen::BackendValueType;
 use crate::lexer::SourceSpan;
 
@@ -258,6 +258,22 @@ fn lower_case_branch_scope<P: BackendExpressionProvider>(
     Ok(body)
 }
 
+/// The name that each sub-pattern of `branch` binds, with the place of the payload slot that it
+/// stands for among the slots that the variant declares.
+/// REQ-CG-0057, REQ-CG-0096
+pub(super) fn payload_bindings<'p>(
+    provider: &impl BackendExpressionProvider,
+    branch: &'p crate::ast::CaseBranch,
+) -> Result<Vec<(&'p str, usize)>, BackendContractError> {
+    let Pattern::Variant { payload, id, .. } = &branch.pattern else { return Ok(Vec::new()) };
+    let slots = provider.recorded_slots(*id).ok_or_else(|| {
+        unsupported(branch.span, "internal compiler error: no record says the slots of a pattern")
+    })?;
+    let written = crate::semantic::sub_patterns(payload);
+    let names = written.iter().map(|item| item.binding.name.as_str());
+    Ok(names.zip(slots.iter().copied()).collect())
+}
+
 fn bind_case_payload<P: BackendExpressionProvider>(
     lowering: &mut BodyLowering<'_, P>,
     branch: &crate::ast::CaseBranch,
@@ -266,10 +282,11 @@ fn bind_case_payload<P: BackendExpressionProvider>(
 ) -> Result<Vec<BackendInstruction>, BackendContractError> {
     let mut instructions = Vec::new();
     if matches!(branch.pattern, Pattern::Variant { .. }) {
+        let bindings = payload_bindings(lowering.provider, branch)?;
         lowering.provider.bind_enum_variant_payload(
             subject,
             branch_variant(branch),
-            branch_payload(branch),
+            &bindings,
             mode,
             branch.span,
             &mut instructions,
@@ -332,7 +349,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
     ) -> Result<(BackendBlock, BackendBlockId), BackendContractError> {
         let body_id = self.allocate_block();
         let failure_id = self.allocate_block();
-        let mut hoister = Hoister::new(&*self.provider);
+        let mut hoister = Hoister::new(&*self.provider, &mut self.node_ids);
         let guard = normalize_condition(guard, &mut hoister);
         let steps = hoister.owners;
         let mut tested = self.lower_arm_statements(id, &steps, instructions)?;
@@ -367,12 +384,15 @@ pub(in crate::codegen::body) fn lower_case_condition<P: BackendExpressionProvide
             branch.span,
             instructions,
         ),
-        Pattern::Wildcard { .. } => lowering
-            .provider
-            .lower_expression(&Expr::BoolLiteral { value: true, span: branch.span }, instructions),
+        Pattern::Wildcard { .. } => {
+            let id = lowering.node_ids.fresh();
+            let matched = Expr::BoolLiteral { value: true, span: branch.span, id };
+            lowering.provider.lower_expression(&matched, instructions)
+        }
         Pattern::Literal { value, .. } => {
-            let expected =
-                literal_case_expression(value, lowering.provider.value_type(subject), branch.span)?;
+            let subject_type = lowering.provider.value_type(subject);
+            let place = (branch.span, lowering.node_ids.fresh());
+            let expected = literal_case_expression(value, subject_type, place)?;
             let expected_value = lowering.provider.lower_expression(&expected, instructions)?;
             let condition = lowering.provider.allocate_value(BackendValueType::Bool);
             instructions.push(BackendInstruction::IntegerCompare {
@@ -388,14 +408,17 @@ pub(in crate::codegen::body) fn lower_case_condition<P: BackendExpressionProvide
     }
 }
 
+/// The literal of `pattern` as the expression that the subject is compared with, at `span`.
+/// REQ-CG-0048: the expression is not written in the verb; `id` is an identity that follows
+/// those of the verb.
 fn literal_case_expression(
     pattern: &LiteralPattern,
     subject_type: Option<BackendValueType>,
-    span: SourceSpan,
+    (span, id): (SourceSpan, crate::ast::NodeId),
 ) -> Result<Expr, BackendContractError> {
     match pattern {
-        LiteralPattern::Bool(value) => Ok(Expr::BoolLiteral { value: *value, span }),
-        LiteralPattern::Integer(value) => {
+        LiteralPattern::Bool(value) => Ok(Expr::BoolLiteral { value: *value, span, id }),
+        LiteralPattern::Integer { value, .. } => {
             let Some(BackendValueType::Integer { signed, width }) = subject_type else {
                 return Err(unsupported(span, "integer case pattern requires an integer subject"));
             };
@@ -403,6 +426,7 @@ fn literal_case_expression(
                 value: value.clone(),
                 suffix: Some(integer_suffix(signed, width)),
                 span,
+                id,
             })
         }
     }
@@ -416,12 +440,5 @@ fn branch_variant(branch: &crate::ast::CaseBranch) -> &str {
     match &branch.pattern {
         Pattern::Variant { variant, .. } => variant,
         Pattern::Wildcard { .. } | Pattern::Literal { .. } => "_",
-    }
-}
-
-fn branch_payload(branch: &crate::ast::CaseBranch) -> Option<&VariantPayload> {
-    match &branch.pattern {
-        Pattern::Variant { payload, .. } => Some(payload),
-        Pattern::Wildcard { .. } | Pattern::Literal { .. } => None,
     }
 }

@@ -106,7 +106,7 @@ verb main() -> Int {
     erg control = SignedControl { storage: 0, };
     control.negative = -1;
     control.positive = 2;
-    return control.negative + control.positive;
+    return (control.negative + control.positive) as Int;
 }
 "#
 }

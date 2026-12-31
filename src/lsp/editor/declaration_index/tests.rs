@@ -5,10 +5,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::lexer::scan;
 use crate::parser::parse;
-use crate::project_check::OpenSources;
+use crate::project::check::OpenSources;
 use crate::target::TargetSpec;
 
-use super::super::package_analysis::{PackageAnalysis, analyze_package};
+use super::super::package::{PackageAnalysis, analyze_package};
 use super::super::uri::path_to_file_uri;
 use super::{DeclarationEntry, DeclarationKind};
 

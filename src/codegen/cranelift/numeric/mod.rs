@@ -2,6 +2,7 @@ mod float;
 mod integer;
 mod narrow;
 mod overflow;
+mod wide;
 
 pub(super) use float::lower_float_operation;
 pub(super) use integer::{
@@ -11,3 +12,4 @@ pub(super) use integer::{
     lower_trap_if_zero,
 };
 pub(super) use narrow::integer_carrier_type;
+pub(super) use wide::integer_constant;

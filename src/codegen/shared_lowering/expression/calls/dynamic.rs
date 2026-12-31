@@ -9,21 +9,13 @@ use crate::codegen::{
     BackendValueType,
 };
 use crate::lexer::SourceSpan;
+use crate::semantic::MethodId;
 
 use super::super::super::dynamic_dispatch::VtableSpec;
 use super::super::super::errors::unsupported;
 use super::super::SharedExpressionProvider;
 use super::arguments::{self, ArgumentShape};
-use super::loan;
-
-/// REQ-CG-0012: the method of a call `name(self: abs x, ...)` that the
-/// analysis resolved to a `dynamic` receiver, named `method@` by
-/// `name_performed_callees`.
-pub(super) fn explicit_method(callee: &str) -> Option<&str> {
-    super::super::super::receiver_calls::split_performance_callee(callee)
-        .filter(|(_, key)| key.is_empty())
-        .map(|(method, _)| method)
-}
+use super::{loan, resolution};
 
 /// REQ-CG-0012, REQ-CG-0013: the dynamic object that `value` is for a parameter of `role`.
 /// A dynamic object of that role is passed on as it is; a value of a concrete
@@ -110,32 +102,49 @@ fn vtable_of<'a>(
     })
 }
 
-/// REQ-CG-0012: the call of `method` of `role` on the dynamic object
-/// `receiver`, with `arguments` after the receiver, as an indirect call
-/// through the vtable. The arguments are passed as for every call, `ins`
-/// ones by address; the result is `None` for a method without one.
-pub(in crate::codegen::shared_lowering::expression) fn lower_dynamic_call(
+/// REQ-CG-0012: [`lower_dynamic_call`] for a call whose value is used.
+pub(super) fn lower_dynamic_value(
     provider: &mut SharedExpressionProvider<'_>,
-    (role, method, receiver): (&str, &str, BackendValueId),
-    arguments: &[Argument],
+    method: &MethodId,
+    arguments: (&[Argument], &[usize]),
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
+    lower_dynamic_call(provider, method, arguments, span, instructions)?.ok_or_else(|| {
+        unsupported(span, format!("unit call `{}` cannot produce a value", method.name))
+    })
+}
+
+/// REQ-CG-0012: the call `method(self: abs x, ...)` on a dynamic object `x`, as an indirect call
+/// through the vtable. The first of `arguments` is the receiver, and `places` holds the parameter
+/// of each. The others are passed as for every call, `ins` ones by address; the result is `None`
+/// for a method without one.
+pub(super) fn lower_dynamic_call(
+    provider: &mut SharedExpressionProvider<'_>,
+    method: &MethodId,
+    (arguments, places): (&[Argument], &[usize]),
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<Option<BackendValueId>, BackendContractError> {
-    let dispatch = provider.dispatch;
-    let carrier = dispatch
-        .carrier(role, method)
-        .ok_or_else(|| {
-            unsupported(
-                span,
-                format!("no performance of role `{role}` takes its receiver by address, so `{method}` has no vtable slot"),
-            )
-        })?;
-    let shape = ArgumentShape::of_callee(provider, &carrier.callee, 1);
-    let lowered = arguments::lower_arguments_for(provider, &shape, arguments, span, instructions)?;
-    let result_type = provider.return_type_for(&carrier.callee).flatten();
-    let result = result_type.map(|ty| provider.allocate_value(ty));
+    let (Some((receiver, arguments)), Some((_, places))) =
+        (arguments.split_first(), places.split_first())
+    else {
+        return Err(unsupported(span, "dynamic call has no receiver"));
+    };
+    let receiver = provider.lower_expression(&receiver.expression, instructions)?;
+    if provider.dynamic_object_role(receiver).is_none() {
+        return Err(unsupported(span, "dynamic call receiver is not a dynamic object"));
+    }
+    let carrier = provider.dispatch.carrier(method).ok_or_else(|| {
+        let name = &method.name;
+        unsupported(span, format!("no performance of the role of `{name}` takes its receiver by address, so the method has no vtable slot"))
+    })?;
+    let callee = resolution::lowered_callee(provider, &carrier.callee, span)?;
+    let shape = ArgumentShape::of_callee(callee, places);
+    let lowered = arguments::lower_arguments(provider, &shape, arguments, span, instructions)?;
+    let result = callee.gives.ty.map(|ty| provider.allocate_value(ty));
     if let Some(result) = result {
-        super::lowering::remember_return_metadata(provider, result, &carrier.callee);
+        super::lowering::remember_given_value(provider, result, &callee.gives);
     }
     instructions.push(BackendInstruction::DynamicCall {
         callee: carrier.symbol.clone(),
@@ -145,38 +154,6 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_dynamic_call(
         result,
         span,
     });
-    loan::append_scalar_loan_writebacks(provider, lowered.writebacks, span, instructions);
+    loan::append_loan_writebacks(provider, lowered.writebacks, span, instructions)?;
     Ok(result)
-}
-
-/// REQ-CG-0012: [`lower_explicit_call`] for a call whose value is used.
-pub(super) fn lower_explicit_value(
-    provider: &mut SharedExpressionProvider<'_>,
-    method: &str,
-    arguments: &[Argument],
-    span: SourceSpan,
-    instructions: &mut Vec<BackendInstruction>,
-) -> Result<BackendValueId, BackendContractError> {
-    lower_explicit_call(provider, method, arguments, span, instructions)?
-        .ok_or_else(|| unsupported(span, format!("unit call `{method}` cannot produce a value")))
-}
-
-/// REQ-CG-0012: the explicit form `method(self: abs x, ...)` on a dynamic
-/// object `x`: its first argument is the receiver.
-pub(super) fn lower_explicit_call(
-    provider: &mut SharedExpressionProvider<'_>,
-    method: &str,
-    arguments: &[Argument],
-    span: SourceSpan,
-    instructions: &mut Vec<BackendInstruction>,
-) -> Result<Option<BackendValueId>, BackendContractError> {
-    let Some((receiver, rest)) = arguments.split_first() else {
-        return Err(unsupported(span, "dynamic call has no receiver"));
-    };
-    let receiver_value = provider.lower_expression(&receiver.expression, instructions)?;
-    let role = provider
-        .dynamic_object_role(receiver_value)
-        .map(str::to_owned)
-        .ok_or_else(|| unsupported(span, "dynamic call receiver is not a dynamic object"))?;
-    lower_dynamic_call(provider, (&role, method, receiver_value), rest, span, instructions)
 }

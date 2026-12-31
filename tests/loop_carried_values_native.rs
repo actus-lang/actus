@@ -422,3 +422,37 @@ fn an_assignment_through_a_place_in_a_loop_reaches_the_caller() {
         assert_clean_run(label, &source, expected);
     }
 }
+
+/// Inside a loop, an `if` statement in an arm of a conditional value binds only the names that it
+/// writes anew, so the conditional value, which carries the names that its own arms write, never
+/// loses one. The program did not build.
+///
+/// GitHub issue #302.
+/// REQ-CG-0010
+#[test]
+fn an_if_in_an_arm_of_a_conditional_value_in_a_loop_binds_what_it_writes() {
+    for (label, value, expected) in [
+        (
+            "if",
+            "if k == 2 { 5 } else { if k == 3 { println(int: 8); } 6 }",
+            "2\n5\n2\n8\n6\n2\n6\n2\n",
+        ),
+        (
+            "case",
+            "case k { 2 => 5, _ => { if k == 3 { println(int: 8); } 6; }, }",
+            "2\n5\n2\n8\n6\n2\n6\n2\n",
+        ),
+        (
+            "written",
+            "case k { 2 => 5, _ => { if k == 3 { m = m + 10; } m; }, }",
+            "2\n5\n2\n11\n2\n11\n2\n",
+        ),
+    ] {
+        let source = format!(
+            "verb main() -> Int {{ erg k: Int = 1; erg n: Int = 1; erg m: Int = 1; loop {{ \
+             if k == 1 {{ n = 2; }} else {{ erg x: Int = {value}; println(int: x); \
+             }} println(int: n); k = k + 1; if k > 4 {{ break; }} }} return 0; }}\n"
+        );
+        assert_clean_run(&format!("arm-{label}"), &source, expected);
+    }
+}

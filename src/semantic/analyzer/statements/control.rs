@@ -23,8 +23,8 @@ impl Analyzer {
         let result = self.visit_block(block);
         let result = self.leave_loop_ownership(block, false, result);
         self.loop_boundaries.pop();
-        self.leave_scope();
-        result
+        let left = self.leave_scope(!block.always_leaves());
+        result.and(left)
     }
 
     pub(in crate::semantic::analyzer) fn visit_loop_control(
@@ -36,7 +36,7 @@ impl Analyzer {
             self.record_loop_break();
         } else {
             self.carry_loop_views();
-            self.leave_turn_with_arenas();
+            self.end_turn_arenas(false);
             self.reject_moves_into_next_iteration()?;
         }
         let kind = if is_break {
@@ -53,7 +53,6 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         self.enter_scope(block.span);
         self.visit_block(block)?;
-        self.leave_scope();
-        Ok(())
+        self.leave_scope(!block.always_leaves())
     }
 }

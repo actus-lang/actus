@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::source_map::canonical_path;
+use super::source_map::canonical_path;
 
 /// Unsaved source text for one check (ADR-0127): each entry replaces the
 /// contents of one `.act` file, or adds a file that is not on disk yet. The set

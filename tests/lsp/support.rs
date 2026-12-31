@@ -1,7 +1,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
 
@@ -21,8 +21,15 @@ pub(crate) fn fixture_messages(source: &str) -> Vec<Value> {
     serde_json::from_str(source).expect("valid LSP protocol fixture")
 }
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary directory.
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 pub(crate) fn temp_root() -> PathBuf {
-    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let stamp = unique_suffix();
     std::env::temp_dir().join(format!("actus-lsp-definition-{stamp}"))
 }
 

@@ -8,10 +8,12 @@
 use crate::ast::{Argument, BindingOrigin, Expr, Role, TypeName};
 use crate::lexer::SourceSpan;
 
-use crate::semantic::analyzer::{Analyzer, canonical_type_name};
+use crate::semantic::analyzer::Analyzer;
 use crate::semantic::errors::{
     ArenaHolderError, LocalArenaEscape, SemanticError, SemanticErrorKind,
 };
+use crate::semantic::loans::loan_place_path;
+use crate::semantic::resolutions::LanguageAction;
 use crate::semantic::state::OwnershipState;
 
 /// A verb-local arena found in an expression, and the value that holds it.
@@ -131,7 +133,10 @@ impl Analyzer {
         Ok(())
     }
 
-    /// Gives an element of `target`, of the type `element`, the value `value`.
+    /// Gives an element of `target`, of the type `element`, the value `value`. A placed value is
+    /// copied into the element, which may outlive the arena; an element that is a view observes the
+    /// value where it lies.
+    /// REQ-OWN-0103
     pub(in crate::semantic) fn replace_element_arena(
         &mut self,
         target: &Expr,
@@ -142,7 +147,21 @@ impl Analyzer {
         let Some(index) = self.root_binding_index(target) else { return Ok(()) };
         let name = self.model.bindings[index].name.clone();
         if !self.type_holds_arena(element) {
-            return self.validate_arena_provenance_target(index, &name, value, span);
+            let observes = element.reference_role.is_some();
+            if let Some(arena) = self.binding_arena_provenance.get(&index)
+                && self.binding_holds_arena(index)
+            {
+                self.reject_own_arena(
+                    (index, *arena),
+                    &loan_place_path(target),
+                    (value, observes),
+                    span,
+                )?;
+            }
+            return match observes {
+                true => self.validate_arena_provenance_target(index, &name, value, span),
+                false => Ok(()),
+            };
         }
         self.reject_replaced_loan(index, element, span)?;
         self.ensure_arena_references_inactive(index, &name, span)?;
@@ -171,8 +190,8 @@ impl Analyzer {
         moved: bool,
         span: SourceSpan,
     ) -> Result<bool, SemanticError> {
-        let fresh =
-            matches!(value.ungrouped(), Expr::Call { callee, .. } if is_arena_constructor(callee));
+        let fresh = matches!(value.ungrouped(), Expr::Call { id, .. }
+            if self.names_action(*id, LanguageAction::MakeArena));
         if fresh && !moved {
             return Ok(true);
         }
@@ -205,7 +224,7 @@ impl Analyzer {
             | Expr::Unary { .. }
             | Expr::Cast { .. }
             | Expr::Borrow { .. } => None,
-            Expr::Call { callee, .. } if is_arena_constructor(callee) => {
+            Expr::Call { callee, id, .. } if self.names_action(*id, LanguageAction::MakeArena) => {
                 let (arena, depth) = (format!("{callee}()"), self.scopes.len());
                 Some(LocalArena { arena, holder: None, depth })
             }
@@ -219,16 +238,14 @@ impl Analyzer {
                 .iter()
                 .find_map(|field| self.local_arena_in(&field.value))
                 .map(|found| found.held_by(format!("{name} {{ .. }}"))),
-            Expr::Call { callee, arguments, .. } if self.call_passes_arenas_on(expression) => self
+            Expr::Call { callee, arguments, .. } if self.holds_arena(expression) => self
                 .local_arena_in_arguments(arguments)
                 .map(|found| found.held_by(format!("{callee}(..)"))),
             Expr::Call { .. } => None,
             Expr::Constructor { variant, arguments, .. } => self
                 .local_arena_in_arguments(arguments)
                 .map(|found| found.held_by(format!("{variant}(..)"))),
-            Expr::If { span, .. } | Expr::Case { span, .. } => {
-                self.conditional_origin(*span).local_arena
-            }
+            Expr::If { id, .. } | Expr::Case { id, .. } => self.conditional_origin(*id).local_arena,
             Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
         }
     }
@@ -246,39 +263,21 @@ impl Analyzer {
     /// assigned a local.
     fn local_arena_place(&self, place: &Expr) -> Option<LocalArena> {
         let index = self.root_binding_index(place)?;
-        let holds = self.resolved_type_name(place).is_some_and(|ty| self.type_holds_arena(&ty));
-        if !holds || !self.is_arena_owner(index) || self.is_arena_owner_parameter(index) {
+        if !self.holds_arena(place)
+            || !self.is_arena_owner(index)
+            || self.is_arena_owner_parameter(index)
+        {
             return None;
         }
         let depth = self.binding_scope_depth[&index];
         let arena = match self.model.bindings[index].origin {
             BindingOrigin::Written => place_label(place),
-            BindingOrigin::Analysis | BindingOrigin::Lowering => {
-                let held = self.resolved_type_name(place).as_ref().map(canonical_type_name);
-                held.unwrap_or_else(|| place_label(place))
+            BindingOrigin::Analysis | BindingOrigin::Read | BindingOrigin::Lowering => {
+                self.found_name(place)
             }
         };
         Some(LocalArena { arena, holder: None, depth })
     }
-
-    /// Whether a call gives its arguments on to a result that holds an arena:
-    /// the contextual `Some`, `Ok` and `Err`, or a verb whose result type holds
-    /// one. A constructor passes its arguments on in `local_arena_in`.
-    fn call_passes_arenas_on(&self, expression: &Expr) -> bool {
-        match expression {
-            Expr::Call { callee, .. } if matches!(callee.as_str(), "Some" | "Ok" | "Err") => true,
-            Expr::Call { resolved_type: Some(type_name), .. } => self.type_holds_arena(type_name),
-            Expr::Call { .. } => self
-                .resolved_type_name(expression)
-                .is_some_and(|type_name| self.type_holds_arena(&type_name)),
-            _ => false,
-        }
-    }
-}
-
-/// Whether a call names the arena constructor, `Arena[N]`.
-fn is_arena_constructor(callee: &str) -> bool {
-    callee.split_once('[').is_some_and(|(name, _)| name == "Arena")
 }
 
 /// A place as written, for diagnostics: `holder.inner.arena`, `items[..]`.

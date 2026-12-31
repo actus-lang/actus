@@ -1,3 +1,4 @@
+use actus::diagnostics::semantic_diagnostic;
 use actus::lexer::scan;
 use actus::parser::parse;
 use actus::semantic::{ArrayCopyError, SemanticErrorKind, analyze};
@@ -129,6 +130,37 @@ fn rejects_array_capacity_that_exceeds_native_extent() {
         error.kind,
         SemanticErrorKind::InvalidArrayCapacity { capacity } if capacity == "4294967296"
     ));
+}
+
+/// The message says what is wrong with the number: 0 is not positive, and a larger number than an
+/// array has elements is above the limit, whatever writes it.
+/// REQ-TYPE-0083
+#[test]
+fn a_capacity_above_the_limit_is_named_with_the_limit() {
+    for (declarations, capacity, fault) in [
+        ("", "0", "must be a positive compile-time integer"),
+        ("", "4294967296", "is above the limit: an array holds 4294967295 elements or fewer"),
+        (
+            "",
+            "18446744073709551615",
+            "is above the limit: an array holds 4294967295 elements or fewer",
+        ),
+        (
+            "",
+            "18446744073709551616",
+            "is above the limit: an array holds 4294967295 elements or fewer",
+        ),
+        (
+            "const MANY: Usize = 4294967297; ",
+            "MANY",
+            "is above the limit: an array holds 4294967295 elements or fewer",
+        ),
+    ] {
+        let source = format!("{declarations}verb main(abs values: Array[Int, {capacity}]) {{ }}");
+        let error = analyze_source(&source).expect_err("no array has the capacity");
+        let message = semantic_diagnostic(&error).message().to_owned();
+        assert!(message.starts_with("array capacity `") && message.ends_with(fault), "{message}");
+    }
 }
 
 #[test]

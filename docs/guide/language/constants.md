@@ -5,7 +5,7 @@ runtime code is generated. Constants are useful for protocol limits, masks,
 array indexes, pack offsets, versions, and other values that are part of a
 program's static contract.
 
-```actus
+```actus compiles
 const HEADER_BYTES: u16 = 12u16;
 const PAYLOAD_OFFSET: u16 = HEADER_BYTES + 4u16;
 ```
@@ -18,7 +18,7 @@ constant, and give numeric literals a suffix when the width matters.
 A constant initializer may use supported typed literals, other constants, and
 supported deterministic primitive expressions:
 
-```actus
+```actus compiles
 const BASE: u32 = 40u32;
 const ANSWER: u32 = BASE + 2u32;
 
@@ -52,7 +52,7 @@ The compiler rejects:
 These are semantic errors. They are reported before native code generation, so
 a runtime fallback cannot turn an invalid constant into a valid layout value.
 
-```actus
+```actus compiles
 const LIMIT: u8 = 255u8;
 const NEXT: u16 = LIMIT as u16 + 1u16;
 ```
@@ -60,12 +60,29 @@ const NEXT: u16 = LIMIT as u16 + 1u16;
 The cast in this example is explicit. Actus does not silently widen or narrow
 an integer merely because the destination constant has another width.
 
+A read of a constant is a value of the type that the constant declares, as the
+read of an owner is. The place that reads it does not settle its literal again,
+so a constant of another type is a type error there, also when the number would
+fit:
+
+```actus fails=E1026
+const LIMIT: u8 = 200;
+
+verb limit() -> Int {
+    return LIMIT;
+}
+```
+
+Declare the constant with the type its readers need, or cast it where it is
+read (`return LIMIT as Int;`). `actus check` and `actus test` judge the read
+alike.
+
 ## Visibility and module facades
 
 A constant is private unless it is declared `open` and exported through the
 module's canonical facade:
 
-```actus
+```actus compiles
 open const WIRE_VERSION: u8 = 1u8;
 ```
 
@@ -83,7 +100,7 @@ buffer or struct.
 
 Pack offsets may use named integer constants:
 
-```actus
+```actus compiles
 const PAYLOAD_OFFSET: u16 = 8u16;
 
 pack Frame {
@@ -110,7 +127,7 @@ Constants can name fixed values used by supported compile-time positions, such
 as an array index or another declaration-time integer argument. A runtime
 binding cannot replace a compile-time extent:
 
-```actus
+```actus compiles
 const SLOT_COUNT: u32 = 4u32;
 
 verb main() -> Int {
@@ -120,7 +137,21 @@ verb main() -> Int {
 }
 ```
 
-Use a const-generic parameter when the value must be part of a generic type's
+The extent of an array may name an integer constant, and the length of a buffer a
+constant of the type `Int`:
+
+```actus compiles
+const SLOT_COUNT: Int = 4;
+
+verb main() -> Int {
+    erg values = Array[u8, SLOT_COUNT]();
+    erg bytes = Buffer[SLOT_COUNT];
+    return buffer_length(buffer: abs bytes) + (values[0] as Int);
+}
+```
+
+The argument of a const-generic parameter is a literal; a constant there is
+`E1054`. Use a const-generic parameter when the value must be part of a generic type's
 identity. Use an ordinary named constant when one fixed value is sufficient.
 See [generics](generics.md) for the separate const-generic contract.
 
@@ -138,7 +169,7 @@ See [generics](generics.md) for the separate const-generic contract.
 
 Do not use a constant to hide runtime state or to bypass ownership checking.
 The compiler treats a constant as static data and treats runtime bindings as
-values with normal Actus lifetime and role rules.
+values with the ordinary rules of roles and scope.
 
 ## Related reference material
 

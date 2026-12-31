@@ -7,18 +7,15 @@ use std::path::PathBuf;
 use std::process::Command;
 
 /// The contract, the code that a recursive path of a verb with it is reported by, and the build
-/// section of the project. Only LLVM proves a frame size, for `thumbv7em-none-eabihf` on every host
-/// (ADR-0103), so the `stack_limit` row is checked there and only in a compiler with LLVM.
+/// section of the project. No target has the machine proof of `stack_limit` yet (ADR-0103), so a
+/// verb of that row without a recursive path is reported by [`UNPROVED`].
 const CONTRACTS: &[(&str, &str, &str)] = &[
     ("meta bounded(max_iterations: 9u32)", "E1130", ""),
-    #[cfg(feature = "llvm")]
-    (
-        "meta stack_limit(bytes: 4096u32)",
-        "E1858",
-        "\n[build]\nbackend = \"llvm\"\ntarget = \"thumbv7em-none-eabihf\"\n",
-    ),
+    ("meta stack_limit(bytes: 4096u32)", "E1858", ""),
     ("meta realtime", "E1129", ""),
 ];
+/// The code of a `stack_limit` that no back end proves, which is reported after a recursive path.
+const UNPROVED: &str = "E1863";
 const MAIN: &str = "import { a, };\nverb main() -> Int {\n    return a::ping(n: 3);\n}\n";
 
 /// A directory of a project, removed when the test ends.
@@ -75,7 +72,7 @@ fn chain(end: &str) -> [(&'static str, String); 7] {
     ]
 }
 
-/// REQ-EFF-0006
+/// REQ-EFF-0006, REQ-EFF-0012
 #[test]
 fn a_path_that_returns_from_another_module_is_recursive() {
     for &(contract, code, build) in CONTRACTS {
@@ -83,36 +80,76 @@ fn a_path_that_returns_from_another_module_is_recursive() {
             let files = chain(end);
             let files = files.iter().map(|(path, text)| (*path, text.as_str())).collect::<Vec<_>>();
             let (accepted, errors) = check("chain", (contract, build), &files);
-            assert_eq!(accepted, !recursive, "{contract} {end}: {errors}");
+            let unproved = !recursive && code == "E1858";
+            assert_eq!(accepted, !recursive && !unproved, "{contract} {end}: {errors}");
+            assert_eq!(errors.contains(UNPROVED), unproved, "{contract} {end}: {errors}");
             assert_eq!(errors.contains(code), recursive, "{contract} {end}: {errors}");
         }
     }
 }
 
 /// The end of an owner is an action of the verb in which it ends: its drop contract, which calls a
-/// verb of another module here.
+/// verb of another module here. Where the path is not recursive, the drop contract and that verb
+/// declare the contract too, as every callee of a verb with a budget does.
 ///
 /// REQ-EFF-0008
 #[test]
 fn the_end_of_an_owner_is_a_step_of_a_path() {
     let verbs = "open struct Node {\n    erg id: Int,\n}\nopen perform Drop for Node {\n    \
-                 verb drop(ins self: Node) {\n        b::CALL(n: self.id);\n    }\n}\nMETA\nopen \
+                 DECLAREDverb drop(ins self: Node) {\n        b::CALL(n: self.id);\n    }\n}\nMETA\nopen \
                  verb ping(erg n: Int) -> Int {\n    erg node = Node { id: n, };\n    return node.id;\n}\n";
-    let ends = "open verb again(erg n: Int) {\n    if n > 0 { again(n: n - 1); }\n}\nopen verb \
-                once(erg n: Int) {\n    if n > 9 { return; }\n}\n";
+    let ends = "open verb again(erg n: Int) {\n    if n > 0 { again(n: n - 1); }\n}\nDECLAREDopen verb \
+                once(erg n: Int) {\n    if n > 9 { }\n}\n";
     for &(contract, code, build) in CONTRACTS {
-        for (call, recursive) in [("again", true), ("once", false)] {
-            let verbs = format!("import {{ b, }};\n{}", verbs.replace("CALL", call));
+        for (call, recursive, declared) in [("again", true, ""), ("once", false, "META\n")] {
+            let verbs = verbs.replace("CALL", call).replace("DECLARED", declared);
+            let verbs = format!("import {{ b, }};\n{verbs}");
+            let ends = ends.replace("DECLARED", declared);
             let files = [
                 ("src/main.act", MAIN),
                 ("src/a/a.act", "open verbs;\n"),
                 ("src/a/verbs.act", verbs.as_str()),
                 ("src/b/b.act", "open verbs;\n"),
-                ("src/b/verbs.act", ends),
+                ("src/b/verbs.act", ends.as_str()),
             ];
             let (accepted, errors) = check("ends", (contract, build), &files);
-            assert_eq!(accepted, !recursive, "{contract} {call}: {errors}");
+            let unproved = !recursive && code == "E1858";
+            assert_eq!(accepted, !recursive && !unproved, "{contract} {call}: {errors}");
+            assert_eq!(errors.contains(UNPROVED), unproved, "{contract} {call}: {errors}");
             assert_eq!(errors.contains(code), recursive, "{contract} {call}: {errors}");
+        }
+    }
+}
+
+/// `helper` hands a `TAKEN` to `run`, which `A` and `B` perform: the path goes on in the method of
+/// that type, also where the role, the types and `helper` stand in a module of their own.
+///
+/// REQ-EFF-0004, REQ-EFF-0006
+#[test]
+fn a_program_has_the_same_paths_in_one_module_and_in_two() {
+    let verbs = "OPENstruct A {\n    n: Int,\n}\nOPENstruct B {\n    n: Int,\n}\nOPENrole Run {\n    \
+                 verb run(abs self: Self) -> Int;\n}\nOPENperform Run for A {\n    verb run(abs \
+                 self: A) -> Int {\n        return self.n;\n    }\n}\nOPENperform Run for B {\n    \
+                 verb run(abs self: B) -> Int {\n        return helper(x: self.n);\n    }\n}\n\
+                 OPENverb helper(erg x: Int) -> Int {\n    erg made = TAKEN { n: x, };\n    return \
+                 run(self: abs made);\n}\n";
+    let main = "meta realtime\nverb top() -> Int {\n    return HELPER(x: 3);\n}\nverb main() -> Int {\n    \
+                return top();\n}\n";
+    for (taken, recursive) in [("A", false), ("B", true)] {
+        let verbs = verbs.replace("TAKEN", taken);
+        let one = verbs.replace("OPEN", "") + &main.replace("HELPER", "helper");
+        let two = format!("import {{ a, }};\n{}", main.replace("HELPER", "a::helper"));
+        let shared = verbs.replace("OPEN", "open ");
+        let one = [("src/main.act", one.as_str())];
+        let two = [
+            ("src/main.act", two.as_str()),
+            ("src/a/a.act", "open verbs;\n"),
+            ("src/a/verbs.act", shared.as_str()),
+        ];
+        for (label, files) in [("one", &one[..]), ("two", &two[..])] {
+            let (accepted, errors) = check(label, ("", ""), files);
+            assert_eq!(accepted, !recursive, "{label} {taken}: {errors}");
+            assert_eq!(errors.contains("E1129"), recursive, "{label} {taken}: {errors}");
         }
     }
 }

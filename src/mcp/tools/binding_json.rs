@@ -7,7 +7,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::ast::Role;
-use crate::project_check::{BindingReport, StateChange};
+use crate::project::check::{BindingReport, StateChange};
 use crate::semantic::{AccessState, OwnershipCause, OwnershipEventKind, OwnershipState};
 
 /// The JSON object of one binding.

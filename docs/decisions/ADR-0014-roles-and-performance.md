@@ -60,6 +60,71 @@ performance of one instance of a generic type does not conflict with the
 performance of another instance (`Pair[Int]`, `Pair[Bool]`); a `perform` cannot
 name a type parameter, so no performance overlaps another.
 
+[REQ-TYPE-0089] What a type argument holds is part of the type that a role is
+performed for. `Hold[Page]` owns a page and `Hold[abs Page]` observes the page of
+another owner, so they are two participants, and each may have a performance of a
+role of its own (GitHub issue #383). A call, a role bound and a `dynamic` value find
+the performance of the type that the participant has, and never the one of the other
+type. The receiver of the performed method is written with that type too (`E1059`,
+REQ-TYPE-0032): a method for `Hold[abs Page]` that is written with
+`dat self: Hold[Page]` would hand over a page that its holder does not own. How the
+participant itself takes part, as in `see(self: abs hold)`, is no part of its type.
+
+```text
+perform See for Hold[Page]     { verb see(abs self: Hold[Page]) -> Int { ... } }
+perform See for Hold[abs Page] { verb see(abs self: Hold[abs Page]) -> Int { ... } }
+    accepted; the second was E1156, a second performance for one type
+see(self: abs seen);   seen: Hold[abs Page], See performed for it alone
+    accepted; was E1069, no performance for the type
+```
+
+The same holds for a drop contract (REQ-CLEAN-0102): `perform Drop for Hold[Page]`
+does not run at the end of a `Hold[abs Page]`, whose page has another owner.
+
+[REQ-TYPE-0090] A performed method takes and gives what its role declares. Each
+parameter and the result name the same type, and what the type arguments of that type
+hold is the same at every depth: `Option[abs Page]` does not stand where the role
+writes `Option[Page]`, nor the reverse (`E1059`, GitHub issue #388). A caller that
+reaches the method through a role bound or a `dynamic` value knows the role alone. It
+releases the page that `-> Option[Page]` gives it, so a method that gives a view of a
+page there would have the page released twice; and it leaves the release of a page that
+it hands over with `dat option: Option[Page]` to the method, so a method that only
+observes it would lose the page.
+
+```text
+role Make { verb make(abs self: Self) -> Option[Page]; }
+perform Make for Page { verb make(abs self: Page) -> Option[abs Page] { ... } }
+    E1059; was accepted, and the page was released twice
+```
+
+[REQ-TYPE-0098] A `perform` block may hold a verb that its role does not declare. Its
+parameters and its result name types as those of a free verb do, in a drop contract
+too: a name that no declaration has is `E1023`, a generic type without its arguments is
+`E1053`, and `Void`, `Arena` or `Array[Int, 0]` is what it is there (`E1141`, `E1076`,
+`E1083`). A participant of a verb has a type, whoever declared the verb. `Self` stands
+for the performer in a role; in the block the performer has its name. A verb that the
+role declares has the types of the role, and its receiver is the performer: `perform See
+for Void` stays accepted, so that `Void` can stand for a type parameter with the bound
+`See`. The module that writes the block judges it. (Added 2026-12-27, GitHub issue #401: no type of such a verb
+was judged. An unknown one passed the check and did not build.)
+
+[REQ-TYPE-0101] `self` in a `perform` block is the performer, in every verb of the block. So a
+verb that the role does not declare writes its `self`, whatever its role is, with the type that
+the block is for, in a drop contract too; another type is `E1059`, as it is for a verb of the
+role (REQ-TYPE-0032). `Hold[Page]` is another type than `Hold[abs Page]` (REQ-TYPE-0089). A
+verb without `self` acts on no performer and stays accepted. (Added 2026-12-27, GitHub issue
+#409: `verb more(abs self: Other)` in `perform See for Page` passed the check, and no call of
+it did.)
+
+[REQ-PARSE-0008] A verb of a `perform` block has no type parameters, like a verb of a role: a
+`[` after its name is `E0003` at the `[`, in a drop contract and for the verb that the role
+declares too. The block says what one performer does, and the call finds the verb by that
+performer: `more(self: abs p)` names the participant and nothing else. A type that the caller
+fills in belongs to no performer. An action over such a type is a free verb,
+`verb more[T](abs page: Page, dat k: T)`, and a call names its type, `more[Int](..)`. (Added
+2026-12-27, GitHub issue #411: such a verb passed the check, no call of it was accepted, and a
+program that held one did not build.)
+
 Argument from the model (added 2026-12-05, bug #191). In the action `speak`,
 the participant `self` is the value of one type, taking part in the role `abs`.
 The performance is the one definition of what the verb does to that

@@ -2,6 +2,8 @@ use super::{
     ArenaHolderError, ConsoleFormRewrite, ConstantError, DottedCallRewrite, DuplicatePerformance,
     PackLayoutError, RealtimeError, RoleMethodError, ScalarViewTypeError, UnhandledValue,
 };
+use crate::ast::Role;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SemanticErrorKind {
     DuplicateBinding {
@@ -39,10 +41,9 @@ pub enum SemanticErrorKind {
     InvalidDatArgument {
         name: String,
     },
-    /// A struct, enum, pack, array or resource read by value through an `abs` view or an `ins`
-    /// loan. A view is not an owner (ADR-0016), so the read would share the value silently
-    /// (ADR-0124). `loan` is true for an `ins` view, `copyable` when the field type is a copy type
-    /// and `copy(value: abs path)` is the fix.
+    /// A struct, enum, pack, array or resource read by value through an `abs` view or an `ins` loan,
+    /// which is no owner (ADR-0016): the read would share the value silently (ADR-0124). `loan` is
+    /// true for an `ins` view, `copyable` when `copy(value: abs path)` is the fix.
     MoveOutOfView {
         path: String,
         loan: bool,
@@ -50,6 +51,7 @@ pub enum SemanticErrorKind {
     },
     MoveOutOfElement(String, bool), // an aggregate read out of an element (`true`: copy type)
     MoveOutOfValueField(super::ValueFieldMove), // REQ-OWN-0084 (`E1010`)
+    EndedWithoutPart(super::EndedWithoutPart), // REQ-CLEAN-0107 (`E1175`)
     MisplacedTry(String),           // a `?` that cannot return early from this place (bug #130)
     ZeroOnDropFieldMove {
         owner: String,
@@ -62,6 +64,7 @@ pub enum SemanticErrorKind {
     UnknownParameter {
         callee: String,
         name: String,
+        parameters: Vec<String>, // The names of the parameters of the callee.
     },
     UnknownVerb {
         name: String,
@@ -78,6 +81,7 @@ pub enum SemanticErrorKind {
     InvalidArgumentRole {
         callee: String,
         parameter: String,
+        declared: Option<Role>, // The role that the callee declares.
     },
     InvalidAbsReturnOrigin {
         reason: String,
@@ -102,7 +106,10 @@ pub enum SemanticErrorKind {
     },
     /// REQ-CLEAN-0052 (`E1157`): the type whose drop contract starts itself again, and where.
     ReenteredDropContract(String, String),
-    FreshOwnerInViewField(super::FreshViewOwner), // REQ-VIEW-0098 (`E1160`)
+    ReleasedContract(Box<super::ReleasedContract>), // REQ-EFF-0013
+    ReleasesBeyondBudget(super::ReleasesBeyondBudget), // REQ-EFF-0013 (`E1130`)
+    FreshOwnerInViewField(super::FreshViewOwner),   // REQ-VIEW-0098 (`E1160`)
+    PartOfUnheldValue(super::UnheldObservation),    // REQ-VIEW-0127 (`E1010`, `E1160`)
     MustUseIgnored {
         callee: String,
         reason: String,
@@ -126,14 +133,6 @@ pub enum SemanticErrorKind {
     },
     DeterministicFloatingPoint,
     StackLimitRecursion,
-    /// A diagnostic of a call-graph check (E1130, E1858, E1861, E1862) reached
-    /// through a call `name(self: ROLE x, ...)` whose name is both a verb that
-    /// takes `self` and a role method (BUG-0162). It keeps the code of `cause`.
-    CollidingReceiverCall {
-        cause: Box<SemanticErrorKind>,
-        verb: String,
-        role_methods: Vec<String>,
-    },
     MissingStackLimitClaim {
         callee: String,
     },
@@ -161,9 +160,7 @@ pub enum SemanticErrorKind {
     ReservedIntrinsicName {
         name: String,
     },
-    ReservedDropName {
-        cleanup_type: Option<String>,
-    },
+    ReservedName(super::ReservedName),
     UnknownType {
         name: String,
     },
@@ -224,6 +221,7 @@ pub enum SemanticErrorKind {
     DuplicateStructName {
         name: String,
     },
+    TypesOfOneName(String, [&'static str; 2]), // REQ-TYPE-0080: what the two are, in their order
     DuplicatePackName {
         name: String,
     },
@@ -253,15 +251,13 @@ pub enum SemanticErrorKind {
         field: String,
         role: String,
     },
-    /// An explicit receiver call that more than one verb or role method takes
-    /// (REQ-TYPE-0012); `candidates` describes each of them.
+    /// A call whose receiver more than one verb or role method takes (REQ-TYPE-0012).
     AmbiguousReceiverCall {
         callee: String,
         candidates: Vec<String>,
     },
-    /// A call written `receiver.verb(...)`, which does not call a verb
-    /// (REQ-OWN-0079, REQ-DIAG-0013). `rewrite` is how the one form is written
-    /// when the call resolves, and is what the fix of the error uses.
+    /// A call written `receiver.verb(...)`, which does not call a verb (REQ-OWN-0079,
+    /// REQ-DIAG-0013). `rewrite` is the one form of a call that resolves; the fix uses it.
     DottedCallForm {
         method: String,
         rewrite: Option<DottedCallRewrite>,
@@ -296,6 +292,8 @@ pub enum SemanticErrorKind {
         struct_name: String,
         field: String,
     },
+    /// REQ-VIEW-0122: a change through an element that observes its value, of this written array.
+    ObservedElement(String),
     SelfAssignment {
         name: String,
     },
@@ -334,8 +332,7 @@ pub enum SemanticErrorKind {
         target: String,
         literal: String,
     },
-    /// The two operands of an arithmetic or bitwise operator have different
-    /// integer types and neither is an unsuffixed literal (ADR-0119).
+    /// The operands of an arithmetic or bitwise operator are of two integer types (ADR-0119).
     MixedIntegerOperands {
         operator: String,
         left: String,
@@ -345,12 +342,15 @@ pub enum SemanticErrorKind {
     VoidValue {
         callee: String,
     },
+    /// Something written for, or read from, a place of the type `Void` (E1141).
+    VoidPlace(super::VoidPlaceFault),
     InvalidArenaCapacity {
         capacity: String,
     },
     InvalidArrayCapacity {
         capacity: String,
     },
+    HandedCapacity(Box<super::HandedCapacity>), // A const parameter that is no capacity (`E1083`).
     InvalidRegionElementType {
         element: String,
     },
@@ -390,9 +390,6 @@ pub enum SemanticErrorKind {
         field: String,
         borrow_ids: Vec<usize>,
     },
-    UnknownMethod {
-        method: String,
-    },
     InvalidReceiver {
         method: String,
     },
@@ -411,6 +408,7 @@ pub enum SemanticErrorKind {
         expected: usize,
         found: usize,
     },
+    EnumVariantWithoutParentheses(String, String), // REQ-TYPE-0071: the enum type, the variant
     EnumVariantArgumentName {
         enum_name: String,
         variant: String,
@@ -453,6 +451,9 @@ pub enum SemanticErrorKind {
     InvalidGuardAccess {
         name: String,
     },
+    /// REQ-OWN-0011 (`E1062`): a guard that does more than observe a participant held outside it.
+    Guard(super::GuardFault),
+    GuardNeverAnswers(super::SilentGuard),
     GuardTypeMismatch {
         found: String,
     },
@@ -462,13 +463,7 @@ pub enum SemanticErrorKind {
         expected: String,
         found: String,
     },
-    /// An `abs` binding of an `if` or `case` value with a branch that makes a fresh owner and
-    /// another that yields a view: the binding would hold an owner to release on one path and
-    /// nothing on the other (E1061, ADR-0146 [B8], BUG-0207).
-    HeldBranchMismatch {
-        name: String,
-        construct: super::BranchConstruct,
-    },
+    HeldBranchMismatch(super::HeldBranchMismatch), // An `abs` binding that owns on one path only.
     InvalidMutation {
         name: String,
     },
@@ -483,7 +478,8 @@ pub enum SemanticErrorKind {
         borrow_ids: Vec<usize>,
     },
     ViewOfReplaced(String), // A place assigned a value that may observe its old one (`E1011`).
-    MissingReturnValue,
+    Return(super::ReturnFault), // A verb that ends or returns against its signature.
+    BranchRelease(super::BranchReleaseFault), // An owner that a conditional ends on some paths only.
     PackLayout(PackLayoutError), // A pack whose storage, fields or bit layout is invalid.
     Boxed(super::BoxedFormError), // A form of `Boxed[T]` or `box` (`E1164`, `E1165`, `E1169`).
     ZeroedElements(super::ZeroedElementsError), // An array that has no zeroed elements (`E1166`).

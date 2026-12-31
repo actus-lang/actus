@@ -1,137 +1,150 @@
 use crate::semantic::OwnershipCause;
 use std::collections::BTreeSet;
 
-use crate::ast::{Argument, EnumPayload, Expr, PrimitiveType, Role, TypeName, primitive_type};
+use crate::ast::{Argument, EnumDef, EnumPayload, Expr, NodeId, Role, TypeName};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::TypeSubstitution;
 use crate::semantic::analyzer::Analyzer;
-use crate::semantic::calls::shapes::integer_literal_takes_type;
+use crate::semantic::calls::shapes::literal_takes_type;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
+use crate::semantic::views::Origin;
 
-use super::{type_parsing, variants};
+use super::super::payload_slots;
+use super::variants;
+
+/// The payload of a variant as a constructor writes it: the payload slots of the variant in
+/// the order of its declaration, each with its name and its type in the constructed type,
+/// whether the variant declares named fields, and the arguments.
+struct WrittenPayload<'a> {
+    slots: Vec<(String, TypeName)>,
+    named: bool,
+    arguments: &'a [Argument],
+    span: SourceSpan,
+    /// The constructor.
+    node: NodeId,
+}
 
 impl Analyzer {
     /// REQ-TYPE-0015: checks a constructor against the variant it names: the
     /// variant exists, the payload has the declared shape and each argument
-    /// has the declared type.
+    /// has the declared type. `written` holds the arguments between the parentheses, `None` where
+    /// the constructor has no parentheses.
+    /// REQ-TYPE-0071: a variant with a payload is written with them, also when no argument stands
+    /// for a slot of it (E1041).
     pub(in crate::semantic) fn validate_enum_constructor(
         &mut self,
         enum_type: &TypeName,
         variant: &str,
-        arguments: &[Argument],
-        span: SourceSpan,
+        written: Option<&[Argument]>,
+        (span, node): (SourceSpan, NodeId),
     ) -> Result<(), SemanticError> {
+        let arguments = written.unwrap_or_default();
         let enum_name = enum_type.name.clone();
         let definition = self.enum_types[&enum_name].clone();
-        let generic = !definition.generic_parameters.is_empty();
-        if generic && !enum_type.arguments.is_empty() {
-            self.validate_type_reference(enum_type)?;
-        }
-        let substitution = generic
-            .then(|| {
-                TypeSubstitution::for_type(
-                    &definition.name,
-                    &definition.generic_parameters,
-                    &enum_type.arguments,
-                    enum_type.span,
-                )
-            })
-            .transpose()?;
-        let Some(candidate) = variants::find_variant(&definition, variant).cloned() else {
+        let substitution = self.constructed_type_arguments(enum_type, &definition, span)?;
+        let declared = definition.variants.iter().position(|declared| declared.name == variant);
+        let Some(place) = declared else {
             return Err(variants::unknown_variant(&enum_name, variant, span));
         };
+        let candidate = &definition.variants[place];
+        let named = self.compared_type(enum_type).map(|held| held.ty);
         self.take_parts(|analyzer| match &candidate.payload {
             EnumPayload::Unit => {
-                analyzer.validate_variant_count(&enum_name, variant, 0, arguments, span)
+                analyzer.validate_variant_count(&enum_name, variant, 0, arguments, span)?;
+                analyzer.record_variant(node, named, place, Vec::new());
+                Ok(())
             }
-            EnumPayload::Tuple(types) => analyzer.validate_tuple_constructor(
-                &enum_name,
-                variant,
-                types,
-                substitution.as_ref(),
-                arguments,
-                span,
-            ),
-            EnumPayload::Struct(fields) => analyzer.validate_named_constructor(
-                &enum_name,
-                variant,
-                fields,
-                substitution.as_ref(),
-                arguments,
-                span,
-            ),
+            payload => {
+                let apply = |slot: &TypeName| match &substitution {
+                    Some(types) => types.apply(slot),
+                    None => slot.clone(),
+                };
+                let declared = payload_slots::declared_slots(payload);
+                let slots = declared.into_iter().map(|(name, slot)| (name, apply(slot)));
+                let slots = slots.collect::<Vec<_>>();
+                let with_names = matches!(payload, EnumPayload::Struct(_));
+                let payload = WrittenPayload { slots, named: with_names, arguments, span, node };
+                let stood_for =
+                    analyzer.validate_payload_arguments(&enum_name, variant, payload)?;
+                if written.is_none() {
+                    return Err(variants::without_parentheses(enum_type, variant, span));
+                }
+                analyzer.record_variant(node, named, place, stood_for);
+                Ok(())
+            }
         })
     }
 
-    fn validate_tuple_constructor(
+    /// Judges the type that the constructor at `span` builds and gives what its type arguments
+    /// stand for in the generic enum `definition`; `None` for an enum without type parameters.
+    fn constructed_type_arguments(
         &mut self,
-        enum_name: &str,
-        variant: &str,
-        types: &[TypeName],
-        substitution: Option<&TypeSubstitution>,
-        arguments: &[Argument],
+        enum_type: &TypeName,
+        definition: &EnumDef,
         span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        self.validate_variant_count(enum_name, variant, types.len(), arguments, span)?;
-        for (index, argument) in arguments.iter().enumerate() {
-            if let Some(name) = &argument.name {
-                return Err(SemanticError {
-                    kind: SemanticErrorKind::EnumVariantArgumentName {
-                        enum_name: enum_name.to_owned(),
-                        variant: variant.to_owned(),
-                        name: name.clone(),
-                    },
-                    span: variants::argument_span(argument),
-                });
-            }
-            let expected = substitution
-                .map(|substitution| substitution.apply(&types[index]))
-                .unwrap_or_else(|| types[index].clone());
-            self.validate_variant_argument(
-                enum_name,
-                variant,
-                &index.to_string(),
-                &expected,
-                argument,
-            )?;
+    ) -> Result<Option<TypeSubstitution>, SemanticError> {
+        if definition.generic_parameters.is_empty() {
+            return Ok(None);
         }
-        Ok(())
+        if !enum_type.arguments.is_empty() {
+            self.validate_derived_type(enum_type)?;
+            // The type of a contextual `Ok` or `Err` is the one of its place and is written there.
+            if span.start <= enum_type.span.start && enum_type.span.end <= span.end {
+                self.validate_written_elements(enum_type)?;
+            }
+        }
+        TypeSubstitution::for_type(
+            &definition.name,
+            &definition.generic_parameters,
+            &enum_type.arguments,
+            enum_type.span,
+        )
+        .map(Some)
     }
 
-    fn validate_named_constructor(
+    /// REQ-TYPE-0057: the arguments of a variant stand for the payload slots that hold
+    /// something: the ones without a name for those slots in order, and one that names a field
+    /// for that field; a slot of the type `Void` takes none
+    /// ([`payload_slots::slots_stood_for`]). Another number of arguments is `E1041`, and the
+    /// expected count is the number of slots that hold something. A variant with named
+    /// fields is written with names, each once.
+    /// Returns the place of the slot that each argument stands for.
+    fn validate_payload_arguments(
         &mut self,
         enum_name: &str,
         variant: &str,
-        fields: &[crate::ast::EnumField],
-        substitution: Option<&TypeSubstitution>,
-        arguments: &[Argument],
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        self.validate_variant_count(enum_name, variant, fields.len(), arguments, span)?;
+        written: WrittenPayload<'_>,
+    ) -> Result<Vec<usize>, SemanticError> {
+        let WrittenPayload { slots, named, arguments, span, node } = written;
+        let holds = slots.iter().map(|(name, slot)| (name.as_str(), !slot.holds_nothing()));
+        let holds = holds.collect::<Vec<_>>();
+        let names = payload_slots::argument_names(arguments);
+        let stood_for = self.judged_slots(node, &names, &holds).map_err(|expected| {
+            variants::argument_count(enum_name, variant, expected, arguments.len(), span)
+        })?;
         let mut seen = BTreeSet::new();
-        for argument in arguments {
-            let Some(name) = &argument.name else {
-                return Err(SemanticError {
-                    kind: SemanticErrorKind::EnumVariantArgumentUnnamed {
-                        enum_name: enum_name.to_owned(),
-                        variant: variant.to_owned(),
-                    },
-                    span: variants::argument_span(argument),
-                });
+        let mut filled = Vec::with_capacity(arguments.len());
+        let mut held = Origin::none();
+        for (argument, place) in arguments.iter().zip(stood_for) {
+            let unnamed = variants::unnamed_argument(enum_name, variant, argument);
+            let name = match &argument.name {
+                None if named => return Err(unnamed),
+                name => name,
             };
-            if !seen.insert(name.clone()) {
-                return Err(variants::named_argument_error(enum_name, variant, name, argument));
-            }
-            let Some(field) = fields.iter().find(|field| field.name == *name) else {
+            let repeated = name.as_ref().is_some_and(|name| !seen.insert(name.clone()));
+            let Some(place) = place.filter(|_| !repeated) else {
+                let name = name.as_deref().unwrap_or_default();
                 return Err(variants::named_argument_error(enum_name, variant, name, argument));
             };
-            let expected = substitution
-                .map(|substitution| substitution.apply(&field.ty))
-                .unwrap_or_else(|| field.ty.clone());
-            self.validate_variant_argument(enum_name, variant, name, &expected, argument)?;
+            let (slot, expected) = &slots[place];
+            self.validate_variant_argument(enum_name, variant, slot, expected, argument)?;
+            self.ensure_held_views_alive(&held, variants::argument_span(argument))?;
+            let observes = expected.reference_role == Some(Role::Abs);
+            held = held.with(self.held_by_part(&argument.expression, observes));
+            filled.push(place);
         }
-        Ok(())
+        Ok(filled)
     }
 
     fn validate_variant_count(
@@ -148,6 +161,11 @@ impl Analyzer {
         Err(variants::argument_count(enum_name, variant, expected, arguments.len(), span))
     }
 
+    /// Checks the argument written for the payload slot `parameter` of the type `expected`.
+    /// REQ-TYPE-0057: a slot of the type `Void` holds nothing, so an argument written for it is
+    /// rejected (E1141). The argument is judged first as any value is: a call of a verb
+    /// without a result hands nothing over and is no argument (REQ-OWN-0106, E1141).
+    /// REQ-CG-0057: the instance of a generic verb is no written program, and is not rejected.
     fn validate_variant_argument(
         &mut self,
         enum_name: &str,
@@ -156,44 +174,54 @@ impl Analyzer {
         expected: &TypeName,
         argument: &Argument,
     ) -> Result<(), SemanticError> {
-        // `Result[Void, E].Ok(done())` builds the unit payload from a call that
-        // returns nothing, so that call is not a missing value.
-        let unit_payload = primitive_type(&expected.name) == Some(PrimitiveType::Void);
-        self.drops_next_value = unit_payload;
-        if unit_payload {
+        self.drops_next_value = false;
+        if expected.holds_nothing() {
             self.visit_expression(&argument.expression)?;
-        } else {
-            self.visit_expression_with_expected(&argument.expression, Some(expected))?;
+            // The instance of a generic verb keeps the argument of a slot of a type
+            // parameter, which hands nothing over where the instance gives `Void`.
+            if self.instance_gives_void {
+                return Ok(());
+            }
+            return Err(variants::void_slot_argument(enum_name, variant, parameter, argument));
         }
-        let found =
-            self.expression_type_name(&argument.expression).unwrap_or_else(|| "unknown".to_owned());
-        let expected_name = type_parsing::canonical_type_name(expected);
+        match self.fill_payload_slot(&format!("{enum_name}.{variant}"), expected, argument)? {
+            None => Ok(()),
+            Some((expected, found)) => Err(SemanticError {
+                kind: SemanticErrorKind::EnumVariantArgumentTypeMismatch {
+                    variant: variant.to_owned(),
+                    parameter: parameter.to_owned(),
+                    expected,
+                    found,
+                },
+                span: variants::argument_span(argument),
+            }),
+        }
+    }
+
+    /// Judges `argument` for the payload `slot` of `constructor` and stores it there. One rule
+    /// holds for the slots of every enum, those of `Result` included: a slot that owns takes an
+    /// owner of its type, a slot that observes takes any participant of its type, and a literal
+    /// takes the type of the slot. Gives the names of the two types back when the slot does not
+    /// take the argument.
+    /// REQ-TYPE-0081, REQ-TYPE-0087
+    pub(in crate::semantic) fn fill_payload_slot(
+        &mut self,
+        constructor: &str,
+        slot: &TypeName,
+        argument: &Argument,
+    ) -> Result<Option<(String, String)>, SemanticError> {
+        let value = &argument.expression;
+        self.visit_expression_with_expected(value, Some(slot))?;
+        self.reject_view_in_slot(slot, value, variants::argument_span(argument))?;
         // A view in a payload may observe the contents of a box.
-        let views_box = expected.reference_role == Some(crate::ast::Role::Abs)
-            && self.views_boxed_contents(expected, &argument.expression);
-        if views_box
-            || found == expected_name
-            || found == variants::strip_reference_role(&expected_name)
-            || integer_literal_takes_type(&expected_name, &argument.expression)
-        {
-            self.validate_expected_literal(&argument.expression, expected)?;
-            self.store_enum_payload(
-                &format!("{enum_name}.{variant}"),
-                expected,
-                &argument.expression,
-                variants::argument_span(argument),
-            )?;
-            return Ok(());
+        let views_box =
+            slot.reference_role == Some(Role::Abs) && self.views_boxed_contents(slot, value);
+        if !views_box && !self.slot_takes(slot, value) && !literal_takes_type(&slot.name, value) {
+            return Ok(Some(self.mismatched_type_names(slot, value)));
         }
-        Err(SemanticError {
-            kind: SemanticErrorKind::EnumVariantArgumentTypeMismatch {
-                variant: variant.to_owned(),
-                parameter: parameter.to_owned(),
-                expected: expected_name,
-                found,
-            },
-            span: variants::argument_span(argument),
-        })
+        self.validate_expected_literal(value, slot)?;
+        self.store_enum_payload(constructor, slot, value, variants::argument_span(argument))?;
+        Ok(None)
     }
 
     /// Stores a constructor argument in an enum payload. A struct, an enum, a

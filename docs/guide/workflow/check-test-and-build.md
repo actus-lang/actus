@@ -276,8 +276,8 @@ actus check src/main.act --stdin-path src/shapes/circle.act < circle.act
 
 ## Focused tests and internal fixtures
 
-`actus test` accepts a Rust-style positional substring filter, so a large test
-suite does not need to run in full:
+`actus test` accepts a filter that matches a part of the test name, so a large
+test suite does not need to run in full:
 
 ```sh
 actus test persistence
@@ -394,14 +394,23 @@ For repository compiler work, also use the repository's Rust checks:
 cargo fmt --all -- --check
 cargo check --all-targets --all-features
 cargo clippy --all-targets --all-features -- -D warnings
-cargo test --all-targets --all-features -- --test-threads=1
+cargo test --all-targets --all-features
 ```
 
-The repository config defaults `RUST_TEST_THREADS` to `1`. This is deliberate:
-native integration fixtures start compiler and linker subprocesses, and an
-unbounded libtest fan-out can make those processes compete for the same host
-resources. The explicit flag documents the same bounded execution contract in
-CI and review commands.
+The repository config sets `RUST_TEST_THREADS` to `4`: the tests of one target
+run in parallel, four at a time, locally and in CI. The number is bounded
+because native integration fixtures start compiler and linker subprocesses,
+which compete for the memory and the processors of the host. Set the variable to
+a smaller number on a small machine:
+
+```sh
+RUST_TEST_THREADS=2 cargo test --all-targets --all-features
+```
+
+A test therefore shares nothing with the others of its process. It gives its
+temporary files names of its own, from the process id and a counter, and a test
+that sets an environment variable holds the lock that every test reading it
+holds.
 
 The backend can be selected for one build through the same validated
 configuration path used by `Actus.toml`:

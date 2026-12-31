@@ -6,6 +6,8 @@
 //! written as `extern "C"` are the exception: one C symbol is one declaration.
 //! Roles are offers like types (REQ-MOD-0013).
 
+use std::collections::BTreeSet;
+
 use crate::ast::{ImportDecl, Program, TopLevelDecl};
 
 use super::super::types::{ModuleError, OutOfScopeReference, ScopeViolation};
@@ -13,20 +15,23 @@ use super::super::unit::ModuleUnit;
 use super::super::validation::export_identity;
 use super::references::program_references;
 
-/// Whether `declarations` hold a verb, a constant, a struct, an enum or a pack `name` written in
-/// Actus, which an unqualified use of `name` could mean.
+/// The name that `declaration` offers: the one of a verb, a constant, a struct, an enum, a pack or a
+/// role written in Actus, which an unqualified use of the name could mean.
 /// REQ-MOD-0007, REQ-MOD-0012: types are offers like verbs and constants.
+fn offered_name(declaration: &TopLevelDecl) -> Option<String> {
+    if matches!(declaration, TopLevelDecl::ExternalVerb(verb) if verb.intrinsic().is_none()) {
+        return None;
+    }
+    let (kind, name) = export_identity(declaration)?;
+    matches!(kind, "verb" | "const" | "struct" | "enum" | "pack" | "role").then_some(name)
+}
+
+/// Whether one of `declarations` offers `name`.
 pub(super) fn offers<'a>(
     mut declarations: impl Iterator<Item = &'a TopLevelDecl>,
     name: &str,
 ) -> bool {
-    declarations.any(|declaration| {
-        !matches!(declaration, TopLevelDecl::ExternalVerb(verb) if verb.intrinsic().is_none())
-            && export_identity(declaration).is_some_and(|(kind, found)| {
-                found == name
-                    && matches!(kind, "verb" | "const" | "struct" | "enum" | "pack" | "role")
-            })
-    })
+    declarations.any(|declaration| offered_name(declaration).is_some_and(|found| found == name))
 }
 
 /// Whether the unit holding `module_path` offers `name` through its exports.
@@ -53,6 +58,7 @@ pub(crate) fn validate_root_ambiguity(
             _ => None,
         })
         .collect::<Vec<_>>();
+    let own = program.declarations.iter().filter_map(offered_name).collect::<BTreeSet<_>>();
     for reference in program_references(program) {
         if reference.path.contains("::") {
             continue;
@@ -64,7 +70,7 @@ pub(crate) fn validate_root_ambiguity(
             .map(|import| import.path.clone())
             .collect::<Vec<_>>();
         candidates.dedup();
-        if offers(program.declarations.iter(), name) {
+        if own.contains(name) {
             candidates.insert(0, "<root>".to_owned());
         }
         if candidates.len() > 1 {

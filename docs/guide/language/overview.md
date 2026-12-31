@@ -26,8 +26,9 @@ or lends it mutably for one call.
 ### Bounded storage
 
 Arrays, buffers, packs, arenas, parser state, and protocol data have explicit
-bounds. Access outside a bound is rejected or returns a typed failure according
-to the API contract.
+bounds. An index outside a bound is rejected by the compiler when it is known,
+and stops the program otherwise. A library call that meets a bound returns a
+typed failure.
 
 ### Typed failure
 
@@ -53,7 +54,7 @@ Keep these layers separate when reading documentation:
 
 ## A small complete program
 
-```actus
+```actus compiles
 verb main() -> Int {
     return 0;
 }

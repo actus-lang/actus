@@ -13,10 +13,10 @@ use std::path::{Path, PathBuf};
 use crate::ast::Program;
 use crate::lexer::{SourceSpan, scan};
 use crate::parser::parse;
-use crate::project_check::OpenSources;
+use crate::project::check::OpenSources;
 
 use super::definition::{identifier_span, top_level_span};
-use super::package_analysis::{PackageAnalysis, same_file};
+use super::package::{PackageAnalysis, same_file};
 
 /// A sibling file with its text, as analyzed or as the overlays hold it.
 pub(super) struct SiblingFile {
@@ -84,14 +84,22 @@ pub(super) fn sibling_programs(
     overlays: &OpenSources,
     package: Option<&PackageAnalysis>,
 ) -> Vec<Program> {
-    let files: Vec<SiblingFile> = match checked_files(current, package) {
+    sibling_files(current, overlays, package).iter().filter_map(parsed).collect()
+}
+
+/// The sibling files of `current` with their text.
+pub(super) fn sibling_files(
+    current: &Path,
+    overlays: &OpenSources,
+    package: Option<&PackageAnalysis>,
+) -> Vec<SiblingFile> {
+    match checked_files(current, package) {
         Some(files) => files
             .into_iter()
             .map(|file| SiblingFile { path: file.path.clone(), source: file.source.clone() })
             .collect(),
         None => scanned_files(current, overlays),
-    };
-    files.iter().filter_map(parsed).collect()
+    }
 }
 
 /// The files of the package, in the directory of `current`, other than it;
@@ -99,7 +107,7 @@ pub(super) fn sibling_programs(
 fn checked_files<'a>(
     current: &Path,
     package: Option<&'a PackageAnalysis>,
-) -> Option<Vec<&'a crate::project_check::FileFacts>> {
+) -> Option<Vec<&'a crate::project::check::FileFacts>> {
     let directory = current.parent()?;
     let files = package.filter(|analysis| analysis.checks())?.package_files()?;
     Some(

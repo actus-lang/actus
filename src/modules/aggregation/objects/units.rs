@@ -44,6 +44,7 @@ pub(super) fn dependency_declaration(
             return_type: verb.return_type.clone(),
             span: verb.span,
             identity: verb.identity,
+            instance: verb.instance.clone(),
         }),
         TopLevelDecl::ExternalVerb(verb) => {
             let mut imported = verb.clone();

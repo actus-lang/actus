@@ -11,8 +11,11 @@ assignments built from them take two operands of the same integer type. The
 result has that type. `Int`, `i32`, `Usize`, and `u64` are different types.
 Mixing two types is the compile error `E1140`; convert one side with `as`:
 
-```actus
-erg total: u32 = (small as u32) + wide;
+```actus compiles
+verb add(erg small: u8, erg wide: u32) -> u32 {
+    erg total: u32 = (small as u32) + wide;
+    return total;
+}
 ```
 
 An unsuffixed integer literal takes the type of the other operand, on either
@@ -34,25 +37,46 @@ and `!=` have the same integer type, like the arithmetic operators; mixing
 unsuffixed literal on either side takes the other operand's type and must fit
 it (ADR-0120):
 
-```actus
-if count >= limit {
-    return 1;
-}
-if 100 < small {
-    return 2;
+```actus compiles
+verb classify(erg count: u32, erg limit: u32, erg small: u8) -> Int {
+    if count >= limit {
+        return 1;
+    }
+    if 100 < small {
+        return 2;
+    }
+    return 0;
 }
 ```
 
 ## Logical operators
 
 Logical operators combine `Bool` values. They use short-circuit evaluation, so
-the right side of `and` or `or` may not be evaluated.
+the right side of `&&` or `||` may not be evaluated.
 
 ## Bitwise and shift operators
 
 Bitwise operators and shifts work on compatible integer widths. Use explicit
 fixed-width types for masks, registers, and protocol fields. Shift counts are
-checked against the operand width.
+checked against the operand width. A shift has the type of the value that is
+shifted; the count is an unsigned integer, or a literal without a suffix that is
+not below zero (`E1093`). The
+count is a number of its own, so `<<=` and `>>=` take a count of any unsigned
+type for a binding, a field, an element and a field of a `pack`:
+
+```actus compiles
+struct Mask { bits: Int, }
+
+verb main() -> Int {
+    erg count: u8 = 2;
+    erg mask = Mask { bits: 1, };
+    mask.bits <<= count;
+    return mask.bits;
+}
+```
+
+Only the sign `-` is part of a literal. `~5` is the operator `~` over an `Int`,
+so it has the type `Int`; write `~5u8` for a `u8`.
 
 ## Division and remainder
 

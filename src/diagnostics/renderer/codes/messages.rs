@@ -1,20 +1,13 @@
 use crate::ast::IntrinsicVerb;
 use crate::semantic::{
-    ArrayCopyError, BoxedFormError, EscapingFieldView, IntrinsicDeclarationError, RealtimeError,
-    RoleMethodError, SemanticErrorKind, ZeroedElementsError, ZeroedPart,
+    ArrayCopyError, BoxedFormError, EscapingFieldView, IntrinsicDeclarationError, PartObserver,
+    RealtimeError, ReservedName, RoleMethodError, SemanticErrorKind, UnheldObservation,
+    ZeroedElementsError, ZeroedPart,
 };
 
 use super::extended;
 
 pub(crate) fn semantic_message(kind: &SemanticErrorKind) -> String {
-    if let SemanticErrorKind::CollidingReceiverCall { cause, verb, role_methods } = kind {
-        let methods =
-            role_methods.iter().map(|method| format!("`{method}`")).collect::<Vec<_>>().join(", ");
-        return format!(
-            "{}; `{verb}(self: ...)` may call the verb `{verb}` or the role method {methods}",
-            semantic_message(cause)
-        );
-    }
     if let SemanticErrorKind::NumericLiteralOutOfRange { ty, literal } = kind {
         return format!("literal `{literal}` is outside the range of `{ty}`");
     }
@@ -154,7 +147,7 @@ fn ownership_argument_core_message(kind: &SemanticErrorKind) -> Option<String> {
              `erg {}: {}` to hand it on",
             moved.path, moved.owner_type, moved.owner_type, moved.field, moved.field_type
         ),
-        SemanticErrorKind::UnknownParameter { callee, name } => {
+        SemanticErrorKind::UnknownParameter { callee, name, .. } => {
             format!("unknown parameter `{name}` in call to `{callee}`")
         }
         SemanticErrorKind::UnknownVerb { name } => format!("unknown verb `{name}`"),
@@ -165,7 +158,7 @@ fn ownership_argument_core_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::WrongArgumentCount { callee } => {
             format!("wrong argument count in `{callee}`")
         }
-        SemanticErrorKind::InvalidArgumentRole { callee, parameter } => {
+        SemanticErrorKind::InvalidArgumentRole { callee, parameter, .. } => {
             format!("argument does not satisfy role of `{parameter}` in `{callee}`")
         }
         SemanticErrorKind::MisplacedTry(place) => format!(
@@ -415,8 +408,22 @@ fn ownership_scope_message(kind: &SemanticErrorKind) -> Option<String> {
              participant would own it, so nothing would release it",
             owner.holder, owner.value
         ),
+        SemanticErrorKind::PartOfUnheldValue(observed) => unheld_part_message(observed),
         _ => return None,
     })
+}
+
+/// A part of a value that ends with its statement (REQ-VIEW-0127).
+fn unheld_part_message(observed: &UnheldObservation) -> String {
+    let observer = match &observed.observer {
+        PartObserver::Binding(name) => format!("`{name}`"),
+        PartObserver::Slot(slot) => slot.clone(),
+    };
+    format!(
+        "`{}` is a part of a new `{}` that no participant holds: the `{1}` ends with this \
+         statement, and {observer} would observe the part after it",
+        observed.part.path, observed.part.whole
+    )
 }
 
 fn ownership_loan_message(kind: &SemanticErrorKind) -> Option<String> {
@@ -441,12 +448,7 @@ fn ownership_loan_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::ReservedIntrinsicName { name } => {
             format!("`{name}` is reserved for a built-in intrinsic")
         }
-        SemanticErrorKind::ReservedDropName { cleanup_type } => {
-            let ty = cleanup_type.as_deref().unwrap_or("T");
-            format!(
-                "`drop` is reserved for the cleanup intrinsic; write the cleanup as `perform Drop for {ty} {{ verb drop(ins self: {ty}) {{ ... }} }}`"
-            )
-        }
+        SemanticErrorKind::ReservedName(name) => reserved_name_message(name),
         SemanticErrorKind::ExclusiveLoanAlias { name } => {
             format!("exclusive loan aliases resource `{name}` more than once")
         }
@@ -456,6 +458,25 @@ fn ownership_loan_message(kind: &SemanticErrorKind) -> Option<String> {
         ),
         _ => return None,
     })
+}
+
+/// Says what the name is in the language and what the program writes instead.
+fn reserved_name_message(name: &ReservedName) -> String {
+    match name {
+        ReservedName::Constructor(name) => format!(
+            "`{name}` is reserved for a constructor of the language; a verb takes another name"
+        ),
+        ReservedName::Drop { cleanup_type } => {
+            let ty = cleanup_type.as_deref().unwrap_or("T");
+            format!(
+                "`drop` is reserved for the cleanup intrinsic; write the cleanup as `perform Drop for {ty} {{ verb drop(ins self: {ty}) {{ ... }} }}`"
+            )
+        }
+        ReservedName::Role(name) => format!(
+            "the language declares the role `{name}`; a program performs it and declares its own \
+             roles under other names"
+        ),
+    }
 }
 
 /// A numeric overrun states the limit and the requirement; any other cause

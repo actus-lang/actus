@@ -1,6 +1,5 @@
-use crate::ast::{BindingOrigin, Role, TypeName};
+use crate::ast::{BindingOrigin, Role, TypeName, names_scalar_type};
 use crate::lexer::SourceSpan;
-use crate::semantic::cleanup::is_scalar_type_name;
 use crate::semantic::{AccessState, OwnershipEvent, OwnershipState, PlaceState, SemanticModel};
 
 use super::type_label::type_label;
@@ -64,16 +63,13 @@ pub(super) fn binding_facts(model: &SemanticModel) -> Vec<BindingFact> {
         .map(|(index, binding)| {
             let bound = model.binding_type_names.get(&index);
             let contents = bound.and_then(TypeName::boxed_contents).map(type_label);
-            let type_name = bound
-                .map(type_label)
-                .or_else(|| binding.ty.map(|ty| ty.spec().name.to_owned()))
-                .unwrap_or_else(|| "inferred".to_owned());
+            let type_name = bound.map_or_else(|| "inferred".to_owned(), type_label);
             BindingFact {
                 index,
                 name: binding.name.clone(),
                 role: binding.role.clone(),
                 indexed: indexed_type_fact(&type_name),
-                scalar: is_scalar_type_name(&type_name),
+                scalar: names_scalar_type(&type_name),
                 place_type: contents.unwrap_or_else(|| type_name.clone()),
                 type_name,
                 ownership: binding.ownership.clone(),

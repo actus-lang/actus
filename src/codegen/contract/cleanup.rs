@@ -1,4 +1,4 @@
-use crate::ast::{BuiltinType, TypeName};
+use crate::ast::TypeName;
 
 use super::super::model::LoweredCleanupInstruction;
 use super::super::symbols::{SymbolIdentity, SymbolKind};
@@ -21,6 +21,15 @@ pub enum BackendCleanupBridge {
         size: u32,
     },
     PerformanceDrop,
+}
+
+impl BackendCleanupBridge {
+    /// Whether what ends is the runtime's storage behind a handle: a field or an element holds
+    /// the handle, one word, and the runtime releases what the word names.
+    /// REQ-CG-0087
+    pub(in crate::codegen) fn releases_handle(self) -> bool {
+        matches!(self, Self::BufferDrop | Self::RegionDrop)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -50,6 +59,18 @@ pub struct BackendCleanupField {
     pub alignment: u32,
 }
 
+impl BackendCleanupField {
+    /// Whether the field lies in a value of the layout `whole`. REQ-CLEAN-0100: a field without
+    /// bytes is a place like any other, because its type may have a drop contract.
+    fn validate_in(self, whole: BackendLayout) -> Result<(), BackendContractError> {
+        let aligned = self.alignment.is_power_of_two()
+            && self.offset.is_multiple_of(self.alignment)
+            && self.size.is_multiple_of(self.alignment);
+        let inside = self.offset <= whole.size && self.size <= whole.size - self.offset;
+        if aligned && inside { Ok(()) } else { Err(BackendContractError::InvalidCleanupOperand) }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BackendCleanupResolvedDescriptor {
     pub descriptor: BackendCleanupBridgeDescriptor,
@@ -62,7 +83,6 @@ pub trait BackendCleanupProvider {
     fn resolve_binding(
         &self,
         type_name: Option<&TypeName>,
-        builtin: Option<BuiltinType>,
     ) -> Result<Option<BackendCleanupResolvedDescriptor>, BackendContractError>;
 
     fn resolve_field(
@@ -120,18 +140,7 @@ impl BackendCleanupResolvedDescriptor {
         {
             return Err(BackendContractError::InvalidCleanupOperand);
         }
-        let Some(field) = self.field else { return Ok(()) };
-        if field.size == 0
-            || field.alignment == 0
-            || !field.alignment.is_power_of_two()
-            || field.offset % field.alignment != 0
-            || field.size % field.alignment != 0
-            || field.offset > self.layout.size
-            || field.size > self.layout.size - field.offset
-        {
-            return Err(BackendContractError::InvalidCleanupOperand);
-        }
-        Ok(())
+        self.field.map_or(Ok(()), |field| field.validate_in(self.layout))
     }
 }
 
@@ -169,18 +178,7 @@ pub(super) fn validate_cleanup_operand(
     if matches!(operand.argument, BackendCleanupArgument::FieldAddress) != operand.field.is_some() {
         return Err(BackendContractError::InvalidCleanupOperand);
     }
-    let Some(field) = operand.field else { return Ok(()) };
-    if field.size == 0
-        || field.alignment == 0
-        || !field.alignment.is_power_of_two()
-        || field.offset % field.alignment != 0
-        || field.size % field.alignment != 0
-        || field.offset > operand.layout.size
-        || field.size > operand.layout.size - field.offset
-    {
-        return Err(BackendContractError::InvalidCleanupOperand);
-    }
-    Ok(())
+    operand.field.map_or(Ok(()), |field| field.validate_in(operand.layout))
 }
 
 impl super::BackendReturn {

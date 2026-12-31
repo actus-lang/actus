@@ -10,7 +10,7 @@ The supported scopes are:
 
 Verb scope:
 
-```actus
+```actus compiles
 meta limitless("verb")
 verb generated_decoder() -> Int {
     return 0;
@@ -19,9 +19,13 @@ verb generated_decoder() -> Int {
 
 File scope:
 
-```actus fragment
+```actus compiles
 meta limitless("file")
 """Reviewed generated compatibility surface."""
+
+verb generated_version() -> Int {
+    return 1;
+}
 ```
 
 ## Policy

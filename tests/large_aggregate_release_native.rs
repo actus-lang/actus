@@ -284,7 +284,7 @@ const DAT_VERBS: &str = "verb eat(dat l: L) { println(int: l.a); }\n\
      verb forward(dat l: L) { eat(l: dat l); }\n\
      verb keep(dat l: L) { erg y = l; println(int: y.a); }\n\
      verb hand_back(dat l: L) -> L { return l; }\n\
-     verb early(dat l: L, erg c: Int) { if c > 0 { return; } println(int: l.a); }\n\
+     verb early(dat l: L, erg c: Int) { if c > 0 { } else { println(int: l.a); } }\n\
      verb eat_array(dat a: Array[u8, 70000]) { println(int: a[0] as Int); }\n\
      verb eat_any[T](dat t: T) { }\n";
 

@@ -218,3 +218,45 @@ fn a_value_that_a_view_observes_needs_no_frame() {
         assert_prints(&format!("observed-size-{label}"), &source, expected);
     }
 }
+
+/// A holder observes through a slot of a type parameter as through a slot written with `abs`: it
+/// reads what the owner holds, of a buffer too, and releases nothing. A contract for the type that
+/// owns its page does not run for the one that observes it.
+/// REQ-VIEW-0124, REQ-CLEAN-0102
+/// GitHub issue #382
+#[test]
+fn a_slot_of_a_type_parameter_observes() {
+    let source = "
+struct Page { b: Buffer, n: Int, }
+struct Cell[T] { v: T, }
+struct Nest[T] { c: Cell[T], }
+struct Two[T] { v: T, erg b: Buffer, w: T, }
+struct Kept[T] { v: T, }
+perform Drop for Kept[Page] { verb drop(ins self: Kept[Page]) { println(int: 0 - self.v.n); } }
+verb mk(erg n: Int) -> Page { return Page { b: Buffer[n], n: n, }; }
+verb of(abs p: Page) -> Cell[abs Page] { return Cell[abs Page] { v: p, }; }
+verb held[T](dat o: Option[T], abs seen: Page) -> Int { case dat o {
+    Option.Some(v) => { erg n = Nest[T] { c: Cell[T] { v: v, }, }; return seen.n; },
+    Option.None => { return 0; },
+}; }
+verb eat(dat p: Page) -> Int { return p.n; }
+verb main() -> Int {
+    erg p = mk(n: 5); erg q = mk(n: 6);
+    if true { erg k = Kept[abs Page] { v: p, }; println(int: k.v.n); }
+    if true { erg k = Kept[Page] { v: mk(n: 9), }; println(int: k.v.n); }
+    erg t = Two[abs Page] { v: p, b: Buffer[3], w: if p.n > 5 { p } else { q }, };
+    println(int: t.v.n * 10 + t.w.n); erg b = t.b; println(int: buffer_length(buffer: abs b) + t.w.n);
+    println(int: of(p: abs p).v.n);
+    println(int: held[abs Page](o: dat Option[abs Page].Some(p), seen: abs p));
+    println(int: held[Page](o: dat Option[Page].Some(mk(n: 2)), seen: abs q));
+    erg text = Buffer[4]; text[1] = 7u8;
+    if true { erg c = Cell[abs Buffer] { v: text, }; println(int: (c.v[1] as Int) * 10 + buffer_length(buffer: abs c.v)); }
+    append(handle: ins text, byte: 1u8); println(int: buffer_length(buffer: abs text));
+    erg last = mk(n: 8);
+    if true { erg c = Nest[abs Page] { c: Cell[abs Page] { v: last, }, }; println(int: c.c.v.n); }
+    println(int: eat(p: dat last));
+    return 0;
+}
+";
+    assert_prints("observing-slots", source, "5 9 -9 56 9 5 5 6 74 5 8 8");
+}

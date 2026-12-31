@@ -1,8 +1,9 @@
-use cranelift_codegen::ir::InstBuilder;
 use cranelift_codegen::ir::condcodes::IntCC;
+use cranelift_codegen::ir::{InstBuilder, types};
 use cranelift_frontend::FunctionBuilder;
 
-use super::narrow::{integer_bounds, narrow_overflow, narrow_width};
+use super::narrow::{narrow_overflow, narrow_width};
+use super::wide::{integer_constant, overflowing_product};
 use crate::codegen::{BackendIntegerBinaryOp, BackendValueType};
 
 /// The wrapped result of an add, subtract or multiply and whether the exact
@@ -15,8 +16,14 @@ pub(in crate::codegen::cranelift) fn overflowing(
     right: cranelift_codegen::ir::Value,
 ) -> (cranelift_codegen::ir::Value, cranelift_codegen::ir::Value) {
     use BackendIntegerBinaryOp::{
-        SaturatingAdd, SaturatingSubtract, TrappingAdd, TrappingSubtract,
+        SaturatingAdd, SaturatingMultiply, SaturatingSubtract, TrappingAdd, TrappingMultiply,
+        TrappingSubtract,
     };
+    if builder.func.dfg.value_type(left) == types::I128
+        && matches!(operation, TrappingMultiply | SaturatingMultiply)
+    {
+        return overflowing_product(builder, signed, left, right);
+    }
     let instructions = builder.ins();
     match (operation, signed) {
         (TrappingAdd | SaturatingAdd, true) => instructions.sadd_overflow(left, right),
@@ -57,15 +64,18 @@ pub(in crate::codegen::cranelift) fn saturating_in(
     left: cranelift_codegen::ir::Value,
     right: cranelift_codegen::ir::Value,
 ) -> cranelift_codegen::ir::Value {
-    let BackendValueType::Integer { signed, width } = ty else {
+    let (BackendValueType::Integer { signed, .. }, Some((minimum, maximum))) =
+        (ty, ty.integer_bounds())
+    else {
         unreachable!("saturating arithmetic requires an integer type")
     };
     let (value, overflow) = overflowing_in(builder, operation, ty, left, right);
     let carrier = builder.func.dfg.value_type(value);
-    let (minimum, maximum) = integer_bounds(builder, carrier, signed, width);
+    let minimum = integer_constant(builder, carrier, minimum);
+    let maximum = integer_constant(builder, carrier, maximum.cast_signed());
     let bound = if !signed {
         if operation == BackendIntegerBinaryOp::SaturatingSubtract {
-            builder.ins().iconst(carrier, 0)
+            integer_constant(builder, carrier, 0)
         } else {
             maximum
         }
@@ -74,7 +84,7 @@ pub(in crate::codegen::cranelift) fn saturating_in(
             BackendIntegerBinaryOp::SaturatingMultiply => builder.ins().bxor(left, right),
             _ => right,
         };
-        let zero = builder.ins().iconst(carrier, 0);
+        let zero = integer_constant(builder, carrier, 0);
         let negative = builder.ins().icmp(IntCC::SignedLessThan, sign_source, zero);
         match operation {
             BackendIntegerBinaryOp::SaturatingSubtract => {

@@ -1,6 +1,7 @@
 //! BUG-0185: `actus test` printed the diagnostic of a test file that does not
 //! check behind a second `error:` (`error: ./tests/x.act: error[E1069] ...`).
 //! It prints the diagnostic once, in the form `actus check` prints it.
+//! REQ-MOD-0032: it judges the program of a test as the plan that builds it.
 
 #![cfg(unix)]
 
@@ -95,5 +96,72 @@ fn a_test_layout_error_is_reported_without_a_prefix() {
     let report = stderr(&output);
     assert_eq!(output.status.code(), Some(1), "{report}");
     assert!(report.starts_with("./tests/nested/z.act: error[E1143]"), "{report}");
+    let _ = fs::remove_dir_all(root);
+}
+
+/// A pack, its serialization contract, and a verb that asks for the size of one encoded frame.
+const FRAME: &str = "pack Reading {
+    erg storage: Array[u8, 8];
+    layout little;
+    fields {
+        erg low: u32 at 0;
+        erg high: u32 at 32;
+    }
+}
+serialize Frame from Reading {
+    layout little;
+    version u16 at 0;
+    payload bytes at 2 length 1;
+    checksum crc32 over 0 .. 3 at 3;
+}
+verb encoded_size() -> Int {
+    erg reading = Reading { storage: Array[u8, 8](), };
+    erg output = Buffer[0];
+    erg encoded = frame_encode(value: abs reading, output: ins output);
+    return case dat encoded {
+        Result.Ok(count) => if count == 8u32 { 8 } else { 1 },
+        Result.Err(_) => 2,
+    };
+}
+";
+
+/// REQ-MOD-0032
+#[test]
+fn a_test_calls_the_verbs_of_a_serialization_contract() {
+    let test = "meta test\nverb encodes() -> Int { return encoded_size() - 8; }\n";
+    let own = format!("{FRAME}{test}");
+    let programs: [&[(&str, &str)]; 3] = [
+        &[("tests/frame.act", &own)],
+        &[("src/numbers/tests/frame.act", &own)],
+        &[("src/numbers/frame.act", FRAME), ("src/numbers/tests/frame.act", test)],
+    ];
+    for files in programs {
+        let root = project("serialize", files);
+        let output = actus(&root, &["test"]);
+        let report = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert_eq!(output.status.code(), Some(0), "{files:?}: {report}{}", stderr(&output));
+        assert!(report.contains("1 passed; 0 failed"), "{files:?}: {report}");
+        let _ = fs::remove_dir_all(root);
+    }
+}
+
+/// REQ-MOD-0032
+#[test]
+fn a_fault_that_a_constant_makes_is_reported_once_as_check_reports_it() {
+    let root = project(
+        "constant-index",
+        &[(
+            "tests/x.act",
+            "const LAST: Int = 9;\nmeta test\nverb reads() -> Int {\n    erg bytes = Array[u8, 4]();\n    \
+             erg last = bytes[LAST];\n    return 0;\n}\n",
+        )],
+    );
+    let check = stderr(&actus(&root, &["check", "./tests/x.act"]));
+    assert!(check.starts_with("./tests/x.act: error[E1085] at 5:22"), "{check}");
+    for arguments in [&["test"][..], &["test", "--list"]] {
+        let output = actus(&root, arguments);
+        assert_eq!(output.status.code(), Some(1), "{arguments:?}: {}", stderr(&output));
+        assert_eq!(stderr(&output), check, "{arguments:?}");
+    }
     let _ = fs::remove_dir_all(root);
 }

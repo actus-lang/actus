@@ -18,7 +18,7 @@ human-readable lines and columns.
 
 For example:
 
-```actus
+```actus compiles
 verb main() -> Int {
     return 0;
 }
@@ -39,7 +39,7 @@ region without copying the source text.
 
 Actus has ordinary hash comments and triple-quoted documentation blocks:
 
-```actus
+```actus compiles
 # This comment is ignored by the compiler.
 """This documentation is attached to the following declaration."""
 verb main() -> Int {
@@ -58,7 +58,7 @@ Actus comment syntax.
 Spaces, tabs, and line breaks normally separate tokens without changing their
 meaning:
 
-```actus
+```actus compiles
 verb one() -> Int { return 0; }
 
 verb two() -> Int {
@@ -75,25 +75,23 @@ delimit blocks; they do not remove the semicolon required by a statement.
 A keyword is a word the lexer recognizes as a language token instead of an
 ordinary identifier.
 
-Declaration and module keywords include `verb`, `struct`, `enum`, `role`,
-`perform`, `import`, and `open`. They introduce actions, data types,
-contracts, implementations, modules, and facade exports.
+Declaration and module keywords include `verb`, `struct`, `enum`, `pack`,
+`const`, `role`, `perform`, `import`, and `open`. They introduce actions, data
+types, constants, contracts, implementations, modules, and facade exports.
 
 Ownership and low-level boundary keywords include `erg`, `abs`, `dat`, `ins`,
 `ref`, `drop`, `unsafe`, and `extern`. `erg`, `abs`, `dat`, and `ins` describe
-value roles. `ref` constructs a borrow expression for an `abs` binding or expression;
+the roles of participants. `ref` observes an owner for an `abs` binding or expression;
 it does not create an owner or a raw pointer. `drop` is a dedicated statement
 with the form `drop(name);` that explicitly ends an owned resource.
 `unsafe extern "C"` declares a foreign C ABI boundary and keeps that boundary
 visible in source.
 
-Control-flow and pattern keywords include `return`, `loop`, `break`,
-`continue`, `case`, `if`, and `for`. `return` exits an action. `loop`,
-`break`, and `continue` provide the loop control surface. Conditional
-branching is structural: Actus uses `case` pattern matching, with boolean
-guards written as `Pattern if condition => body`. `if` has meaning inside a
-pattern guard; it is not a separate branching construct. `for` is a reserved
-iteration word and is not the loop form used by the current language.
+Control-flow and pattern keywords include `return`, `loop`, `for`, `in`,
+`break`, `continue`, `if`, `else` and `case`. `return` exits an action. `loop`
+repeats until `break`; `for` runs over a range or a bounded collection. `if`
+and `else` choose by a `Bool`. `case` chooses by the shape of a value, and a
+guard, `Pattern if condition => body`, adds a condition to one arm.
 
 Metadata and dispatch keywords include `dynamic` and `meta`. `dynamic` marks
 an explicit runtime role-dispatch boundary such as `abs dynamic Writer`.
@@ -103,8 +101,8 @@ The literals `true` and `false` are boolean tokens. `_` is the wildcard token
 used in patterns.
 
 Actus's vocabulary is deliberately small and orthogonal. Actus defines actions
-with `verb`, bindings through roles (`erg`, `abs`, `dat`, `ins`), and pattern
-branching with `case`.
+with `verb`, the part each value takes in them with roles (`erg`, `abs`, `dat`,
+`ins`), and choices with `if` and `case`.
 
 ## 3. Identifiers, Literals, and Primitive Formats
 
@@ -113,26 +111,26 @@ They begin with a letter or underscore and may continue with letters, digits,
 or underscores. The conventions use `snake_case` for actions, bindings,
 parameters, and fields, and `PascalCase` for types, roles, and variants:
 
-```actus
+```actus compiles
 struct Point {
-    x_coordinate: F32,
-    y_coordinate: F32,
+    x_coordinate: f32,
+    y_coordinate: f32,
 }
 
-verb distance(abs point: Point) -> F32 {
+verb horizontal(abs point: Point) -> f32 {
     return point.x_coordinate;
 }
 ```
 
 `Point` is a type name. `x_coordinate` and `y_coordinate` are fields.
-`distance` is an action and `point` is its parameter. The parser recognizes
+`horizontal` is an action and `point` is its parameter. The parser recognizes
 the names; semantic analysis resolves what each name denotes.
 
 ### Numeric literals
 
 The current lexer accepts decimal integers and decimal floating literals:
 
-```actus
+```actus compiles
 verb numbers() -> Int {
     erg count = 42;
     return count;
@@ -140,20 +138,20 @@ verb numbers() -> Int {
 ```
 
 `42` is an integer token. Semantic analysis checks its type and range. The
-built-in integer family includes `Int`, `I8`, `I16`, `I32`, `I64`, `U8`,
-`U16`, `U32`, `U64`, and `Usize`.
+integer types are `Int`, `Usize`, and the widths `i1` to `i128` and `u1` to
+`u128`, such as `u8` and `i32`.
 
 A decimal point followed by decimal digits creates a floating literal:
 
-```actus
-verb coordinate() -> F32 {
-    erg x = 1.5;
+```actus compiles
+verb coordinate() -> f32 {
+    erg x: f32 = 1.5;
     return x;
 }
 ```
 
 `1.5` is first a lexical fact. The semantic layer checks whether the context
-accepts `F32` or `F64`.
+accepts `f32` or `f64`.
 
 Hexadecimal literals such as `0x2A` are scanner forms and accept a width suffix
 directly after the digits (`0xFFu8`, `0x7Fi8`). Binary forms such as
@@ -165,7 +163,7 @@ lexer, parser, semantic, and regression tests support them.
 
 `true` and `false` are boolean tokens:
 
-```actus
+```actus compiles
 verb enabled() -> Bool {
     return true;
 }
@@ -173,7 +171,7 @@ verb enabled() -> Bool {
 
 Double-quoted strings are string literals:
 
-```actus
+```actus compiles
 verb message() -> String {
     return "ready";
 }
@@ -195,7 +193,7 @@ decoded value:
 | `\"` | double quote |
 | `\u{H...}` | the Unicode scalar value named by 1 to 6 hexadecimal digits, stored as its UTF-8 bytes |
 
-```actus
+```actus compiles
 verb message() -> String {
     return "line one\nsay \"ready\" \u{1F600}";
 }
@@ -229,7 +227,7 @@ precedence and failure contract is in the [operator reference](../../language/op
 
 An owned local binding begins with `erg`:
 
-```actus
+```actus compiles
 verb main() -> Int {
     erg value = 42;
     return value;
@@ -243,19 +241,23 @@ the compiler records the cleanup required when the binding leaves the scope.
 
 An immutable view can be introduced explicitly with `ref`:
 
-```actus
-abs view = ref source;
+```actus compiles
+verb main() -> Int {
+    erg source = Buffer[8];
+    abs view = ref source;
+    return buffer_length(buffer: abs view);
+}
 ```
 
-Here `ref source` is a borrow expression. It creates a temporary read-only
-view of `source`; it does not transfer ownership and it does not produce a raw
-pointer. The semantic analyzer checks that the view remains within the owner's
-valid scope.
+Here `ref source` observes `source`. It creates a temporary read-only view; it
+does not transfer ownership and it does not produce a raw pointer. While the
+view lives, `source` is frozen. The semantic analyzer checks that the view does
+not outlive its owner.
 
 Scalar and resource initialization have the same surface shape but different
 semantic consequences:
 
-```actus
+```actus compiles
 verb scalar() -> Int {
     erg first = 10;
     erg second = first;
@@ -263,7 +265,7 @@ verb scalar() -> Int {
 }
 ```
 
-```actus
+```actus compiles
 verb resource(erg packet: Buffer) -> Int {
     erg local = packet;
     drop(local);
@@ -284,9 +286,9 @@ ownership, and `ins` supplies an exclusive loan only at a parameter and call
 boundary. `ins` is not a local binding role and cannot be used for a struct
 field:
 
-```actus
+```actus compiles
 verb append_marker(ins buffer: Buffer) -> Int {
-    append(ins buffer, 41);
+    append(handle: ins buffer, byte: 41u8);
     return 0;
 }
 
@@ -305,7 +307,7 @@ exactly the duration of the call.
 
 The general action form is:
 
-```actus
+```actus fragment
 verb name(role parameter: Type) -> ReturnType {
     # statements
 }
@@ -318,9 +320,14 @@ the parameters. Each parameter has a role, name, colon, and type. `->` and
 A concrete declaration may contain several role-bearing parameters and an
 access-qualified return:
 
-```actus
-verb transfer(erg target: Buffer, abs view: Buffer, dat item: Item) -> Int {
-    return 0;
+```actus compiles
+struct Item {
+    code: u8,
+}
+
+verb transfer(ins target: Buffer, abs view: Buffer, dat item: Item) -> Int {
+    append(handle: ins target, byte: item.code);
+    return buffer_length(buffer: abs view);
 }
 
 verb sub_view(abs input: Buffer) -> abs Buffer {
@@ -328,20 +335,34 @@ verb sub_view(abs input: Buffer) -> abs Buffer {
 }
 ```
 
-`target` is exclusive and owned, `view` is read-only, and `item` is consumed.
-An `ins` parameter would request a temporary exclusive loan instead of a
-permanent transfer. The `abs` before `Buffer` in `-> abs Buffer` says that the
+`target` is lent with `ins`: the verb may change it, and the caller has it back
+after the call. `view` is only observed, and `item` is handed over. The `abs` before `Buffer` in `-> abs Buffer` says that the
 result is a non-owning view. The compiler checks every call against those roles,
 types, and origin rules.
 
 Calls use argument labels:
 
-```actus
+```actus compiles
+struct Item {
+    code: u8,
+}
+
+verb transfer(ins target: Buffer, abs view: Buffer, dat item: Item) -> Int {
+    append(handle: ins target, byte: item.code);
+    return buffer_length(buffer: abs view);
+}
+
+verb main() -> Int {
+    erg target_bytes = Buffer[8];
+    erg source_bytes = Buffer[8];
+    erg marker = Item { code: 7u8, };
     erg result = transfer(
-        target: dest_buffer,
-        view: src_buffer,
-        item: item,
+        target: ins target_bytes,
+        view: abs source_bytes,
+        item: dat marker
     );
+    return result;
+}
 ```
 
 `target:`, `view:`, and `item:` select parameters; they are not new variables.
@@ -360,7 +381,7 @@ arithmetic operation, struct literal, or `case` expression. A statement
 performs an action in a block: a binding, assignment, `drop`, loop control, or
 `return`.
 
-```actus
+```actus compiles
 verb calculate() -> Int {
     erg base = 20;
     return base + 22;
@@ -370,9 +391,39 @@ verb calculate() -> Int {
 `base + 22` is the returned expression. `return` transfers control and `;`
 terminates the statement.
 
-The current loop form is `loop`:
+A `return` is an act between two participants: the verb hands a value over and
+the caller receives it. The signature names what the caller receives, so a verb
+that declares `-> Int` returns an `Int`. A value of another integer type is
+converted where the program says so, as in `return wide as Int;`.
 
-```actus
+Some actions have nothing to hand over. `Void` is the type that holds nothing,
+and there is no participant to write for it. An action that can fail but gives
+nothing back on success returns `Result[Void, String]`:
+
+```actus compiles
+verb check_level(erg level: Int) -> Result[Void, String] {
+    if level > 100 {
+        return Err("too high");
+    }
+    return Ok();
+}
+
+verb main() -> Int {
+    erg outcome = check_level(level: 40);
+    return case dat outcome {
+        Result.Ok() => 0,
+        Result.Err(_) => 1,
+    };
+}
+```
+
+`Ok()` hands nothing over, and the pattern `Result.Ok()` has nothing to observe,
+bind or take. `Err` holds a `String`, so the constructor writes it and the
+pattern has a place for it.
+
+`loop` repeats its block:
+
+```actus compiles
 verb countdown() -> Int {
     erg value = 3;
     loop {
@@ -384,14 +435,36 @@ verb countdown() -> Int {
 ```
 
 The block after `loop` is a statement body. `break` exits it and `continue`
-skips to the next iteration where permitted. Conditional branching is handled
-by structural pattern matching:
+skips to the next iteration. A `for` counts through a range, and `if` chooses by
+a `Bool`:
 
-```actus
-return case color {
-    Color.Red if enabled => 1,
-    _ => 0,
-};
+```actus compiles
+verb main() -> Int {
+    erg sum = 0;
+    for erg index in 0..5 {
+        if index != 2 {
+            sum += index;
+        }
+    }
+    return sum;
+}
+```
+
+The range leaves out its end, so this program returns `8`. `case` branches by the
+shape of a value:
+
+```actus compiles
+enum Color {
+    Red,
+    Green,
+}
+
+verb choose(abs color: Color, erg enabled: Bool) -> Int {
+    return case color {
+        Color.Red if enabled => 1,
+        _ => 0,
+    };
+}
 ```
 
 The guard must produce `Bool` and can inspect bindings read-only. Each `case`
@@ -403,7 +476,7 @@ the parser grammar.
 A lexical diagnostic means that the character stream contains something the
 lexer cannot classify. This source contains an invalid `@`:
 
-```actus
+```actus fails=E0001
 verb main() -> Int {
     return @;
 }
@@ -420,7 +493,7 @@ identifies the offending character.
 
 An unterminated string has the same lexical boundary problem:
 
-```actus
+```actus fails=E0002
 verb message() -> String {
     return "ready;
 }
@@ -432,7 +505,7 @@ incomplete token.
 A parser diagnostic means that lexing succeeded but the tokens do not form a
 grammar construct. Here the parameter colon is missing:
 
-```actus
+```actus fails=E0003
 verb main(erg value Int) -> Int {
     return value;
 }
@@ -441,7 +514,7 @@ verb main(erg value Int) -> Int {
 The parser expects `:` after `value`:
 
 ```text
-error[E0003] at 1:22: expected `:`, found identifier `Int`
+error[E0003] at 1:21: expected `:`, found identifier `Int`
 ```
 
 The parser knows the expected grammar element, found token, and source span.
@@ -454,7 +527,7 @@ characters ──lexer──> tokens ──parser──> AST ──semantic anal
 ```
 
 A lexer error is not repaired by semantic analysis, and a parser error never
-reaches Cranelift.
+reaches a back end.
 
 ## 8. Summary and the Type-System Bridge
 
@@ -467,7 +540,7 @@ The current lexical contract is explicit:
 - actions use `verb`;
 - ownership and access use `erg`, `abs`, `dat`, and `ins`;
 - non-owning returned views use an access-qualified return such as `-> abs Buffer`;
-- pattern branching uses `case`;
+- `if` chooses by a `Bool`, and `case` by the shape of a value;
 - statements end with semicolons;
 - binary integer literals and byte literals are outside the current literal
   grammar; hexadecimal literals accept width suffixes.

@@ -7,9 +7,9 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use actus::configuration::ActusLock;
-use actus::integrity::{ChecksumHasher, is_sha256_checksum, sha256_checksum};
-use actus::packaging::{create_package_archive, verify_archive_checksum};
-use actus::registry::{LocalRegistry, PackageIndex, PackageRecord, TrustPolicy};
+use actus::packages::archive::{create_package_archive, verify_archive_checksum};
+use actus::packages::integrity::{ChecksumHasher, is_sha256_checksum, sha256_checksum};
+use actus::packages::registry::{LocalRegistry, PackageIndex, PackageRecord, TrustPolicy};
 
 const EMPTY_SHA256: &str =
     "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";

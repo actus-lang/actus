@@ -85,7 +85,8 @@ An `erg` field is an explicitly owned mutable subresource.
 - [REQ-OWN-0022] Moving an `erg` field marks that field path as moved and
   leaves unrelated fields live.
 - [REQ-CLEAN-0019] A struct with partially moved `erg` fields has a partial
-  cleanup plan; it must never drop the moved field twice.
+  cleanup plan; it must never drop the moved field twice. A struct with a drop
+  contract has none: it is whole where it ends (REQ-CLEAN-0107 in ADR-0027).
 - [REQ-OWN-0023] A frozen or suspended containing owner cannot mutate, move,
   or drop an `erg` field.
 
@@ -425,11 +426,12 @@ scope, so the binding's scope owns a fresh value the binding observes and
 releases it at every exit. A field has no scope of its own.
 
 [REQ-VIEW-0098] A value that makes a fresh owner of a type that owns a resource
-is rejected as the value of an `abs` field of a struct literal or of an `abs`
-enum payload, with `E1160`. Such values are:
+is rejected as the value of an `abs` field of a struct literal, of an `abs`
+enum payload or of an element whose slot is written with `abs`, with `E1160`.
+Such values are:
 
 - a buffer literal;
-- the owned result of a verb or a role method;
+- the owned result of a verb or a role method, and the value of a placement;
 - a struct literal or an enum constructor;
 - a field or an element read out of a value that nothing holds
   (`make_pair().left`, REQ-CLEAN-0090);
@@ -438,6 +440,12 @@ enum payload, with `E1160`. Such values are:
 An `if` or `case` value is rejected when any branch makes a fresh owner, and
 so is a branch whose value is an `erg` or `dat` binding declared in that
 branch. A value whose branches all yield views is accepted.
+
+A later field, payload or element that can leave the verb or the loop changes
+nothing about the value before it (REQ-OWN-0138 in ADR-0129): in
+`Held { b: make(), n: ask()?, }` the program names no owner of the buffer, so the
+literal is `E1160` as it is with `n: 1`. (2026-12-27, GitHub issue #413: the step
+that held the buffer until the `?` had acted was taken for its owner.)
 
 Whether a type owns a resource is judged by role: an `abs` field observes and
 owns nothing. A struct whose fields are all `abs`, or hold no resource, owns no
@@ -463,6 +471,57 @@ buffer = erg, Active + Frozen     released at the end of its scope
 held   = erg, Active              held.b observes buffer, releases nothing
 ```
 
+### 2026-12-28: a part of a new value ends with it (GitHub issue #418)
+
+```actus fails=E1160
+struct Note { n: Int, }
+struct Shelf { note: Note, erg page: Buffer, }
+struct Seen { abs p: Note, }
+
+verb make() -> Shelf {
+    return Shelf { note: Note { n: 2, }, page: Buffer[4], };
+}
+
+verb main() {
+    erg seen = Seen { p: make().note, };
+    println(int: seen.p.n);
+}
+```
+
+Who takes part: `make` acts and hands over a new `Shelf`. The program gives it
+no owner, so it belongs to the statement, which ends it (REQ-CLEAN-0040): its
+contract runs and its page is released. `note` takes part as `abs`, a
+participant that is only observed. What is observed belongs to somebody, before,
+during and after the action, and here the owner ends first. `seen` lives on and
+observes a part of a `Shelf` that is no more.
+
+Two ways to accept the program were rejected. The part does not leave its value
+for the view: `abs` takes nothing, and a `Shelf` whose part was taken would end
+without its contract. The value does not live longer for the view either: a
+participant that the program does not name would end at a place that the program
+does not show (ADR-0125).
+
+[REQ-VIEW-0127] A view that is still there after the statement observes no part of a new value
+that no participant holds, when the end of that value acts: when its type has something to release
+or a drop contract. An `abs` binding of such a part, `abs note = ref make().note;`, is `E1010`. An
+`abs` field, an `abs` payload and an element that is written with `abs` are `E1160`, because their
+holder can be handed on. A part is a field or an element at any depth, whatever role the field is
+declared with, and an arm of an `if` or a `case` is judged like the value itself. What a pattern of
+a `case` binds out of such a value leaves the `case` neither as a view nor in a holder (`E1018`).
+
+Accepted stays:
+
+- a view that ends with the statement: an `abs` argument, a comparison, the
+  subject of a `case`;
+- a scalar, which is a value and no participant (ADR-0126);
+- a part of a value whose end does nothing;
+- a view that the new value holds, because it observes another participant;
+- a part of the payload of a `?`, because the payload has an owner
+  (REQ-CLEAN-0047).
+
+The fix is the one of REQ-VIEW-0098: name the owner, `erg shelf = make();`, and
+observe its part, `Seen { p: shelf.note, }`.
+
 ## 2026-12-09: a field of type `Result` has a layout (bug #228)
 
 `struct H { erg r: Result[Int, Int], }` declares a holder whose `erg` field
@@ -482,8 +541,8 @@ another `Result` stopped the build the same way.
 [REQ-CG-0022] Every type that analysis accepts as a value stored by value has a
 neutral layout, whether it is a binding, a struct field, an array element or an
 enum payload. `Option[T]` and `Result[T, E]` are laid out like a declared enum:
-a 4-byte discriminant at offset 0, then the largest payload at its own
-alignment, the whole rounded up to the larger of 4 and that alignment. A layout
+a 4-byte discriminant at offset 0, then the bytes of the largest payload at the
+largest alignment that any payload needs (REQ-CG-0032), the whole rounded up to the larger of 4 and that alignment. A layout
 is computed with the declarations whose layout is already being computed, so a
 struct that holds itself by value through an `Option` or a `Result` field has
 no layout and the build stops with an error instead of recursing without end.
@@ -707,6 +766,29 @@ other.
 
 Newly accepted are such views.
 
+### 2026-12-27: a view of a part of what a binding observes
+
+```actus
+verb first(abs pages: Array[Page, 2]) -> Int {
+    abs page = ref pages[0];
+    return page.count;
+}
+```
+
+`pages` is observed by the verb, and so is each page in it. A page is a participant of its own,
+so naming one of them says something new; `ref pages` names nothing that `pages` does not name
+already. The declaration asked whether the place ends with a field, so `ref pages[0]` was `E1004`
+where `ref pages[0].text`, the argument, the result and the arm `pages[0]` were accepted
+(GitHub issue #410).
+
+[REQ-VIEW-0126] `ref` of a part of what an `abs` parameter or binding observes, a field or an
+element at any depth, is a view of that part wherever a view is written: in a declaration, a
+field, an argument, a result and an arm. It observes the place itself, for as long as the
+binding may. `ref k` of the whole binding makes no new view: a declaration and a field reject
+it with `E1004`.
+
+Newly accepted are such declarations and fields.
+
 ### 2026-12-10: a field handed to an `erg` parameter
 
 `seal(page: dat book.cover)` was accepted and `own(page: erg book.cover)` was
@@ -744,7 +826,10 @@ run-time state is needed.
 constructor or a call result that no binding, field or element receives, ends
 when the temporary ends: after the call it is handed to with `dat` or `erg`,
 when that call's result cannot hold a view, or at the end of the statement
-that discards it. A temporary whose views another value receives, a call
+that discards it. An action of the language is such a call: the number that
+`append` gives holds no view. A read that gives a scalar ends the temporary it
+reads from, and its views with it: `erg n = wrap(b: abs a).b[0];` gives `n` a
+number, which observes nothing, and `a` is mutable again after the read. A temporary whose views another value receives, a call
 result that can hold them, a binding, a field or an element, keeps its
 sources frozen as long as that holder lives (REQ-VIEW-0020, REQ-VIEW-0023).
 
@@ -767,6 +852,31 @@ Newly accepted:
 - the first of these in the body of a loop;
 - `if len(v: dat V { b: a, }) > 0 { append(ins a, 1u8); }`
 - `println(int: len(v: dat V { b: a, }) + grow(b: ins a));`
+- `erg n = wrap(b: abs a).b[0]; a[0] = 1u8;` (GitHub issue #369).
+
+[REQ-VIEW-0123] An owner that is taken out of a temporary holds the views that its
+own type can hold (REQ-VIEW-0104), and no other view of the temporary goes with
+it. `erg c = both(b: abs a, p: abs p).c;` with a field `erg c: Buffer` makes `c`
+the owner of a buffer, which observes nothing. The rest of the temporary is
+released after the read (REQ-CLEAN-0090) with its views, so `a` and `p` are
+mutable again. A field of a type with a view of a `Page` keeps `p` frozen and not
+`a`. A generic verb does not know what a type parameter `T` can hold, so an owner
+that is a `T`, or owns one at any depth, keeps every view of the temporary: with
+`struct Tagged[T] { erg own: T, abs page: Page, }`, `erg t = tag(own: dat x, page:
+abs p).own; drop(p);` is `E1009` in the verb, whatever type a call gives. The rule holds wherever the owner goes: into a binding, a field, a payload, a
+`return`, or a verb with `dat` or `erg`, where the parts after it may already
+change `a`. An action that observes the part, `see(c: abs both(..).c, ..)`, takes
+nothing out, so the whole temporary lives until the action has ended. The value of
+a `?` is no temporary: it is a step of its own that lasts for its block
+(REQ-CLEAN-0045). (GitHub issue #380)
+
+States, for `erg c = both(b: abs a, p: abs p).c; a[0] = 1u8;`:
+
+```text
+before the statement:     a = Active + Mutable
+while the read runs:      a = Active + Frozen     the temporary observes a
+after the read:           a = Active + Mutable    c left the temporary, which ended
+```
 
 Still rejected: a holder bound to a binding (`erg h = V { b: a, };`), stored
 in a field (`o.v = Option[V].Some(V { b: a, });`) or received from a call
@@ -857,7 +967,12 @@ place that had ended, moved or been written again.
 - [REQ-VIEW-0107] A view that a turn of a loop stores in a place outside the loop
   lives on: in the next turn, and after the loop when the body ends or leaves with
   `break` or `continue`. What the view observes is frozen there, so a change that
-  the body makes before it stores the view is rejected as well (`E1011`).
+  the body makes before it stores the view is rejected as well (`E1011`). The
+  participant is not handed over either, with any role and in any form, while a
+  place outside the loop may still observe the part that leaves; another part may
+  leave. A view that a verb gives observes the whole participant that the verb was
+  given. What a place observes where a turn begins is what any turn may have left
+  in it (REQ-VIEW-0110), and giving the place another value ends the observation.
 - [REQ-VIEW-0108] An array constructor zeroes its elements, and a zeroed view
   observes nothing. `Array[T, N]()` is rejected with `E1166` when a value of `T`
   has an `abs` field or payload in its zeroed form; an element that holds an
@@ -866,6 +981,17 @@ place that had ended, moved or been written again.
 [REQ-OWN-0096] A field of an owner whose other field has left can be lent with
 `ins`: it is a participant of its own that the owner still holds. A frozen owner
 lends no field.
+
+[REQ-OWN-0130] An action of the language that is given a place takes it as a verb
+with the same roles does. `append(handle: ins line.text, byte: b)` is lent
+`line.text` where a verb with `ins handle: Buffer` would be: beside a field that
+has left, in an element, `append(handle: ins parts[1], byte: b)`, and behind
+parentheses, and not while a view observes its owner. `buffer_length`, `crc32`,
+`crc32_matches`, `validate_fixed_frame`, `raw_slice`, `copy` and `place` were
+judged so already. One difference stays: `append` takes the place only when its
+byte is computed, so the byte may be computed with a loan of the same place, as
+in `append(handle: ins b, byte: first(b: ins b))`, which is `E1065` for a verb.
+(GitHub issue #378)
 
 Newly rejected, each of which read a place that was gone or had changed:
 
@@ -906,7 +1032,8 @@ by a drop contract.
   an enum of the program that is written with `abs` is a view wherever it is
   met. The variable of a pattern that binds it observes, in a `case dat` too,
   and so does the binding of what `?` takes out: `abs page = ref find(book: abs
-  b)?;`. It is never an owner: `erg page = find(book: abs b)?;` and `eat(page:
+  b)?;`. It is never an owner, in no place that owns: `erg page = find(book: abs
+  b)?;`, the assignment `page = find(book: abs b)?;` to an owner and `eat(page:
   dat found)` are rejected like any view (`E1019`, `E1010`).
 - [REQ-VIEW-0113] The value of an arm holds no view of a participant that the arm
   declares, which ends with the arm (`E1018`).
@@ -971,3 +1098,239 @@ verb f(abs a: T) -> H { erg k = hd(t: abs a);  return H { t: k.t, n: 1, }; }
 ```
 
 The holder that is read stays frozen until then (REQ-VIEW-0022).
+
+### 2026-12-24: one name for two types (GitHub issue #352)
+
+A participant is declared with a role and a type, and the name of the type says
+what takes part in the action: which parts it has, and what is released when it
+ends. `struct Mark { n: Int, }` beside `enum Mark { On, Off, }` gave one name to
+two types. The declarations were accepted, every use of the name meant the
+struct, and `erg m = Mark.On;` was rejected at the use (`E1031`), far from the
+fault. A pack is a type too, and beside a struct or an enum of its name it was
+the same.
+
+- [REQ-TYPE-0080] No two types of one module have the same name, in one file or
+  in two. Of a struct, an enum and a pack that share a name the second
+  declaration is rejected (`E1029`), whatever the order of the two, and the
+  message says what both are. Two modules may each have a type of the name,
+  because they are two types (REQ-MOD-0011). A role is no type: it names what a
+  participant can do, so it may have the name of the type that performs it.
+- [REQ-TYPE-0099] A struct is declared once. A second declaration of its name in one
+  file is rejected (`E1029`), also when both write the same fields: a participant is
+  of the type that one declaration makes, and equal text does not make two declarations
+  one. A struct that several imports reach is still one declaration, and two modules
+  that each declare it have two types (REQ-MOD-0011).
+
+2026-12-27, on REQ-TYPE-0099 (GitHub issue #404): `struct A { n: Int, }` written twice
+passed the check, though a second enum, pack, verb, constant or role was always
+rejected. The analysis took equal fields for the same declaration.
+
+### 2026-12-25: a part that only observes (GitHub issue #357)
+
+A slot that is written with `abs` holds a view: the field `v` of a
+`Hold[abs Page]`, an element of an `Array[abs Page, 2]`. Two actions reach such a
+slot. One stores a value in it, and the slot observes the value from then on, as
+an `abs` field and an `abs` payload do. The other reads it, and what it reads is
+a participant that another owner keeps, so it is still observed after the read.
+
+- [REQ-VIEW-0121] An element whose type is written with `abs` is a view. Storing a
+  value in it moves nothing: the element observes the value, which stays with its
+  owner and is frozen while the array lives. The value outlives the array, and an
+  array that was lent with `ins` takes a view of no participant of the action
+  (REQ-VIEW-0104), so any other value is `E1018`, as in an element of the type
+  `Option[abs Page]`.
+- [REQ-OWN-0127] A place that owns takes no participant that is only observed. An
+  element or a field whose slot is written with `abs`, and a conditional with
+  such an arm, makes no owner: not by a declaration (`E1027`), an assignment to a
+  name (`E1027`) or to an element (`E1087`), nor as the result of a verb that hands
+  over an owner (`E1026`). The participant stays with the owner that keeps it, and
+  the reader observes it with `abs` or hands it on in a slot that observes.
+
+Newly rejected. Each made a second owner of one participant, which was then
+released twice, or stored a view that no back end builds:
+
+```text
+erg z: Page = h.v;        h is a Hold[abs Page]                    E1027
+z = xs[0];                xs is an Array[abs Page, 2]              E1027
+return xs[0];             in a verb `-> Page`                      E1026
+xs[1] = n;                n is an owner of the verb, xs is lent    E1018
+```
+
+### 2026-12-25: a change through a part that observes (GitHub issue #324)
+
+- [REQ-VIEW-0122] A part that only observes leads to a participant that another
+  owner keeps. No action changes the participant on that way: no assignment and
+  no compound assignment to a part of it, no exclusive loan with `ins` and no
+  `append` (`E1095`). The part is a field that is declared `abs`, or a field or an
+  element whose slot is written with `abs`, as in `Hold[abs Page]` and in
+  `Array[abs Page, 2]`, and it is found at every depth of the path. The owner
+  changes the participant where it holds it.
+
+Newly rejected. The first two changed a page that the holder only observed, and
+the third gave its buffer new storage, so the owner read storage that was gone:
+
+```text
+t.row.cells[1].n = 3;             row is an `abs` field            E1095
+t.row.cells[1].n += 3;                                             E1095
+append(handle: ins h.p, byte: 7); p is an `abs` field              E1095
+h.v.n = 3;                        h is a Hold[abs Page]            E1095
+```
+
+### 2026-12-25: an owner for a slot that only observes (GitHub issue #361)
+
+The parameter `dat v: T` of a generic verb is a participant that takes over what
+it is handed. In `id[abs Page]` the slot is `dat v: abs Page`, and what it takes
+over is a view: the callee observes a page that another owner keeps, so it
+releases nothing. An owner that was handed to it left its place, was `Moved`, and
+no participant released it. The same is true of an element of an
+`Array[abs Page, 2]` that was given a page which nobody holds.
+
+- [REQ-OWN-0128] An owner is not handed over to a parameter that is declared
+  `erg` or `dat` and whose type is written with `abs`, whether the call writes that
+  type or infers it from another argument (`E1025`). The rule holds for every form
+  of the owner: a name, a field, the result of a call, a literal. A scalar has no
+  owner and its type is not written with `abs` (`E1147`). A participant that the
+  callee only observes takes part with `abs`: `id(v: abs p)` for a parameter
+  `abs v: T`.
+
+REQ-VIEW-0098 covers the element: a fresh owner that is stored in an element
+whose slot is written with `abs` is `E1160`, as in an `abs` field and an `abs`
+payload. A value that has a name stays with its owner (REQ-VIEW-0121).
+
+The code of the call is `E1025`, because its sentence is the fault: the parameter
+is of the type `abs Page` and the argument is of the type `Page`.
+
+Newly rejected. The first four never released the page:
+
+```text
+id[abs Page](v: dat p);           id takes `dat v: T`              E1025
+id[abs Page](v: mk());                                             E1025
+pair(a: abs held, b: dat p);      T is `abs Page` by `held`        E1025
+id[abs T](v: dat t);              in a generic verb                E1025
+xs[1] = mk();                     xs is a `dat` Array[abs Page, 2] E1160
+```
+
+### 2026-12-26: a view for a type that a verb hands on (GitHub issue #371)
+
+A generic verb that hands a participant of the type `T` on, `take(v: dat v)`, needs a
+participant that it can hand over: one that it owns. With `T` as `abs Page` the
+participant is a page that somebody else keeps. The verb observes it, so it has
+nothing that a new owner could take. The body of the verb is right for every type
+that owns its value, so the fault is the call that chooses `abs Page`.
+
+- [REQ-OWN-0129] A call gives no type written with `abs` for a type parameter whose
+  participant the called verb owns or lends, itself or through another generic verb
+  (`E1025` at the call). The verb owns the participant when it hands it on with `dat`
+  or `erg`, binds it to an `erg` binding, assigns it to a binding or to a field, stores
+  it in a field that is written with `erg`, drops it or returns it. It lends it with
+  `ins`. It makes no difference whether the call writes the type or infers it, and in
+  which module the verbs are. A verb that only observes the participant, or that builds
+  a value with a slot that takes the type argument as it is given, such as the payload
+  of an `Option` or the field `v: T`, takes the type: with `abs Page` that slot observes
+  (REQ-VIEW-0124).
+
+Newly rejected. `check` accepted all of them, and the build of the instance failed:
+
+```text
+verb first[T](dat g: Option[T]) -> Int     hands v on with `take(v: dat v)`
+first[abs Page](g: dat pages);                                        E1025
+first(g: dat Option[abs Page].Some(p));    infers `abs Page`          E1025
+verb second[T](dat g: Option[T]) -> Int    calls first(g: dat g)
+second[abs Page](g: dat pages);                                       E1025
+```
+
+The same holds for the other actions that need an owner (GitHub issue #377). With `v`
+the payload of a `dat g: Option[T]`, each of these verbs was accepted for `abs Page`
+and its instance was not built:
+
+```text
+erg h = v;            the binding owns what it takes
+o = v;                so does the binding `erg o` or `ins o: T`
+drop(v);              only an owner is dropped
+return v;             in a verb `-> T`, which hands the caller an owner
+lend(v: ins v);       an instrument is lent by the one that has it
+Own[T] { v: v, }      with `struct Own[T] { erg v: T, }`
+```
+
+A verb that was lent `ins v: T` may lend `v` on: the caller of the verb owns it.
+
+### 2026-12-26: a slot that a type argument makes observing (GitHub issue #382)
+
+A struct has a slot for every participant that it holds, and the slot has a role: it
+owns the participant or it only observes it. The role is written on the field,
+`abs v: Page`, or it comes with the type that the slot is given, as in
+`struct Cell[T] { v: T, }` with `Cell[abs Page]`. In both the holder observes a page
+that somebody else owns, so both take the same participants.
+
+- [REQ-VIEW-0124] A slot that observes takes every participant of its type that can
+  be observed: an owner, a field or an element of one, and a view of one. It makes no
+  difference whether the field is written with `abs` or its type is a type parameter
+  that is given `abs Page`. The slot freezes the owner (REQ-VIEW-0011), keeps no owner
+  that nobody holds (REQ-VIEW-0098), is assigned no other participant (REQ-VIEW-0122)
+  and releases nothing when the holder ends.
+
+States, for `erg c = Cell[abs Page] { v: page, };`:
+
+```text
+before the literal:       page = Active + Mutable
+while c lives:            page = Active + Frozen     c.v observes page
+after c has ended:        page = Active + Mutable    page was never moved
+```
+
+Newly accepted:
+
+```text
+erg c = Cell[abs Page] { v: page, };          the slot of a type parameter observes an owner
+erg s = Seen { v: pages[0], };                `abs v: Page` observes an element of an Array[abs Page, 2]
+erg n = Nest[abs Page] { c: Cell[abs Page] { v: page, }, };
+```
+
+Each was `E1033`: the slot took only a participant that was held as the type argument
+writes it, and the field written with `abs` took none that was observed as an element.
+Still rejected: `eat(p: dat page)` while `c` lives (`E1011`), `Cell[abs Page] { v: mk(), }`
+(`E1160`) and `c.v = other;` (`E1095`). A field written with `erg` owns what it
+takes, so `Own[abs Page] { v: page, }` stays `E1033`.
+
+- [REQ-OWN-0132] A field that owns takes no part of a place that only observes it
+  (`E1033`). The field `v` of a `Cell[abs Page]` and an element of an
+  `Array[abs Page, 2]` have an owner somewhere else, so they cannot give their page to
+  another struct. A field that is written with `erg` owns whatever its type argument
+  says, so a literal of `Own[abs Page]` with a field `erg v: T` takes neither a page
+  nor a view of one; the field that observes is written without a role or with `abs`.
+  An arm of a conditional gives what it would give alone. (Added 2026-12-27.)
+
+```text
+struct Own[T] { erg v: T, }      erg c = Cell[abs Page] { v: page, };
+erg o = Own[abs Page] { v: c.v, };              E1033; was accepted as an owner of a view
+erg o = Own[Page] { v: if q { c.v } else { mk() }, };
+                                                E1033; was accepted, `page` was released twice
+erg t = Text { v: seen.v, };                    `erg v: Buffer` from a Cell[abs Buffer]:
+                                                E1033; was accepted, released twice
+```
+
+- [REQ-OWN-0135] No action takes a participant out of a slot that only observes it. An
+  argument that names such a field or element is `E1010` with `erg` as it is with
+  `dat`, at every depth: the holder has a view, so it has nothing to hand over, and the
+  page stays with its owner. It is so for a verb, a generic verb, a role method with
+  `erg self` and a role bound. The operand of a `?`, which hands its `Result` over, is
+  judged in the same way. A number and a `String` are values that no owner releases, so
+  `erg` takes them from such a slot as before. (Added 2026-12-27, GitHub issue #393.)
+
+```text
+erg c = Cell[abs Page] { v: page, };
+te(p: dat c.v)                   E1010, as before
+te(p: erg c.v)                   E1010; was accepted, `page` was released twice
+te(p: erg d.c.v)                 E1010; `d` is a Nest[abs Page]
+erg p = r.v?;                    E1010; `r` is a Cell[abs Result[Page, Fault]], its page was
+                                 released twice
+```
+
+- [REQ-VIEW-0125] An operator that compares two participants observes both, so it does
+  not ask who owns them: a slot that observes is compared with every value that a field
+  written with `abs` is compared with. (Added 2026-12-27.)
+
+```text
+enum Side { Left, Right, }       erg c = Cell[abs Side] { v: side, };
+c.v == Side.Left                 accepted; was E1025, `abs Side` beside `Side`
+sides[0] != c.v                  accepted for an Array[abs Side, 2], as before
+```

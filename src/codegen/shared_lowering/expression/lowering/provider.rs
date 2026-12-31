@@ -8,19 +8,10 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
 
     fn lower_unit_call(
         &mut self,
-        callee: &str,
-        arguments: &[Argument],
-        span: crate::lexer::SourceSpan,
-        instructions: &mut Vec<crate::codegen::BackendInstruction>,
-    ) -> Result<(), crate::codegen::BackendContractError> {
-        let expression = crate::ast::Expr::Call {
-            callee: callee.to_owned(),
-            resolved_type: None,
-            generic_arguments: Vec::new(),
-            arguments: arguments.to_vec(),
-            span,
-        };
-        calls::lower_unit_call(self, &expression, instructions)
+        call: &Expr,
+        instructions: &mut Vec<BackendInstruction>,
+    ) -> Result<(), BackendContractError> {
+        calls::lower_unit_call(self, call, instructions)
     }
 
     fn supports_range_loops(&self) -> bool {
@@ -29,23 +20,13 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
     fn supports_array_loops(&self) -> bool {
         true
     }
-    fn array_capacity(
-        &self,
-        value: BackendValueId,
+    fn lower_array_collection(
+        &mut self,
+        collection: &Expr,
         span: SourceSpan,
+        instructions: &mut Vec<BackendInstruction>,
     ) -> Result<u32, BackendContractError> {
-        let Some(type_name) = self.nominal_type(value) else {
-            return Err(unsupported(span, "array loop collection has no nominal type"));
-        };
-        // A box of an array has the index space of its contents.
-        let type_name = type_name.boxed_contents().unwrap_or(type_name);
-        if type_name.name != "Array" || type_name.arguments.len() != 2 {
-            return Err(unsupported(span, "array loop requires a fixed array collection"));
-        }
-        type_name.arguments[1]
-            .name
-            .parse::<u32>()
-            .map_err(|_| unsupported(span, "array capacity is not a concrete integer"))
+        aggregate::lower_array_capacity(self, collection, span, instructions)
     }
 
     fn enter_loop(&mut self) {
@@ -241,6 +222,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         span: SourceSpan,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
+        let value = super::super::boxed::held_contents(self, name, value, span, instructions)?;
         let value = state::coerce_owner_value(self, value, declared_type, span, instructions)?;
         let value = heap_blocks::bound_value(self, value, span, instructions)?;
         if let Some(declared_type) = self.nominal_type(value).cloned()
@@ -324,10 +306,14 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         expression: &Expr,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
-        if let Expr::Constructor { variant: method, arguments, enum_type: result_type, span } =
-            expression
+        if let Expr::Constructor {
+            variant: method,
+            arguments,
+            enum_type: Some(result_type),
+            span,
+            ..
+        } = expression
             && result_type.language_enum() == Some(crate::ast::LanguageEnum::Result)
-            && matches!(method.as_str(), "Ok" | "Err")
             && arguments.len() == 1
         {
             let payload = self.lower_expression(&arguments[0].expression, instructions)?;
@@ -352,7 +338,8 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
             super::super::cleanup::track_temporaries(self, *span, value, instructions);
             return Ok(());
         }
-        self.lower_expression(expression, instructions).map(|_| ())
+        // Nothing keeps what the statement names, so the array field of a pack needs no place.
+        super::super::aggregate::lower_place(self, expression, instructions).map(|_| ())
     }
 
     fn coerce_return_value(
@@ -394,33 +381,32 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         case::lower_enum_variant_condition_value(self, subject, variant, span, instructions)
     }
 
+    fn recorded_slots(&self, node: NodeId) -> Option<&[usize]> {
+        self.resolutions?.slots_of(node)
+    }
+
     fn bind_enum_variant_payload(
         &mut self,
         subject: BackendValueId,
         variant: &str,
-        payload: Option<&VariantPayload>,
+        bindings: &[(&str, usize)],
         mode: CaseMode,
         span: SourceSpan,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
-        case::bind_enum_variant_payload(self, subject, variant, payload, mode, span, instructions)
+        case::bind_enum_variant_payload(self, subject, variant, bindings, mode, span, instructions)
     }
 
-    fn callee_for(
-        &mut self,
-        callee: &str,
-        span: SourceSpan,
-    ) -> Result<SymbolIdentity, BackendContractError> {
-        calls::callee_for(self, callee, span)
+    fn parameter_is_scalar(&self, call: NodeId, argument: usize) -> bool {
+        calls::parameter_is_scalar(self, call, argument)
     }
 
-    fn parameter_is_scalar(&self, callee: &str, written: usize, argument: &Argument) -> bool {
-        calls::parameter_is_scalar(self, callee, written, argument)
+    fn observed_parts(&self, value: &Expr) -> Vec<bool> {
+        aggregate::observed_parts(self, value)
     }
 
-    fn call_produces_value(&self, callee: &str) -> bool {
-        let makes_value = callee == super::super::arena::PLACE || callee.starts_with("Array[");
-        self.return_types.get(callee).map_or(makes_value, Option::is_some)
+    fn call_produces_value(&self, call: NodeId) -> bool {
+        calls::makes_value(self, call)
     }
 
     fn lower_array_element(
@@ -437,7 +423,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         &mut self,
         object: &Expr,
         field: &str,
-        value: &Expr,
+        value: BackendValueId,
         span: SourceSpan,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
@@ -448,7 +434,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         &mut self,
         target: &Expr,
         index: &Expr,
-        value: &Expr,
+        value: BackendValueId,
         span: SourceSpan,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
@@ -484,12 +470,10 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         span: SourceSpan,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
-        array_ops::lower_array_element_compound_assignment(
+        aggregate::lower_array_element_compound_assignment(
             self,
-            target,
-            index,
-            operator,
-            value,
+            (target, index),
+            (operator, value),
             span,
             instructions,
         )

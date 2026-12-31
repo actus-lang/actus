@@ -1,78 +1,69 @@
-use crate::ast::Argument;
+use crate::ast::{Argument, NodeId};
 use crate::codegen::{
     BackendContractError, BackendExpressionProvider, BackendInstruction, BackendPassingMode,
     BackendValueId, BackendValueType,
 };
 use crate::lexer::SourceSpan;
+use crate::semantic::{Callee, ResolvedCall};
 
 use super::super::super::SharedExpressionProvider;
 use super::super::super::errors::expression_span;
-use super::loan::{self, ScalarLoanWriteback};
+use super::super::super::lowered_callees::{LoweredCallee, LoweredParameter};
+use super::super::aggregate::{Place, lower_place};
+use super::loan::{self, LoanWriteback};
 
 pub(super) struct LoweredArguments {
     pub(super) values: Vec<BackendValueId>,
-    pub(super) writebacks: Vec<ScalarLoanWriteback>,
+    pub(super) writebacks: Vec<LoanWriteback>,
 }
 
-/// How the arguments of a call are passed: the mode, the name and the type of
-/// each parameter, and the role of each parameter that takes a dynamic object
-/// (REQ-CG-0012).
+/// How the arguments of a call are passed: the parameters of the callee, and which of them each
+/// argument stands for.
+/// REQ-CG-0090
 pub(super) struct ArgumentShape<'a> {
-    callee: &'a str,
-    modes: Vec<BackendPassingMode>,
-    names: Vec<String>,
-    types: Vec<BackendValueType>,
-    roles: Vec<Option<String>>,
+    /// `None` for an action of the language, whose operands are plain values.
+    callee: Option<&'a LoweredCallee>,
+    /// The place of the parameter of each argument, in the order in which they are written.
+    places: &'a [usize],
 }
 
 impl<'a> ArgumentShape<'a> {
-    /// The shape of the parameters of `callee` after its first `skipped` ones.
-    pub(super) fn of_callee(
-        provider: &SharedExpressionProvider<'_>,
-        callee: &'a str,
-        skipped: usize,
-    ) -> Self {
-        let modes = provider.parameter_modes.get(callee).cloned().unwrap_or_default();
-        let parameters = provider.callee_parameters.get(callee).map_or(&[][..], Vec::as_slice);
-        let (names, types) = parameters.iter().skip(skipped).cloned().unzip();
-        let roles = provider.dispatch.parameter_roles(callee).to_vec();
-        Self {
-            callee,
-            modes: modes.into_iter().skip(skipped).collect(),
-            names,
-            types,
-            roles: roles.into_iter().skip(skipped).collect(),
-        }
+    pub(super) fn of_callee(callee: &'a LoweredCallee, places: &'a [usize]) -> Self {
+        Self { callee: Some(callee), places }
+    }
+
+    /// The shape of the operands of an action of the language.
+    pub(super) fn of_action(places: &'a [usize]) -> Self {
+        Self { callee: None, places }
+    }
+
+    fn parameter(&self, place: usize) -> Option<&'a LoweredParameter> {
+        self.callee?.parameters.get(place)
+    }
+
+    /// Whether what the callee gives back can hold a view, so that a view of an argument can
+    /// outlive the call.
+    fn keeps_view(&self, provider: &SharedExpressionProvider<'_>) -> bool {
+        let given = self.callee.and_then(|callee| callee.gives.type_name.as_ref());
+        given.is_some_and(|given| provider.layouts.holds_view(given))
     }
 }
 
-impl ArgumentShape<'_> {
-    /// The place, among the parameters, of the one that `argument`, the
-    /// argument written at `written`, names; an argument without a label is
-    /// given to the parameter at its own place.
-    /// REQ-CG-0037
-    fn position(&self, written: usize, argument: &Argument) -> usize {
-        let Some(label) = &argument.name else { return written };
-        let intrinsic = crate::ast::lookup_call_intrinsic(self.callee).map(|kind| kind.spec());
-        self.names
-            .iter()
-            .position(|name| name == label)
-            .or_else(|| intrinsic?.parameters.iter().position(|name| name == label))
-            .unwrap_or(written)
-    }
-}
-
-/// Whether the parameter of `callee` that `argument` is given to takes a
-/// scalar, or an enum whose variants carry nothing, which is passed as one.
+/// Whether the parameter that the argument written at `argument` of the call `call` stands for
+/// takes a scalar, or an enum whose variants carry nothing, which is passed as one.
 pub(in crate::codegen::shared_lowering::expression) fn parameter_is_scalar(
     provider: &SharedExpressionProvider<'_>,
-    callee: &str,
-    written: usize,
-    argument: &Argument,
+    call: NodeId,
+    argument: usize,
 ) -> bool {
-    let shape = ArgumentShape::of_callee(provider, callee, 0);
+    let call = provider.resolutions.and_then(|resolutions| resolutions.call(call));
+    let Some(ResolvedCall { callee: Callee::Callable(callable), parameters }) = call else {
+        return false;
+    };
+    let callee = provider.callees.of(callable);
+    let parameter = callee.and_then(|callee| callee.parameters.get(*parameters.get(argument)?));
     matches!(
-        shape.types.get(shape.position(written, argument)),
+        parameter.map(|parameter| parameter.ty),
         Some(
             BackendValueType::Bool
                 | BackendValueType::Integer { .. }
@@ -85,17 +76,6 @@ pub(in crate::codegen::shared_lowering::expression) fn parameter_is_scalar(
 /// handed over in the order their parameters are declared.
 pub(super) fn lower_arguments(
     provider: &mut SharedExpressionProvider<'_>,
-    callee: &str,
-    arguments: &[Argument],
-    span: SourceSpan,
-    instructions: &mut Vec<BackendInstruction>,
-) -> Result<LoweredArguments, BackendContractError> {
-    let shape = ArgumentShape::of_callee(provider, callee, 0);
-    lower_arguments_for(provider, &shape, arguments, span, instructions)
-}
-
-pub(super) fn lower_arguments_for(
-    provider: &mut SharedExpressionProvider<'_>,
     shape: &ArgumentShape<'_>,
     arguments: &[Argument],
     span: SourceSpan,
@@ -104,22 +84,17 @@ pub(super) fn lower_arguments_for(
     let mut values = Vec::with_capacity(arguments.len());
     let mut writebacks = Vec::new();
     for (written, argument) in arguments.iter().enumerate() {
-        let index = shape.position(written, argument);
-        let (value, writeback) = lower_argument(
-            provider,
-            argument,
-            shape.callee,
-            shape.modes.get(index),
-            span,
-            instructions,
-        )?;
-        let value = match shape.roles.get(index).and_then(Option::as_deref) {
+        let index = shape.places[written];
+        let (value, writeback) =
+            lower_argument(provider, (argument, index), shape, span, instructions)?;
+        let parameter = shape.parameter(index);
+        let value = match parameter.and_then(|parameter| parameter.dynamic_role.as_deref()) {
             Some(role) => {
                 super::dynamic::to_dynamic_object(provider, value, role, span, instructions)?
             }
             None => value,
         };
-        let expected = shape.types.get(index).copied();
+        let expected = parameter.map(|parameter| parameter.ty);
         let value = coerce_call_argument(provider, value, expected, span, instructions);
         values.push((index, value));
         if let Some(writeback) = writeback {
@@ -140,36 +115,39 @@ pub(super) fn lower_arguments_for(
 /// REQ-CG-0027, REQ-CLEAN-0084
 fn lower_argument(
     provider: &mut SharedExpressionProvider<'_>,
-    argument: &Argument,
-    callee: &str,
-    mode: Option<&BackendPassingMode>,
+    (argument, index): (&Argument, usize),
+    shape: &ArgumentShape<'_>,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
-) -> Result<(BackendValueId, Option<ScalarLoanWriteback>), BackendContractError> {
+) -> Result<(BackendValueId, Option<LoanWriteback>), BackendContractError> {
+    let parameter = shape.parameter(index);
+    let mode = parameter.map(|parameter| &parameter.mode);
+    let lent_word = parameter.and_then(|parameter| parameter.mode.lent_word(parameter.ty));
     let place = expression_span(&argument.expression);
     if provider.exits.is_some_and(|exits| exits.lends_contents(place)) {
-        return lower_lent_contents(provider, argument, mode, span, instructions);
+        return lower_lent_contents(provider, argument, lent_word.is_some(), span, instructions);
     }
-    if let Some(BackendPassingMode::ExclusiveLoan { layout }) = mode {
-        let value = loan::lower_aggregate_loan_argument(
-            provider,
-            &argument.expression,
-            callee,
-            *layout,
-            span,
-            instructions,
-        )?;
-        return Ok((value, None));
+    if let Some(ty) = lent_word {
+        return loan::lower_scalar_loan_argument(provider, argument, ty, span, instructions);
     }
-    if let Some(BackendPassingMode::OwnershipTransfer { .. }) = mode {
-        let value = provider.lower_expression(&argument.expression, instructions)?;
-        let value = super::super::heap_blocks::own_large_value(provider, value, span, instructions);
-        return Ok((value, None));
-    }
-    let Some(BackendPassingMode::ExclusiveScalarLoan { ty }) = mode else {
-        return Ok((provider.lower_expression(&argument.expression, instructions)?, None));
+    let value = match lower_place(provider, &argument.expression, instructions)? {
+        Place::PackedArray(array) => {
+            let lent = (argument.role.clone(), shape.keeps_view(provider));
+            return loan::lower_packed_array_argument(provider, array, lent, instructions);
+        }
+        Place::Value(value) => value,
     };
-    loan::lower_scalar_loan_argument(provider, argument, *ty, span, instructions)
+    let value = match mode {
+        Some(BackendPassingMode::ExclusiveLoan { layout }) => {
+            let callee = shape.callee.map_or("", |callee| &callee.name);
+            loan::lower_aggregate_loan(provider, value, (callee, *layout), span, instructions)?
+        }
+        Some(BackendPassingMode::OwnershipTransfer { .. }) => {
+            super::super::heap_blocks::own_large_value(provider, value, span, instructions)
+        }
+        _ => value,
+    };
+    Ok((value, None))
 }
 
 /// REQ-STD-0020: the contents of the box `argument` as their parameter takes them. A parameter
@@ -178,12 +156,12 @@ fn lower_argument(
 fn lower_lent_contents(
     provider: &mut SharedExpressionProvider<'_>,
     argument: &Argument,
-    mode: Option<&BackendPassingMode>,
+    lends_word: bool,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
-) -> Result<(BackendValueId, Option<ScalarLoanWriteback>), BackendContractError> {
+) -> Result<(BackendValueId, Option<LoanWriteback>), BackendContractError> {
     let owner = provider.lower_expression(&argument.expression, instructions)?;
-    if let Some(BackendPassingMode::ExclusiveScalarLoan { .. }) = mode {
+    if lends_word {
         return Ok((owner, None));
     }
     let place = super::super::boxed::contents_place(provider, owner, span, instructions)?;

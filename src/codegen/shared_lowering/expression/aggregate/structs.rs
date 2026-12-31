@@ -14,7 +14,8 @@ pub(super) fn lower_struct_literal_expression(
     expression: &Expr,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let Expr::StructLit { name, type_arguments, resolved_type, fields, span } = expression else {
+    let Expr::StructLit { name, type_arguments, resolved_type, fields, span, .. } = expression
+    else {
         return Err(unsupported(expression_span(expression), "struct literal expected"));
     };
     lower_struct_literal(
@@ -112,4 +113,30 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_slot(
         instructions,
     )?;
     Ok(BackendAggregateField { offset: slot.offset, layout: slot.layout, value, ty })
+}
+
+/// Whether each part of `value`, a struct literal or a constructor, fills a slot that observes a
+/// participant: an `abs` or `ins` field, or a payload slot declared as a view.
+/// REQ-CG-0038
+pub(in crate::codegen::shared_lowering::expression) fn observed_parts(
+    provider: &SharedExpressionProvider<'_>,
+    value: &Expr,
+) -> Vec<bool> {
+    match value {
+        Expr::StructLit { resolved_type: Some(literal), fields, .. } => fields
+            .iter()
+            .map(|field| provider.layouts.field_for(literal, &field.name))
+            .map(|slot| slot.is_some_and(|slot| slot.indirect))
+            .collect(),
+        Expr::Constructor { enum_type: Some(enum_type), variant, id, span, .. } => {
+            let slots = provider.enum_variant_payload_fields(enum_type, variant);
+            let slots = slots.unwrap_or_default();
+            let filled = provider.slots_of(*id, *span).unwrap_or_default();
+            let observes = |slot: &usize| {
+                slots.get(*slot).is_some_and(|slot| slot.ty.reference_role.is_some())
+            };
+            filled.iter().map(observes).collect()
+        }
+        _ => vec![false; value.evaluated_parts().len()],
+    }
 }

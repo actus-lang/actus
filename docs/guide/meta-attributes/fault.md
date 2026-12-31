@@ -4,7 +4,7 @@
 fixture. It exists to verify publication, cleanup, recovery, and rollback
 contracts that are difficult to trigger reliably with ordinary input.
 
-```actus
+```actus fragment
 meta fault("short_write")
 meta test
 verb publication_preserves_the_previous_file() -> Int {

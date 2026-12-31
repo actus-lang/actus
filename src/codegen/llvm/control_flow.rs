@@ -100,7 +100,7 @@ fn ordered_blocks(function: &BackendFunction) -> Vec<&super::super::BackendBlock
             definitions.insert(parameter.value, block.id);
         }
         for instruction in &block.instructions {
-            if let Some(result) = instruction_result(instruction) {
+            if let Some(result) = instruction.result() {
                 definitions.insert(result, block.id);
             }
         }
@@ -134,40 +134,6 @@ fn ordered_blocks(function: &BackendFunction) -> Vec<&super::super::BackendBlock
         ordered_ids.push(candidate);
     }
     ordered_ids.into_iter().filter_map(|id| by_id.get(&id).copied()).collect()
-}
-
-fn instruction_result(instruction: &BackendInstruction) -> Option<BackendValueId> {
-    match instruction {
-        BackendInstruction::Constant { result, .. }
-        | BackendInstruction::FloatConstant { result, .. }
-        | BackendInstruction::StringLiteral { result, .. }
-        | BackendInstruction::IntegerBinary { result, .. }
-        | BackendInstruction::IntegerCast { result, .. }
-        | BackendInstruction::FloatCast { result, .. }
-        | BackendInstruction::IntegerCompare { result, .. }
-        | BackendInstruction::ScalarSelect { result, .. }
-        | BackendInstruction::FloatCompare { result, .. }
-        | BackendInstruction::FloatNegate { result, .. }
-        | BackendInstruction::EnumDiscriminant { result, .. }
-        | BackendInstruction::EnumPayload { result, .. }
-        | BackendInstruction::EnumPayloadBinding { result, .. }
-        | BackendInstruction::EnumConstruct { result, .. }
-        | BackendInstruction::IntegerUnary { result, .. }
-        | BackendInstruction::ArenaConstruct { result, .. }
-        | BackendInstruction::ArenaPlace { result, .. }
-        | BackendInstruction::AggregateConstruct { result, .. }
-        | BackendInstruction::AggregateCopy { result, .. }
-        | BackendInstruction::AggregateFieldLoad { result, .. }
-        | BackendInstruction::AggregateFieldLoadWhen { result, .. }
-        | BackendInstruction::PackedFieldLoad { result, .. }
-        | BackendInstruction::ArrayElementLoad { result, .. }
-        | BackendInstruction::ScalarLoanLoad { result, .. }
-        | BackendInstruction::DynamicObjectConstruct { result, .. }
-        | BackendInstruction::ScalarLoanMaterialize { result, .. } => Some(*result),
-        BackendInstruction::Call { result, .. }
-        | BackendInstruction::DynamicCall { result, .. } => *result,
-        _ => None,
-    }
 }
 
 fn parameter_values(declaration: FunctionDeclaration) -> BTreeMap<BackendValueId, LLVMValueRef> {

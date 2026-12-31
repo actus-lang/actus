@@ -1,8 +1,7 @@
-use crate::ast::{Block, Expr, ForBinding, Param, ReturnType, Stmt};
+use crate::ast::{Block, CaseBody, Expr, ForBinding, Param, ReturnType, Stmt};
 use crate::semantic::TypeSubstitution;
 
 use super::type_names::canonical_type_name;
-use super::verbs::specialized_name;
 
 pub(super) fn specialize_param(param: &Param, substitution: &TypeSubstitution) -> Param {
     Param { ty: substitution.apply(&param.ty), ..param.clone() }
@@ -15,6 +14,8 @@ pub(super) fn specialize_return_type(
     ReturnType { ty: substitution.apply(&return_type.ty), ..return_type.clone() }
 }
 
+/// The body of an instance. REQ-CG-0048: the instance is a new owner whose nodes are those of
+/// the generic body with the types of the instance, so each keeps the identity it has there.
 pub(super) fn specialize_block(block: &Block, substitution: &TypeSubstitution) -> Block {
     Block {
         statements: block
@@ -23,64 +24,79 @@ pub(super) fn specialize_block(block: &Block, substitution: &TypeSubstitution) -
             .map(|statement| specialize_statement(statement, substitution))
             .collect(),
         span: block.span,
+        id: block.id,
     }
 }
 
 fn specialize_statement(statement: &Stmt, substitution: &TypeSubstitution) -> Stmt {
     match statement {
         Stmt::OwnerDecl { .. } => specialize_owner_declaration(statement, substitution),
-        Stmt::Assignment { target, value, span } => Stmt::Assignment {
+        Stmt::Assignment { target, value, span, id, .. } => Stmt::Assignment {
             target: specialize_place(target, substitution),
             value: specialize_expression(value, substitution),
             span: *span,
+            id: *id,
         },
-        Stmt::CompoundAssignment { target, operator, value, span } => Stmt::CompoundAssignment {
-            target: specialize_place(target, substitution),
-            operator: *operator,
-            value: specialize_expression(value, substitution),
-            span: *span,
-        },
-        Stmt::Expression { expression, span } => Stmt::Expression {
+        Stmt::CompoundAssignment { target, operator, value, span, id, .. } => {
+            Stmt::CompoundAssignment {
+                target: specialize_place(target, substitution),
+                operator: *operator,
+                value: specialize_expression(value, substitution),
+                span: *span,
+                id: *id,
+            }
+        }
+        Stmt::Expression { expression, span, id, .. } => Stmt::Expression {
             expression: specialize_expression(expression, substitution),
             span: *span,
+            id: *id,
         },
-        Stmt::If { condition, then_branch, else_branch, span } => Stmt::If {
+        Stmt::If { condition, then_branch, else_branch, span, id, .. } => Stmt::If {
             condition: specialize_expression(condition, substitution),
             then_branch: specialize_block(then_branch, substitution),
             else_branch: else_branch
                 .as_ref()
                 .map(|branch| specialize_if_branch(branch, substitution)),
             span: *span,
+            id: *id,
         },
-        Stmt::Return { value: Some(value), span } => {
-            Stmt::Return { value: Some(specialize_expression(value, substitution)), span: *span }
+        Stmt::Return { value, span, id } => {
+            Stmt::Return { value: specialize_expression(value, substitution), span: *span, id: *id }
         }
         Stmt::Loop(block) => Stmt::Loop(specialize_block(block, substitution)),
-        Stmt::ForRange { binding, start, end, body, span } => Stmt::ForRange {
+        Stmt::ForRange { .. } | Stmt::ForArray { .. } => specialize_loop(statement, substitution),
+        Stmt::Block(block) => Stmt::Block(specialize_block(block, substitution)),
+        Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Drop { .. } => statement.clone(),
+    }
+}
+
+/// A `for` statement of the body of an instance.
+fn specialize_loop(statement: &Stmt, substitution: &TypeSubstitution) -> Stmt {
+    match statement {
+        Stmt::ForRange { binding, start, end, body, span, id, .. } => Stmt::ForRange {
             binding: specialize_for_binding(binding, substitution),
             start: specialize_expression(start, substitution),
             end: Box::new(specialize_expression(end, substitution)),
             body: specialize_block(body, substitution),
             span: *span,
+            id: *id,
         },
-        Stmt::ForArray { binding, collection, body, span } => Stmt::ForArray {
+        Stmt::ForArray { binding, collection, body, span, id, .. } => Stmt::ForArray {
             binding: specialize_for_binding(binding, substitution),
             collection: specialize_expression(collection, substitution),
             body: specialize_block(body, substitution),
             span: *span,
+            id: *id,
         },
-        Stmt::Block(block) => Stmt::Block(specialize_block(block, substitution)),
-        Stmt::Return { value: None, .. }
-        | Stmt::Break { .. }
-        | Stmt::Continue { .. }
-        | Stmt::Drop { .. } => statement.clone(),
+        _ => statement.clone(),
     }
 }
 
 fn specialize_for_binding(binding: &ForBinding, substitution: &TypeSubstitution) -> ForBinding {
+    let written_type = binding.written_type.as_ref().map(|written| substitution.apply(written));
     ForBinding {
-        ty: binding.ty.as_ref().map(|name| specialize_type_annotation(name, substitution)),
-        written_type: binding.written_type.as_ref().map(|written| substitution.apply(written)),
+        ty: written_type.as_ref().map(canonical_type_name),
+        written_type,
         ..binding.clone()
     }
 }
@@ -90,53 +106,45 @@ fn specialize_place(
     substitution: &TypeSubstitution,
 ) -> crate::ast::Place {
     match target {
-        crate::ast::Place::Binding { name, span } => {
-            crate::ast::Place::Binding { name: name.clone(), span: *span }
+        crate::ast::Place::Binding { name, span, id, .. } => {
+            crate::ast::Place::Binding { name: name.clone(), span: *span, id: *id }
         }
-        crate::ast::Place::Field { object, field, span } => crate::ast::Place::Field {
+        crate::ast::Place::Field { object, field, span, id, .. } => crate::ast::Place::Field {
             object: Box::new(specialize_place(object, substitution)),
             field: field.clone(),
             span: *span,
+            id: *id,
         },
-        crate::ast::Place::Index { target, index, span } => crate::ast::Place::Index {
+        crate::ast::Place::Index { target, index, span, id, .. } => crate::ast::Place::Index {
             target: Box::new(specialize_place(target, substitution)),
             index: Box::new(specialize_expression(index, substitution)),
             span: *span,
+            id: *id,
         },
     }
 }
 
+/// REQ-CG-0048, REQ-TYPE-0047: the declaration keeps its identity and has the type of the instance.
 fn specialize_owner_declaration(statement: &Stmt, substitution: &TypeSubstitution) -> Stmt {
-    let Stmt::OwnerDecl { origin, role, name, ty, resolved_type, span, initializer } = statement
+    let Stmt::OwnerDecl { origin, role, name, ty, resolved_type, span, initializer, id } =
+        statement
     else {
         unreachable!()
     };
+    let resolved_type = resolved_type.as_ref().map(|type_name| substitution.apply(type_name));
+    // The owner of an instance is written with the type of the
+    // instance, so no later phase reads the name of a type parameter as a type of that name.
+    let ty = ty.as_ref().and(resolved_type.as_ref()).map(canonical_type_name);
     Stmt::OwnerDecl {
         origin: *origin,
         role: role.clone(),
         name: name.clone(),
-        ty: ty.as_ref().map(|type_name| specialize_type_annotation(type_name, substitution)),
-        resolved_type: resolved_type.as_ref().map(|type_name| substitution.apply(type_name)),
+        ty,
+        resolved_type,
         initializer: specialize_expression(initializer, substitution),
         span: *span,
+        id: *id,
     }
-}
-
-fn specialize_type_annotation(type_name: &str, substitution: &TypeSubstitution) -> String {
-    let Some((name, arguments)) = type_name.split_once('[') else {
-        return substitution
-            .apply_const(type_name)
-            .map_or_else(|| type_name.to_owned(), str::to_owned);
-    };
-    let arguments = arguments.strip_suffix(']').unwrap_or(arguments);
-    format!(
-        "{name}[{}]",
-        split_type_arguments(arguments)
-            .into_iter()
-            .map(|argument| argument.trim().to_owned())
-            .collect::<Vec<_>>()
-            .join(",")
-    )
 }
 
 fn specialize_if_branch(
@@ -155,35 +163,40 @@ fn specialize_if_branch(
 
 fn specialize_expression(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
     match expression {
-        Expr::Identifier { name, span } => substitution.apply_const(name).map_or_else(
-            || expression.clone(),
-            |value| Expr::Integer { value: value.to_owned(), suffix: None, span: *span },
-        ),
-        Expr::Grouping { expression: child, span } => Expr::Grouping {
+        Expr::Identifier { name, span, id, .. } => {
+            substitution.const_value(name, *span, *id).unwrap_or_else(|| expression.clone())
+        }
+        Expr::Grouping { expression: child, span, id, .. } => Expr::Grouping {
             expression: Box::new(specialize_expression(child, substitution)),
             span: *span,
+            id: *id,
         },
-        Expr::Borrow { expression: child, span } => Expr::Borrow {
+        Expr::Borrow { expression: child, span, id, .. } => Expr::Borrow {
             expression: Box::new(specialize_expression(child, substitution)),
             span: *span,
+            id: *id,
         },
-        Expr::Try { expression: child, span } => Expr::Try {
+        Expr::Try { expression: child, span, id, .. } => Expr::Try {
             expression: Box::new(specialize_expression(child, substitution)),
             span: *span,
+            id: *id,
         },
-        Expr::Unary { operator, expression: child, span } => Expr::Unary {
+        Expr::Unary { operator, expression: child, span, id, .. } => Expr::Unary {
             operator: *operator,
             expression: Box::new(specialize_expression(child, substitution)),
             span: *span,
+            id: *id,
         },
-        Expr::Cast { expression: child, target, span } => Expr::Cast {
+        Expr::Cast { expression: child, target, span, id, .. } => Expr::Cast {
             expression: Box::new(specialize_expression(child, substitution)),
             target: substitution.apply(target),
             span: *span,
+            id: *id,
         },
-        Expr::BufferLiteral { length, span } => Expr::BufferLiteral {
+        Expr::BufferLiteral { length, span, id, .. } => Expr::BufferLiteral {
             length: Box::new(specialize_expression(length, substitution)),
             span: *span,
+            id: *id,
         },
         Expr::Binary { .. } => specialize_binary(expression, substitution),
         Expr::Call { .. } => specialize_call(expression, substitution),
@@ -202,142 +215,83 @@ fn specialize_expression(expression: &Expr, substitution: &TypeSubstitution) -> 
 }
 
 fn specialize_index(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
-    let Expr::Index { target, index, span } = expression else { unreachable!() };
+    let Expr::Index { target, index, span, id, .. } = expression else { unreachable!() };
     Expr::Index {
         target: Box::new(specialize_expression(target, substitution)),
         index: Box::new(specialize_expression(index, substitution)),
         span: *span,
+        id: *id,
     }
 }
 
 fn specialize_if(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
-    let Expr::If { condition, then_branch, else_branch, span } = expression else { unreachable!() };
+    let Expr::If { condition, then_branch, else_branch, reads, span, id } = expression else {
+        unreachable!()
+    };
     Expr::If {
         condition: Box::new(specialize_expression(condition, substitution)),
         then_branch: specialize_block(then_branch, substitution),
         else_branch: else_branch.as_ref().map(|branch| specialize_if_branch(branch, substitution)),
+        reads: *reads,
         span: *span,
+        id: *id,
     }
 }
 
 fn specialize_binary(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
-    let Expr::Binary { left, operator, right, span } = expression else { unreachable!() };
+    let Expr::Binary { left, operator, right, span, id, .. } = expression else { unreachable!() };
     Expr::Binary {
         left: Box::new(specialize_expression(left, substitution)),
         operator: *operator,
         right: Box::new(specialize_expression(right, substitution)),
         span: *span,
+        id: *id,
     }
 }
 
+/// A call of an instance. One of a generic verb names the instance that it reaches, and any other
+/// call keeps its callee: the types that an action of the language is given stand beside its name.
+/// REQ-CG-0096
 fn specialize_call(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
-    let Expr::Call { callee, generic_arguments, arguments, resolved_type, span } = expression
+    let Expr::Call { callee, generic_arguments, arguments, resolved_type, span, id } = expression
     else {
         unreachable!()
     };
-    let generic_arguments =
-        generic_arguments.iter().map(|argument| substitution.apply(argument)).collect::<Vec<_>>();
-    if callee.starts_with("size_of[") || callee.starts_with("align_of[") {
-        let specialized = specialize_size_of_callee(callee, &generic_arguments, substitution);
-        return Expr::Call {
-            callee: specialized,
-            resolved_type: resolved_type.as_ref().map(|type_name| substitution.apply(type_name)),
-            generic_arguments,
-            arguments: Vec::new(),
-            span: *span,
-        };
-    }
-    if callee == "copy" && arguments.len() == 1 && arguments[0].name.as_deref() == Some("value") {
-        return Expr::Call {
-            callee: "copy".to_owned(),
-            resolved_type: resolved_type.as_ref().map(|type_name| substitution.apply(type_name)),
-            generic_arguments,
-            arguments: specialize_arguments(arguments, substitution),
-            span: *span,
-        };
-    }
-    // The instance that the call reaches at this place. A call that writes its type
-    // arguments spells the instance.
-    let callee = match substitution.apply_call(callee, *span) {
-        Some(bound) => bound.to_owned(),
-        None if callee.contains('[') => {
-            specialize_callee_name(callee, &generic_arguments, substitution)
+    let (callee, generic_arguments) = match substitution.instance(*id) {
+        Some(instance) => (instance.to_owned(), Vec::new()),
+        None => {
+            let given = generic_arguments.iter().map(|argument| substitution.apply(argument));
+            (callee.clone(), given.collect())
         }
-        None => callee.clone(),
     };
     Expr::Call {
         callee,
         resolved_type: resolved_type.as_ref().map(|type_name| substitution.apply(type_name)),
-        generic_arguments: Vec::new(),
+        generic_arguments,
         arguments: specialize_arguments(arguments, substitution),
         span: *span,
+        id: *id,
     }
-}
-
-fn specialize_size_of_callee(
-    callee: &str,
-    generic_arguments: &[crate::ast::TypeName],
-    substitution: &TypeSubstitution,
-) -> String {
-    let Some((name, _)) = callee.split_once('[') else { return callee.to_owned() };
-    let arguments = generic_arguments
-        .iter()
-        .map(|argument| canonical_type_name(&substitution.apply(argument)))
-        .collect::<Vec<_>>();
-    format!("{name}[{}]", arguments.join(","))
-}
-
-fn specialize_callee_name(
-    callee: &str,
-    generic_arguments: &[crate::ast::TypeName],
-    substitution: &TypeSubstitution,
-) -> String {
-    let Some((name, _)) = callee.split_once('[') else { return callee.to_owned() };
-    if generic_arguments.is_empty() {
-        return callee.to_owned();
-    }
-    let arguments =
-        generic_arguments.iter().map(|argument| substitution.apply(argument)).collect::<Vec<_>>();
-    if name.chars().next().is_some_and(|character| character.is_ascii_lowercase()) {
-        return specialized_name(name, &arguments);
-    }
-    let arguments = arguments.iter().map(canonical_type_name).collect::<Vec<_>>();
-    format!("{name}[{}]", arguments.join(","))
-}
-
-fn split_type_arguments(arguments: &str) -> Vec<&str> {
-    let mut result = Vec::new();
-    let mut start = 0;
-    let mut depth = 0;
-    for (index, character) in arguments.char_indices() {
-        match character {
-            '[' => depth += 1,
-            ']' => depth -= 1,
-            ',' if depth == 0 => {
-                result.push(&arguments[start..index]);
-                start = index + character.len_utf8();
-            }
-            _ => {}
-        }
-    }
-    result.push(&arguments[start..]);
-    result
 }
 
 fn specialize_constructor(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
-    let Expr::Constructor { enum_type, variant, arguments, span } = expression else {
+    let Expr::Constructor { enum_type, variant, arguments, parentheses, span, id } = expression
+    else {
         unreachable!()
     };
     Expr::Constructor {
-        enum_type: substitution.apply(enum_type),
+        enum_type: enum_type.as_ref().map(|enum_type| substitution.apply(enum_type)),
         variant: variant.clone(),
         arguments: specialize_arguments(arguments, substitution),
+        parentheses: *parentheses,
         span: *span,
+        id: *id,
     }
 }
 
 fn specialize_struct_literal(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
-    let Expr::StructLit { name, type_arguments, resolved_type, fields, span } = expression else {
+    let Expr::StructLit { name, type_arguments, resolved_type, fields, span, id, .. } = expression
+    else {
         unreachable!()
     };
     Expr::StructLit {
@@ -352,11 +306,12 @@ fn specialize_struct_literal(expression: &Expr, substitution: &TypeSubstitution)
             })
             .collect(),
         span: *span,
+        id: *id,
     }
 }
 
 fn specialize_field_access(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
-    let Expr::FieldAccess { object, field, resolved_type, span } = expression else {
+    let Expr::FieldAccess { object, field, resolved_type, span, id, .. } = expression else {
         unreachable!()
     };
     Expr::FieldAccess {
@@ -364,40 +319,38 @@ fn specialize_field_access(expression: &Expr, substitution: &TypeSubstitution) -
         field: field.clone(),
         resolved_type: resolved_type.as_ref().map(|type_name| substitution.apply(type_name)),
         span: *span,
+        id: *id,
     }
 }
 
 fn specialize_case(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
-    let Expr::Case { mode, subject, branches, span } = expression else { unreachable!() };
+    let Expr::Case { mode, subject, branches, reads, span, id } = expression else {
+        unreachable!()
+    };
+    let guard = |guard: &Expr| Box::new(specialize_expression(guard, substitution));
     Expr::Case {
         mode: *mode,
         subject: Box::new(specialize_expression(subject, substitution)),
         branches: branches
             .iter()
             .map(|branch| crate::ast::CaseBranch {
-                guard: branch
-                    .guard
-                    .as_ref()
-                    .map(|guard| Box::new(specialize_expression(guard, substitution))),
+                guard: branch.guard.as_deref().map(guard),
                 body: specialize_case_body(&branch.body, substitution),
                 ..branch.clone()
             })
             .collect(),
+        reads: *reads,
         span: *span,
+        id: *id,
     }
 }
 
-fn specialize_case_body(
-    body: &crate::ast::CaseBody,
-    substitution: &TypeSubstitution,
-) -> crate::ast::CaseBody {
+fn specialize_case_body(body: &CaseBody, substitution: &TypeSubstitution) -> CaseBody {
     match body {
-        crate::ast::CaseBody::Expression(value) => {
-            crate::ast::CaseBody::Expression(Box::new(specialize_expression(value, substitution)))
+        CaseBody::Expression(value) => {
+            CaseBody::Expression(Box::new(specialize_expression(value, substitution)))
         }
-        crate::ast::CaseBody::Block(block) => {
-            crate::ast::CaseBody::Block(specialize_block(block, substitution))
-        }
+        CaseBody::Block(block) => CaseBody::Block(specialize_block(block, substitution)),
     }
 }
 

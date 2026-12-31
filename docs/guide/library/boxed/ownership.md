@@ -6,7 +6,8 @@ An owner field of the contents moves out by the rules of a
 [partly moved struct](../../language/structs.md). Until the field is given a
 value again, the box cannot be observed, lent or handed over as a whole; its
 other fields stay usable. The end of the box releases the remaining fields and
-the block.
+the block. When the contents perform `Drop`, the field is given a value again
+before the box ends (`E1175`).
 
 ```actus compiles
 """Takes the title out of a boxed page."""

@@ -36,6 +36,13 @@ impl ModuleCompilationPlan {
         &self.package_identity
     }
 
+    /// The package that declares the imported module `module_path`.
+    pub(super) fn package_of(&self, module_path: &str) -> &str {
+        let units = self.units.iter().map(super::super::unit::ModuleUnit::identity);
+        let unit = units.into_iter().find(|unit| unit.module_path() == module_path);
+        unit.expect("a unit of the object plan is a unit of the plan").package()
+    }
+
     pub fn with_caller_program(&self, caller: Program) -> Self {
         let mut plan = self.clone();
         plan.caller = caller;

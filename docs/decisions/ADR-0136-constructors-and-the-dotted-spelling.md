@@ -45,11 +45,45 @@ records `target.name` without arguments as a field access.
 names an enum type (a declared enum, a generic enum such as `Outcome[Int]`,
 `Option[T]` or `Result[T, E]`, with or without a module path) becomes a
 constructor, `Expr::Constructor`, with the type, the variant and the
-arguments; a variant without a payload has no arguments. The contextual
-`Ok(x)` and `Err(e)` stay calls through analysis, which resolves them from the
-expected type, and become `Expr::Constructor` before code generation
-(REQ-CG-0015). A field access whose target is a
-value stays a field access.
+arguments; a variant without a payload has no arguments. A field access whose
+target is a value stays a field access.
+
+[REQ-TYPE-0094] `Ok(value)` and `Err(value)` without a type are constructors of a
+`Result` too, and the place that receives the value says which `Result` it is: a
+declared type, the place of an assignment, a field, a payload slot, a parameter of
+the callee that the call takes, the result of the verb, or an arm whose
+conditional such a place receives. There the constructor is the one with that type
+written, in what is judged, what is built and what a message says. A place that
+expects no `Result` gives it no type: a `?`, a statement that drops the value, an
+operator, a binding without a type. It is then `E1067`. (Changed 2026-12-27: they
+stayed calls of a verb `Ok` through the analysis.)
+
+The argument from the model: a `Result` has room for one of two participants, and
+`Ok(value)` hands one of them over. What the other could have been is a statement
+about the place, not about the value, so the place makes it. A `?` opens the
+`Result` and keeps one participant; it receives no `Result` and says nothing about
+one. `Err(fault)?` therefore names no type, and what it means has a form of its own:
+`return Err(fault);`, where the result of the verb is the place.
+
+[REQ-TYPE-0095] A role method may have the name `Ok` or `Err` (REQ-TYPE-0092 in
+ADR-0134). Its call writes the participant that acts, `Ok(self: abs task)`. A
+constructor has no participant that acts, so the label `self` tells the two apart,
+and nothing else does.
+
+[REQ-TYPE-0096] The first letter of a name says nothing about what the name stands
+for. A verb `Load` and a verb `load` are judged and built in the same way: the
+declaration says that it is an action, and its roles what happens to each
+participant.
+
+[REQ-TYPE-0093] Whether the target names an enum is answered by the declaration
+that the name stands for in its place, never by the name. A unit may declare a
+struct or a pack with the name `Option` or `Result`, or with the name of an enum
+of another module. It has no variants, so `Option[Int].Some(4)` is then the
+method spelling (E1152), and `Option.None` reads a field that no struct has
+(E1031), as for a struct with any other name. So it is for a type parameter: in
+`verb f[Mode](abs x: Mode)` the name `Mode` is the parameter and no declared enum
+(REQ-TYPE-0081 in ADR-0148). (Added 2026-12-27, GitHub issue #397: the compiler
+stopped with an internal error.)
 
 Every dotted call that is not a constructor is the method spelling, rejected
 with E1152 and its fix (REQ-DIAG-0013, ADR-0134).
@@ -76,8 +110,7 @@ constructors) builds `Expr::Constructor` directly.
    a name is an enum as the analysis always did: by the simple name of an
    enum of the program, one that a namespace qualifies, or one of the
    compiler's own (`Option`, `Result`, `SerializationError`). The contextual
-   `Ok(x)` and `Err(e)` become constructors in `normalize_program`, which
-   already knows the expected type.
+   `Ok(x)` and `Err(e)` become constructors here too (REQ-TYPE-0094).
 
 2. Remove the method-call path from the analyzer and code generation, and
    rename the remaining syntax node `Expr::DottedCall`: the parser, the
@@ -232,3 +265,68 @@ private type of an imported module written in that type is `E1109`
 Before, that program was rejected with `E1025`, because a range binding of a
 type that is not an integer is a type mismatch; it is now rejected first with
 `E1109`. No program changes from accepted to rejected or back.
+
+## 2026-12-24: every place that receives an `Ok` or `Err` gives it its type
+
+`Option[Result[Int, Int]].Some(Ok(7))` passed `check` and stopped the build:
+the normalization that builds a contextual `Ok` and `Err` as
+`Expr::Constructor` (REQ-CG-0015) gave no expected type to the argument of a
+constructor. In the role model the payload slot receives the value, so it says
+what is built, as a field, a parameter and an owner do. The argument is now
+expected at the type of the slot that it stands for (REQ-CG-0056 in ADR-0154),
+with the arguments of the enum type in place of its type parameters. Two other
+receiving places were missed in the same way and give their type now: the
+owner that a pattern binds, which has the type of its payload slot in its arm
+(`Option.Some(r) => { r = Err(3); ... }`), and the parameter of a role method,
+of the type that performs the role or, for a receiver of a type parameter, of
+the role itself. Two roles may each declare a method of one name, so the
+receiver says which one acts: a type parameter performs the roles that bound it,
+a `dynamic` object the role that its type names, and a box that performs no role
+of its own lends its contents. The analysis accepted these programs
+(REQ-TYPE-0015) and accepts them now; no program changes its check result.
+
+`Option[Int]` and `Option[Bool]` are two types, and each may perform a role of
+its own, so the type arguments of the receiver take part in the choice as its
+name does. The normalization compared the names alone, took the verb of the
+first `perform` and built the constructor at the type that this verb receives:
+`take(self: abs b, r: dat Ok(true))` with a `b` of type `Option[Bool]` was
+`E1043` (GitHub issue #351). It is accepted now.
+
+## 2026-12-24: a pass visits every part of an expression
+
+The length of a `Buffer` is an expression like any other, and the analysis
+judges it as one. Three passes between the analysis and the lowering treated
+`Buffer[..]` as a leaf: the one that settles contextual `Ok` and `Err`, the one
+that names the callee of a receiver call and the one that puts the value of a
+constant in its place. An `Ok` in an arm that leaves, a call of a role method
+and a constant inside the length passed `check` and stopped the build.
+
+[REQ-CG-0072] Every pass between the analysis and the lowering visits every
+part of an expression, the length of a `Buffer` included.
+
+The argument from the model: an action takes part in the program wherever it is
+written, and its participants have the roles that its signature declares there.
+What the analysis settled about it is true in every position, so no position
+may be passed over on the way to the program. The check accepts `Buffer[SIZE]`
+with a constant `SIZE: Int`, which it rejected (GitHub issue #247, REQ-TYPE-0078
+in ADR-0058). No other verdict changes.
+
+## 2026-12-27: one judgement of `Ok` and `Err`
+
+`Ok(x)` and `Err(e)` were typed twice: by the analysis at the place where it judged
+them, and before it by a pass of code generation that looked for the type of the
+place by the names of bindings and verbs. Where the two disagreed, `check` judged a
+program that the build did not make. `erg b = wrap(item: k + 1); b = Ok(6);` passed
+`check` and was not built, and a role method `put` beside a verb `put` gave
+`put(self: abs a, r: dat Ok(5))` the type of the verb's parameter.
+
+The declarations resolve the two words now, the analysis finds the type once
+(REQ-TYPE-0094) and writes it into the program that it judged, and every later phase
+reads it there. The pass of code generation is deleted.
+
+One question comes before the judgement. Before the analysis the compiler writes the
+steps of a statement and, where a slot observes what a conditional chooses, a `ref`
+at each arm (REQ-VIEW-0109). `Ok(if k > 0 { x } else { y })` for a place of the type
+`Result[abs Page, Int]` needs the `ref`, and the slot is known only when the place is.
+The analysis writes the type there first and judges the program again. This ends with
+the rewriting before the analysis (step M5 of ADR-0148).

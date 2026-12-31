@@ -1,7 +1,8 @@
 use crate::ast::expr::Expr;
 use crate::lexer::SourceSpan;
 
-use super::super::types::{PrimitiveType, primitive_type};
+use super::super::language::{PrimitiveType, primitive_type};
+use super::DeclarationId;
 use super::callable::{MetaAttribute, Repr};
 use super::types::{GenericParam, Role, TypeName};
 
@@ -74,6 +75,8 @@ pub struct PackDecl {
     pub metadata: Vec<MetaAttribute>,
     pub endianness: LayoutEndianness,
     pub fields: Vec<PackField>,
+    /// REQ-CG-0048: the identities given to the nodes of the default values of the fields.
+    pub node_ids: crate::ast::NodeIds,
     /// The identity of this declaration, set by plan annotation (REQ-TYPE-0025).
     pub identity: Option<super::DeclarationId>,
     pub span: SourceSpan,
@@ -146,6 +149,34 @@ impl PackDecl {
             self.endianness,
             fields
         )
+    }
+
+    /// The byte of the storage at which the elements of the array field `name` lie as those of an
+    /// array do: each is the bytes of a number of its type, at an address that a machine can reach.
+    /// `None` for any other field: its elements are bits of the storage and no array in memory.
+    /// REQ-CG-0076, REQ-VIEW-0120
+    pub fn array_place(&self, name: &str) -> Option<u32> {
+        let field = self.fields.iter().find(|field| field.name == name)?;
+        let [element, capacity] = field.ty.arguments.as_slice() else { return None };
+        let Some(PrimitiveType::Integer { width, .. }) = primitive_type(&element.name) else {
+            return None;
+        };
+        let (width, first) = (u32::from(width), u32::from(field.offset));
+        let size = capacity.name.parse::<u32>().ok()?.checked_mul(width / 8)?;
+        // The first byte of a number that has more than one is its lowest.
+        let ordered = width == 8 || self.endianness == LayoutEndianness::Little;
+        // Of the storages, only a number of 128 bits is aligned for an element of 16 bytes.
+        let reached = width <= 64 || matches!(self.storage, PackStorage::Scalar(_));
+        let is_number = width >= 8 && width.is_power_of_two() && first.is_multiple_of(8);
+        if !is_number || !ordered || !reached {
+            return None;
+        }
+        match self.endianness {
+            LayoutEndianness::Little => Some(first / 8),
+            LayoutEndianness::Big => {
+                u32::try_from(self.storage.byte_capacity()?).ok()?.checked_sub(first / 8 + size)
+            }
+        }
     }
 }
 
@@ -243,6 +274,16 @@ pub struct SerializeDecl {
     pub endianness: LayoutEndianness,
     pub sections: Vec<SerializeSection>,
     pub span: SourceSpan,
+    /// The identity of this declaration, set by plan annotation (REQ-CG-0089).
+    pub identity: Option<DeclarationId>,
+}
+
+impl SerializeDecl {
+    /// REQ-CG-0089: the identity of `verb`, a verb that the compiler makes for the contract: that
+    /// of a verb of the name in the module of the contract.
+    pub(crate) fn verb_identity(&self, verb: &str) -> Option<DeclarationId> {
+        self.identity.and_then(|contract| contract.beside(verb))
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -99,9 +99,9 @@ erg w: u16 = 4; erg x: u8 = 0; erg s = S { a: 0, }; erg xs: Array[u8, 2] = Array
         ("compound call branch", "x += if c == 0 { 8 } else { pick() };", "E1025"),
         ("compound binding", "x += w;", "E1140"),
         ("field call branch", "s.a = if c == 0 { 8 } else { pick() };", "E1025"),
-        ("field compound call branch", "s.a += if c == 0 { 8 } else { pick() };", "E1140"),
+        ("field compound call branch", "s.a += if c == 0 { 8 } else { pick() };", "E1025"),
         ("element call branch", "xs[0] = if c == 0 { 8 } else { pick() };", "E1025"),
-        ("element compound call branch", "xs[0] += if c == 0 { 8 } else { pick() };", "E1140"),
+        ("element compound call branch", "xs[0] += if c == 0 { 8 } else { pick() };", "E1025"),
         ("out of range", "x = if c == 0 { 8 } else { 300 };", "E1068"),
         ("compound out of range", "x += if c == 0 { 8 } else { 300 };", "E1068"),
     ] {

@@ -54,7 +54,7 @@ fn parses_case_variants_literals_and_wildcard_with_spans() {
         "enum Color { Red, } verb main() -> Int { return case value { Color.Red => 1, true => 2, _ => 0, }; }",
     );
     let TopLevelDecl::Verb(verb) = &program.declarations[1] else { panic!("expected verb") };
-    let Stmt::Return { value: Some(Expr::Case { mode, subject, branches, span }), .. } =
+    let Stmt::Return { value: Expr::Case { mode, subject, branches, span, .. }, .. } =
         &verb.body.statements[0]
     else {
         panic!("expected case expression");
@@ -85,9 +85,7 @@ fn parses_boolean_literals_as_value_expressions() {
         panic!("expected owner declaration")
     };
     assert!(matches!(initializer, Expr::BoolLiteral { value: false, .. }));
-    let Stmt::Return { value: Some(value), .. } = &verb.body.statements[1] else {
-        panic!("expected return")
-    };
+    let Stmt::Return { value, .. } = &verb.body.statements[1] else { panic!("expected return") };
     assert!(matches!(value, Expr::BoolLiteral { value: true, .. }));
 }
 
@@ -159,7 +157,7 @@ fn parses_struct_method_calls() {
     let TopLevelDecl::Verb(verb) = &program.declarations[1] else {
         panic!("expected main verb");
     };
-    let Stmt::Return { value: Some(Expr::DottedCall { name: method, .. }), .. } =
+    let Stmt::Return { value: Expr::DottedCall { name: method, .. }, .. } =
         &verb.body.statements[1]
     else {
         panic!("expected method call return");
@@ -175,9 +173,8 @@ fn parses_chained_method_calls_as_left_associative_receivers() {
     let TopLevelDecl::Verb(verb) = &program.declarations[1] else {
         panic!("expected main verb");
     };
-    let Stmt::Return {
-        value: Some(Expr::DottedCall { target: receiver, name: method, .. }), ..
-    } = &verb.body.statements[1]
+    let Stmt::Return { value: Expr::DottedCall { target: receiver, name: method, .. }, .. } =
+        &verb.body.statements[1]
     else {
         panic!("expected chained method call");
     };
@@ -321,8 +318,7 @@ fn requires_semicolons_after_nested_call_statements() {
 fn parses_integer_expression_precedence() {
     let program = parse_source("verb main() -> Int { return 2 + 3 * 4; }");
     let TopLevelDecl::Verb(verb) = &program.declarations[0] else { panic!("expected verb") };
-    let Stmt::Return { value: Some(Expr::Binary { right, .. }), .. } = &verb.body.statements[0]
-    else {
+    let Stmt::Return { value: Expr::Binary { right, .. }, .. } = &verb.body.statements[0] else {
         panic!("expected binary return expression");
     };
     assert!(matches!(right.as_ref(), Expr::Binary { .. }));
@@ -332,7 +328,7 @@ fn parses_integer_expression_precedence() {
 fn parses_relational_operators_below_arithmetic_precedence() {
     let program = parse_source("verb main() -> Bool { return 1 + 2 < 4 * 2; }");
     let TopLevelDecl::Verb(verb) = &program.declarations[0] else { panic!("expected verb") };
-    let Stmt::Return { value: Some(Expr::Binary { operator, left, right, .. }), .. } =
+    let Stmt::Return { value: Expr::Binary { operator, left, right, .. }, .. } =
         &verb.body.statements[0]
     else {
         panic!("expected relational return expression");
@@ -349,8 +345,7 @@ fn parses_relational_operators_below_arithmetic_precedence() {
 fn parses_operator_precedence_across_new_binary_families() {
     let program = parse_source("verb main() -> Bool { return 1 + 2 << 1 & 7 == 5 || 1 < 0; }");
     let TopLevelDecl::Verb(verb) = &program.declarations[0] else { panic!("expected verb") };
-    let Stmt::Return { value: Some(Expr::Binary { operator, left, .. }), .. } =
-        &verb.body.statements[0]
+    let Stmt::Return { value: Expr::Binary { operator, left, .. }, .. } = &verb.body.statements[0]
     else {
         panic!("expected logical expression");
     };
@@ -362,7 +357,7 @@ fn parses_operator_precedence_across_new_binary_families() {
 fn parses_logical_and_bitwise_unary_operators() {
     let program = parse_source("verb main() -> Bool { return !(1 < 2) && ~(1 ^ 2) != 0; }");
     let TopLevelDecl::Verb(verb) = &program.declarations[0] else { panic!("expected verb") };
-    let Stmt::Return { value: Some(Expr::Binary { operator, left, right, .. }), .. } =
+    let Stmt::Return { value: Expr::Binary { operator, left, right, .. }, .. } =
         &verb.body.statements[0]
     else {
         panic!("expected logical expression");
@@ -407,7 +402,7 @@ fn parses_bounded_array_types_and_indexed_assignments() {
     };
     assert!(matches!(
         &arguments[0].expression,
-        Expr::Index { target, index, span }
+        Expr::Index { target, index, span, .. }
             if matches!(index.as_ref(), Expr::Integer { value, .. } if value == "0")
                 && matches!(target.as_ref(), Expr::Index { target, index, .. }
                     if matches!(target.as_ref(), Expr::Identifier { name, .. } if name == "table")
@@ -512,7 +507,7 @@ fn rejects_incomplete_index_expression() {
 fn parses_unary_and_grouped_integer_expressions() {
     let program = parse_source("verb main() -> Int { return -(2 + 3); }");
     let TopLevelDecl::Verb(verb) = &program.declarations[0] else { panic!("expected verb") };
-    let Stmt::Return { value: Some(Expr::Unary { expression, .. }), .. } = &verb.body.statements[0]
+    let Stmt::Return { value: Expr::Unary { expression, .. }, .. } = &verb.body.statements[0]
     else {
         panic!("expected unary return expression");
     };
@@ -566,7 +561,7 @@ fn parses_try_operator_as_a_postfix_expression() {
         "enum IoError { Eof, Failed, } verb read() -> Result[Int, IoError] { return Result[Int, IoError].Ok(1); } verb main() -> Result[Int, IoError] { return read()?; }",
     );
     let TopLevelDecl::Verb(verb) = &program.declarations[2] else { panic!("expected main") };
-    let Stmt::Return { value: Some(Expr::Try { .. }), .. } = &verb.body.statements[0] else {
+    let Stmt::Return { value: Expr::Try { .. }, .. } = &verb.body.statements[0] else {
         panic!("expected try expression")
     };
 }
@@ -575,7 +570,7 @@ fn parses_try_operator_as_a_postfix_expression() {
 fn parses_checked_casts_as_postfix_expressions() {
     let program = parse_source("verb main() -> u32 { erg value = 7; return value as u32; }");
     let TopLevelDecl::Verb(verb) = &program.declarations[0] else { panic!("expected verb") };
-    let Stmt::Return { value: Some(Expr::Cast { expression, target, .. }), .. } =
+    let Stmt::Return { value: Expr::Cast { expression, target, .. }, .. } =
         &verb.body.statements[1]
     else {
         panic!("expected cast return")

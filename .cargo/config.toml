@@ -1,7 +1,6 @@
 [env]
 LLVM_SYS_231_PREFIX = { value = ".actus-toolchain/llvm-23.1.2", relative = true, force = false }
-# Native integration tests launch compiler and linker subprocesses. Keep the
-# default libtest concurrency bounded so a plain `cargo test` cannot fan out
-# into competing native toolchains. CI commands may still override this with
-# an explicit test-thread setting when a different profile is required.
-RUST_TEST_THREADS = { value = "1", force = false }
+# The tests of one target run in parallel. Native integration tests launch
+# compiler and linker subprocesses, so the number is bounded: a plain
+# `cargo test` does not fan out into one toolchain for every processor.
+RUST_TEST_THREADS = { value = "4", force = false }

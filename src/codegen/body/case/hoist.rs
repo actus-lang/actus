@@ -20,12 +20,10 @@
 //! that a conditional value inside a branch is bound in that branch and runs
 //! only when the branch is taken.
 
-use std::collections::BTreeSet;
-
 use super::super::BackendExpressionProvider;
 use super::hoist_shapes::{expression_span, lends_named_part, needs_step};
 use super::nested::{normalize_case_branches, normalize_value_block, normalize_value_if_branch};
-use crate::ast::{Argument, BindingOrigin, Expr, Place, Role, Stmt};
+use crate::ast::{Argument, BindingOrigin, Expr, NodeId, NodeIds, Place, Role, Stmt};
 use crate::codegen::select_safe::selects_safely;
 use crate::lexer::SourceSpan;
 
@@ -42,6 +40,9 @@ enum PartUse {
 /// Hoists the conditional values of one statement.
 pub(super) struct Hoister<'a, P> {
     provider: &'a P,
+    /// REQ-CG-0048: the identities that follow those of the verb being
+    /// lowered, which the nodes that the hoisting adds take theirs from.
+    pub(super) ids: &'a mut NodeIds,
     /// The bindings to declare before the statement, in evaluation order.
     pub(super) owners: Vec<Stmt>,
     /// The conditional that is the whole value of the statement is received
@@ -52,14 +53,14 @@ pub(super) struct Hoister<'a, P> {
 }
 
 impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
-    pub(super) fn new(provider: &'a P) -> Self {
-        Self { provider, owners: Vec::new(), value_root: false }
+    pub(super) fn new(provider: &'a P, ids: &'a mut NodeIds) -> Self {
+        Self { provider, ids, owners: Vec::new(), value_root: false }
     }
 
     /// A hoister for a statement that binds or assigns the value of a
     /// conditional.
-    pub(super) fn for_value(provider: &'a P) -> Self {
-        Self { provider, owners: Vec::new(), value_root: true }
+    pub(super) fn for_value(provider: &'a P, ids: &'a mut NodeIds) -> Self {
+        Self { provider, ids, owners: Vec::new(), value_root: true }
     }
 
     /// `expression` with every conditional value inside it bound first.
@@ -77,13 +78,23 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
         rewritten
     }
 
-    fn rewrite(&mut self, expression: &mut Expr, root: bool) {
-        if let Expr::Binary { left, operator, right, span } = expression
+    /// Makes an `&&` or an `||` the `if` that evaluates the right operand only when the left one
+    /// does not decide, unless it is not the `root` of its statement and evaluating the right
+    /// operand on both paths changes nothing. Any other expression stays as it is.
+    /// REQ-CG-0048: the operator keeps its identity as the `if`, and its operands keep theirs.
+    /// REQ-CG-0009
+    pub(super) fn branch_on_operator(&mut self, expression: &mut Expr, root: bool) {
+        if let Expr::Binary { left, operator, right, span, id } = expression
             && operator.is_logical()
             && (root || !right.is_harmless_value())
         {
-            *expression = Expr::short_circuit(*left.clone(), *operator, *right.clone(), *span);
+            let operation = (left.take(), *operator, right.take());
+            *expression = Expr::short_circuit(operation, (*span, *id), self.ids);
         }
+    }
+
+    fn rewrite(&mut self, expression: &mut Expr, root: bool) {
+        self.branch_on_operator(expression, root);
         if matches!(expression, Expr::If { .. } | Expr::Case { .. }) {
             self.conditional_value(expression, root);
             return;
@@ -93,26 +104,33 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
     }
 
     /// How each part of `expression` takes part in it. An argument is a value
-    /// unless its parameter takes a participant; the place an index names is
-    /// read once the index is known.
+    /// unless its parameter takes a participant, a field or a payload is one
+    /// unless it observes; the place an index names is read once the index is
+    /// known.
     fn part_uses(&self, expression: &Expr) -> Vec<PartUse> {
         match expression {
-            Expr::Call { callee, arguments, .. } => arguments
+            Expr::Call { id, arguments, .. } => arguments
                 .iter()
                 .enumerate()
-                .map(|(index, argument)| self.argument_use(callee, index, argument))
+                .map(|(index, argument)| self.argument_use(*id, index, argument))
                 .collect(),
             Expr::Index { .. } => vec![PartUse::Participant, PartUse::Value],
+            Expr::StructLit { .. } | Expr::Constructor { .. } => {
+                let observed = self.provider.observed_parts(expression).into_iter();
+                observed
+                    .map(|observed| if observed { PartUse::Participant } else { PartUse::Value })
+                    .collect()
+            }
             _ => vec![PartUse::Value; expression.evaluated_parts().len()],
         }
     }
 
-    fn argument_use(&self, callee: &str, index: usize, argument: &Argument) -> PartUse {
+    fn argument_use(&self, call: NodeId, index: usize, argument: &Argument) -> PartUse {
         let participant = match argument.role {
             None => false,
             Some(Role::Ins) => true,
             Some(Role::Abs | Role::Erg | Role::Dat) => {
-                !self.provider.parameter_is_scalar(callee, index, argument)
+                !self.provider.parameter_is_scalar(call, index)
             }
         };
         if participant { PartUse::Participant } else { PartUse::Value }
@@ -140,58 +158,58 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
         for (index, part) in parts.into_iter().enumerate().take(last + 1) {
             self.rewrite(part, false);
             if index < last {
-                let later = changes[index + 1..=last].iter().flatten().cloned().collect();
-                self.settle(part, uses[index], &later);
+                self.settle(part, uses[index]);
             } else if lending[index] {
                 self.bind(part);
             }
         }
     }
 
-    /// Settles `part`, which is written before a step that changes the
-    /// bindings `changed`: what reads something or acts is bound, and the read
-    /// of a binding or a field that the step leaves alone stays where it is.
-    /// The place of a participant stays, with its indexes settled. A struct
-    /// literal and a constructor do nothing themselves, so they are built
-    /// where they stand, from settled parts.
+    /// Settles `part`, which is written before a step: its value is held, whatever the step does,
+    /// because a value is read where it is written, and so is an owner that a field or a payload
+    /// takes over there. The place of a participant stays, with its indexes settled: it takes
+    /// part when the action acts. A struct literal and a constructor do nothing themselves, so
+    /// they are built where they stand, from settled parts.
     /// REQ-CG-0038, REQ-CG-0039
-    fn settle(&mut self, part: &mut Expr, part_use: PartUse, changed: &BTreeSet<String>) {
+    fn settle(&mut self, part: &mut Expr, part_use: PartUse) {
         if part.is_compile_time_constant() {
             return;
         }
         match part {
-            Expr::Grouping { expression, .. } => self.settle(expression, part_use, changed),
-            Expr::Borrow { expression, .. } => {
-                self.settle(expression, PartUse::Participant, changed)
-            }
+            Expr::Grouping { expression, .. } => self.settle(expression, part_use),
+            Expr::Borrow { expression, .. } => self.settle(expression, PartUse::Participant),
             Expr::StructLit { .. } | Expr::Constructor { .. } => {
-                for part in part.evaluated_parts_mut() {
-                    self.settle(part, PartUse::Value, changed);
+                let uses = self.part_uses(part);
+                for (part, part_use) in part.evaluated_parts_mut().into_iter().zip(uses) {
+                    self.settle(part, part_use);
                 }
             }
-            _ if part.place_root().is_some() => self.settle_place(part, part_use, changed),
+            _ if part_use == PartUse::Participant && part.place_root().is_some() => {
+                self.settle_indexes(part)
+            }
+            _ if self.reads_step(part) => {}
             _ => self.bind(part),
         }
     }
 
-    fn settle_place(&mut self, place: &mut Expr, part_use: PartUse, changed: &BTreeSet<String>) {
-        if part_use == PartUse::Value {
-            let reads_changed = place.place_root().is_some_and(|root| changed.contains(root));
-            if reads_changed || place.is_element_place() {
-                self.bind(place);
-            }
-            return;
-        }
+    /// Settles the indexes of `place`, which names a participant.
+    fn settle_indexes(&mut self, place: &mut Expr) {
         match place {
             Expr::Index { target, index, .. } => {
-                self.settle_place(target, part_use, changed);
-                self.settle(index, PartUse::Value, changed);
+                self.settle_indexes(target);
+                self.settle(index, PartUse::Value);
             }
             Expr::Grouping { expression: object, .. } | Expr::FieldAccess { object, .. } => {
-                self.settle_place(object, part_use, changed)
+                self.settle_indexes(object)
             }
             _ => {}
         }
+    }
+
+    /// Whether `part` is the read of a step of this statement, which nothing changes.
+    fn reads_step(&self, part: &Expr) -> bool {
+        let Expr::Identifier { name: read, .. } = part else { return false };
+        self.owners.iter().any(|step| matches!(step, Stmt::OwnerDecl { name, .. } if name == read))
     }
 
     /// Expressions evaluated one after the other, such as the bounds of a
@@ -210,7 +228,7 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
     pub(super) fn received(&mut self, mut value: Expr, span: SourceSpan) -> Expr {
         if matches!(value, Expr::Case { .. } | Expr::Try { .. }) {
             let name = self.step_name(span);
-            let read = Expr::Identifier { name: name.clone(), span };
+            let read = Expr::Identifier { name: name.clone(), span, id: self.ids.fresh() };
             let initializer = std::mem::replace(&mut value, read);
             self.declare(name, initializer, span);
         }
@@ -223,10 +241,13 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
     }
 
     /// Binds `value` to a new temporary and leaves the read of it.
+    /// REQ-CG-0048: the value keeps its identity as the initializer of the
+    /// temporary; the read and the declaration are new nodes.
     fn bind(&mut self, value: &mut Expr) {
         let span = expression_span(value);
         let name = self.step_name(span);
-        let initializer = std::mem::replace(value, Expr::Identifier { name: name.clone(), span });
+        let read = Expr::Identifier { name: name.clone(), span, id: self.ids.fresh() };
+        let initializer = std::mem::replace(value, read);
         self.declare(name, initializer, span);
     }
 
@@ -239,6 +260,7 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
             resolved_type: None,
             initializer,
             span,
+            id: self.ids.fresh(),
         });
     }
 
@@ -278,10 +300,10 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
             Expr::If { condition, then_branch, else_branch, .. } => {
                 self.rewrite(condition, false);
                 if value_branches {
-                    *then_branch = normalize_value_block(self.provider, then_branch);
+                    *then_branch = normalize_value_block(self.provider, then_branch, self.ids);
                     *else_branch = else_branch
                         .as_ref()
-                        .map(|branch| normalize_value_if_branch(self.provider, branch));
+                        .map(|branch| normalize_value_if_branch(self.provider, branch, self.ids));
                 }
             }
             Expr::Case { subject, branches, .. } => {
@@ -291,7 +313,7 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
                     self.bind(subject);
                 }
                 if value_branches {
-                    *branches = normalize_case_branches(self.provider, branches);
+                    *branches = normalize_case_branches(self.provider, branches, self.ids);
                 }
             }
             _ => {}
@@ -314,12 +336,16 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
 
     /// An assigned place and its value: the indexes of the place are evaluated
     /// before the value, in order, and the place takes the value once it was
-    /// evaluated. A `root` value stays.
+    /// evaluated, so an index outside it stops the program after the value. A `root` value stays.
     /// REQ-CG-0038, REQ-CG-0039
     pub(super) fn assignment(&mut self, target: &Place, value: &Expr, root: bool) -> (Place, Expr) {
         let lends = !root && lends_named_part(target, value);
         let mut settled = target.clone();
-        if lends || needs_step(value) || target.indexes().into_iter().any(needs_step) {
+        let acts = |index: &Expr| !index.is_harmless_value();
+        if needs_step(value)
+            || !value.changed_bindings().is_empty()
+            || target.indexes().into_iter().any(acts)
+        {
             settled = self.settled_place(target);
         }
         let mut value = value.clone();

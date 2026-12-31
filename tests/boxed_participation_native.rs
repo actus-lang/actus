@@ -801,6 +801,36 @@ verb main() -> Int {
     assert_project_runs("choice", &[("src/main.act", main)], "4 8 4 4 -5 -14 14 5 10 5 5 -15 -4 4");
 }
 
+/// A conditional inside a conditional that chooses one of two boxes hands the box over, and a
+/// place of the type of the contents views the contents of the box that was chosen.
+///
+/// REQ-STD-0020, REQ-CG-0054
+#[test]
+fn a_nested_choice_of_two_boxes_takes_part_with_the_contents_of_one() {
+    let main = r#"import { open std::boxed, };
+struct Sum { count: Int, erg t: Buffer, }
+perform Drop for Sum { verb drop(ins self: Sum) { println(int: 0 - self.count); } }
+meta effect("allocation")
+verb choose(erg k: Int) -> Result[Int, BoxedError] {
+    erg a = box(value: dat Sum { count: 4, t: Buffer[1], })?;
+    erg b = box(value: dat Sum { count: 5, t: Buffer[1], })?;
+    { abs w: Sum = ref if k == 1 { case k { 1 => a, _ => b, } } else { b }; println(int: w.count); }
+    { abs w: Sum = ref case k { 1 => case k { 2 => b, _ => a, }, _ => b, }; println(int: w.count); }
+    { abs w: Sum = ref case k { 1 => if k == 2 { a } else { b }, _ => a, }; println(int: w.count); }
+    return Ok(2);
+}
+meta effect("allocation")
+verb main() -> Int {
+    erg one = choose(k: 1);
+    println(int: case dat one { Result.Ok(n) => n, Result.Err(_) => 9, });
+    erg two = choose(k: 2);
+    println(int: case dat two { Result.Ok(n) => n, Result.Err(_) => 9, });
+    return 0;
+}
+"#;
+    assert_project_runs("nested-choice", &[("src/main.act", main)], "4 4 5 -5 -4 2 5 5 4 -5 -4 2");
+}
+
 /// The contents of a box are no dynamic object when they are a scalar.
 ///
 /// REQ-TYPE-0049

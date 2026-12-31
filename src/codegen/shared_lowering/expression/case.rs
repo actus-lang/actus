@@ -1,4 +1,4 @@
-use crate::ast::{CaseMode, VariantPayload};
+use crate::ast::CaseMode;
 use crate::lexer::SourceSpan;
 
 use super::super::super::abi::RESULT_ERR;
@@ -7,6 +7,7 @@ use super::super::super::{
     BackendValueId, BackendValueType,
 };
 use super::super::constructors;
+use super::super::enum_payload::construct_tag;
 use super::super::errors::unsupported;
 use super::SharedExpressionProvider;
 
@@ -20,73 +21,60 @@ pub(super) fn lower_enum_variant_condition_value(
     constructors::lower_enum_variant_condition_value(provider, subject, variant, span, instructions)
 }
 
+/// REQ-CG-0057: binds each of `bindings` to what the payload slot at its place holds. A pattern
+/// has no sub-pattern for a slot of the type `Void`, which has no bytes to read, except in the
+/// instance of a generic verb whose sub-pattern stands for a slot of a type parameter.
 pub(super) fn bind_enum_variant_payload(
     provider: &mut SharedExpressionProvider<'_>,
     subject: BackendValueId,
     variant: &str,
-    payload: Option<&VariantPayload>,
+    bindings: &[(&str, usize)],
     mode: CaseMode,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(), BackendContractError> {
-    let Some(payload) = payload else {
-        return Err(unsupported(span, "enum case payload binding"));
-    };
     constructors::variant_tag(provider, subject, variant, span)?;
     let layout = neutral_enum_layout(provider, subject, span)?;
     let fields = provider
         .nominal_type(subject)
         .and_then(|type_name| provider.enum_variant_payload_fields(type_name, variant))
         .ok_or_else(|| unsupported(span, "enum case payload fields"))?;
-    let bindings = match payload {
-        VariantPayload::Positional(items) => items
-            .iter()
-            .enumerate()
-            .map(|(index, item)| (index.to_string(), item.name.clone()))
-            .collect::<Vec<_>>(),
-        VariantPayload::Named(items) => items
-            .iter()
-            .map(|item| (item.name.clone(), item.binding.name.clone()))
-            .collect::<Vec<_>>(),
-        VariantPayload::Unit => return Ok(()),
-    };
-    if bindings.len() != fields.len() {
-        return Err(unsupported(span, "enum case payload shape"));
-    }
-    for (field_name, binding) in bindings {
-        if binding == "_" {
-            continue;
+    for (binding, slot) in bindings.iter().copied().filter(|(binding, _)| *binding != "_") {
+        let field = fields.get(slot).ok_or_else(|| unsupported(span, "enum case payload shape"))?;
+        if field.ty.holds_nothing() {
+            bind_nothing(provider, field, binding, span, instructions)?;
+        } else {
+            bind_enum_field(provider, subject, layout, field, binding, mode, span, instructions)?;
         }
-        bind_enum_field(
-            provider,
-            subject,
-            layout,
-            &fields,
-            &field_name,
-            &binding,
-            mode,
-            span,
-            instructions,
-        )?;
     }
     Ok(())
 }
 
+/// REQ-CG-0057: binds `binding` for the payload slot `field` of the type `Void`, which the
+/// instance of a generic verb keeps where its verb binds a value of a type parameter. The slot
+/// has no bytes, so nothing of the enum value is read: the binding holds a value without bytes.
+fn bind_nothing(
+    provider: &mut SharedExpressionProvider<'_>,
+    field: &super::super::super::BackendEnumPayloadField,
+    binding: &str,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<(), BackendContractError> {
+    let result = provider.value_without_bytes(&field.ty, span, instructions);
+    provider.bind_owner(binding, result, None, span, instructions)
+}
+
+/// Binds `binding` to what the payload slot `field` of the enum value `subject` holds.
 fn bind_enum_field(
     provider: &mut SharedExpressionProvider<'_>,
     subject: BackendValueId,
     layout: super::super::super::BackendEnumLayout,
-    fields: &[super::super::super::BackendEnumPayloadField],
-    field_name: &str,
+    field: &super::super::super::BackendEnumPayloadField,
     binding: &str,
     mode: CaseMode,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(), BackendContractError> {
-    let field = fields
-        .iter()
-        .find(|field| field.name == field_name)
-        .ok_or_else(|| unsupported(span, "enum case payload field"))?;
     let (payload_type, value_type) = provider
         .payload_slot_types(&field.ty)
         .ok_or_else(|| unsupported(span, "enum case payload source type"))?;
@@ -120,6 +108,7 @@ fn bind_enum_field(
 /// type, and so another size and another offset of the `Err` payload: its payload is then moved
 /// out of `source` once and into a new `Err` of the verb's layout, which leaves `source` holding
 /// nothing to release. A `source` of the verb's own layout is returned as it is.
+/// REQ-CG-0056: a verb whose `Result` stores no payload returns the tag of its `Err` alone.
 pub(super) fn lower_try_error_value(
     provider: &mut SharedExpressionProvider<'_>,
     source: BackendValueId,
@@ -127,10 +116,12 @@ pub(super) fn lower_try_error_value(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let Some(BackendValueType::Enum { layout }) = return_type else { return Ok(source) };
     if provider.value_type(source) == return_type {
         return Ok(source);
     }
+    let Some(BackendValueType::Enum { layout }) = return_type else {
+        return Ok(construct_tag(provider, RESULT_ERR, span, instructions));
+    };
     let payload = try_error_payload(provider, source, span, instructions)?;
     let result = provider.allocate();
     provider.remember_value(result, BackendValueType::Enum { layout });
@@ -163,7 +154,7 @@ fn try_error_payload(
         .ok_or_else(|| unsupported(span, "try Err payload fields"))?;
     let field = match fields.as_slice() {
         [] => return Ok(None),
-        [field] if field.ty.name == "Void" => return Ok(None),
+        [field] if field.ty.holds_nothing() => return Ok(None),
         [field] => field,
         _ => return Err(unsupported(span, "try Err payload shape")),
     };

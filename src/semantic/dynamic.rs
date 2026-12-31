@@ -1,6 +1,6 @@
 use crate::ast::{
     Capability, DispatchMode, Effect, MetaAttribute, Param, Program, Role, RoleMethod,
-    TopLevelDecl, TypeName, lookup_builtin_type,
+    TopLevelDecl, TypeName,
 };
 
 use super::analyzer::Analyzer;
@@ -10,23 +10,11 @@ use super::model::{DynamicRoleType, FatPointerLayout};
 use crate::lexer::SourceSpan;
 
 impl Analyzer {
-    pub(super) fn mark_dynamic_role_performances(&mut self, role: &str, method: &str) {
-        let targets = self
-            .performances
-            .iter()
-            .filter(|(candidate_role, _)| candidate_role == role)
-            .map(|(_, target)| target.clone())
-            .collect::<Vec<_>>();
-        for target in targets {
-            self.mark_reachable_performance(&target, method, role);
-        }
-    }
-
     pub(super) fn dynamic_role_for_expression(
         &self,
         expression: &crate::ast::Expr,
     ) -> Option<String> {
-        let crate::ast::Expr::Identifier { name, span } = expression else { return None };
+        let crate::ast::Expr::Identifier { name, span, .. } = expression else { return None };
         let index = self.binding(name, *span).ok()?;
         self.binding_dynamic_roles.get(&index).cloned()
     }
@@ -45,7 +33,7 @@ impl Analyzer {
         {
             participant = contents.clone();
         }
-        if !self.type_name_is_scalar(&participant.name) {
+        if !self.type_is_scalar(&participant) {
             return Ok(());
         }
         let object = ScalarViewTypeError::DynamicObject { type_name: participant.name };
@@ -61,10 +49,6 @@ pub(super) fn role_method_signature(method: &RoleMethod) -> VerbSignature {
             .map(|parameter| (parameter.name.clone(), parameter.role.clone(), parameter.ty.clone()))
             .collect(),
         dynamic_params: method.params.iter().map(|parameter| parameter.dispatch).collect(),
-        return_type: method
-            .return_type
-            .as_ref()
-            .and_then(|return_type| lookup_builtin_type(&return_type.ty.name)),
         return_type_name: method.return_type.as_ref().map(|return_type| return_type.ty.clone()),
         return_access: method.return_type.as_ref().map(|return_type| return_type.access),
         generic_parameters: Vec::new(),
@@ -102,6 +86,7 @@ pub(super) fn role_method_signature(method: &RoleMethod) -> VerbSignature {
             _ => None,
         }),
         identity: None,
+        type_arguments: Vec::new(),
         intrinsic: None,
     }
 }

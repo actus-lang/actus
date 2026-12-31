@@ -1,6 +1,6 @@
-# Complete reference details
+# Operators: complete rules
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## 12. Operators
 
@@ -49,7 +49,9 @@ enum payload (including `Option[u8].Some(2)`), an argument for a parameter, and
 the arms of an `if` or `case` whose value has a declared type. So
 `S { a: 200, }` is a `u8` when `a: u8`, and `erg a: u8 = if c { 1 } else { 2 };`
 types both arms as `u8`. The literal must fit that type (`E1068` otherwise),
-and a literal with a suffix of another type is still a mismatch.
+and a literal with a suffix of another type is still a mismatch. An unsuffixed
+floating literal takes the type `f32` of such a place in the same way:
+`Option[f32].Some(1.5)` holds an `f32`.
 
 ### Comparisons
 
@@ -82,8 +84,9 @@ erg x = c + bump(x: ins c) * 10;    # bump adds 5: 1 + 6 * 10 = 61
 
 A participant that an argument names takes part when the call acts, after all
 the arguments were evaluated: `look(p: abs p, n: poke(p: ins p))` observes what
-`poke` left. A compound assignment reads its target before it evaluates its
-value.
+`poke` left. An assignment takes its place then as well, so an index outside the
+place stops the program after the value was evaluated. A compound assignment reads
+its target before it evaluates its value, and stops before it.
 
 ### Bitwise and shift operators
 

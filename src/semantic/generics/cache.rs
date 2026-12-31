@@ -6,7 +6,7 @@ use super::model::GenericInstance;
 
 pub(in crate::semantic) struct GenericInstanceCache {
     toolchain_hash: String,
-    entries: BTreeMap<(String, TypeIdentity, String, usize, usize), GenericInstance>,
+    entries: BTreeMap<(String, TypeIdentity, usize, usize), GenericInstance>,
 }
 
 impl Default for GenericInstanceCache {
@@ -26,20 +26,13 @@ impl GenericInstanceCache {
     }
 
     pub(in crate::semantic) fn insert(&mut self, instance: GenericInstance) {
-        let caller = instance.caller.clone().unwrap_or_default();
         let key = (
             self.toolchain_hash.clone(),
             instance.identity(),
-            caller,
-            instance.call_span.start,
-            instance.call_span.end,
+            instance.span.start,
+            instance.span.end,
         );
         self.entries.entry(key).or_insert(instance);
-    }
-
-    /// The instances recorded so far, in key order.
-    pub(in crate::semantic) fn instances(&self) -> impl Iterator<Item = &GenericInstance> {
-        self.entries.values()
     }
 
     pub(in crate::semantic) fn into_instances(self) -> Vec<GenericInstance> {
@@ -48,7 +41,7 @@ impl GenericInstanceCache {
 
     #[cfg(test)]
     fn contains(&self, identity: &TypeIdentity) -> bool {
-        self.entries.keys().any(|(_, key, _, _, _)| key == identity)
+        self.entries.keys().any(|(_, key, _, _)| key == identity)
     }
 }
 
@@ -88,10 +81,7 @@ mod tests {
                 )],
             ),
             canonical_key: key.to_owned(),
-            caller: None,
-            call_span: SourceSpan::new(0, 3),
-            verb: None,
-            caller_verb: None,
+            span: SourceSpan::new(0, 3),
         }
     }
 

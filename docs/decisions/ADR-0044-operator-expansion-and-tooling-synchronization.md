@@ -62,6 +62,14 @@ must use deterministic behavior for counts outside the destination width.
 The exact invalid-count policy must be represented by stable diagnostics or a
 documented runtime trap before the gate is closed.
 
+- [REQ-CG-0060] A shift gives a value of the type of its left operand, whatever
+  the type of the count. The count is an unsigned number. It is checked against
+  the width of the left operand in a type that holds both, and then used at the
+  width of the left operand; the left operand is never widened. Before (2026-12-23), LLVM
+  widened it to the type of a wider count: `k << n` with `k: Int` and
+  `n: Usize` did not build, and with `k: u8` and `n: u32` the comparison
+  `(k << n) == 144` was made at 32 bits, so a bit that leaves a `u8` stayed.
+
 ### Precedence and associativity
 
 The parser must preserve this precedence order, from tighter to looser:
@@ -195,6 +203,13 @@ The stable diagnostic baseline is `E1025` for invalid operator operands,
 `E1092` for a statically provable remainder by zero, and `E1093` for a
 statically provable shift count outside the destination width. Runtime-only
 remainder and shift failures retain deterministic native traps.
+
+[REQ-TYPE-0088] The count of a shift says how many places the bits move, so a
+written count that is not a number of `0..width` is `E1093`: one that is not
+smaller than the width of the shifted type, and one below zero, whatever the
+shifted type is. The rule holds for `<<`, `>>`, `<<=` and `>>=`, in every place,
+for a number, a number behind a sign, parentheses or a cast, and a constant.
+(GitHub issue #384)
 
 ## Gate 7 Evidence
 

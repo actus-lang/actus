@@ -4,8 +4,7 @@ use std::path::{Path, PathBuf};
 use super::manifest;
 use super::resolution::{build_settings, default_linker, resolve_manifest_target};
 use super::types::{
-    CompilerConfiguration, ConfigurationError, DEFAULT_RUN_ARTIFACT_PREFIX,
-    LINKER_ENVIRONMENT_VARIABLE, PackageIdentity,
+    CompilerConfiguration, ConfigurationError, LINKER_ENVIRONMENT_VARIABLE, PackageIdentity,
 };
 use super::{ActusLock, LoadPolicy, MissingLockfile};
 
@@ -44,7 +43,6 @@ impl CompilerConfiguration {
             runtime_checksum: None,
             runtime_source_root: None,
             runtime_module_roots: std::collections::BTreeMap::new(),
-            run_artifact_prefix: DEFAULT_RUN_ARTIFACT_PREFIX.to_owned(),
             native_backend: super::NativeBackendConfiguration::default(),
             source_limits: manifest::SourceLimitMode::default(),
             entry_symbol: None,
@@ -73,8 +71,7 @@ impl CompilerConfiguration {
         let in_manifest = |error: ConfigurationError| error.in_manifest(path);
         let manifest = manifest::read(path)?;
         let mut dependency_graph = super::dependencies::resolve(path).map_err(in_manifest)?;
-        super::registry_packages::attach(path, &mut dependency_graph, policy)
-            .map_err(in_manifest)?;
+        super::dependencies::attach(path, &mut dependency_graph, policy).map_err(in_manifest)?;
         let compiler_std_source_root = super::resolution::compiler_owned_std_canonical_root();
         validate_package_identities(
             path,
@@ -100,9 +97,9 @@ impl CompilerConfiguration {
     /// REQ-PKG-0084
     pub(crate) fn from_archived_manifest(
         path: &Path,
-        context: &crate::registry::RegistryContext,
+        context: &crate::packages::registry::RegistryContext,
     ) -> Result<Self, ConfigurationError> {
-        use crate::registry::{IndexSource, OfflineIndexSource, ReaderIndexSource};
+        use crate::packages::registry::{IndexSource, OfflineIndexSource, ReaderIndexSource};
         let in_manifest = |error: ConfigurationError| error.in_manifest(path);
         let manifest = manifest::read(path)?;
         let source: &dyn IndexSource =
@@ -110,7 +107,7 @@ impl CompilerConfiguration {
         let lock = super::generate_resolved_lock(path, source)
             .map_err(|error| ConfigurationError::new(error.to_string()))?;
         let mut dependency_graph = super::dependencies::resolve(path).map_err(in_manifest)?;
-        super::registry_packages::attach_resolved(path, &mut dependency_graph, &lock, context)
+        super::dependencies::attach_resolved(path, &mut dependency_graph, &lock, context)
             .map_err(in_manifest)?;
         let compiler_std_source_root = super::resolution::compiler_owned_std_canonical_root();
         validate_package_identities(
@@ -321,9 +318,7 @@ fn validate_runtime_dependency_alias(
     dependency_roots: &std::collections::BTreeMap<String, PathBuf>,
 ) -> Result<(), ConfigurationError> {
     if runtime == manifest::RuntimeProfile::Std && dependency_roots.contains_key("std") {
-        return Err(ConfigurationError::new(
-            super::path_dependency_checks::STD_KEY_MESSAGE.to_owned(),
-        ));
+        return Err(ConfigurationError::new(super::dependencies::STD_KEY_MESSAGE.to_owned()));
     }
     Ok(())
 }

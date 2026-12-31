@@ -12,7 +12,7 @@ OS pointer and must not be serialized or placed in persistent state.
 
 ## No hidden allocation contract
 
-Path arguments are borrowed views. File reads use caller-provided storage or
+Path arguments are views. File reads use caller-provided storage or
 an explicitly returned owned buffer. Open options are scalar flags. The
 facade does not secretly retain paths, duplicate handles, or grow caller
 buffers during a single handle operation.

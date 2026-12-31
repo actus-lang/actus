@@ -144,11 +144,13 @@ Data that does not need a single contiguous owner continues to use
 ### One enum ABI
 
 [REQ-CG-0032] A declared enum, `Option[T]` and `Result[T, E]` is laid out by
-REQ-CG-0022 (a `u32` tag at offset 0, the largest payload at its own
-alignment, the size rounded up to the larger of 4 and that alignment) and is
+REQ-CG-0022 (a `u32` tag at offset 0, behind it the bytes of the largest payload
+at the largest alignment that any payload needs, the size rounded up to the
+larger of 4 and that alignment) and is
 stored like any by-value participant (REQ-CG-0031). `Option[abs T]` and
 `Option[ins T]` are one pointer, null for `None`; a view of a `Buffer` is its
-header instead (REQ-CG-0045). No enum value is ever held
+header instead (REQ-CG-0045), and a view of an enum without payloads is its tag
+(REQ-CG-0069). No enum value is ever held
 in a block that no owner names.
 
 [REQ-CG-0033] The tag of `Option.None` is 0 and of `Option.Some` 1; the tag of
@@ -191,6 +193,30 @@ compiler runs on, so a program for a 32-bit target read the payload of
 `Result[Region[T], RegionError]` four bytes after the place where a bridge of
 the target writes it.
 
+[REQ-CG-0086] The value of a `String`, a `VolatileAddress[T]`, a
+`VolatileWriteAddress[T]` and a `Boxed[T]` is one address. A participant that is
+lent with `ins` comes back as the verb leaves it, and a new value of such a type is
+another address. So the verb is lent the place that holds the address, the
+binding, the field or the element of its owner, and never what the address names. A C
+function has no place of its owner to change: a `String` and an address of device
+memory reach it as the address itself, and it works on what is there.
+
+2026-12-27, on REQ-CG-0086 (GitHub issue #398): only a box was lent so. A `String`
+and an address of device memory were lent as the address, and `text = "b";` in a
+verb with `ins text: String` copied the new address over the characters of the old
+value. The program stopped with a memory fault, on both back ends; for an address of
+device memory the new value was lost.
+
+[REQ-CG-0087] The value of a `Region[T]` is one address too, that of its descriptor,
+wherever the region is: in a binding, a field, an element, the payload of an enum or the
+result of a verb. A verb that is lent a region with `ins` is lent the place that holds the
+address, and a C function gets the address itself.
+
+2026-12-27, on REQ-CG-0087 (GitHub issue #403): the back ends took the place of a field,
+an element or a payload for the descriptor, and a verb copied the first bytes of the
+descriptor into its result. A region read from such a place gave a failure or the bytes of
+something else, and a new region that a verb gave to an instrument was lost.
+
 2026-12-11, on REQ-CG-0032: an `Option[abs T]` is one pointer, the address that
 the view is, for every `T` but a `Buffer` (REQ-CG-0045). It had a second form,
 with the value itself, for a `T` of two words or more that a C function
@@ -198,6 +224,12 @@ returned, and a program that received one as a parameter did not build. A C func
 no place to point at. The components of a path are such values, so `std::path`
 returns `Option[PathComponent]`: the component is a value, and it is its field
 `source` that observes the path.
+
+2026-12-24, on REQ-CG-0032: the payloads of one enum take turns in the same
+bytes, so the place suits every one of them. The alignment was that of the largest
+payload alone: in `enum Msg { Wide(u64), Three(Int, Int, Int), }` the `u64` lay
+at offset 4, where a C function that shares the type has it at offset 8, and an
+enum with a `Buffer` beside three `Int` did not build.
 
 2026-12-11, on REQ-CG-0032: two values that a verb returns on different paths
 are two participants, and only one of them leaves the verb. The Cranelift back end
@@ -357,7 +389,12 @@ holds wherever an action observes or borrows the contents:
 - a `for` loop over a box of an array runs over the index space of the array;
 - where a view of `T` is taken, `ref b` observes the contents: an `abs` binding
   (`abs page: Page = ref b`), an `abs` result, and an `abs` field or payload.
-  The view freezes the box, which owns what it observes;
+  The view freezes the box, which owns what it observes.
+  When each arm of the observed `if` or `case` makes a box, the binding holds
+  the box, as it holds every fresh owner (ADR-0146, REQ-CLEAN-0082): its scope
+  releases the contents and the block once, at every exit (GitHub issue #293). An `abs`
+  field or payload has no scope that could hold the box, so it is rejected
+  there (REQ-VIEW-0098, `E1160`);
 - a bare type parameter takes the box, and is inferred as `Boxed[T]`, never as
   `T`; a parameter of a type that applies type parameters (`abs s: Store[T]`)
   takes the contents, and the parameters are inferred from them;
@@ -389,7 +426,8 @@ itself was never built, so its own drop contract does not run.
 [REQ-STD-0023] An owner field of the contents moves out of a box by the rules
 of a partly moved struct owner: until it is assigned again the box cannot be
 observed, lent or handed over as a whole, and the end of the box releases the
-remaining fields and the block.
+remaining fields and the block. Contents with a drop contract get the field back
+before the box ends (REQ-CLEAN-0107 in ADR-0027).
 
 [REQ-STD-0024] On a freestanding target the block comes from the target
 support. A target support without an allocator answers every request with the

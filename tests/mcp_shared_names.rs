@@ -124,3 +124,33 @@ fn binding_state_names_the_type_of_each_module() {
     assert_eq!(types, [("a", "left::Header"), ("b", "right::Header")]);
     let _ = fs::remove_dir_all(root);
 }
+
+/// REQ-DIAG-0036
+///
+/// The method of a role is a match beside the verb of its name, as its role declares it and as each
+/// type performs it.
+#[test]
+fn signature_lists_the_method_of_a_role_with_its_performers() {
+    let root = project();
+    let append = |path: &str, text: &str| {
+        let path = root.join(path);
+        let source = fs::read_to_string(&path).expect("read the module");
+        fs::write(path, source + text).expect("write the module");
+    };
+    let performance = "\nopen perform Speaker for Header {\n    verb speak(abs self: Header) -> Int { return self.length; }\n}\n";
+    append("src/left/body.act", performance);
+    append("src/right/body.act", "\nopen verb speak(abs count: Int) -> Int { return count; }\n");
+    let found = |name: &str| {
+        let result = call(&root, "signature", &json!({ "name": name }));
+        let matches = result["structuredContent"]["matches"].as_array().expect("matches").clone();
+        let part = |found: &Value, key: &str| found[key].as_str().unwrap_or("none").to_owned();
+        let parts = ["module", "role", "performer"];
+        matches.iter().map(|found| parts.map(|key| part(found, key))).collect::<Vec<_>>()
+    };
+    let in_left = [["left", "Speaker", "none"], ["left", "Speaker", "left::Header"]];
+    let in_right = [["right", "Speaker", "none"], ["right", "none", "none"]];
+    assert_eq!(found("speak"), [in_left, in_right].concat());
+    assert_eq!(found("left::Speaker::speak"), in_left);
+    assert_eq!(found("right::speak"), [in_right[1]]);
+    let _ = fs::remove_dir_all(root);
+}

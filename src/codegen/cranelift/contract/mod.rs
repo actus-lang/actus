@@ -7,11 +7,11 @@ mod control_flow;
 mod declarations;
 mod dispatch;
 mod dynamic;
+mod each_element;
 mod emission;
 mod enums;
 mod functions;
 mod packed;
-mod release_elements;
 mod returns;
 mod scalar;
 

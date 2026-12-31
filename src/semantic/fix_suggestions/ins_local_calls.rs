@@ -1,7 +1,7 @@
 use crate::ast::{Program, Role};
 use crate::lexer::TokenKind;
 
-use super::declarations::find_verb;
+use super::declarations::{declares_method, find_verb};
 use super::source_tokens::FileTokens;
 use super::suggestion::SuggestedEdit;
 
@@ -16,8 +16,10 @@ use super::suggestion::SuggestedEdit;
 /// fixed program is rejected again. The scope runs from the declaration to the
 /// end of the block that holds it. Only a plain name is an argument that was
 /// inferred, and a call is recognised by a callee name that is the only verb
-/// of that name with an `ins` parameter at the argument's place. The function
-/// reads only its arguments.
+/// of that name with an `ins` parameter at the argument's place. No call of the
+/// rejected program after its first error was resolved, so a call that names a
+/// receiver is left alone when a role has a method of the name
+/// (REQ-CG-0095). The function reads only its arguments.
 pub(super) fn role_insertions(
     declaration: usize,
     name: &str,
@@ -61,6 +63,11 @@ fn passes_to_ins_parameter(value: usize, programs: &[&Program], tokens: &FileTok
     let Some(callee) = open.checked_sub(1).and_then(|before| tokens.identifier(before)) else {
         return false;
     };
+    let names_receiver = tokens.identifier(open + 1) == Some("self")
+        && tokens.kind(open + 2) == Some(&TokenKind::Colon);
+    if names_receiver && declares_method(programs, callee) {
+        return false;
+    }
     let Some(verb) = find_verb(programs, callee) else { return false };
     let declared = match parameter {
         Some(name) => verb.params.iter().find(|candidate| candidate.name == name),

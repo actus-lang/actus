@@ -1,20 +1,18 @@
-use crate::ast::{
-    BinaryOp, CaseBody, EnumPayload, Expr, PrimitiveType, Stmt, TypeName, UnaryOp, primitive_type,
-};
+use crate::ast::{BinaryOp, Expr, HeldType, LanguageEnum, TypeName, UnaryOp};
 use crate::lexer::SourceSpan;
 
-use super::super::errors::{SemanticError, SemanticErrorKind};
-use super::super::operator_validation::operand_type_error;
+use super::super::errors::{ReturnFault, SemanticError, SemanticErrorKind};
 use super::Analyzer;
 use super::rules::{
-    cast_literal_fits, cast_operand_literal, equality_types_match, expected_unary_type,
-    integer_literal, is_cast_integer_type, is_integer_primitive, is_integer_type_name,
-    is_unsigned_integer_type_name, parse_integer_magnitude, relational_types_match,
-    type_names_match, unary_operator_name,
+    expected_unary_type, integer_literal, parse_integer_magnitude, unary_operator_name,
 };
-use super::{canonical_type_name, expression_span, try_type_mismatch};
+use super::{expression_span, try_type_mismatch};
+use crate::semantic::analyzer::JudgedNode;
+use crate::semantic::calls::shapes::literal_takes_type;
+use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
+    /// REQ-CG-0055: a literal that the expected type gave no integer type is recorded as an `Int`.
     pub(crate) fn visit_expression_with_expected(
         &mut self,
         expression: &Expr,
@@ -30,73 +28,79 @@ impl Analyzer {
             } else {
                 self.validate_default_integer_literal(expression)?;
             }
+            // A literal that the place gave no integer type is an `Int`.
+            self.settle_literal(expression, None);
             Ok(())
         });
         self.expected_expression_type = previous;
         result
     }
 
-    pub(crate) fn visit_expression(&mut self, expression: &Expr) -> Result<(), SemanticError> {
-        let dropped = std::mem::take(&mut self.drops_next_value);
-        let previous = (self.call_value_dropped, self.conditional_value_dropped);
-        (self.call_value_dropped, self.conditional_value_dropped) = (dropped, dropped);
-        let result = self.visit_expression_node(expression, dropped);
-        (self.call_value_dropped, self.conditional_value_dropped) = previous;
-        result
-    }
-
-    fn visit_expression_node(
+    /// REQ-CG-0055: a literal that is cast is recorded with the type of the cast.
+    pub(super) fn visit_expression_node(
         &mut self,
         expression: &Expr,
         dropped: bool,
     ) -> Result<(), SemanticError> {
         match expression {
-            Expr::BoolLiteral { value, span } => self.visit_bool_literal(*value, *span),
             Expr::BufferLiteral { length, .. } => self.visit_buffer_literal(length),
-            Expr::Identifier { name, span } => self.visit_identifier(name, *span),
-            Expr::Binary { left, operator, right, .. } => {
-                self.visit_binary_expression(left, operator, right)
+            Expr::Identifier { name, span, .. } => self.visit_identifier(name, *span),
+            Expr::Binary { left, operator, right, span, .. } => {
+                self.visit_binary_expression((left, right), operator, *span)
             }
             Expr::Grouping { expression, .. } => self.visit_grouped_expression(expression, dropped),
-            Expr::Unary { operator, expression, span } => {
-                self.visit_unary_expression(*operator, expression, *span)
+            Expr::Unary { operator, expression: operand, .. } => {
+                self.visit_unary_expression(expression, *operator, operand)
             }
-            Expr::Cast { expression, target, span } => {
+            Expr::Cast { expression, target, span, .. } => {
                 self.visit_consumed_expression(expression)?;
-                self.validate_primitive_cast(expression, target, *span)
+                self.validate_primitive_cast(expression, target, *span)?;
+                // A literal that is cast takes the type of the cast.
+                self.settle_literal(expression, Some(target));
+                Ok(())
             }
-            Expr::Borrow { expression, .. } => self.visit_consumed_expression(expression),
-            Expr::Try { expression, span } => self.visit_try_expression(expression, *span),
+            Expr::Borrow { expression, .. } => {
+                self.visit_operand_of_one_type(expression)?;
+                self.validate_literal_without_type(expression)
+            }
+            Expr::Try { expression, span, .. } => self.visit_try_expression(expression, *span),
             Expr::Call { .. } => self.visit_call_expression(expression),
             Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
-            Expr::Constructor { enum_type, variant, arguments, span } => {
-                self.validate_enum_constructor(enum_type, variant, arguments, *span)
-            }
-            Expr::StructLit { name, type_arguments, resolved_type, fields, span } => self
+            Expr::Constructor { .. } => self.visit_constructor(expression),
+            Expr::StructLit { name, type_arguments, resolved_type, fields, span, .. } => self
                 .visit_struct_literal(name, type_arguments, resolved_type.as_ref(), fields, *span),
             Expr::FieldAccess { .. } | Expr::Index { .. } => self.visit_place_read(expression),
-            Expr::Case { mode, subject, branches, span } => {
-                self.visit_case_expression(*mode, subject, branches, *span)
+            Expr::Case { mode, subject, branches, reads, .. } => {
+                self.visit_case_expression(*mode, subject, branches, JudgedNode::of(expression))?;
+                self.validate_chosen_types(expression, *reads)
             }
-            Expr::If { .. } => self.visit_if_expression(expression),
-            Expr::Integer { value, suffix, span } => {
-                self.validate_typed_integer_literal(value, suffix.as_deref(), *span)?;
-                self.record_literal_fact("integer", value, suffix, *span);
-                Ok(())
+            Expr::If { reads, .. } => {
+                self.visit_if_expression(expression)?;
+                self.validate_chosen_types(expression, *reads)
             }
-            Expr::FloatLiteral { value, suffix, span } => {
-                self.reject_restricted_float(*span)?;
-                self.validate_typed_float_literal(value, suffix.as_deref(), *span)?;
-                self.record_literal_fact("float", value, suffix, *span);
-                Ok(())
+            Expr::Integer { .. } | Expr::FloatLiteral { .. } | Expr::BoolLiteral { .. } => {
+                self.visit_literal(expression)
             }
             Expr::StringLiteral { .. } => Ok(()),
         }
     }
 
-    /// Visits a field read or an element read, and records the release of
-    /// the call the path starts from when it is a temporary (bug #128).
+    /// Judges a number or a truth that the program writes, by itself, and keeps it for the editor.
+    fn visit_literal(&mut self, literal: &Expr) -> Result<(), SemanticError> {
+        self.validate_typed_integer_literal(literal)?;
+        if let Expr::FloatLiteral { value, suffix, span, .. } = literal {
+            self.reject_restricted_float(*span)?;
+            self.validate_typed_float_literal(value, suffix.as_deref(), *span)?;
+        }
+        self.record_literal_fact(literal);
+        Ok(())
+    }
+
+    /// Visits a field read or an element read. REQ-CG-0050, REQ-CG-0079, REQ-OWN-0123: the read, the
+    /// parts of its path and the base get their records here. Then the temporary that the path starts
+    /// from ends (bug #128), and so do its views when a scalar is read, which holds none: REQ-VIEW-0099.
     fn visit_place_read(&mut self, expression: &Expr) -> Result<(), SemanticError> {
+        let mark = self.next_borrow_id;
         match expression {
             Expr::FieldAccess { object, field, span, .. } => {
                 self.visit_field_access(object, field, *span)?
@@ -104,54 +108,37 @@ impl Analyzer {
             Expr::Index { target, index, .. } => {
                 self.visit_consumed_expression(target)?;
                 self.visit_consumed_expression(index)?;
+                self.ensure_container_held(target)?;
                 self.validate_index_access(target, index)?;
             }
             _ => return Ok(()),
         }
+        if let Expr::FieldAccess { object, .. } = expression {
+            // The object was judged as a part of the path that is read.
+            self.record_read_path(object);
+        }
+        self.settle(expression);
         self.release_read_temporary(expression);
+        if self.has_scalar_type(expression) {
+            self.end_temporary_view_borrows(mark, expression_span(expression));
+        } else if Self::reads_temporary(expression) {
+            self.nodes.read_borrows.insert(expression.id(), mark..self.next_borrow_id);
+        }
         Ok(())
     }
 
+    /// Visits `unary`, the operator `operator` applied to `operand`. REQ-CG-0079: the number that
+    /// it computes is judged by its record.
     fn visit_unary_expression(
         &mut self,
+        unary: &Expr,
         operator: UnaryOp,
-        expression: &Expr,
-        span: SourceSpan,
+        operand: &Expr,
     ) -> Result<(), SemanticError> {
-        self.visit_unary_operand(operator, expression)?;
-        self.validate_unary_operator(operator, expression)?;
-        let unary = Expr::Unary { operator, expression: Box::new(expression.clone()), span };
-        self.validate_typed_integer_expression(&unary)
-    }
-
-    fn visit_bool_literal(&mut self, value: bool, span: SourceSpan) -> Result<(), SemanticError> {
-        let value = if value { "true" } else { "false" };
-        self.record_literal_fact("boolean", value, &None, span);
-        Ok(())
-    }
-
-    pub(crate) fn record_literal_fact(
-        &mut self,
-        kind: &'static str,
-        value: &str,
-        suffix: &Option<String>,
-        span: SourceSpan,
-    ) {
-        if self.model.literal_facts.iter().any(|fact| fact.span == span) {
-            return;
-        }
-        let type_name = suffix.clone().or_else(|| {
-            (kind == "float")
-                .then(|| "f64".to_owned())
-                .or_else(|| (kind == "boolean").then(|| "Bool".to_owned()))
-        });
-        self.model.literal_facts.push(super::super::model::LiteralFact {
-            span,
-            kind,
-            value: value.to_owned(),
-            suffix: suffix.clone(),
-            type_name,
-        });
+        self.visit_unary_operand(operator, operand)?;
+        self.validate_unary_operator(operator, operand)?;
+        self.settle(unary);
+        self.validate_unary_numbers(unary)
     }
 
     /// REQ-TYPE-0004, REQ-TYPE-0005: an indexed place keeps the element type and capacity.
@@ -182,48 +169,46 @@ impl Analyzer {
         Ok(target_type.arguments[0].clone())
     }
 
-    pub(crate) fn validate_index_value(
+    /// Checks that `value` has the type `element` of the element that it is assigned to, or is a
+    /// literal that names no type and is settled by the element.
+    /// REQ-TYPE-0069: a cast, a computed value and a literal with a suffix have a type of their own.
+    /// REQ-TYPE-0081
+    pub(crate) fn validate_element_value(
         &self,
-        target: &Expr,
-        index: &Expr,
+        element: &TypeName,
         value: &Expr,
     ) -> Result<(), SemanticError> {
-        let element = self.validate_index_access(target, index)?;
-        let found = self.expression_type_name(value).unwrap_or_else(|| "unknown".to_owned());
-        let expected = canonical_type_name(&element);
-        if type_names_match(&expected, &found)
-            || (primitive_type(&element.name)
-                .is_some_and(|primitive| matches!(primitive, PrimitiveType::Integer { .. }))
-                && integer_literal(value).is_some())
-        {
-            return self.validate_expected_literal(value, &element);
+        if self.value_has_type(element, value) || literal_takes_type(&element.name, value) {
+            return self.validate_expected_literal(value, element);
         }
+        let (expected, found) = self.mismatched_type_names(element, value);
         Err(SemanticError {
             kind: SemanticErrorKind::IndexedElementTypeMismatch { expected, found },
             span: expression_span(value),
         })
     }
 
+    /// The index is an integer of the language. REQ-CG-0079: it was judged before.
     fn validate_integer_index(&self, index: &Expr) -> Result<(), SemanticError> {
-        let found = self.expression_type_name(index).unwrap_or_else(|| "unknown".to_owned());
-        if found == "Int"
-            || matches!(found.as_str(), "Usize")
-            || primitive_type(&found).is_some_and(is_integer_primitive)
-        {
+        if self.type_of(index).is_some_and(HeldType::is_integer) {
             return Ok(());
         }
         Err(SemanticError {
-            kind: SemanticErrorKind::InvalidIndexType { found },
+            kind: SemanticErrorKind::InvalidIndexType { found: self.found_name(index) },
             span: expression_span(index),
         })
     }
 
     /// REQ-TYPE-0006: a constant index outside the declared capacity is rejected.
+    /// REQ-CG-0066: the index of an instance is judged where it is reached.
     fn validate_constant_index(
         &self,
         index: &Expr,
         capacity: &TypeName,
     ) -> Result<(), SemanticError> {
+        if self.accepted {
+            return Ok(());
+        }
         let Some((literal, negative)) = integer_literal(index) else { return Ok(()) };
         let Some(capacity) = capacity.name.parse::<u128>().ok() else { return Ok(()) };
         let magnitude = parse_integer_magnitude(&literal).unwrap_or(u128::MAX);
@@ -245,92 +230,61 @@ impl Analyzer {
     }
 
     fn visit_identifier(&self, name: &str, span: SourceSpan) -> Result<(), SemanticError> {
-        if self.is_constant_name(name) || self.is_const_generic_parameter(name) {
-            return Ok(());
+        match self.participant(name, span)? {
+            Some(index) => self.ensure_readable(index, name, span),
+            None => Ok(()),
         }
-        let index = self.binding(name, span)?;
-        self.ensure_readable(index, name, span)
     }
 
     /// REQ-TYPE-0036: the `Bool` that a comparison is to yield is not expected of its operands.
+    /// REQ-CLEAN-0101: a comparison reads its operands, so what nothing holds ends after it.
+    /// REQ-OWN-0131: what the left side observes is still held then.
     fn visit_binary_expression(
         &mut self,
-        left: &Expr,
+        (left, right): (&Expr, &Expr),
         operator: &BinaryOp,
-        right: &Expr,
+        span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let expected = self.expected_expression_type.clone();
         self.expected_expression_type = expected.clone().filter(|_| !operator.is_comparison());
-        let visited = self.visit_consumed_expression(left).and_then(|()| {
+        let visited = self.visit_operand_of_one_type(left).and_then(|()| {
             if operator.is_logical() {
                 self.visit_conditional_operand(right)
             } else {
-                self.visit_consumed_expression(right)
+                self.visit_operand_of_one_type(right)
             }
         });
-        let valid = visited.and_then(|()| self.validate_binary_operator(*operator, left, right));
+        let valid = visited.and_then(|()| {
+            self.ensure_operand_held(*operator, left)?;
+            self.validate_binary_operator(*operator, self.judged_operand(left), right)
+        });
         self.expected_expression_type = expected;
+        if valid.is_ok() && operator.is_comparison() {
+            // The value that was made last ends first.
+            self.release_read_operand(right, span);
+            self.release_read_operand(left, span);
+        }
         valid
     }
 
-    pub(in crate::semantic::analyzer) fn validate_binary_operator(
-        &self,
-        operator: BinaryOp,
-        left: &Expr,
-        right: &Expr,
-    ) -> Result<(), SemanticError> {
-        let left_type = self.expression_type_name(left).unwrap_or_else(|| "unknown".to_owned());
-        let right_type = self.expression_type_name(right).unwrap_or_else(|| "unknown".to_owned());
-        let integer_operands =
-            is_integer_type_name(&left_type) && is_integer_type_name(&right_type);
-        // Comparisons of two integers follow the arithmetic rule (ADR-0120).
-        if operator.requires_same_operand_type() || (operator.is_comparison() && integer_operands) {
-            return self.validate_same_type_operands(operator, left, right);
-        }
-        let literal_shift_count = self.validate_literal_shift_count(operator, right, &left_type)?;
-        let valid = if literal_shift_count {
-            true
-        } else if operator.is_relational() {
-            relational_types_match(&left_type, &right_type)
-        } else if matches!(operator, BinaryOp::Equals | BinaryOp::NotEquals) {
-            equality_types_match(&left_type, &right_type)
-                || self.enum_equality_types_match(&left_type, &right_type)
-        } else if matches!(operator, BinaryOp::LogicalAnd | BinaryOp::LogicalOr) {
-            left_type == "Bool" && right_type == "Bool"
-        } else {
-            // Only shifts remain: any integer value, an unsigned count.
-            is_integer_type_name(&left_type) && is_unsigned_integer_type_name(&right_type)
-        };
-        if valid {
-            self.validate_constant_operator(operator, left, right, &left_type)?;
-            return Ok(());
-        }
-        Err(operand_type_error(operator, left, right, &left_type, &right_type))
-    }
-
-    fn enum_equality_types_match(&self, left: &str, right: &str) -> bool {
-        if left != right {
-            return false;
-        }
-        let base_name = left.split('[').next().unwrap_or(left);
-        self.enum_types.get(base_name).is_some_and(|definition| {
-            definition.variants.iter().all(|variant| matches!(variant.payload, EnumPayload::Unit))
-        })
-    }
-
+    /// REQ-TYPE-0075: `-` acts on a number. REQ-TYPE-0077: an operand that leaves hands nothing
+    /// over.
     fn validate_unary_operator(
         &self,
         operator: UnaryOp,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
-        let operand_type =
-            self.expression_type_name(expression).unwrap_or_else(|| "unknown".to_owned());
-        let valid = match operator {
-            UnaryOp::Negate => true,
-            UnaryOp::WrappingNegate => is_integer_type_name(&operand_type),
-            UnaryOp::LogicalNot => operand_type == "Bool",
-            UnaryOp::BitwiseNot => is_integer_type_name(&operand_type),
-        };
+        if expression.always_leaves() {
+            return Ok(());
+        }
+        let held = self.type_of(expression);
+        let valid = held.is_some_and(|held| match operator {
+            UnaryOp::Negate => {
+                held.is_integer() || held.is_float() || self.is_numeric_parameter_type(held)
+            }
+            UnaryOp::LogicalNot => held.is_bool(),
+            UnaryOp::WrappingNegate | UnaryOp::BitwiseNot => held.is_integer(),
+        });
         if valid {
             return Ok(());
         }
@@ -339,7 +293,7 @@ impl Analyzer {
                 callee: unary_operator_name(operator).to_owned(),
                 parameter: "operand".to_owned(),
                 expected: expected_unary_type(operator).to_owned(),
-                found: operand_type,
+                found: self.found_name(expression),
             },
             span: expression_span(expression),
         })
@@ -350,10 +304,26 @@ impl Analyzer {
         expression: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        self.visit_consumed_expression(expression)?;
+        self.visit_try_operand(expression)?;
         self.validate_try_expression(expression, span)?;
         self.reject_escaping_error(expression)?;
         self.consume_try_operand(expression, span)
+    }
+
+    /// Judges the operand of a `?`, which opens a `Result` and gives it no type. The error that a
+    /// verb leaves with in `Err(k)?` is what `return Err(k);` says, so the message offers that.
+    /// REQ-TYPE-0063, REQ-TYPE-0094
+    fn visit_try_operand(&mut self, operand: &Expr) -> Result<(), SemanticError> {
+        let returned = self.current_return_type_name.as_ref();
+        let returns = returned.is_some_and(|ty| ty.language_enum() == Some(LanguageEnum::Result));
+        let error = matches!(operand.ungrouped(),
+            Expr::Constructor { enum_type: None, variant, .. } if variant == "Err");
+        if error && returns {
+            let span = operand.ungrouped().span();
+            let kind = SemanticErrorKind::Return(ReturnFault::ErrorBeforeTry);
+            return Err(SemanticError { kind, span });
+        }
+        self.visit_consumed_expression(operand)
     }
 
     fn visit_struct_literal(
@@ -395,20 +365,12 @@ impl Analyzer {
         mode: crate::ast::CaseMode,
         subject: &Expr,
         branches: &[crate::ast::CaseBranch],
-        span: SourceSpan,
+        case: JudgedNode,
     ) -> Result<(), SemanticError> {
         self.visit_consumed_expression(subject)?;
         // Nothing gives an unsuffixed literal subject a type, so it is an `Int`.
         self.validate_default_integer_literal(subject)?;
-        let result = self.validate_case_patterns(mode, subject, branches, span);
-        if result.is_ok()
-            && let Some(expected) = self.expected_expression_type.as_ref()
-        {
-            // The role of a view is the one of the place that observes the value.
-            let yielded = TypeName { reference_role: None, ..expected.clone() };
-            self.case_result_types.insert(self.expression_cache_key(span), yielded);
-        }
-        result
+        self.validate_case_patterns(mode, subject, branches, case)
     }
 
     fn validate_try_expression(
@@ -427,59 +389,9 @@ impl Analyzer {
                 span,
             });
         };
-        let Some(operand) = self.enum_type_application(expression) else {
-            let found = self.expression_type_name(expression);
-            return Err(try_type_mismatch(span, expected, found.as_deref().unwrap_or("unknown")));
-        };
         if !self.try_is_compatible(expression) {
-            return Err(try_type_mismatch(span, expected, &canonical_type_name(&operand)));
+            return Err(try_type_mismatch(span, self.mismatched_type_names(expected, expression)));
         }
         Ok(())
     }
-
-    fn validate_primitive_cast(
-        &self,
-        expression: &Expr,
-        target: &TypeName,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let source = self.expression_type_name(expression).unwrap_or_else(|| "unknown".to_owned());
-        if !is_cast_integer_type(&source) || !is_cast_integer_type(&target.name) {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::InvalidPrimitiveCast {
-                    source,
-                    target: target.name.clone(),
-                },
-                span,
-            });
-        }
-        if let Some((literal, negative)) = cast_operand_literal(expression)
-            && !cast_literal_fits(&literal, negative, &target.name)
-        {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::PrimitiveCastOutOfRange {
-                    target: target.name.clone(),
-                    literal: if negative { format!("-{literal}") } else { literal },
-                },
-                span: expression_span(expression),
-            });
-        }
-        Ok(())
-    }
-}
-
-pub(crate) fn case_branch_type(analyzer: &Analyzer, body: &CaseBody) -> Option<String> {
-    match body {
-        body if body.always_leaves() => None,
-        CaseBody::Expression(expression) => analyzer.expression_type_name(expression),
-        CaseBody::Block(block) => block_tail_type(analyzer, block),
-    }
-}
-
-fn block_tail_type(analyzer: &Analyzer, block: &crate::ast::Block) -> Option<String> {
-    let Some(Stmt::Expression { expression, span }) = block.statements.last() else {
-        return None;
-    };
-    (span.end == expression_span(expression).end)
-        .then(|| analyzer.expression_type_name(expression))?
 }

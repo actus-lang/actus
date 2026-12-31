@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use crate::project_check::CheckOutcome;
+use crate::project::check::CheckOutcome;
 
 /// The outcome of a tool that ran: an answer, or a failure the agent can
 /// read and act on (a bad path, an unknown code, a project that does not

@@ -53,6 +53,27 @@ fn a_value_that_is_discarded_ends() {
     assert_sums("call", "mk(n: i); s += i;", "6");
 }
 
+/// GitHub issue #335: a call of an action of the language is a statement like the call of a verb.
+///
+/// REQ-CG-0073, REQ-CLEAN-0040
+#[test]
+fn an_action_of_the_language_that_nothing_receives_ends() {
+    assert_sums("size", "size_of[L](); align_of[H](); s += i;", "6");
+    assert_sums("arena", "Arena[70000](); s += i;", "6");
+    assert_sums("dropped", "drop(Arena[64]()); drop(size_of[L]()); s += i;", "6");
+    assert_sums("copied", "copy(value: abs s); s += i;", "6");
+    assert_sums(
+        "action-in-an-arm",
+        "if i == 2 { Arena[64](); } else { size_of[L](); } s += i;",
+        "6",
+    );
+    assert_sums(
+        "action-in-a-case",
+        "case i { 1 => size_of[L](), _ => align_of[L](), }; s += i;",
+        "6",
+    );
+}
+
 /// REQ-CLEAN-0040
 #[test]
 fn a_large_value_that_is_read_ends_after_the_read() {

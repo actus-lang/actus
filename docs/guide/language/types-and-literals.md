@@ -12,10 +12,13 @@ ABI contract.
 
 Integer literals may include an explicit suffix:
 
-```actus
-erg byte: u8 = 0u8;
-erg count: u32 = 12u32;
-erg status: Int = 0;
+```actus compiles
+verb main() -> Int {
+    erg byte: u8 = 0u8;
+    erg count: u32 = 12u32;
+    erg status: Int = 0;
+    return status + (byte as Int) + (count as Int);
+}
 ```
 
 Use a suffix when the intended width matters. Unsuffixed literals may receive a
@@ -25,9 +28,11 @@ known integer type in supported checked contexts when the value fits.
 
 Conversions use `as`:
 
-```actus
-erg count: u32 = 12u32;
-return count as Int;
+```actus compiles
+verb main() -> Int {
+    erg count: u32 = 12u32;
+    return count as Int;
+}
 ```
 
 Actus does not silently promote or convert incompatible numeric types. A cast
@@ -39,9 +44,12 @@ semantic analysis; runtime-only overflow follows the native checked path.
 Conditions require `Bool`. Integer values are not implicitly treated as true or
 false:
 
-```actus
-if ready {
-    return 0;
+```actus compiles
+verb exit_code(erg ready: Bool) -> Int {
+    if ready {
+        return 0;
+    }
+    return 1;
 }
 ```
 
@@ -53,16 +61,21 @@ Use comparisons or boolean operators to produce a condition.
 successful value or a typed error. Handle both with `case` patterns rather
 than assuming a value exists.
 
-```actus
-case result {
-    Result.Ok(value) => {
-        return value as Int;
-    },
-    Result.Err(error) => {
-        return 1;
-    },
-};
+```actus compiles
+enum ParseError {
+    Invalid,
+}
+
+verb exit_code(abs result: Result[u32, ParseError]) -> Int {
+    return case result {
+        Result.Ok(value) => value as Int,
+        Result.Err(_) => 1,
+    };
+}
 ```
+
+A `Result[Void, E]` that succeeds has nothing to hand over, so it is written and
+matched without a payload: `Result[Void, String].Ok()` and `Result.Ok() =>`.
 
 The `?` operator can propagate a compatible `Result` error from a verb whose
 return type permits that error. The action takes the payload, so a binding or

@@ -9,7 +9,7 @@ mod checked_runs;
 #[path = "codegen/cli_objects.rs"]
 mod cli_objects;
 
-use checked_runs::assert_prints;
+use checked_runs::{assert_prints, assert_project_prints, assert_stops};
 
 /// `Small` and `Large` perform `Tell`, and what they tell lies at other places.
 const TELL: &str = "
@@ -150,6 +150,108 @@ verb main() -> Int {
 }
 ";
     assert_tells("performances", program, "1 11 2 13 -1004 -2");
+}
+
+/// A drop contract is one of an instance: the value of a `Row[Int]` that an assignment replaces
+/// ends with it, in a binding, a field, an element and a generic verb, and a `Row[Bool]` ends
+/// without it.
+///
+/// REQ-CLEAN-0102, REQ-CLEAN-0066
+/// GitHub issue #375
+#[test]
+fn a_replaced_value_ends_with_the_contract_of_its_instance() {
+    let program = "
+struct Row[T] { erg v: T, n: Int, }
+struct Holds[T] { erg row: Row[T], }
+perform Drop for Row[Int] { verb drop(ins self: Row[Int]) { println(int: 0 - self.n); } }
+verb replace[T](dat old: Row[T], dat new: Row[T]) { erg o = old; o = new; println(int: o.n); }
+verb whole() {
+    erg o = Row[Int] { v: 1, n: 1, }; o = Row[Int] { v: 1, n: 2, }; println(int: 100);
+    erg h = Holds[Int] { row: Row[Int] { v: 1, n: 3, }, }; h.row = Row[Int] { v: 1, n: 4, };
+    println(int: 200);
+}
+verb others() {
+    erg o = Row[Bool] { v: true, n: 5, }; o = Row[Bool] { v: true, n: 6, };
+    erg h = Holds[Bool] { row: Row[Bool] { v: true, n: 7, }, }; h.row = o; println(int: h.row.n);
+}
+verb main() -> Int {
+    whole(); others();
+    erg a = Array[Row[Int], 1](); a[0] = Row[Int] { v: 1, n: 8, }; a[0] = Row[Int] { v: 1, n: 9, };
+    replace[Int](old: dat Row[Int] { v: 1, n: 10, }, new: dat Row[Int] { v: 1, n: 11, });
+    replace[Bool](old: dat Row[Bool] { v: true, n: 12, }, new: dat Row[Bool] { v: true, n: 13, });
+    return 0;
+}
+";
+    assert_prints("replaced", program, "-1 100 -3 200 -4 -2 6 0 -8 -10 11 -11 13 -9");
+}
+
+/// The instance that has the contract is the one of a declaration of another module, wherever the
+/// contract is written.
+///
+/// REQ-CLEAN-0102
+/// GitHub issue #375
+#[test]
+fn a_replaced_value_of_another_module_ends_with_the_contract_of_its_instance() {
+    let contract = "perform Drop for Row[Int] {
+    verb drop(ins self: Row[Int]) { println(int: 0 - self.n); }
+}
+";
+    let library = "\"\"\"Rows.\"\"\"
+\"\"\"A row.\"\"\"
+open struct Row[T] { erg v: T, n: Int, }
+\"\"\"A row with the number `n`.\"\"\"
+open verb row[T](dat v: T, erg n: Int) -> Row[T] { return Row[T] { v: v, n: n, }; }
+";
+    let main = "import { open library };
+verb main() -> Int {
+    erg o = row(v: dat 1, n: 1); o = row(v: dat 1, n: 2);
+    erg p = row(v: dat true, n: 3); p = row(v: dat true, n: 4);
+    println(int: o.n + p.n);
+    return 0;
+}
+";
+    let with = |source: &str| format!("{source}{contract}");
+    for (label, library, main) in [
+        ("contract-there", with(library), main.to_owned()),
+        ("contract-here", library.to_owned(), with(main)),
+    ] {
+        let files = [("src/main.act", main.as_str()), ("src/library.act", library.as_str())];
+        assert_project_prints(label, &files, "-1 6 -2");
+    }
+}
+
+/// A type argument that no field has is held by nobody: the paths of a conditional may end a
+/// `Row[Buffer]` apart. The type may name a larger one of its own declaration there.
+///
+/// REQ-CLEAN-0103
+/// GitHub issue #376
+#[test]
+fn a_type_argument_that_nothing_holds_is_no_resource() {
+    let program = "
+struct Row[T] { n: Int, }
+struct Grown[T] { erg v: T, erg row: Row[Grown[Row[T]]], }
+struct Twin[T] { erg v: T, erg rows: Array[Row[Twin[Twin[T]]], 2], }
+verb eat[T](dat r: Row[T]) -> Bool { return r.n == 1; }
+verb either[T](dat o: Row[T], erg c: Bool) -> Int {
+    abs v = ref if c { Row[T] { n: 2, } } else { o }; return v.n;
+}
+verb grown(erg n: Int) -> Grown[Int] {
+    return Grown[Int] { v: n, row: Row[Grown[Row[Int]]] { n: n, }, };
+}
+verb twin(erg n: Int) -> Twin[Int] {
+    return Twin[Int] { v: n, rows: Array[Row[Twin[Twin[Int]]], 2](), };
+}
+verb main() -> Int {
+    erg c = true; erg o = Row[Buffer] { n: 1, };
+    if c && eat(r: dat o) { println(int: 10); }
+    println(int: either(o: dat Row[Buffer] { n: 3, }, c: c));
+    println(int: either(o: dat Row[Buffer] { n: 3, }, c: false));
+    erg g = grown(n: 4); abs a = ref if c { grown(n: 5) } else { g }; println(int: a.v + a.row.n);
+    erg t = twin(n: 6); abs b = ref if c { t } else { twin(n: 7) }; println(int: b.v);
+    return 0;
+}
+";
+    assert_prints("named", program, "10 2 3 10 6");
 }
 
 /// Two instances make one call in two bodies: the drop contract of `Link` ends values through one
@@ -423,4 +525,104 @@ verb main() -> Int {
 }
 ";
     assert_prints("instance-lengths", source, "2 3 5 6");
+}
+
+/// The read of a const generic parameter is a `Usize` in the instance, as in the verb that is
+/// written: held by an owner without a written type, beside another `Usize`, as an operand, a
+/// value of a conditional, an argument and a view.
+///
+/// REQ-CG-0059
+#[test]
+fn a_const_generic_parameter_keeps_its_type_in_an_instance() {
+    let source = "
+const SIZE: Usize = 7u64 as Usize;
+verb same[T](erg v: T) -> T { return v; }
+verb held[N: Usize](abs a: Array[Int, N]) -> Usize { erg n = N; return n; }
+verb chosen[N: Usize](abs a: Array[Int, N], erg c: Int) -> Usize {
+    erg n = case c { 0 => N, 1 => { N; }, _ => SIZE, };
+    return if c == 3 { N } else { n };
+}
+verb computed[N: Usize](abs a: Array[Int, N]) -> Usize { return N * 2 + 1 - N / N; }
+verb large[N: Usize](abs a: Array[Int, N]) -> Usize { return N * 3000000000 / 3000000000; }
+verb observed[N: Usize](abs a: Array[Int, N]) -> Usize { abs w = ref N; return copy(value: abs N) + same(v: N) + w; }
+verb shifted[N: Usize](abs a: Array[Int, N]) -> Int { return 64 >> N; }
+verb main() -> Int {
+    erg a = Array[Int, 4]();
+    erg b = Array[Int, 5]();
+    println(int: held(a: abs a) as Int * 10 + held(a: abs b) as Int);
+    println(int: chosen(a: abs a, c: 0) as Int * 100 + chosen(a: abs b, c: 1) as Int * 10 + chosen(a: abs a, c: 2) as Int);
+    println(int: chosen(a: abs b, c: 3) as Int);
+    println(int: computed(a: abs a) as Int);
+    println(int: large(a: abs b) as Int);
+    println(int: observed(a: abs a) as Int);
+    println(int: shifted(a: abs a) * 10 + shifted(a: abs b));
+    return 0;
+}
+";
+    assert_prints("instance-const-values", source, "45 457 5 8 5 12 42");
+}
+
+/// An instance is judged by the types of the written verb, not by the numbers that it is made
+/// of: a branch that an instance never enters may hold a difference below zero, an index past
+/// the end, a shift by too many bits or a cast that does not fit.
+///
+/// REQ-CG-0066
+#[test]
+fn a_branch_that_an_instance_never_enters_may_hold_any_number() {
+    let source = "
+verb rest[N: Usize](abs a: Array[Int, N]) -> Int { if N > 2 { return (N - 3) as Int; } return 9; }
+verb last[N: Usize](abs a: Array[Int, N]) -> Int { if N > 2 { return a[2] + a[N - 2]; } return 9; }
+verb case_of[N: Usize](abs a: Array[Int, N]) -> Int {
+    return case N > 2 { true => (N - 3) as Int, false => (3 - N) as Int, };
+}
+verb wide[N: Usize](abs a: Array[Int, N]) -> Int { if N < 2 { return 1 << (N + 29); } return 9; }
+verb narrow[N: Usize](abs a: Array[Int, N]) -> Int { if N < 2 { return (N as u1) as Int; } return 9; }
+verb below[N: Usize](abs a: Array[Int, N]) -> Int { if N > 9 { erg k = -N; return k as Int; } return 9; }
+verb main() -> Int {
+    erg a = Array[Int, 1]();
+    erg b = Array[Int, 4]();
+    b[2] = 7;
+    println(int: rest(a: abs a) * 10 + rest(a: abs b));
+    println(int: last(a: abs a) * 100 + last(a: abs b));
+    println(int: case_of(a: abs a) * 10 + case_of(a: abs b));
+    println(int: wide(a: abs a) / 1000000 + wide(a: abs b));
+    println(int: narrow(a: abs a) * 10 + narrow(a: abs b));
+    println(int: below(a: abs a) * 10 + below(a: abs b));
+    return 0;
+}
+";
+    assert_prints("instance-unreached", source, "91 914 21 1082 19 99");
+}
+
+/// REQ-CG-0066
+#[test]
+fn a_branch_that_an_instance_enters_is_stopped_by_the_check_of_the_run() {
+    let reached = [
+        ("(N - 3) as Int", "integer overflow"),
+        ("(-N) as Int", "integer overflow"),
+        ("a[2]", "index out of bounds"),
+        ("1 << (N * 33)", "shift count out of range"),
+        ("((N + 1) as u1) as Int", "integer value out of range"),
+    ];
+    for (index, (value, message)) in reached.into_iter().enumerate() {
+        let source = format!(
+            "verb reached[N: Usize](abs a: Array[Int, N]) -> Int {{ return {value}; }}\n\
+             verb main() -> Int {{\n    erg a = Array[Int, 1]();\n    println(int: 5);\n    \
+             println(int: reached(a: abs a));\n    return 0;\n}}\n"
+        );
+        assert_stops(&format!("instance-reached-{index}"), &source, ("5", message));
+    }
+}
+
+/// A literal that the author wrote is judged where it stands, in the generic verb as elsewhere.
+///
+/// REQ-CG-0066
+#[test]
+fn a_written_number_of_a_generic_verb_is_judged_in_the_verb() {
+    let error = checked_runs::check_error(&[(
+        "src/main.act",
+        "verb narrow[N: Usize](abs a: Array[Int, N]) -> Int { return (300 as u8) as Int; }\n\
+         verb main() -> Int { erg a = Array[Int, 1](); return narrow(a: abs a); }\n",
+    )]);
+    assert!(error.contains("E1091"), "{error}");
 }

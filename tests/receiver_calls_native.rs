@@ -244,3 +244,27 @@ verb main() -> Int { erg file = File { value: 4, }; println(int: bump(self: abs 
         assert_eq!(status, Some(0), "on {backend}");
     }
 }
+
+/// A type argument that is written with `abs` says how the participant is held and not what it is:
+/// the bound of the parameter gives the method that the type performs, at any depth.
+///
+/// REQ-TYPE-0012
+/// GitHub issue #372
+#[test]
+fn a_bound_is_found_for_a_type_argument_written_as_a_view() {
+    let source = "role See { verb seen(abs self: Self) -> Int; } struct Page { b: Buffer, n: Int, } \
+perform See for Page { verb seen(abs self: Page) -> Int { return self.n; } } \
+perform See for Buffer { verb seen(abs self: Buffer) -> Int { return buffer_length(buffer: abs self); } } \
+struct Hold[T] { abs v: T, } verb show[T: See](abs v: T) -> Int { return seen(self: abs v); } \
+verb deep[T: See](abs v: T) -> Int { return show[T](v: abs v) * 10 + show(v: abs v); } \
+verb kept[T: See](abs v: T) -> Int { erg h = Hold[T] { v: v, }; return seen(self: abs h.v); } \
+verb main() -> Int { erg p = Page { b: Buffer[4], n: 3, }; \
+println(int: show[abs Page](v: abs p)); println(int: deep[abs Page](v: abs p)); \
+println(int: kept[abs Page](v: abs p)); println(int: show[abs Buffer](v: abs p.b)); return 0; }";
+    let results = run_on_every_backend("bound-view", source);
+    assert_eq!(results.len(), BACKENDS_BUILT);
+    for (backend, printed, status) in results {
+        assert_eq!(printed, "3\n33\n3\n4\n", "on {backend}");
+        assert_eq!(status, Some(0), "on {backend}");
+    }
+}

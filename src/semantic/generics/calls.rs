@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::ast::{Argument, Expr, GenericParam, GenericParamKind, Role, TypeIdentity, TypeName};
+use crate::ast::{Argument, GenericParam, GenericParamKind, Role, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
@@ -16,7 +16,7 @@ impl Analyzer {
         arguments: &[Argument],
         explicit_arguments: Option<&[TypeName]>,
         span: SourceSpan,
-    ) -> Result<VerbSignature, SemanticError> {
+    ) -> Result<(VerbSignature, Vec<TypeName>), SemanticError> {
         let bindings = if let Some(explicit_arguments) = explicit_arguments {
             if explicit_arguments.len() > signature.generic_parameters.len() {
                 return Err(arity_error(
@@ -38,11 +38,14 @@ impl Analyzer {
             self.validate_inferred_arguments(&signature.generic_parameters, &bindings, span)?;
             bindings
         };
-        self.record_generic_call_instance(name, signature, &bindings, span);
+        let given = signature.generic_parameters.iter();
+        let given = given.filter_map(|parameter| bindings.get(&parameter.name).cloned());
+        let given = given.collect::<Vec<_>>();
+        self.keep_given_types(name, signature, &given, span);
         let specialized = self.specialize_signature(name, signature, bindings, span)?;
         self.record_specialized_signature_instances(&specialized, span)?;
-        crate::semantic::returned_views::validate_instance_view(&specialized, span)?;
-        Ok(specialized)
+        crate::semantic::views::validate_instance_view(&specialized, span)?;
+        Ok((specialized, given))
     }
 
     /// REQ-TYPE-0030, BUG-0241: a type written as a type argument of a
@@ -60,48 +63,16 @@ impl Analyzer {
             .iter()
             .zip(arguments)
             .filter(|(parameter, _)| !matches!(parameter.kind, GenericParamKind::Const { .. }))
-            .try_for_each(|(_, argument)| self.resolve_type_reference(argument).map(|_| ()))
-    }
-
-    fn record_generic_call_instance(
-        &mut self,
-        name: &str,
-        signature: &VerbSignature,
-        bindings: &BTreeMap<String, TypeName>,
-        span: SourceSpan,
-    ) {
-        let arguments = signature
-            .generic_parameters
-            .iter()
-            .filter_map(|parameter| bindings.get(&parameter.name).cloned())
-            .collect::<Vec<_>>();
-        if arguments.len() != signature.generic_parameters.len() {
-            return;
-        }
-        let identity = TypeIdentity::from_verb_application(name, &arguments);
-        let canonical_key = format!(
-            "{name}[{}]",
-            arguments
-                .iter()
-                .map(super::analyzer::canonical_type_name)
-                .collect::<Vec<_>>()
-                .join(",")
-        );
-        self.generic_instances.insert(super::model::GenericInstance {
-            name: name.to_owned(),
-            arguments,
-            identity,
-            canonical_key,
-            caller: self.current_generic_owner.clone(),
-            call_span: span,
-            verb: signature.identity,
-            caller_verb: self.current_generic_owner_verb,
-        });
+            .try_for_each(|(_, argument)| {
+                self.resolve_type_reference(argument)?;
+                self.validate_written_elements(argument)
+            })
     }
 
     /// The types that the arguments, each matched to the parameter that its label names, and the
-    /// expected type give the type parameters of `signature`.
-    /// REQ-CG-0037
+    /// expected type give the type parameters of `signature`. The arguments are not judged yet, so
+    /// each one says what it offers.
+    /// REQ-CG-0037, REQ-TYPE-0084
     fn infer_generic_bindings(
         &self,
         signature: &VerbSignature,
@@ -114,11 +85,7 @@ impl Analyzer {
                 continue;
             };
             let argument = &argument.expression;
-            let Some(found) =
-                self.resolved_type_name(argument).or_else(|| self.computed_type(argument))
-            else {
-                continue;
-            };
+            let Some(found) = self.offered_type(argument) else { continue };
             let found = self.inferred_participant(role, parameter_type, found, signature);
             // The role of the argument belongs to the participant, and the parameter names its own.
             let found = TypeName { reference_role: None, ..found };
@@ -135,18 +102,6 @@ impl Analyzer {
         bindings
     }
 
-    /// The type of the number or the `Bool` that the operator of `expression` computes.
-    /// REQ-TYPE-0047
-    fn computed_type(&self, expression: &Expr) -> Option<TypeName> {
-        let operator = match expression {
-            Expr::Grouping { expression, .. } => return self.computed_type(expression),
-            Expr::Unary { .. } | Expr::Binary { .. } => expression,
-            _ => return None,
-        };
-        self.expression_type_name(operator)
-            .map(|name| TypeName::builtin(name, Vec::new(), None, operator.span()))
-    }
-
     /// The type of the value that a call of `signature` gives, with the type arguments `written`
     /// or the ones that its arguments give; `None` when they leave a type parameter open.
     /// REQ-TYPE-0047
@@ -157,14 +112,27 @@ impl Analyzer {
         arguments: &[Argument],
     ) -> Option<TypeName> {
         let returned = signature.return_type_name.as_ref()?;
-        let bindings = match written {
-            Some(written) => written_bindings(signature, written),
-            None => self.infer_generic_bindings(signature, arguments, None),
-        };
+        let bindings = self.given_type_arguments(signature, written, arguments, None);
         let open = |parameter: &GenericParam| !bindings.contains_key(&parameter.name);
         match signature.generic_parameters.iter().any(open) {
             true => None,
-            false => Some(substitute_type(returned, &bindings)),
+            false => Some(signature.held_result(substitute_type(returned, &bindings))),
+        }
+    }
+
+    /// What a call of `signature` that is not judged yet gives its type parameters: the type
+    /// arguments `written`, or what its arguments and the type `expected` of its result say.
+    /// REQ-TYPE-0084
+    pub(in crate::semantic) fn given_type_arguments(
+        &self,
+        signature: &VerbSignature,
+        written: Option<&[TypeName]>,
+        arguments: &[Argument],
+        expected: Option<&TypeName>,
+    ) -> BTreeMap<String, TypeName> {
+        match written {
+            Some(written) => written_bindings(signature, written),
+            None => self.infer_generic_bindings(signature, arguments, expected),
         }
     }
 
@@ -212,7 +180,7 @@ impl Analyzer {
         let parameters = signature.params.iter().map(|(_, _, type_name)| type_name);
         for type_name in parameters.chain(&signature.return_type_name) {
             // The call makes the type, so it is where a message places it.
-            self.validate_type_reference(&TypeName { span: call, ..type_name.clone() })?;
+            self.validate_derived_type(&TypeName { span: call, ..type_name.clone() })?;
         }
         Ok(())
     }
@@ -243,7 +211,6 @@ impl Analyzer {
         Ok(VerbSignature {
             params,
             dynamic_params: signature.dynamic_params.clone(),
-            return_type: signature.return_type,
             return_type_name: signature
                 .return_type_name
                 .as_ref()
@@ -258,9 +225,32 @@ impl Analyzer {
             realtime: signature.realtime,
             bounded: signature.bounded.clone(),
             identity: signature.identity,
+            type_arguments: Vec::new(),
             intrinsic: signature.intrinsic,
         })
     }
+}
+
+impl VerbSignature {
+    /// `declared`, the type of a parameter, with the types `given` to the type parameters of the
+    /// verb; `None` when it names one that is given none.
+    /// REQ-TYPE-0084
+    pub(in crate::semantic) fn settled_type(
+        &self,
+        declared: &TypeName,
+        given: &BTreeMap<String, TypeName>,
+    ) -> Option<TypeName> {
+        let open = |parameter: &GenericParam| {
+            !given.contains_key(&parameter.name) && names(declared, &parameter.name)
+        };
+        (!self.generic_parameters.iter().any(open)).then(|| substitute_type(declared, given))
+    }
+}
+
+/// Whether `type_name` is, or is made of, the type parameter `parameter`.
+fn names(type_name: &TypeName, parameter: &str) -> bool {
+    type_name.name == parameter
+        || type_name.arguments.iter().any(|argument| names(argument, parameter))
 }
 
 /// What the type arguments `written` give the type parameters of `signature`.

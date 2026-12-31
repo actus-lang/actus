@@ -15,14 +15,25 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Resolves `type_name` with every type written in it, and names its array capacities by their
+    /// values.
     pub(super) fn normalize_array_capacities(
         &self,
         type_name: &mut TypeName,
     ) -> Result<(), SemanticError> {
         self.resolve_type_reference(type_name)?;
-        if type_name.name == "Array" && type_name.arguments.len() == 2 {
-            self.normalize_array_capacities(&mut type_name.arguments[0])?;
-            let capacity = &mut type_name.arguments[1];
+        self.write_capacity_values(type_name);
+        Ok(())
+    }
+
+    /// Writes the value of each array capacity in `type_name`, which is resolved, that names a
+    /// constant. REQ-CG-0049: the capacity then is that value, so it takes the identity of the
+    /// value with its spelling and never keeps the identity of the name it was written with.
+    pub(super) fn write_capacity_values(&self, type_name: &mut TypeName) {
+        if type_name.is_language_type("Array")
+            && let [element, capacity] = type_name.arguments.as_mut_slice()
+        {
+            self.write_capacity_values(element);
             if capacity.name.parse::<u32>().is_err()
                 && !self.is_const_generic_parameter(&capacity.name)
                 && let Some(value) = super::packs::evaluate_constant_name(
@@ -32,18 +43,16 @@ impl Analyzer {
                 )
             {
                 capacity.name = value.to_string();
+                capacity.resolved =
+                    TypeName::constant(&capacity.name, &capacity.name, capacity.span).resolved;
             }
-            return Ok(());
+            return;
         }
-        for argument in &mut type_name.arguments {
-            if argument.name.parse::<u32>().is_ok()
-                || self.is_const_generic_parameter(&argument.name)
-                || self.constants.contains_key(&argument.name)
-            {
-                continue;
-            }
-            self.normalize_array_capacities(argument)?;
-        }
-        Ok(())
+        let types = (0..type_name.arguments.len())
+            .filter(|place| !self.takes_a_number(type_name, *place))
+            .collect::<Vec<_>>();
+        types
+            .into_iter()
+            .for_each(|place| self.write_capacity_values(&mut type_name.arguments[place]));
     }
 }

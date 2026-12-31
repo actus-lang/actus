@@ -11,15 +11,17 @@ use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{InstBuilder, Type, Value, types};
 use cranelift_frontend::FunctionBuilder;
 
+use super::wide::integer_constant;
 use crate::codegen::BackendValueType;
 
-/// The machine integer that carries a value of `width` bits (1 to 64).
+/// The machine integer that carries a value of `width` bits (1 to 128).
 pub(crate) fn integer_carrier_type(width: u8) -> Option<Type> {
     match width {
         1..=8 => Some(types::I8),
         9..=16 => Some(types::I16),
         17..=32 => Some(types::I32),
         33..=64 => Some(types::I64),
+        65..=128 => Some(types::I128),
         _ => None,
     }
 }
@@ -40,8 +42,8 @@ pub(super) fn canonicalize(
     width: u8,
 ) -> Value {
     let carrier = builder.func.dfg.value_type(value);
-    let shift = i64::from(carrier.bits() - u32::from(width));
-    let amount = builder.ins().iconst(carrier, shift);
+    let shift = i128::from(carrier.bits() - u32::from(width));
+    let amount = integer_constant(builder, carrier, shift);
     let raised = builder.ins().ishl(value, amount);
     if signed { builder.ins().sshr(raised, amount) } else { builder.ins().ushr(raised, amount) }
 }
@@ -71,19 +73,4 @@ pub(super) fn narrow_overflow(
     let canonical = canonicalize_for(builder, value, ty);
     let outside = builder.ins().icmp(IntCC::NotEqual, canonical, value);
     builder.ins().bor(overflow, outside)
-}
-
-/// The smallest and largest value of an integer type, as carrier constants.
-pub(super) fn integer_bounds(
-    builder: &mut FunctionBuilder<'_>,
-    carrier: Type,
-    signed: bool,
-    width: u8,
-) -> (Value, Value) {
-    let (minimum, maximum) = if signed {
-        (i64::MIN >> (64 - u32::from(width)), i64::MAX >> (64 - u32::from(width)))
-    } else {
-        (0, (u64::MAX >> (64 - u32::from(width))) as i64)
-    };
-    (builder.ins().iconst(carrier, minimum), builder.ins().iconst(carrier, maximum))
 }

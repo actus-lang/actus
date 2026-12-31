@@ -1,10 +1,9 @@
 //! A `Result` or an `Option` that a statement discards (REQ-TYPE-0018, REQ-TYPE-0019), and the
 //! explicit discard `drop(value);` (REQ-TYPE-0020).
 
-use crate::ast::Expr;
+use crate::ast::{Expr, HeldType, Holding};
 use crate::semantic::{UnhandledCarrier, UnhandledValue};
 
-use super::super::canonical_type_name;
 use super::super::validation::expression_span;
 use super::Analyzer;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
@@ -20,7 +19,7 @@ impl Analyzer {
         expression: &Expr,
     ) -> Result<(), SemanticError> {
         if matches!(expression, Expr::Case { .. } | Expr::If { .. })
-            || self.value_tail_spans.contains(&span_key(expression))
+            || self.nodes.value_tails.contains(&expression.id())
         {
             return Ok(());
         }
@@ -45,37 +44,27 @@ impl Analyzer {
     /// `Result` and they have the same error type. The rule of `validate_try_expression`, which
     /// the fix of a discarded `Result` offers `?` by (REQ-TYPE-0021).
     pub(crate) fn try_is_compatible(&self, expression: &Expr) -> bool {
-        let (Some(expected), Some(operand)) =
-            (self.current_return_type_name.as_ref(), self.enum_type_application(expression))
-        else {
-            return false;
+        let returned = self.current_return_type_name.as_ref();
+        let error = |held: HeldType| {
+            let carried = held.carrier() == Some(UnhandledCarrier::Result);
+            carried.then(|| held.ty.arguments()[1])
         };
-        expected.name == "Result"
-            && expected.arguments.len() == 2
-            && operand.name == "Result"
-            && operand.arguments.len() == 2
-            && canonical_type_name(&expected.arguments[1])
-                == canonical_type_name(&operand.arguments[1])
-    }
-
-    /// Whether `expression` is a call that is the value of its block (REQ-TYPE-0019).
-    pub(in crate::semantic) fn is_value_tail_call(&self, expression: &Expr) -> bool {
-        matches!(expression, Expr::Call { .. })
-            && self.value_tail_spans.contains(&span_key(expression))
+        let expected = returned.and_then(|returned| error(self.compared_type(returned)?));
+        expected.is_some() && expected == self.type_of(expression).and_then(error)
     }
 
     /// Records that the expression `tail` is the value of its block (REQ-TYPE-0019).
     pub(in crate::semantic) fn mark_value_tail(&mut self, tail: &Expr) {
-        self.value_tail_spans.insert(span_key(tail));
+        self.nodes.value_tails.insert(tail.id());
     }
 
+    /// The carrier that `expression`, which was judged, hands over. One that a slot only observes
+    /// is still with its owner, so a statement that reads it loses no outcome; a call is made for the
+    /// one that it lends.
+    /// REQ-TYPE-0018, REQ-CG-0079
     pub(super) fn unhandled_carrier(&self, expression: &Expr) -> Option<UnhandledCarrier> {
-        let type_name = self.resolved_type_name(expression)?;
-        match canonical_type_name(&type_name).split('[').next()? {
-            "Result" => Some(UnhandledCarrier::Result),
-            "Option" => Some(UnhandledCarrier::Option),
-            _ => None,
-        }
+        let held = self.lent_type(expression)?;
+        held.carrier().filter(|_| held.holding == Holding::Owned)
     }
 
     /// REQ-TYPE-0020: `drop(value);` evaluates the value and releases it like the drop of a
@@ -84,6 +73,7 @@ impl Analyzer {
     /// REQ-VIEW-0091, REQ-VIEW-0059, REQ-CLEAN-0063: an `abs` view (a `raw_slice` result, a verb's
     /// `abs` result) owns nothing, so it is rejected with the `E1008` of the drop of an `abs`
     /// binding.
+    /// REQ-OWN-0129: only an owner is dropped.
     pub(super) fn visit_explicit_discard(&mut self, operand: &Expr) -> Result<(), SemanticError> {
         let previous = std::mem::replace(&mut self.expression_value_consumed, true);
         let result = self.visit_expression(operand);
@@ -95,12 +85,8 @@ impl Analyzer {
                 span: expression_span(operand),
             });
         }
+        self.record_owned_value(operand);
         self.release_dropped_value(operand);
         Ok(())
     }
-}
-
-fn span_key(expression: &Expr) -> (usize, usize) {
-    let span = expression_span(expression);
-    (span.start, span.end)
 }

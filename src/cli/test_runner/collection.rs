@@ -1,7 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::SharedSourceMap;
 use crate::ast::{ImportDecl, MetaAttribute, Program, TestFault, TopLevelDecl};
 use crate::configuration::CompilerConfiguration;
 use crate::diagnostics::{
@@ -9,10 +8,11 @@ use crate::diagnostics::{
 };
 use crate::modules::{
     ModuleCompilationPlan, ModuleError, ModuleResolver, build_compilation_plan,
-    check_unique_declarations, load_module_unit, validate_plan_scopes,
+    check_unique_declarations, load_module_unit, validate_plan_caller, validate_plan_scopes,
 };
-use crate::project_check::file_failure_finding;
+use crate::project::check::file_failure_finding;
 use crate::semantic::filter_program_for_target_checked;
+use crate::session::SharedSourceMap;
 use crate::session::{CompilationSession, FrontendError};
 
 use super::super::conformance::{ConformanceMode, validate_source_limits};
@@ -42,6 +42,24 @@ pub(super) struct TestGroup {
     /// The selected tests in program order. The position of a test in this
     /// list is the index its executable is told to run.
     pub(super) tests: Vec<DiscoveredTest>,
+}
+
+impl TestGroup {
+    /// The failure of `test` that renders `diagnostic` at the place it names in the sources of
+    /// the directory.
+    pub(super) fn failure(
+        &self,
+        test: &DiscoveredTest,
+        diagnostic: &crate::diagnostics::Diagnostic,
+    ) -> TestFailure {
+        let line = self.source_map.lock().localize(diagnostic).map_or_else(
+            || format!("{}: {}", test.path.display(), render_unlocated_diagnostic(diagnostic)),
+            |(path, source, diagnostic)| {
+                format!("{}: {}", path.display(), render_diagnostic(&source, &diagnostic))
+            },
+        );
+        TestFailure::coded(line, diagnostic.code())
+    }
 }
 
 pub(super) struct TestCollection {
@@ -163,7 +181,10 @@ fn parse_directory_files(
 }
 
 /// Compiles every file of one test directory together as one namespace and
-/// returns the selected tests of its files.
+/// returns the selected tests of its files. The program is judged as the plan
+/// that builds it does.
+///
+/// REQ-MOD-0032
 fn collect_directory_tests(
     hint: &ExplainHint,
     directory: &TestDirectory,
@@ -198,10 +219,8 @@ fn collect_directory_tests(
             localized_test_diagnostic(&files[0].path, "", &source_map, semantic_diagnostic(&error))
         })?;
     let filtered = declared.saturating_sub(test_count(&program));
-    if let Err(error) = crate::semantic::analyze_resolved(&program) {
-        let diagnostic = semantic_diagnostic(&error);
-        return Err(localized_test_diagnostic(&files[0].path, "", &source_map, diagnostic));
-    }
+    validate_plan_caller(&plan, configuration.target())
+        .map_err(|error| module_source_error(&files[0].path, "", session, error))?;
     let discovered = discover_tests(label, &files, &program);
     let discovered_count = discovered.len();
     let tests =

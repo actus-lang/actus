@@ -602,3 +602,36 @@ fn a_type_of_the_language_has_no_drop_contract() {
         analyze_source(&contract(target)).expect(target);
     }
 }
+
+/// A type of the language is that type by whichever of its names a program
+/// writes it, so no such name takes a drop contract. `SerializationError`,
+/// `Map`, `Region[T]` and a volatile address, with its target or without one,
+/// were unknown names where a program wrote them, and a contract for one of
+/// them was accepted.
+///
+/// REQ-CLEAN-0094, REQ-CG-0049
+#[test]
+fn a_type_of_the_language_has_no_drop_contract_by_any_of_its_names() {
+    let contract = |target: &str| {
+        format!(
+            "meta repr(C) meta volatile struct Registers {{ status: u32, }} \
+             perform Drop for {target} {{ verb drop(ins self: {target}) {{ }} }} verb main() {{ }}"
+        )
+    };
+    let targets = [
+        "SerializationError",
+        "Map",
+        "Region[u8]",
+        "VolatileWriteAddress",
+        "VolatileWriteAddress[Registers]",
+        "VolatileAddress[Registers]",
+        "Void",
+        "u7",
+    ];
+    let code = |target: &&str| match analyze_source(&contract(target)) {
+        Ok(_) => "accepted".to_owned(),
+        Err(error) => actus::diagnostics::semantic_diagnostic(&error).code().to_string(),
+    };
+    let other: Vec<_> = targets.iter().filter(|target| code(target) != "E1169").collect();
+    assert!(other.is_empty(), "a contract that is not E1169: {other:?}");
+}

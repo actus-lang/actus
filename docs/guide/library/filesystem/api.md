@@ -6,9 +6,9 @@ API.
 
 ## `File`
 
-```actus
+```actus compiles
 struct File {
-    handle: Int,
+    erg handle: Int,
 }
 ```
 
@@ -17,38 +17,56 @@ system pointer and must not be interpreted by application code.
 
 ## `Metadata`
 
-```actus
+```actus compiles
 struct Metadata {
-    size: Int,
-    is_file: Int,
-    is_dir: Int,
-    readonly: Int,
-    is_symlink: Int,
+    erg size: Int,
+    erg is_file: Int,
+    erg is_dir: Int,
+    erg readonly: Int,
+    erg is_symlink: Int,
+    erg modified_seconds: i64,
+    erg modified_status: Int,
+    erg accessed_seconds: i64,
+    erg accessed_status: Int,
+    erg created_seconds: i64,
+    erg created_status: Int,
+    erg identity_primary: u64,
+    erg identity_secondary: u64,
+    erg identity_kind: Int,
+    erg identity_status: Int,
 }
 ```
 
-The fields are copied scalar facts. Flags use `1` for true and `0` for false.
-The value owns no external resource.
+The fields are numbers. Flags use `1` for true and `0` for false. The value
+owns no external resource.
+
+A time is given in seconds since 1970-01-01 (UTC). Read it only when its status
+is `METADATA_VALUE_AVAILABLE`; the other values are `METADATA_VALUE_UNSUPPORTED`
+and `METADATA_VALUE_UNAVAILABLE`. The two `identity` numbers name the file on
+its filesystem. `identity_kind` says which system made them:
+`METADATA_IDENTITY_NONE`, `METADATA_IDENTITY_POSIX` or
+`METADATA_IDENTITY_WINDOWS`.
 
 ## `OpenOptions`
 
-```actus
+```actus compiles
 struct OpenOptions {
-    read: Int,
-    write: Int,
-    append: Int,
-    truncate: Int,
-    create: Int,
-    create_new: Int,
+    erg read: Int,
+    erg write: Int,
+    erg append: Int,
+    erg truncate: Int,
+    erg create: Int,
+    erg create_new: Int,
+    erg close_on_exec: Int,
 }
 ```
 
 Options are built as owned values and consumed by `options_open`.
 
-```actus
+```actus compiles
 struct CopyOptions {
-    overwrite: Int,
-    preserve_metadata: Int,
+    erg overwrite: Int,
+    erg preserve_metadata: Int,
 }
 ```
 
@@ -60,7 +78,7 @@ extended-attribute preservation.
 
 ## `SeekFrom`
 
-```actus
+```actus compiles
 enum SeekFrom {
     Start(Int),
     Current(Int),
@@ -78,6 +96,8 @@ verb file_create(abs path: Path) -> Result[File, IoError];
 verb file_read(ins self: File, ins buffer: Buffer) -> Result[Int, IoError];
 verb file_write(ins self: File, abs buffer: Buffer) -> Result[Int, IoError];
 verb file_flush(ins self: File) -> Result[Int, IoError];
+verb file_sync_data(ins self: File) -> Result[Int, IoError];
+verb file_sync_all(ins self: File) -> Result[Int, IoError];
 verb file_close(ins self: File) -> Result[Int, IoError];
 verb file_seek_start(ins self: File, abs offset: Int) -> Result[Int, IoError];
 verb file_seek_current(ins self: File, abs offset: Int) -> Result[Int, IoError];
@@ -93,7 +113,11 @@ success. Seek and metadata return the resulting position or copied facts.
 
 ```actus fragment
 verb metadata(abs path: Path) -> Result[Metadata, IoError];
+verb metadata_detailed(abs path: Path) -> Result[Metadata, MetadataError];
 verb symlink_metadata(abs path: Path) -> Result[Metadata, IoError];
+verb symlink_metadata_detailed(abs path: Path) -> Result[Metadata, MetadataError];
+verb is_readonly(abs path: Path) -> Result[Bool, IoError];
+verb is_symlink(abs path: Path) -> Result[Bool, IoError];
 verb options_new() -> OpenOptions;
 verb options_read(dat options: OpenOptions) -> OpenOptions;
 verb options_write(dat options: OpenOptions) -> OpenOptions;
@@ -101,12 +125,16 @@ verb options_append(dat options: OpenOptions) -> OpenOptions;
 verb options_truncate(dat options: OpenOptions) -> OpenOptions;
 verb options_create(dat options: OpenOptions) -> OpenOptions;
 verb options_create_new(dat options: OpenOptions) -> OpenOptions;
+verb options_close_on_exec(dat options: OpenOptions) -> OpenOptions;
 verb options_open(dat options: OpenOptions, abs path: Path)
     -> Result[File, IoError];
 ```
 
 Each option builder consumes and returns the configuration. The flags are
 explicit; no host default is silently selected by the builder chain.
+
+`MetadataError` tells `NotFound`, `PermissionDenied`, `Unsupported` and `Failed`
+apart. `is_symlink` asks about the path itself and does not follow it.
 
 ## Path operations
 
@@ -119,7 +147,9 @@ verb copy_file(abs from: Path, abs to: Path) -> Result[Int, IoError];
 verb copy_file_with_options(dat options: CopyOptions, abs from: Path,
     abs to: Path) -> Result[Int, IoError];
 verb create_dir(abs path: Path) -> Result[Int, IoError];
+verb create_dir_all(abs path: Path) -> Result[Int, IoError];
 verb remove_dir(abs path: Path) -> Result[Int, IoError];
+verb remove_dir_all(abs path: Path) -> Result[Int, IoError];
 verb read_to_bytes(abs path: Path) -> Result[Buffer, IoError];
 verb read_to_string(abs path: Path) -> Result[Buffer, IoError];
 verb write_file(abs path: Path, abs contents: Buffer) -> Result[Int, IoError];
@@ -144,7 +174,9 @@ verb publish_file_coordinated(
 ) -> Result[CoordinatedPublication, IoError];
 ```
 
-Path operations borrow paths. `read_to_bytes` transfers an owned result buffer
+Path operations observe their paths. `create_dir_all` also makes the missing
+parents, and `remove_dir_all` removes a directory with everything in it.
+`read_to_bytes` transfers an owned result buffer
 on success. `read_to_string` transfers a buffer only after UTF-8 validation.
 `write_file_atomic` consumes the staging path so failure cleanup has one clear
 owner. `write_file_atomic_synced` has the same ownership contract and performs
@@ -180,6 +212,58 @@ overwrite replaces the regular-file destination. Metadata preservation copies
 only readonly/permission bits; timestamps, identity, ownership, and extended
 attributes are not copied. The two-argument `copy_file` wrapper explicitly
 uses overwrite enabled and metadata preservation disabled.
+
+## Directories
+
+```actus fragment
+verb read_dir(abs path: Path) -> Result[Directory, IoError];
+verb read_dir_ordered(abs path: Path, erg order: DirectoryOrder)
+    -> Result[Directory, IoError];
+verb read_dir_filtered(
+    abs path: Path,
+    erg order: DirectoryOrder,
+    dat filter: DirectoryFilter
+) -> Result[Directory, IoError];
+verb next_dir_entry(ins directory: Directory)
+    -> Result[Option[DirectoryEntry], IoError];
+verb close_dir(ins directory: Directory) -> Result[Int, IoError];
+verb directory_entry_file_type(abs entry: DirectoryEntry) -> DirectoryEntryKind;
+verb directory_entry_is_file(abs entry: DirectoryEntry) -> Bool;
+verb directory_entry_is_dir(abs entry: DirectoryEntry) -> Bool;
+verb directory_entry_is_symlink(abs entry: DirectoryEntry) -> Bool;
+```
+
+`Directory` owns one open directory. `next_dir_entry` hands over one entry at a
+time and gives `Option.None` at the end. The release of the owner closes the
+directory. [Operations](operations.md#directory-handle-lifecycle) describes the
+order and the filter.
+
+## Walking a tree
+
+```actus fragment
+verb walk(abs path: Path, abs options: WalkOptions) -> Result[Walker, IoError];
+verb next_walk_event(ins walker: Walker) -> Result[Option[WalkEvent], IoError];
+verb close_walker(dat walker: Walker) -> Result[Int, IoError];
+verb release_walker(ins walker: Walker) -> Result[Int, IoError];
+```
+
+`walk` goes through a directory and the directories in it.
+[Operations](operations.md#recursive-walking) describes the options and the order
+of the events.
+
+## Locks
+
+```actus fragment
+verb file_lock_shared(ins file: File) -> Result[Int, IoError];
+verb file_lock_exclusive(ins file: File) -> Result[Int, IoError];
+verb file_try_lock(ins file: File) -> Result[Int, IoError];
+verb file_unlock(ins file: File) -> Result[Int, IoError];
+```
+
+A lock holds off only participants that ask for the same lock.
+`file_lock_shared` and `file_lock_exclusive` wait for it; `file_try_lock` asks for
+the exclusive lock and gives `IoError.Busy` when another owner holds it. Closing
+the file ends the lock.
 
 ## Results
 

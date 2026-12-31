@@ -90,13 +90,18 @@ passed as an argument, used by an operator or propagated with `?`.
 
 [REQ-TYPE-0019] The tail of an arm of a `case` or of a branch of an `if` whose
 value is used (returned, bound, or passed on) is the value of that arm, not a
-discard, whether it is written with a `;` or without. This holds for a call of
+discard, whether it is written with a `;` or without (a block arm of a `case`
+always writes the `;`, ADR-0118). This holds for a call of
 a verb marked `meta must_use` as for a `Result` or an `Option`. A `case` or an `if` that
 is a statement discards the values of its arms: `E1120` is reported at the
 discarded tail of the arm (the call, binding or constructor that is the tail),
 never at the whole `case` or `if`, so a statement with several arms reports the
 first arm that discards. A statement in the middle of an arm is always a
-discard.
+discard. A conditional is a statement only when nothing takes its value: one
+that stands as an operand of the statement (its condition, the subject of its
+`case`, an index, an operand of an operator, an argument, a field or a payload
+of a value that it builds) has its value used, so the tails of its arms are
+values.
 
 [REQ-TYPE-0020] `drop(value);` is the explicit discard: `drop` accepts a fresh
 value, that is a call result, a constructor, a struct literal or a buffer

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use actus::configuration::CompilerConfiguration;
 use actus::lexer::scan;
@@ -12,13 +12,20 @@ use actus::modules::{
 use actus::parser::parse;
 use actus::semantic::SemanticErrorKind;
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary directory.
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 struct Fixture {
     root: PathBuf,
 }
 
 impl Fixture {
     fn new() -> Self {
-        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let stamp = unique_suffix();
         let root = std::env::temp_dir().join(format!("actus-import-{stamp}"));
         fs::create_dir_all(&root).expect("create fixture root");
         Self { root }
@@ -402,7 +409,7 @@ fn keeps_inferred_types_scoped_across_imported_declarations() {
     fixture.write("aux/aux.act", "open forwarding;");
     fixture.write(
         "aux/forwarding.act",
-        "open enum AuxLinkError { Capacity, } open verb allocate_aux_record(erg value: Int) -> Option[Int] { return Option[Int].Some(value); } open verb acquire_aux_record(erg value: Int) -> Result[Int, AuxLinkError] { erg allocated = allocate_aux_record(value: erg value); erg selected: Int = case dat allocated { Option.None => 0, Option.Some(item) => item, }; erg layout = read_fixed_header_layout(); return Result[Int, AuxLinkError].Ok(selected + layout.value); }",
+        "import { open layout }; open enum AuxLinkError { Capacity, } open verb allocate_aux_record(erg value: Int) -> Option[Int] { return Option[Int].Some(value); } open verb acquire_aux_record(erg value: Int) -> Result[Int, AuxLinkError] { erg allocated = allocate_aux_record(value: erg value); erg selected: Int = case dat allocated { Option.None => 0, Option.Some(item) => item, }; erg layout = read_fixed_header_layout(); return Result[Int, AuxLinkError].Ok(selected + layout.value); }",
     );
     let program = parse_source(
         "import { open layout, open aux }; verb main() -> Int { erg input: Int = 1; erg result = acquire_aux_record(value: erg input); return case dat result { Result.Ok(value) => value, Result.Err(_) => 0, }; }",

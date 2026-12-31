@@ -57,7 +57,7 @@ fn expands_repeat_to_the_same_bounded_for_ast_with_source_span() {
 #[test]
 fn parses_typed_named_constants_with_source_spans() {
     let program = parse_source(
-        "\"\"\"CRC polynomial.\"\"\" const CRC16_POLYNOMIAL: u16 = 4129u16; verb main() { return 0; }",
+        "\"\"\"CRC polynomial.\"\"\" const CRC16_POLYNOMIAL: u16 = 4129u16; verb main() -> Int { return 0; }",
     );
     let TopLevelDecl::Constant(constant) = &program.declarations[0] else {
         panic!("expected constant")
@@ -74,7 +74,7 @@ fn parses_typed_named_constants_with_source_spans() {
 #[test]
 fn parses_if_else_and_nested_else_if_expressions() {
     let program = parse_source(
-        "verb choose(erg ready: Bool) { if ready { return 1; } else if ready { return 2; } else { return 3; } }",
+        "verb choose(erg ready: Bool) -> Int { if ready { return 1; } else if ready { return 2; } else { return 3; } }",
     );
     let TopLevelDecl::Verb(verb) = &program.declarations[0] else { panic!("expected verb") };
     let Stmt::If { else_branch: Some(actus::ast::IfBranch::ElseIf(nested)), .. } =
@@ -90,7 +90,7 @@ fn keeps_if_expression_distinct_from_statement_if() {
     let program =
         parse_source("verb choose(erg ready: Bool) -> Int { return if ready { 1 } else { 2 }; }");
     let TopLevelDecl::Verb(verb) = &program.declarations[0] else { panic!("expected verb") };
-    let Stmt::Return { value: Some(Expr::If { .. }), .. } = &verb.body.statements[0] else {
+    let Stmt::Return { value: Expr::If { .. }, .. } = &verb.body.statements[0] else {
         panic!("expected value-producing if expression")
     };
 }
@@ -100,11 +100,10 @@ fn preserves_a_semicolon_terminated_final_expression_value() {
     let program =
         parse_source("verb choose(erg ready: Bool) -> Int { return if ready { 1; } else { 2; }; }");
     let TopLevelDecl::Verb(verb) = &program.declarations[0] else { panic!("expected verb") };
-    let Stmt::Return { value: Some(Expr::If { then_branch, .. }), .. } = &verb.body.statements[0]
-    else {
+    let Stmt::Return { value: Expr::If { then_branch, .. }, .. } = &verb.body.statements[0] else {
         panic!("expected value-producing if expression")
     };
-    let Stmt::Expression { expression: Expr::Integer { span, .. }, span: statement_span } =
+    let Stmt::Expression { expression: Expr::Integer { span, .. }, span: statement_span, .. } =
         &then_branch.statements[0]
     else {
         panic!("expected final integer expression")
@@ -127,7 +126,7 @@ fn rejects_unknown_top_level_keywords_with_a_stable_code() {
 #[test]
 fn attaches_block_docstrings_to_supported_declarations() {
     let program = parse_source(
-        "\"\"\"Runs the entry action.\"\"\" verb main() { return 0; } \"\"\"Stores bytes.\"\"\" struct Packet { payload: Buffer, } \"\"\"Defines a reader contract.\"\"\" role Reader { verb read(ins buffer: Buffer); }",
+        "\"\"\"Runs the entry action.\"\"\" verb main() -> Int { return 0; } \"\"\"Stores bytes.\"\"\" struct Packet { payload: Buffer, } \"\"\"Defines a reader contract.\"\"\" role Reader { verb read(ins buffer: Buffer); }",
     );
     let TopLevelDecl::Verb(verb) = &program.declarations[0] else { panic!("expected verb") };
     assert_eq!(verb.doc.as_deref(), Some("Runs the entry action."));
@@ -182,7 +181,8 @@ fn parses_structured_verb_contract_sections_without_changing_the_docstring() {
 
 #[test]
 fn ordinary_verb_documentation_is_not_interpreted_as_a_contract() {
-    let program = parse_source("\"\"\"Purpose: read one frame.\"\"\" verb main() { return 0; }");
+    let program =
+        parse_source("\"\"\"Purpose: read one frame.\"\"\" verb main() -> Int { return 0; }");
     let TopLevelDecl::Verb(verb) = &program.declarations[0] else { panic!("expected verb") };
     assert!(verb.contract.is_none());
 }
@@ -190,7 +190,7 @@ fn ordinary_verb_documentation_is_not_interpreted_as_a_contract() {
 #[test]
 fn rejects_unknown_structured_verb_contract_sections() {
     let (tokens, errors) = scan(
-        "\"\"\"contract:\npurpose:\n    Read.\nlatency:\n    Fast.\n\"\"\" verb main() { return 0; }",
+        "\"\"\"contract:\npurpose:\n    Read.\nlatency:\n    Fast.\n\"\"\" verb main() -> Int { return 0; }",
     );
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
     let error = parse(tokens).expect_err("unknown contract section should be rejected");
@@ -201,7 +201,7 @@ fn rejects_unknown_structured_verb_contract_sections() {
 #[test]
 fn rejects_duplicate_structured_verb_contract_sections() {
     let (tokens, errors) = scan(
-        "\"\"\"contract:\npurpose:\n    Read.\npurpose:\n    Read again.\n\"\"\" verb main() { return 0; }",
+        "\"\"\"contract:\npurpose:\n    Read.\npurpose:\n    Read again.\n\"\"\" verb main() -> Int { return 0; }",
     );
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
     let error = parse(tokens).expect_err("duplicate contract section should be rejected");
@@ -210,7 +210,7 @@ fn rejects_duplicate_structured_verb_contract_sections() {
 
 #[test]
 fn rejects_empty_structured_verb_contracts() {
-    let (tokens, errors) = scan("\"\"\"contract:\n\"\"\" verb main() { return 0; }");
+    let (tokens, errors) = scan("\"\"\"contract:\n\"\"\" verb main() -> Int { return 0; }");
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
     let error = parse(tokens).expect_err("empty structured contracts should be rejected");
     assert_eq!(error.code, ParseErrorCode::MalformedVerbContract);
@@ -224,7 +224,7 @@ fn rejects_empty_structured_verb_contracts() {
 #[test]
 fn docstrings_inside_supported_bodies_are_consumed_as_documentation() {
     let program = parse_source(
-        "struct Packet { \"\"\"Payload bytes.\"\"\" payload: Buffer, } enum Status { \"\"\"Ready state.\"\"\" Ready, } verb main() { \"\"\"This statement is documented.\"\"\" return 0; }",
+        "struct Packet { \"\"\"Payload bytes.\"\"\" payload: Buffer, } enum Status { \"\"\"Ready state.\"\"\" Ready, } verb main() -> Int { \"\"\"This statement is documented.\"\"\" return 0; }",
     );
     assert_eq!(program.declarations.len(), 3);
 }
@@ -386,7 +386,7 @@ fn rejects_pack_unknown_endianness_and_non_access_roles() {
 #[test]
 fn parses_width_qualified_and_expanded_primitive_types() {
     let program = parse_source(
-        "verb primitives(erg bit: u1, erg word: u128, erg signed: i16, erg single: f32, erg double: f64, erg unit: Void) -> Void { return; }",
+        "verb primitives(erg bit: u1, erg word: u128, erg signed: i16, erg single: f32, erg double: f64, erg unit: Void) -> Void { }",
     );
     let TopLevelDecl::Verb(verb) = &program.declarations[0] else { panic!("expected verb") };
 
@@ -475,8 +475,7 @@ fn parses_qualified_enum_case_patterns() {
         "enum Color { Red, Blue, } verb main(erg color: Color) -> Int { return case dat color { colors::Color.Red => 1, colors::Color.Blue => 0, }; }",
     );
     let TopLevelDecl::Verb(verb) = &program.declarations[1] else { panic!("expected verb") };
-    let Stmt::Return { value: Some(Expr::Case { branches, .. }), .. } = &verb.body.statements[0]
-    else {
+    let Stmt::Return { value: Expr::Case { branches, .. }, .. } = &verb.body.statements[0] else {
         panic!("expected case return")
     };
     assert!(matches!(

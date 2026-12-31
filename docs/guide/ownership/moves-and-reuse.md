@@ -34,7 +34,7 @@ it. It is optional there, and it is the explicit form for a reader who wants the
 duplication spelled out; its result is an owned value that an `erg` or `dat`
 argument, a return, a payload or a field initializer accepts:
 
-```actus
+```actus compiles
 verb read(abs value: u32) -> Int {
     return value as Int;
 }
@@ -56,7 +56,7 @@ the copy.
 A struct of plain data (an enum or a pack in the same way) is moved like any other owner. To keep the source, the
 type declares `meta copy` and the duplication is written:
 
-```actus
+```actus compiles
 meta copy
 struct Header {
     kind: u8,
@@ -82,15 +82,16 @@ before the move instead of copying.
 
 A move out of a field is tracked by field path (ADR-0016, ADR-0046). Moving
 `config.first` makes only `config.first` unusable; the other fields of
-`config` stay owned, can be read, viewed with `abs`, and moved the same way,
-including through a `dat` parameter. The owner as a whole is now partially
+`config` stay owned, can be read, written (a field, or an element or a byte in
+one), viewed with `abs`, and moved the same way, including through a `dat`
+parameter. The owner as a whole is now partially
 moved: using it whole (passing it, moving it, viewing it) or moving the same
 field again is `E1005`, and so is moving a field that contains a moved path,
 or a path inside a moved field. Nested paths behave in the same way:
 `config.inner.first` and `config.inner.second` are independent, while
 `config.inner` overlaps both.
 
-```actus
+```actus compiles
 struct Config {
     erg first: Buffer,
     erg second: Buffer,
@@ -113,12 +114,42 @@ once: at the end of its scope, or at an explicit `drop(config)`, which releases
 only the fields that were not moved. The moved fields belong to their new
 owners and are never released a second time.
 
+An owner whose type performs `Drop` is whole when it ends, because its contract
+takes the whole value as `ins self`. A field may leave it, but it gets a new
+value before the owner ends; otherwise the end is
+[`E1175`](../../language/diagnostics/E1175.md) (ADR-0027):
+
+```actus compiles
+struct Page {
+    erg text: Buffer,
+    number: Int,
+}
+
+perform Drop for Page {
+    verb drop(ins self: Page) {
+        println(int: self.number);
+    }
+}
+
+verb text_of(dat page: Page) -> Buffer {
+    erg rest = page;
+    erg text = rest.text;
+    rest.text = Buffer[1];
+    return text;
+}
+
+verb main() {
+    erg text = text_of(page: dat Page { text: Buffer[4], number: 7, });
+    println(int: buffer_length(buffer: abs text));
+}
+```
+
 An assignment gives a partially moved owner a whole new value: it releases the
 fields the owner still owns, once, and stores the new value, so the owner is
 whole again (ADR-0132). Two `erg` fields can be swapped in steps or with one
 literal of the owner:
 
-```actus
+```actus compiles
 struct Pair {
     erg left: Buffer,
     erg right: Buffer,
@@ -136,7 +167,8 @@ verb main() {
 
 An `erg` field of a value that no binding holds, such as the result of a call,
 is handed over in the same way: `release(held: dat load().first)` takes the
-field and releases the rest of the value. What a call returns as an `abs` view
+field and releases the rest of the value, unless the value performs `Drop`
+(`E1175`): bind it first. What a call returns as an `abs` view
 gives nothing away (`E1010`).
 
 Only an `erg` field can be moved out. A field without a role is a value field,
@@ -170,7 +202,7 @@ Two shapes are valid. A move on a path that leaves the loop, with `break` or
 `return` after it, never reaches the next iteration. A value that is declared
 inside the body is a new owner in every iteration:
 
-```actus
+```actus compiles
 verb finish(dat data: Buffer) {
     drop(data);
 }
@@ -196,7 +228,7 @@ A move before a `continue` reaches the next iteration, so it is rejected like a
 move at the end of the body. Assigning the binding a new value after the move
 is a way out (ADR-0132): the binding is live again at the end of the iteration.
 
-```actus
+```actus compiles
 verb finish(dat data: Buffer) {
     drop(data);
 }
@@ -223,9 +255,11 @@ each `break`, and for a `for` loop also its normal exit. So a value moved or
 dropped before the only `break` of a `loop` is moved after it and a later use is
 `E1005`. A `break` belongs to its innermost loop, and a `return` never reaches
 the code after the loop. When the paths leave a value in different states the
-loop is rejected with `E1061`, as for the branches of an `if`; a value moved
-before a `break` of a `for` loop is such a case, because the normal exit keeps
-it:
+loop is rejected with `E1061`; a value moved before a `break` of a `for` loop is
+such a case, because the normal exit keeps it. The arms of an `if` or a `case`
+differ: an arm that still holds what another arm handed over releases it where
+the arm ends (see [Cleanup and scope](cleanup-and-scope.md)); a path that
+leaves a loop releases nothing that the program did not write:
 
 ```actus fails=E1005
 verb finish(dat data: Buffer) {
@@ -246,5 +280,6 @@ verb main() {
 }
 ```
 
-A value that is borrowed or moved cannot be reused until the relevant loan or
-ownership transition has ended.
+An owner that is lent cannot be used until the call returns, and one that is
+observed cannot be changed until the view ends. An owner that was moved cannot
+be used until it receives a new value.

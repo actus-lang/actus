@@ -1,7 +1,7 @@
 use super::super::contract::{ABI_STATUS_FAILURE, ABI_STATUS_SUCCESS};
 use super::super::path::ActusPath;
 use super::super::types::ActusMetadata;
-use super::path_bridge::{with_host_path, with_host_paths};
+use super::host_path::{with_host_path, with_host_paths};
 
 const PUBLICATION_STATUS_UNSUPPORTED: i32 = -2;
 const PUBLICATION_STATUS_CONFLICT: i32 = -3;
@@ -143,7 +143,7 @@ pub unsafe extern "C" fn actus_file_publish_coordinated_path(
         return ABI_STATUS_FAILURE;
     }
     let lock =
-        unsafe { super::path_open::actus_file_open_path(lock_path, super::MODE_CREATE as i32) };
+        unsafe { super::host_path::actus_file_open_path(lock_path, super::MODE_CREATE as i32) };
     if lock < 0 {
         return ABI_STATUS_FAILURE;
     }

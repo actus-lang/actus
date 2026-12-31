@@ -3,15 +3,20 @@
 ## Opening
 
 `file_open` opens an existing path for reading. `file_create` creates or
-truncates a path for writing. Both borrow the `Path` only for the provider call
+truncates a path for writing. Both observe the `Path` only for the provider call
 and return `Result[File, IoError]`.
 
-```actus
-erg opened = file_open(path: abs path);
-return case dat opened {
-    Result.Ok(file) => use_file(file: dat file),
-    Result.Err(error) => report(error: dat error),
-};
+```actus compiles
+import { open std::fs, open std::io, open std::path };
+
+meta effect("filesystem", "blocking")
+verb first_chunk(abs path: Path, ins bytes: Buffer) -> Result[Int, IoError] {
+    erg opened = file_open(path: abs path);
+    return case dat opened {
+        Result.Ok(file) => file_read(self: ins file, buffer: ins bytes),
+        Result.Err(error) => Err(error),
+    };
+}
 ```
 
 A failed open does not produce a usable handle and has no handle cleanup path.
@@ -21,8 +26,14 @@ A successful open creates one owned `File`.
 
 Reading needs an exclusive loan of both the file and destination buffer:
 
-```actus
-erg count = file_read(self: ins file, buffer: ins bytes)?;
+```actus compiles
+import { open std::fs, open std::io };
+
+meta effect("filesystem", "blocking")
+verb read_some(ins file: File, ins bytes: Buffer) -> Result[Int, IoError] {
+    erg count = file_read(self: ins file, buffer: ins bytes)?;
+    return Ok(count);
+}
 ```
 
 The provider writes into existing storage and returns an exact byte count.
@@ -34,8 +45,14 @@ The caller decides capacity and may reserve it before reading.
 Writing takes an `ins` loan of the file and an immutable `abs` view of the
 source buffer:
 
-```actus
-erg written = file_write(self: ins file, buffer: abs bytes)?;
+```actus compiles
+import { open std::fs, open std::io };
+
+meta effect("filesystem", "blocking")
+verb write_some(ins file: File, abs bytes: Buffer) -> Result[Int, IoError] {
+    erg written = file_write(self: ins file, buffer: abs bytes)?;
+    return Ok(written);
+}
 ```
 
 The source remains available after the call. A short successful count is
@@ -59,11 +76,17 @@ Use `file_seek_start`, `file_seek_current`, or `file_seek_end` directly, or
 use the `Seeker` performance with `SeekFrom`. Success returns the new absolute
 byte position:
 
-```actus
-erg position = file_seek_current(
-    self: ins file,
-    offset: abs relative_offset
-)?;
+```actus compiles
+import { open std::fs, open std::io };
+
+meta effect("filesystem", "blocking")
+verb move_by(ins file: File, abs relative_offset: Int) -> Result[Int, IoError] {
+    erg position = file_seek_current(
+        self: ins file,
+        offset: abs relative_offset
+    )?;
+    return Ok(position);
+}
 ```
 
 The offset is signed. Seeking does not read or write payload bytes.

@@ -1,7 +1,11 @@
-use crate::semantic::{BranchConstruct, RoleMethodError, SemanticErrorKind};
+use crate::semantic::{
+    BranchConstruct, DeclaredPlace, HeldBranchMismatch, ReturnFault, RoleMethodError,
+    SemanticErrorKind, VoidPlaceFault,
+};
 
 use super::{
-    arenas, console_form, constants, dotted_call, duplicate_performance, packing, scalar_view,
+    arenas, arrays, console_form, constants, dotted_call, duplicate_performance, packing,
+    scalar_view,
 };
 
 pub(super) fn extended_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
@@ -11,13 +15,16 @@ pub(super) fn extended_semantic_message(kind: &SemanticErrorKind) -> Option<Stri
         .or_else(|| guard_semantic_message(kind))
         .or_else(|| struct_semantic_message(kind))
         .or_else(|| packing::message(kind))
+        .or_else(|| super::branch_release::message(kind))
+        .or_else(|| super::released_contracts::message(kind))
+        .or_else(|| super::whole_owners::message(kind))
         .or_else(|| scalar_view::message(kind))
         .or_else(|| console_form::message(kind))
         .or_else(|| dotted_call::message(kind))
         .or_else(|| duplicate_performance::message(kind))
         .or_else(|| serialization_message(kind))
         .or_else(|| arenas::message(kind))
-        .or_else(|| array_semantic_message(kind))
+        .or_else(|| arrays::message(kind))
         .or_else(|| operator_semantic_message(kind))
         .or_else(|| type_semantic_message(kind))
 }
@@ -57,7 +64,7 @@ fn serialization_message(kind: &SemanticErrorKind) -> Option<String> {
 fn operator_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
     let message = match kind {
         SemanticErrorKind::PrintIntegerTooWide { callee, type_name } => format!(
-            "`{callee}(int:)` prints integers up to 64 bits; `{type_name}` is wider, cast it to a 64-bit type first"
+            "`{callee}` prints integers up to 64 bits; `{type_name}` is wider, cast it to a 64-bit type first"
         ),
         SemanticErrorKind::InvalidPrimitiveCast { source, target } => {
             format!("cannot cast `{source}` to `{target}`; casts convert between integer types")
@@ -71,31 +78,7 @@ fn operator_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::VoidValue { callee } => format!(
             "`{callee}` returns nothing, so its call has no value to bind or use; call it as a statement on its own"
         ),
-        _ => return None,
-    };
-    Some(message)
-}
-
-fn array_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
-    let message = match kind {
-        SemanticErrorKind::InvalidArrayCapacity { capacity } => {
-            format!("array capacity `{capacity}` must be a positive compile-time integer")
-        }
-        SemanticErrorKind::InvalidRegionElementType { element } => {
-            format!("type `{element}` has no fixed size, which `Region` and `size_of` need")
-        }
-        SemanticErrorKind::InvalidIndexType { found } => {
-            format!("array index must be an integer, found `{found}`")
-        }
-        SemanticErrorKind::IndexOutOfBounds { index, capacity } => {
-            format!("array index `{index}` is outside capacity `{capacity}`")
-        }
-        SemanticErrorKind::NonIndexableTarget { found } => {
-            format!("cannot index value of type `{found}`")
-        }
-        SemanticErrorKind::IndexedElementTypeMismatch { expected, found } => {
-            format!("indexed element type mismatch: expected `{expected}`, found `{found}`")
-        }
+        SemanticErrorKind::VoidPlace(fault) => void_place_message(fault),
         _ => return None,
     };
     Some(message)
@@ -130,6 +113,12 @@ fn enum_variant_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::EnumVariantArgumentCount { enum_name, variant, expected, found } => {
             format!(
                 "wrong argument count for `{enum_name}.{variant}`: expected {expected}, found {found}"
+            )
+        }
+        SemanticErrorKind::EnumVariantWithoutParentheses(enum_type, variant) => {
+            format!(
+                "variant `{enum_type}.{variant}` has a payload that takes no argument; \
+                 write `{enum_type}.{variant}()`"
             )
         }
         SemanticErrorKind::EnumVariantArgumentName { enum_name, variant, name } => {
@@ -178,10 +167,21 @@ fn enum_pattern_message(kind: &SemanticErrorKind) -> Option<String> {
     Some(message)
 }
 
+/// REQ-OWN-0011: the message of a guard that does more than observe a participant held outside
+/// it says what the guard does to which participant.
 fn guard_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
     let message = match kind {
         SemanticErrorKind::InvalidGuardAccess { name } => format!(
-            "case guard `{name}` must be read-only: a guard may read bindings and call verbs whose parameters are all `abs`; bind anything else before the `case`"
+            "case guard `{name}` must be read-only: a guard may read bindings, call verbs that take each participant held outside it with `abs`, and hand over what it makes itself, a number or a `Bool`; bind anything else before the `case`"
+        ),
+        SemanticErrorKind::Guard(fault) => format!(
+            "this guard {}, which is held outside it; a guard only observes: do it before the \
+             `case` or in the arm",
+            fault.action.applied_to(&fault.name)
+        ),
+        SemanticErrorKind::GuardNeverAnswers(guard) => format!(
+            "this guard leaves on every path of this `{}` and never answers with a `Bool`",
+            guard.construct
         ),
         SemanticErrorKind::GuardTypeMismatch { found } => {
             format!("case guard must return `Bool`, found `{found}`")
@@ -195,7 +195,7 @@ fn guard_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
                 construct.paths()
             )
         }
-        SemanticErrorKind::HeldBranchMismatch { name, construct } => format!(
+        SemanticErrorKind::HeldBranchMismatch(HeldBranchMismatch { name, construct }) => format!(
             "{} leave `{name}` in different states: on one path it holds a fresh value that only \
              `{name}` holds and that its scope releases, on another it only observes a value \
              another owner holds; write the difference, for example an `erg` binding that owns \
@@ -215,6 +215,9 @@ fn struct_declaration_message(kind: &SemanticErrorKind) -> Option<String> {
     let message = match kind {
         SemanticErrorKind::DuplicateStructName { name } => {
             format!("duplicate struct declaration `{name}`")
+        }
+        SemanticErrorKind::TypesOfOneName(name, [first, second]) => {
+            format!("`{name}` is declared as {first} and as {second}")
         }
         SemanticErrorKind::DuplicatePackName { name } => {
             format!("duplicate pack declaration `{name}`")
@@ -258,6 +261,9 @@ fn struct_field_message(kind: &SemanticErrorKind) -> Option<String> {
         }
         SemanticErrorKind::FrozenStructField { struct_name, field } => {
             format!("cannot mutate read-only `abs` field `{field}` on struct `{struct_name}`")
+        }
+        SemanticErrorKind::ObservedElement(array) => {
+            format!("cannot change what an element of `{array}` only observes")
         }
         SemanticErrorKind::SelfAssignment { name } => {
             format!("cannot move aggregate `{name}` onto itself")
@@ -340,7 +346,6 @@ fn type_signature_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::BindingTypeMismatch { binding, expected, found } => {
             format!("type mismatch for `{binding}`: expected `{expected}`, found `{found}`")
         }
-        SemanticErrorKind::UnknownMethod { method } => format!("unknown method `{method}`"),
         SemanticErrorKind::InvalidReceiver { method } => {
             format!("invalid receiver for method `{method}`")
         }
@@ -354,8 +359,17 @@ fn type_result_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::ReceiverTypeMismatch { method, expected, found } => {
             format!("receiver type mismatch for `{method}`: expected `{expected}`, found `{found}`")
         }
-        SemanticErrorKind::MissingReturnValue => {
+        SemanticErrorKind::Return(ReturnFault::MissingValue) => {
             "verb must return a value on every path".to_owned()
+        }
+        SemanticErrorKind::Return(ReturnFault::ErrorBeforeTry) => {
+            "cannot infer `Err` here: `?` opens a \
+            `Result`, and nothing says what its `Ok` holds; write `return Err(...);` to leave the \
+            verb with the error, or `Result[T, E].Err(...)?`"
+                .to_owned()
+        }
+        SemanticErrorKind::Return(ReturnFault::InVerbWithoutResult) => {
+            crate::diagnostics::renderer::render::RETURN_WITHOUT_RESULT_MESSAGE.to_owned()
         }
         _ => return None,
     };
@@ -429,4 +443,39 @@ pub(super) fn loop_iteration_message(kind: &SemanticErrorKind) -> Option<String>
          {found} at the end of an iteration, so its state after the loop depends on how many \
          iterations run and is not known from the text; {remedy}"
     ))
+}
+
+/// REQ-DIAG-0031, REQ-DIAG-0032, REQ-DIAG-0033, REQ-DIAG-0034: the messages of `E1141` for a
+/// place of the type `Void`, which holds nothing.
+fn void_place_message(fault: &VoidPlaceFault) -> String {
+    match fault {
+        VoidPlaceFault::Declared(place) => {
+            let (place, remedy) = match place {
+                DeclaredPlace::Parameter(name) => {
+                    (format!("parameter `{name}` is"), "remove this parameter")
+                }
+                DeclaredPlace::Binding(name) => {
+                    (format!("binding `{name}` is"), "remove this binding")
+                }
+                DeclaredPlace::Field { structure, field } => {
+                    (format!("field `{field}` of `{structure}` is"), "remove this field")
+                }
+                DeclaredPlace::Constant(name) => {
+                    (format!("constant `{name}` is"), "remove this constant")
+                }
+                DeclaredPlace::Elements => (
+                    "the elements of this array are".to_owned(),
+                    "give the array an element type that holds something",
+                ),
+            };
+            format!("{place} declared with the type `Void`, which holds nothing; {remedy}")
+        }
+        VoidPlaceFault::SlotArgument { constructor, slot } => format!(
+            "payload `{slot}` of `{constructor}` has the type `Void` and holds nothing, so no argument is written for it; remove this argument"
+        ),
+        VoidPlaceFault::SlotPattern { variant, slot } => format!(
+            "payload `{slot}` of `{variant}` has the type `Void` and holds nothing, so a pattern has nothing to observe, bind or take there; remove this sub-pattern"
+        ),
+        VoidPlaceFault::Read => "this place has the type `Void` and holds nothing, so there is no value here to bind, hand over or use".to_owned(),
+    }
 }

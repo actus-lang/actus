@@ -7,7 +7,6 @@ impl BackendCleanupProvider for ProgramLayouts<'_> {
     fn resolve_binding(
         &self,
         type_name: Option<&TypeName>,
-        builtin: Option<BuiltinType>,
     ) -> Result<Option<BackendCleanupResolvedDescriptor>, BackendContractError> {
         if let Some(descriptor) = self.resolve_region_result(type_name) {
             return Ok(Some(descriptor));
@@ -43,9 +42,7 @@ impl BackendCleanupProvider for ProgramLayouts<'_> {
         if let Some(descriptor) = self.resolve_large_aggregate(type_name)? {
             return Ok(Some(descriptor));
         }
-        if builtin == Some(BuiltinType::Buffer)
-            || type_name.is_some_and(|name| name.name == "Buffer")
-        {
+        if type_name.is_some_and(TypeName::is_buffer) {
             return Ok(Some(self.resource_cleanup(BackendCleanupBridge::BufferDrop)));
         }
         if type_name.is_some_and(|name| name.name == "Region") {

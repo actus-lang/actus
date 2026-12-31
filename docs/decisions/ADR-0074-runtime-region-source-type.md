@@ -65,6 +65,16 @@ different semantic identities, layout identities, and call-boundary contracts.
   mutation or publication operations.
 - [REQ-OWN-0070] `dat Region[T]` transfers terminal ownership through an operation that
   documents whether the capability is closed or transferred.
+- [REQ-OWN-0137] A `Buffer`, an `Arena[N]`, a `Region[T]` and a `Boxed[T]` are the owners
+  of the language. A value of one of these types, and every value that holds one, has
+  one participant who answers for it. An assignment `a = b;` hands `b` over: `a` holds
+  what `b` held, `b` is moved, and what `a` held before is released once. A view hands
+  nothing over.
+
+  2026-12-27, on REQ-OWN-0137 (GitHub issue #403): the lists that the move of an
+  assignment was judged by did not name `Region`. After `a = b;` both bindings owned one
+  region: `b` could be used and dropped, `a = v;` from a view was accepted, and the region
+  ended with the first of the two. One question answers for all four types now.
 
 [REQ-VIEW-0087] An `abs` or `ins` view cannot escape its call scope. The
 compiler must reject aliasing, use after move, publication while a view is live,
@@ -161,6 +171,20 @@ parameters for `T`, itself or through a verb it calls, gets such a type from
 every call (`E1088`). A struct counts by the types of its fields, also of one
 that is a view. A field `Region[T]` of a generic struct asks nothing of the
 types that the struct is given: the verb that uses the field does.
+
+[REQ-TYPE-0052] A written type is checked as a type, whole, before the size of
+any element in it is asked: every name in it names a declaration, has the
+number of type arguments that declaration takes, and has arguments that are
+allowed there. A fault in how any part of the type is written is reported with
+its own diagnostic (`E1023`, `E1053`, `E1076`, `E1134` and the like), the same
+one that part gets wherever else it is written. `E1088` is reported only when
+the whole written type is well formed and an element in it has no fixed size.
+So `size_of[Map[Int, Int]]()` is `E1053` (`Map` takes no type arguments),
+`Region[VolatileAddress[R]]` with `R` not `meta volatile` is `E1134`,
+`Result[Region[Buffer], Map[Int, Int]]` is `E1053` although the region stands
+first, and `size_of[Map]()` and `Region[Buffer]` are `E1088`. The rule orders
+the faults of one written type. Two types written in different places are
+reported in the order of the source, like any two faults.
 
 ### Descriptor call ABI
 

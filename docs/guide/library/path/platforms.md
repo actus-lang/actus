@@ -29,7 +29,7 @@ bytes.
 
 ## Views and errors
 
-`PathComponent` values borrow the original path. Copy a component before the
+`PathComponent` values observe the original path. Copy a component before the
 path owner is moved or mutated. Handle invalid storage, invalid roots,
 encoding, separators, and capacity failures before using a returned path or
 component.

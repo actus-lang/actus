@@ -67,13 +67,31 @@ pub(super) fn append_entry(
             |declaration| matches!(declaration, TopLevelDecl::ExternalVerb(other) if other.name == name),
         )
     };
-    let entry = entry
+    let mut entry = entry
         .declarations
         .into_iter()
         .filter(|declaration| !matches!(declaration, TopLevelDecl::ExternalVerb(external) if declared(&external.name)))
         .collect::<Vec<_>>();
+    place_beside_tests(program, &mut entry);
     program.declarations.extend(entry);
     Ok(())
+}
+
+/// REQ-CG-0089: the verbs of `entry` are verbs of the module of the tests in `program`, like every
+/// other verb that the compiler makes for a module.
+fn place_beside_tests(program: &Program, entry: &mut [TopLevelDecl]) {
+    let test = program.declarations.iter().find_map(|declaration| match declaration {
+        TopLevelDecl::Verb(verb) if verb.metadata.contains(&MetaAttribute::Test) => verb.identity,
+        _ => None,
+    });
+    let beside = |name: &str| test.and_then(|test| test.beside(name));
+    for declaration in entry {
+        match declaration {
+            TopLevelDecl::Verb(verb) => verb.identity = beside(&verb.name),
+            TopLevelDecl::ExternalVerb(verb) => verb.identity = beside(&verb.name),
+            _ => {}
+        }
+    }
 }
 
 /// The union of the `meta effect` and `meta capability` attributes of the

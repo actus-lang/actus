@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::ffi::CStr;
 
@@ -5,16 +6,18 @@ use llvm_sys::LLVMIntPredicate;
 use llvm_sys::core::{
     LLVMBuildAShr, LLVMBuildAdd, LLVMBuildAnd, LLVMBuildICmp, LLVMBuildLShr, LLVMBuildMul,
     LLVMBuildOr, LLVMBuildSDiv, LLVMBuildSExt, LLVMBuildSRem, LLVMBuildSelect, LLVMBuildShl,
-    LLVMBuildSub, LLVMBuildUDiv, LLVMBuildURem, LLVMBuildXor, LLVMBuildZExt, LLVMGetIntTypeWidth,
-    LLVMTypeOf,
+    LLVMBuildSub, LLVMBuildTrunc, LLVMBuildUDiv, LLVMBuildURem, LLVMBuildXor, LLVMBuildZExt,
+    LLVMGetIntTypeWidth, LLVMTypeOf,
 };
-use llvm_sys::prelude::{LLVMBuilderRef, LLVMValueRef};
+use llvm_sys::prelude::{LLVMBuilderRef, LLVMTypeRef, LLVMValueRef};
 
 use super::super::super::super::{
     BackendEmitError, BackendInstruction, BackendIntegerBinaryOp, BackendIntegerCompareOp,
     BackendIntegerUnaryOp, BackendValueId,
 };
-use llvm_sys::core::{LLVMConstAllOnes, LLVMConstInt, LLVMConstNull};
+use llvm_sys::core::{
+    LLVMConstAllOnes, LLVMConstInt, LLVMConstIntOfArbitraryPrecision, LLVMConstNull,
+};
 
 pub(in crate::codegen::llvm) fn emit_integer_binary(
     site: &super::overflow::OverflowSite,
@@ -34,6 +37,12 @@ pub(in crate::codegen::llvm) fn emit_integer_binary(
     let signed =
         matches!(ty, super::super::super::super::BackendValueType::Integer { signed: true, .. });
     let builder = site.builder;
+    let right = match operation {
+        BackendIntegerBinaryOp::ShiftLeft | BackendIntegerBinaryOp::ShiftRight => {
+            shift_count_at_width(builder, left, right)?
+        }
+        _ => right,
+    };
     let (left, right) = normalize_integer_pair(builder, left, right, signed)?;
     let value =
         match super::overflow::emit_checked_arithmetic(site, *operation, signed, left, right) {
@@ -58,6 +67,12 @@ pub(in crate::codegen::llvm) fn emit_integer_binary(
     };
     values.insert(*result, value);
     Ok(false)
+}
+
+/// The number of the integer type `ty` that `bits` are in two's complement.
+pub(super) fn integer_constant(ty: LLVMTypeRef, bits: u128) -> LLVMValueRef {
+    let words = [bits as u64, (bits >> 64) as u64];
+    unsafe { LLVMConstIntOfArbitraryPrecision(ty, words.len() as u32, words.as_ptr()) }
 }
 
 fn build_integer_binary(
@@ -233,6 +248,28 @@ pub(in crate::codegen::llvm) fn emit_integer_compare(
     }
     values.insert(*result, value);
     Ok(false)
+}
+
+/// A shift has the type of the value that is shifted, so the count, an unsigned number, is brought
+/// to that type and the value is never widened. The guard before the shift
+/// (`TrapIfShiftCountOutOfRange`) has checked the count, so it is the same number there.
+/// REQ-CG-0060
+fn shift_count_at_width(
+    builder: LLVMBuilderRef,
+    shifted: LLVMValueRef,
+    count: LLVMValueRef,
+) -> Result<LLVMValueRef, BackendEmitError> {
+    let shifted_type = unsafe { LLVMTypeOf(shifted) };
+    let width = unsafe { LLVMGetIntTypeWidth(shifted_type) };
+    let name = c"actus.shift.count".as_ptr();
+    let count = match unsafe { LLVMGetIntTypeWidth(LLVMTypeOf(count)) }.cmp(&width) {
+        Ordering::Less => unsafe { LLVMBuildZExt(builder, count, shifted_type, name) },
+        Ordering::Equal => count,
+        Ordering::Greater => unsafe { LLVMBuildTrunc(builder, count, shifted_type, name) },
+    };
+    (!count.is_null())
+        .then_some(count)
+        .ok_or_else(|| BackendEmitError("LLVM shift count conversion failed".to_owned()))
 }
 
 fn normalize_integer_pair(

@@ -1,15 +1,17 @@
 //! The declarations a program holds under their own identity.
 
-use crate::ast::{DeclarationId, Program, TopLevelDecl};
+use crate::ast::{DeclarationIdentity, Program, TopLevelDecl};
 use crate::lexer::SourceSpan;
 
 use super::super::hover::{contract_documentation, declaration_signature};
-use super::index::DeclarationKind;
+use super::super::role_methods::methods_of;
+use super::index::{DeclarationKind, NamedDeclaration};
 
-/// A declaration of a program before its place is known: its identity, what it
+/// A declaration of a program before its place is known: its identity and its name, what it
 /// is, the span of the whole declaration and its documentation.
 pub(super) struct RawEntry {
-    pub(super) id: DeclarationId,
+    pub(super) named: NamedDeclaration,
+    pub(super) name: String,
     pub(super) kind: DeclarationKind,
     pub(super) span: SourceSpan,
     pub(super) documentation: Option<String>,
@@ -19,11 +21,28 @@ pub(super) struct RawEntry {
 /// The struct, enum, pack, role and verb declarations of `program` that carry an
 /// identity. An imported verb is an alias of the verb its module declares, and a
 /// copy of a type of another module carries that module's identity and its spans,
-/// so both stand for the one declaration (REQ-TYPE-0025).
+/// so both stand for the one declaration (REQ-TYPE-0025). A method of a role and one that a
+/// type performs are declarations too.
 ///
-/// REQ-DIAG-0018
+/// REQ-DIAG-0018, REQ-DIAG-0036
 pub(super) fn collect_entries(program: &Program) -> Vec<RawEntry> {
-    program.declarations.iter().filter_map(entry_of).collect()
+    let declared =
+        |declaration| entry_of(declaration).into_iter().chain(method_entries(declaration));
+    program.declarations.iter().flat_map(declared).collect()
+}
+
+fn method_entries(declaration: &TopLevelDecl) -> impl Iterator<Item = RawEntry> {
+    methods_of(declaration).into_iter().filter_map(|method| {
+        let signature = Some(method.signature());
+        Some(RawEntry {
+            named: method.named?,
+            name: method.name.to_owned(),
+            kind: DeclarationKind::Method,
+            span: method.span,
+            documentation: method.documentation,
+            signature,
+        })
+    })
 }
 
 fn entry_of(declaration: &TopLevelDecl) -> Option<RawEntry> {
@@ -60,5 +79,7 @@ fn entry_of(declaration: &TopLevelDecl) -> Option<RawEntry> {
         _ => return None,
     };
     let signature = declaration_signature(declaration);
-    Some(RawEntry { id, kind, span, documentation, signature })
+    let DeclarationIdentity::Declaration(path) = id.identity() else { return None };
+    let (named, name) = (NamedDeclaration::Declaration(id), path.name().to_owned());
+    Some(RawEntry { named, name, kind, span, documentation, signature })
 }

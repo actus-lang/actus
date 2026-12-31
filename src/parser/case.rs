@@ -35,7 +35,9 @@ impl Parser {
             mode,
             subject: Box::new(subject),
             branches,
+            reads: 0,
             span: SourceSpan::new(start, end),
+            id: self.node_id(),
         })
     }
 
@@ -55,7 +57,13 @@ impl Parser {
             CaseBody::Expression(Box::new(self.parse_expression()?))
         };
         let end = case_body_end(&body);
-        Ok(CaseBranch { pattern, guard, body, span: SourceSpan::new(start, end) })
+        Ok(CaseBranch {
+            pattern,
+            guard,
+            body,
+            span: SourceSpan::new(start, end),
+            id: self.node_id(),
+        })
     }
 
     fn parse_case_block(&mut self) -> Result<crate::ast::Block, ParseError> {
@@ -69,13 +77,14 @@ impl Parser {
             statements.push(statement);
         }
         let end = self.expect_simple(TokenKind::RightBrace, "`}`")?.span.end;
-        Ok(crate::ast::Block { statements, span: SourceSpan::new(start, end) })
+        Ok(crate::ast::Block { statements, span: SourceSpan::new(start, end), id: self.node_id() })
     }
 
+    /// REQ-TYPE-0072: the literal of a pattern has a suffix or none, and a sign is part of it.
     fn parse_pattern(&mut self) -> Result<Pattern, ParseError> {
         let token = self.advance_required("case pattern")?;
         match token.kind {
-            TokenKind::Underscore => Ok(Pattern::Wildcard { span: token.span }),
+            TokenKind::Underscore => Ok(Pattern::Wildcard { span: token.span, id: self.node_id() }),
             TokenKind::Minus
                 if matches!(
                     self.peek().map(|token| &token.kind),
@@ -83,21 +92,23 @@ impl Parser {
                 ) =>
             {
                 let integer = self.advance_required("negative integer pattern")?;
-                let TokenKind::Integer { mut value, suffix: None } = integer.kind else {
-                    unreachable!()
-                };
+                let TokenKind::Integer { mut value, suffix } = integer.kind else { unreachable!() };
                 value.insert(0, '-');
                 Ok(Pattern::Literal {
-                    value: LiteralPattern::Integer(value),
+                    value: LiteralPattern::Integer { value, suffix },
                     span: SourceSpan::new(token.span.start, integer.span.end),
+                    id: self.node_id(),
                 })
             }
-            TokenKind::Integer { value, suffix } if suffix.is_none() => {
-                Ok(Pattern::Literal { value: LiteralPattern::Integer(value), span: token.span })
-            }
+            TokenKind::Integer { value, suffix } => Ok(Pattern::Literal {
+                value: LiteralPattern::Integer { value, suffix },
+                span: token.span,
+                id: self.node_id(),
+            }),
             TokenKind::True | TokenKind::False => Ok(Pattern::Literal {
                 value: LiteralPattern::Bool(matches!(token.kind, TokenKind::True)),
                 span: token.span,
+                id: self.node_id(),
             }),
             TokenKind::Identifier(enum_name) => {
                 let enum_name = self.parse_qualified_identifier(enum_name)?;
@@ -144,6 +155,7 @@ impl Parser {
             variant,
             payload,
             span: SourceSpan::new(start.start, end),
+            id: self.node_id(),
         })
     }
 
@@ -202,7 +214,7 @@ impl Parser {
                 });
             }
         };
-        Ok(PatternBinding { name, span: token.span })
+        Ok(PatternBinding { name, span: token.span, id: self.node_id() })
     }
 }
 
@@ -210,7 +222,7 @@ fn pattern_span(pattern: &Pattern) -> SourceSpan {
     match pattern {
         Pattern::Variant { span, .. }
         | Pattern::Literal { span, .. }
-        | Pattern::Wildcard { span } => *span,
+        | Pattern::Wildcard { span, .. } => *span,
     }
 }
 

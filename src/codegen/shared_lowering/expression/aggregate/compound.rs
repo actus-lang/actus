@@ -7,7 +7,8 @@ use crate::lexer::SourceSpan;
 
 use super::super::super::SharedExpressionProvider;
 use super::super::super::errors::unsupported;
-use super::super::packed;
+use super::super::packed::PackedField;
+use super::arrays::lower_element_place;
 
 pub(super) fn lower_field_compound_assignment(
     provider: &mut SharedExpressionProvider<'_>,
@@ -26,22 +27,10 @@ pub(super) fn lower_field_compound_assignment(
         .layouts
         .layout_for(&type_name)
         .ok_or_else(|| unsupported(span, "aggregate base has no neutral layout"))?;
-    if provider
-        .layouts
-        .packed_field_for(&type_name, field)
-        .is_some_and(|metadata| metadata.ty.name != "Array")
-    {
-        return packed::lower_field_compound_assignment(
-            provider,
-            base,
-            &type_name,
-            field,
-            operator,
-            value,
-            aggregate_layout,
-            span,
-            instructions,
-        );
+    if let Some(packed) = PackedField::of(provider, base, (&type_name, field), span) {
+        let current = packed.read(provider, instructions);
+        let result = lower_change(provider, (operator, value), current, span, instructions)?;
+        return packed.write(provider, result, instructions);
     }
     lower_plain_field_compound_assignment(
         provider,
@@ -113,4 +102,35 @@ fn lower_plain_field_compound_assignment(
         span,
     });
     Ok(())
+}
+
+pub(in crate::codegen::shared_lowering::expression) fn lower_array_element_compound_assignment(
+    provider: &mut SharedExpressionProvider<'_>,
+    (collection, index): (&Expr, &Expr),
+    (operator, value): (CompoundAssignmentOp, &Expr),
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<(), BackendContractError> {
+    let place = lower_element_place(provider, (collection, index), span, instructions)?;
+    let current = place.read(provider, span, instructions)?;
+    let result = lower_change(provider, (operator, value), current, span, instructions)?;
+    place.write(provider, result, span, instructions)
+}
+
+/// What the compound assignment `operator` makes of `current`, the number that the place holds.
+fn lower_change(
+    provider: &mut SharedExpressionProvider<'_>,
+    (operator, value): (CompoundAssignmentOp, &Expr),
+    current: BackendValueId,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
+    let ty = provider.value_type(current);
+    let value = provider.lower_expression(value, instructions)?;
+    let value = super::super::state::coerce_value_to_type(provider, value, ty, span, instructions)?;
+    if provider.value_type(value) != ty {
+        return Err(unsupported(span, "compound assignment type mismatch"));
+    }
+    let operation = BackendIntegerBinaryOp::from_compound(operator);
+    provider.lower_integer_binary(operation, current, value, span, instructions)
 }

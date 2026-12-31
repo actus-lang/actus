@@ -34,7 +34,7 @@ The root file of a library only opens modules. Each `open <module>;` line names
 a module of the package: a directory with its facade, or a source file at the
 root of `src`.
 
-```actus
+```actus compiles
 """
 Root of the library: it opens the modules the library exports.
 """
@@ -176,7 +176,7 @@ the modules it opens. `wire::<module>` is a module of the package.
 wire = { package = "work/wire", version = "^1.0", registry = "work" }
 ```
 
-```actus
+```actus fragment
 import wire;
 
 """Entry point: read the size of a frame and return it as the exit status."""
@@ -190,7 +190,7 @@ verb main() -> Int {
 
 A module can also be imported by its own path:
 
-```actus
+```actus fragment
 import wire::frames;
 ```
 
@@ -228,7 +228,7 @@ that is a valid module name):
 board = { path = "../board" }
 ```
 
-```actus
+```actus fragment
 import board::ports;
 
 """Entry point: count the ports of the board."""
@@ -253,7 +253,7 @@ and a `path` dependency on the compiler's own `library/std` is `E1800`.
 the same name. They are two verbs with two native symbols, and a qualified call
 names one of them (ADR-0141):
 
-```actus
+```actus fragment
 import wire_home;
 import wire_work;
 
@@ -352,9 +352,9 @@ Actus.toml: error[E1800]: dependency `wire`: invalid version requirement `1.0+bu
 
 ## Adding, locking and fetching
 
-Only `actus lock` reads a registry index and writes `Actus.lock`. The commands
-`check`, `test`, `run` and `build` never resolve. They read the lockfile and
-fetch the archives that it names.
+Only `actus lock` and `actus add` select versions and write `Actus.lock`. The
+commands `check`, `test`, `run` and `build` never resolve. They read the lockfile
+and fetch the archives that it names.
 
 ### `actus add`
 
@@ -765,9 +765,9 @@ Without a stored sign-in for the registry the command prints `not signed in to
 <registry>` and exits with status 1, so a script can test it. It reads
 `credentials.toml` alone and never prints the token.
 
-`curl` sends these requests, as it does for reading a registry. Tokens are
-handed to `curl` in files that only you can read and that are removed
-afterwards, so they never appear on a command line or in the process list.
+`curl` sends these requests, as it does for reading a registry. A request and
+its token are handed to `curl` on its standard input, so a token is never on a
+command line, in the process list or in a file.
 
 ### Publishing with one command
 
@@ -949,7 +949,11 @@ message names the dependency.
 A role change needs a major version. Take `size` in version 1.0.0 of
 `work/wire`:
 
-```actus
+```actus compiles
+struct Frame {
+    erg length: Int,
+}
+
 """
 Reads the payload size of a frame.
 
@@ -967,7 +971,11 @@ The caller of this verb keeps its frame. If the next release hands the frame
 over, every call site must change, and the caller's frame is moved after the
 call:
 
-```actus
+```actus compiles
+struct Frame {
+    erg length: Int,
+}
+
 """
 Reads the payload size of a frame.
 

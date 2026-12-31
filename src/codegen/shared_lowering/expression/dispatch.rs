@@ -3,10 +3,13 @@ use super::super::super::{
 };
 use super::super::constructors::lower_constructor;
 use super::super::errors::{expression_kind, expression_span, unsupported, unsupported_operation};
-use super::super::scalar_types::parse_integer;
 use super::SharedExpressionProvider;
+use super::literals::{
+    integer_constant, integer_literal_type, lower_buffer_literal, lower_float_literal,
+};
 use crate::ast::Expr;
 use crate::codegen::body::BackendExpressionProvider;
+use crate::codegen::contract::LiteralNumber;
 use crate::lexer::SourceSpan;
 
 /// The internal error for a conditional value that reached the expression
@@ -31,7 +34,18 @@ pub(super) fn lower_expression(
     expression: &Expr,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let mut value = lower_expression_kind(provider, expression, instructions)?;
+    let value = lower_expression_kind(provider, expression, instructions)?;
+    after_expression(provider, expression, value, instructions)
+}
+
+/// What follows the evaluation of `expression` to `value`: the temporaries that it read last end,
+/// and what a view of it observes takes its place.
+pub(super) fn after_expression(
+    provider: &mut SharedExpressionProvider<'_>,
+    expression: &Expr,
+    mut value: BackendValueId,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
     // A value no binding receives is released after the expression that
     // last reads it (ADR-0125, bug #128).
     let span = expression_span(expression);
@@ -56,31 +70,29 @@ fn lower_expression_kind(
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
     match expression {
-        Expr::Identifier { name, span } => provider
+        Expr::Identifier { name, span, .. } => provider
             .binding_value(name)
             .ok_or_else(|| unsupported(*span, format!("unknown scalar binding `{name}`"))),
-        Expr::Integer { value, suffix, span } => {
+        Expr::Integer { value, suffix, span, .. } => {
             lower_integer_literal(provider, value, suffix.as_deref(), *span, instructions)
         }
-        Expr::FloatLiteral { value, suffix, span } => super::literals::lower_float_literal(
-            provider,
-            value,
-            suffix.as_deref(),
-            *span,
-            instructions,
-        ),
-        Expr::BoolLiteral { value, span } => {
+        Expr::FloatLiteral { value, suffix, span, .. } => {
+            lower_float_literal(provider, value, suffix.as_deref(), *span, instructions)
+        }
+        Expr::BoolLiteral { value, span, .. } => {
             lower_bool_literal(provider, *value, *span, instructions)
         }
-        Expr::StringLiteral { value, span } => lower_string(provider, value, *span, instructions),
-        Expr::BufferLiteral { length, span } => {
-            super::literals::lower_buffer_literal(provider, length, *span, instructions)
+        Expr::StringLiteral { value, span, .. } => {
+            lower_string(provider, value, *span, instructions)
+        }
+        Expr::BufferLiteral { length, span, .. } => {
+            lower_buffer_literal(provider, length, *span, instructions)
         }
         Expr::Grouping { expression, .. } => lower_expression(provider, expression, instructions),
-        Expr::Borrow { expression, span } => {
+        Expr::Borrow { expression, span, .. } => {
             lower_borrow(provider, expression, *span, instructions)
         }
-        Expr::Cast { expression, target, span } => {
+        Expr::Cast { expression, target, span, .. } => {
             if matches!(expression.as_ref(), Expr::Integer { .. }) {
                 provider.lower_constant_cast(expression, target, *span, instructions)
             } else {
@@ -93,7 +105,7 @@ fn lower_expression_kind(
         Expr::Unary { .. } => provider.lower_unary(expression, instructions),
         Expr::Binary { .. } => provider.lower_binary(expression, instructions),
         Expr::If { .. } => lower_if_expression(provider, expression, instructions),
-        Expr::Call { .. } => lower_call_expression(provider, expression, instructions),
+        Expr::Call { .. } => super::calls::lower_call(provider, expression, instructions),
         Expr::DottedCall { span, .. } => Err(unsupported(*span, DOTTED_CALL_IN_CODEGEN)),
         Expr::Constructor { .. } => lower_constructor(provider, expression, instructions),
         Expr::StructLit { .. } | Expr::FieldAccess { .. } | Expr::Index { .. } => {
@@ -105,18 +117,6 @@ fn lower_expression_kind(
             "expression is outside the scalar shared lowering contract",
         )),
     }
-}
-
-/// A call: the intrinsic `raw_slice` (REQ-CG-0021), the explicit `place`, or any other call.
-fn lower_call_expression(
-    provider: &mut SharedExpressionProvider<'_>,
-    expression: &Expr,
-    instructions: &mut Vec<BackendInstruction>,
-) -> Result<BackendValueId, BackendContractError> {
-    if super::raw_slice::is_raw_slice_call(provider, expression) {
-        return super::raw_slice::lower_raw_slice(provider, expression, instructions);
-    }
-    super::arena::lower_call(provider, expression, instructions)
 }
 
 /// An `if` value that a select may compute. Only an `if` of literals and
@@ -144,7 +144,7 @@ fn lower_scalar_if(
     expression: &Expr,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let Expr::If { condition, then_branch, else_branch, span } = expression else {
+    let Expr::If { condition, then_branch, else_branch, span, .. } = expression else {
         unreachable!("scalar-if lowering received a non-if expression")
     };
     let Some(crate::ast::Stmt::Expression { expression: then_expression, .. }) =
@@ -197,13 +197,10 @@ fn lower_integer_literal(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let value = parse_integer(value)
+    let number = LiteralNumber::parse(value)
         .ok_or_else(|| unsupported(span, format!("invalid scalar integer literal `{value}`")))?;
-    let ty = super::literals::integer_literal_type(suffix);
-    let result = provider.allocate();
-    instructions.push(BackendInstruction::Constant { result, ty, value, span });
-    provider.remember_value(result, ty);
-    Ok(result)
+    let ty = integer_literal_type(suffix, number);
+    Ok(integer_constant(provider, ty, number, span, instructions))
 }
 
 fn lower_constant_if(
@@ -211,7 +208,7 @@ fn lower_constant_if(
     expression: &Expr,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let Expr::If { condition, then_branch, else_branch, span } = expression else {
+    let Expr::If { condition, then_branch, else_branch, span, .. } = expression else {
         unreachable!("constant-if lowering received a non-if expression")
     };
     let selected = match condition.as_ref() {
@@ -274,20 +271,10 @@ fn lower_borrow(
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
     let value = lower_expression(provider, expression, instructions)?;
-    if matches!(
-        provider.value_type(value),
-        Some(
-            BackendValueType::Bool
-                | BackendValueType::Integer { .. }
-                | BackendValueType::Pointer
-                | BackendValueType::Aggregate { .. }
-                | BackendValueType::Enum { .. }
-                | BackendValueType::Region { .. }
-                | BackendValueType::NichePointerOption { .. },
-        )
-    ) {
-        Ok(value)
-    } else {
-        Err(unsupported(span, "borrow requires a pointer-valued expression"))
+    match provider.value_type(value) {
+        Some(BackendValueType::Unit) | None => {
+            Err(unsupported(span, "borrow requires an expression with a value"))
+        }
+        Some(_) => Ok(value),
     }
 }

@@ -119,10 +119,70 @@ fn rejects_duplicate_struct_names_and_fields() {
     ));
 }
 
+/// A second declaration is a second struct, also when it writes the same fields, and it is the
+/// fault; so are a third one, a struct without fields and an open one.
+///
+/// REQ-TYPE-0099
+/// GitHub issue #404
 #[test]
-fn accepts_identical_reexported_struct_definitions() {
-    analyze_source("struct Point { x: Int, } struct Point { x: Int, }")
-        .expect("identical re-exported struct definitions should be accepted");
+fn an_equal_second_declaration_of_a_struct_is_rejected() {
+    for declaration in [
+        "struct Page { n: Int, }",
+        "struct Page { erg text: Buffer, n: Int, }",
+        "struct Page[T] { value: T, }",
+        "open struct Page { n: Int, }",
+        "meta copy struct Page { n: Int, }",
+    ] {
+        for repeated in [1, 2] {
+            let source =
+                format!("{declaration} {} verb main() {{ }}", declaration.repeat(repeated));
+            let error = analyze_source(&source).expect_err("a struct is declared once");
+            let duplicate = SemanticErrorKind::DuplicateStructName { name: "Page".to_owned() };
+            assert_eq!(error.kind, duplicate, "{source}");
+            assert!(error.span.start >= declaration.len(), "the second declaration: {source}");
+        }
+        analyze_source(&format!("{declaration} verb main() {{ }}")).expect("one declaration");
+    }
+}
+
+/// GitHub issue #352: the two declarations were accepted, and every use of the name meant one of
+/// them.
+/// REQ-TYPE-0080
+#[test]
+fn two_types_of_a_different_kind_do_not_have_one_name() {
+    let pack = "pack Mark { erg storage: u8; layout little; fields { erg on: u8 at 0; } }";
+    let types = [
+        ("a struct", "struct Mark { n: Int, }"),
+        ("an enum", "enum Mark { On, Off, }"),
+        ("a pack", pack),
+    ];
+    for (first_kind, first) in types {
+        for (second_kind, second) in types.into_iter().filter(|(kind, _)| *kind != first_kind) {
+            let error = analyze_source(&format!("{first} {second} verb main() {{ }}"))
+                .expect_err("two types of one name must fail");
+            let kinds = [first_kind, second_kind];
+            assert_eq!(error.kind, SemanticErrorKind::TypesOfOneName("Mark".to_owned(), kinds));
+            assert_eq!(error.span.start, first.len() + 1, "the second declaration is the fault");
+        }
+    }
+
+    let renamed = pack.replace("Mark", "Bits");
+    analyze_source(&format!(
+        "struct Mark {{ n: Int, }} enum Sign {{ On, Off, }} {renamed} verb main() {{ }}"
+    ))
+    .expect("three types with three names should be accepted");
+}
+
+/// REQ-TYPE-0099
+/// GitHub issue #404
+#[test]
+fn rejects_identical_struct_definitions_of_one_file() {
+    let error = analyze_source("struct Point { x: Int, } struct Point { x: Int, }")
+        .expect_err("the second of two identical struct definitions is a second declaration");
+    assert!(matches!(
+        error.kind,
+        SemanticErrorKind::DuplicateStructName { name } if name == "Point"
+    ));
 }
 
 /// REQ-VIEW-0028

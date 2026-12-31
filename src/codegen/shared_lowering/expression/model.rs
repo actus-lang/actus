@@ -1,16 +1,14 @@
 use super::super::super::{
-    BackendExpressionProvider, BackendInstruction, BackendPassingMode, BackendSymbolBindings,
-    BackendValueId, BackendValueType, SymbolIdentity,
+    BackendContractError, BackendExpressionProvider, BackendInstruction, BackendValueId,
+    BackendValueType,
 };
-use super::super::external_callees::ExternalCallee;
-use super::super::parameter_metadata::CalleeParameters;
+use super::super::lowered_callees::LoweredCallees;
 use super::parameter_state;
-use crate::ast::VerbDecl;
+use crate::ast::{NodeId, VerbDecl};
+use crate::semantic::BodyResolutions;
 use std::collections::BTreeMap;
 
 pub(crate) struct SharedExpressionProvider<'a> {
-    pub(super) namespace: &'a str,
-    pub(in crate::codegen::shared_lowering) current_symbol: SymbolIdentity,
     pub(super) layouts: &'a dyn super::super::super::BackendLayoutProvider,
     pub(super) parameters: BTreeMap<String, BackendValueId>,
     pub(super) scalar_loan_parameters:
@@ -25,19 +23,16 @@ pub(crate) struct SharedExpressionProvider<'a> {
     pub(super) return_type: Option<BackendValueType>,
     /// Whether the verb returns a value as its owner, not a view (`-> abs T`).
     pub(super) returns_owned_value: bool,
-    pub(super) return_types: &'a BTreeMap<String, Option<BackendValueType>>,
-    pub(super) return_nominal_types: &'a BTreeMap<String, Option<crate::ast::TypeName>>,
-    pub(super) return_payload_types: &'a BTreeMap<String, [Option<BackendValueType>; 2]>,
-    pub(super) parameter_modes: &'a BTreeMap<String, Vec<BackendPassingMode>>,
-    pub(super) callee_parameters: &'a CalleeParameters,
-    pub(super) performance_symbols: &'a BTreeMap<(String, String), SymbolIdentity>,
-    pub(super) external_callees: &'a BTreeMap<String, ExternalCallee>,
-    pub(super) bindings: Option<&'a BackendSymbolBindings>,
-    /// The vtables and dynamic parameters of the program (REQ-CG-0012).
+    /// The verbs and the methods that a call can name.
+    pub(super) callees: &'a LoweredCallees,
+    /// The vtables of the program (REQ-CG-0012).
     pub(super) dispatch: &'a super::super::dynamic_dispatch::DynamicDispatch,
     /// The values that are `abs dynamic` role objects, with their role: the
     /// parameters that take one and the records built for one (REQ-CG-0012).
     dynamic_objects: BTreeMap<BackendValueId, String>,
+    /// What the calls and the variants of this verb body name, as the analysis recorded it.
+    /// REQ-CG-0096
+    pub(super) resolutions: Option<&'a BodyResolutions>,
     /// The analyzer's exit lists of this verb body (ADR-0125).
     pub(super) exits: Option<&'a super::super::exits::VerbExits>,
     /// The values of the temporaries the exit lists release, by the span of
@@ -49,7 +44,6 @@ pub(crate) struct SharedExpressionProvider<'a> {
     /// the merge of a conditional whose branch values are all literals; they
     /// take the type of the other operand of an operation.
     pub(super) literal_typed: std::collections::BTreeSet<BackendValueId>,
-    array_big_endian: BTreeMap<BackendValueId, bool>,
     aggregate_places: std::collections::BTreeSet<BackendValueId>,
     heap_owned_aggregate_values: std::collections::BTreeSet<BackendValueId>,
     pub(super) enum_payload_types: BTreeMap<(BackendValueId, u32), BackendValueType>,
@@ -60,26 +54,15 @@ pub(crate) struct SharedExpressionProvider<'a> {
 
 impl<'a> SharedExpressionProvider<'a> {
     pub(in crate::codegen::shared_lowering) fn new(
-        namespace: &'a str,
         verb: &VerbDecl,
-        current_symbol: SymbolIdentity,
         return_type: Option<BackendValueType>,
         layouts: &'a impl super::super::super::BackendLayoutProvider,
-        return_types: &'a BTreeMap<String, Option<BackendValueType>>,
-        return_nominal_types: &'a BTreeMap<String, Option<crate::ast::TypeName>>,
-        return_payload_types: &'a BTreeMap<String, [Option<BackendValueType>; 2]>,
-        parameter_modes: &'a BTreeMap<String, Vec<BackendPassingMode>>,
-        callee_parameters: &'a CalleeParameters,
-        performance_symbols: &'a BTreeMap<(String, String), SymbolIdentity>,
-        external_callees: &'a BTreeMap<String, ExternalCallee>,
-        bindings: Option<&'a BackendSymbolBindings>,
+        callees: &'a LoweredCallees,
         dispatch: &'a super::super::dynamic_dispatch::DynamicDispatch,
         exits: Option<&'a super::super::exits::VerbExits>,
     ) -> Self {
         let parameter_state = parameter_state::initialize(verb, layouts);
         Self {
-            namespace,
-            current_symbol,
             layouts,
             parameters: parameter_state.parameters,
             scalar_loan_parameters: parameter_state.scalar_loan_parameters,
@@ -93,21 +76,14 @@ impl<'a> SharedExpressionProvider<'a> {
                 .return_type
                 .as_ref()
                 .is_some_and(|ty| ty.access == crate::ast::ReturnAccess::Owned),
-            return_types,
-            return_nominal_types,
-            return_payload_types,
-            parameter_modes,
-            callee_parameters,
-            performance_symbols,
-            external_callees,
-            bindings,
+            callees,
             dispatch,
             dynamic_objects: parameter_state.dynamic_objects,
+            resolutions: None,
             exits,
             value_types: parameter_state.value_types,
             nominal_types: parameter_state.nominal_types,
             literal_typed: std::collections::BTreeSet::new(),
-            array_big_endian: BTreeMap::new(),
             aggregate_places: std::collections::BTreeSet::new(),
             heap_owned_aggregate_values: parameter_state.heap_owned_parameters,
             enum_payload_types: parameter_state.enum_payload_types,
@@ -115,6 +91,29 @@ impl<'a> SharedExpressionProvider<'a> {
             observed_blocks: Default::default(),
         }
     }
+
+    /// The provider of a body whose calls and variants name what `resolutions` holds.
+    pub(in crate::codegen::shared_lowering) fn naming(
+        self,
+        resolutions: Option<&'a BodyResolutions>,
+    ) -> Self {
+        Self { resolutions, ..self }
+    }
+
+    /// The place of the payload slot that each argument of the constructor `node`, or each
+    /// sub-pattern of the pattern `node`, stands for among the slots that its variant declares.
+    /// REQ-CG-0056, REQ-CG-0057, REQ-CG-0096
+    pub(in crate::codegen::shared_lowering) fn slots_of(
+        &self,
+        node: NodeId,
+        span: crate::lexer::SourceSpan,
+    ) -> Result<&'a [usize], BackendContractError> {
+        self.resolutions.and_then(|resolutions| resolutions.slots_of(node)).ok_or_else(|| {
+            let message = "internal compiler error: no record says the payload slots of a variant";
+            super::super::errors::unsupported(span, message)
+        })
+    }
+
     /// The role of the `abs dynamic` object `value` is, if it is one.
     pub(in crate::codegen::shared_lowering) fn dynamic_object_role(
         &self,
@@ -271,37 +270,15 @@ impl<'a> SharedExpressionProvider<'a> {
     {
         super::super::scalar_types::slot_types(self.layouts, type_name, false)
     }
+    /// Remembers that `value` has the type `type_name`.
+    /// REQ-CG-0049: a type whose name nothing has resolved is the builtin type of that name when
+    /// the one list of the builtin names has it ([`crate::ast::TypeName::or_builtin_by_name`]).
     pub(in crate::codegen::shared_lowering) fn remember_nominal_type(
         &mut self,
         value: BackendValueId,
         type_name: crate::ast::TypeName,
     ) {
-        let type_name = if type_name.resolved.is_none()
-            && crate::ast::lookup_builtin_type(&type_name.name).is_some()
-        {
-            crate::ast::TypeName::builtin(
-                type_name.name.clone(),
-                type_name.arguments.clone(),
-                type_name.reference_role.clone(),
-                type_name.span,
-            )
-        } else {
-            type_name
-        };
-        self.nominal_types.insert(value, type_name);
-    }
-    pub(in crate::codegen::shared_lowering) fn remember_array_endianness(
-        &mut self,
-        value: BackendValueId,
-        big_endian: bool,
-    ) {
-        self.array_big_endian.insert(value, big_endian);
-    }
-    pub(in crate::codegen::shared_lowering) fn array_is_big_endian(
-        &self,
-        value: BackendValueId,
-    ) -> bool {
-        self.array_big_endian.get(&value).copied().unwrap_or(false)
+        self.nominal_types.insert(value, type_name.or_builtin_by_name());
     }
     pub(in crate::codegen::shared_lowering) fn remember_aggregate_place(
         &mut self,

@@ -2,7 +2,7 @@
 
 ## Print text bytes
 
-```actus
+```actus compiles
 import { open std::io };
 
 verb main() -> Int {
@@ -20,7 +20,7 @@ I/O verbs only inspect it through `abs`.
 
 ## Read a line into caller storage
 
-```actus
+```actus compiles
 import { open std::io };
 
 verb read_once(ins destination: Buffer) -> Result[Int, IoError] {
@@ -33,9 +33,10 @@ return a new buffer.
 
 ## Use a cursor as both reader and writer
 
-```actus
+```actus compiles
 import { open std::io };
 
+meta effect("filesystem", "blocking")
 verb round_trip() -> Result[Int, IoError] {
     erg input = Buffer[0];
     append(handle: ins input, byte: 65u8);
@@ -58,10 +59,11 @@ Both cursors own their buffers. `copy_stream` uses the static `Reader` and
 
 ## Buffered output
 
-```actus
+```actus compiles
 import { open std::io };
 
-verb buffered_output(ins target: Cursor, abs payload: Buffer) -> Result[Int, IoError] {
+meta effect("filesystem", "blocking")
+verb buffered_output(dat target: Cursor, abs payload: Buffer) -> Result[Int, IoError] {
     erg scratch = Buffer[0];
     reserve(buffer: ins scratch, capacity: 64)?;
     erg writer: BufferedWriter[Cursor] = BufferedWriter[Cursor] {
@@ -78,7 +80,7 @@ explicit final `flush_buffer` handles the remaining partial chunk.
 
 ## Implement a custom reader contract
 
-```actus
+```actus compiles
 import { open std::io };
 
 struct FixedReader {

@@ -4,16 +4,17 @@ Actus is developed in small, verifiable stages. Each phase has a dedicated docum
 
 ## Current Focus
 
-**Phase 19: Actus Alpha Core and Application Readiness.** Phase 15's local
-Actus package infrastructure and Phase 18 strict conformance are closed for
-their accepted scopes. Phase 16 still has standard-library application and
-completion work assigned to Phase 19. Advanced extension product features are
-tracked separately in Phase 17 and remain deferred until the Alpha core,
-runtime, CLI, and compatibility contracts are complete.
+**A typed mid-level representation of the program**, between the semantic
+analysis and the two back ends
+([ADR-0148](docs/decisions/ADR-0148-typed-mid-level-ir.md)). It is the theme of
+the next release, 0.9.0. The first step of
+[Phase 58: Native C Interoperability](docs/roadmap/phase-58-c-interoperability.md)
+is planned for the same release, and the later steps follow it.
 
-Phase 20 tracks the compiler-level module visibility and facade boundary work
-defined by ADR-0047. It may proceed alongside the remaining Alpha handoff only
-when its module and standard-library dependencies are explicit and tested.
+The Alpha core, its applications, packaging and strict conformance (Phases 15,
+18 and 19) are closed for their accepted scopes. The extension product features
+of Phase 17 are tracked separately. Phase 20 tracks the module visibility and
+facade boundary work defined by ADR-0047.
 
 Phase 21 tracks production-language capability and Wire readiness. It is a
 prerequisite evidence phase, not a claim that Wire or Ustari is implemented.

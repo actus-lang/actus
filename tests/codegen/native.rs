@@ -63,7 +63,7 @@ fn test_only_metadata_does_not_change_native_artifact_emission() {
 
 #[test]
 fn test_zero_float_verification_inspects_generated_integer_ir() {
-    let source = "verb main() -> Int { erg value: u32 = 1u32; return value + 1u32; }";
+    let source = "verb main() -> Int { erg value: u32 = 1u32; return (value + 1u32) as Int; }";
     on_every_backend(|backend| {
         verified_object("float-integer", backend, source);
     });
@@ -252,7 +252,7 @@ fn rejects_ins_aliasing_before_native_lowering() {
 
 #[test]
 fn pack_source_is_valid_for_freestanding_target_contract() {
-    let source = r#"pack Register { erg storage: u32; layout little; fields { erg enabled: u1 at 0; abs _reserved: u31 at 1 = 0; } } verb main() -> Int { erg register = Register { storage: 0, }; register.enabled = 1; return register.enabled; }"#;
+    let source = r#"pack Register { erg storage: u32; layout little; fields { erg enabled: u1 at 0; abs _reserved: u31 at 1 = 0; } } verb main() -> Int { erg register = Register { storage: 0, }; register.enabled = 1; return register.enabled as Int; }"#;
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty());
     let program = parse(tokens).expect("pack source should parse");
@@ -284,7 +284,7 @@ fn arena_lowering_is_freestanding_and_has_no_host_runtime_imports() {
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn array_and_pack_lowering_is_freestanding_and_has_no_host_runtime_imports() {
-    let source = r#"pack Register { erg storage: u32; layout little; fields { erg enabled: u1 at 0; abs _reserved: u31 at 1 = 0; } } verb main() -> Int { erg registers: Array[Register, 2] = Array[Register, 2](); registers[1] = Register { storage: 0, }; registers[1].enabled = 1; return registers[1].enabled; }"#;
+    let source = r#"pack Register { erg storage: u32; layout little; fields { erg enabled: u1 at 0; abs _reserved: u31 at 1 = 0; } } verb main() -> Int { erg registers: Array[Register, 2] = Array[Register, 2](); registers[1] = Register { storage: 0, }; registers[1].enabled = 1; return registers[1].enabled as Int; }"#;
     on_every_backend(|backend| {
         let bytes =
             project_object_of("array-freestanding", backend, ("main", FREESTANDING), source)
@@ -340,7 +340,7 @@ fn no_back_end_builds_a_program_whose_view_escapes() {
 #[test]
 fn no_back_end_builds_a_call_that_observes_and_hands_over_one_participant() {
     // Built before the fix, this program read freed memory under valgrind.
-    let source = "verb f(abs a: Buffer, dat b: Buffer) -> Int { drop(b); return a[0]; } \
+    let source = "verb f(abs a: Buffer, dat b: Buffer) -> Int { drop(b); return a[0] as Int; } \
                   verb main() -> Int { erg x: Buffer = Buffer[2]; x[0] = 5; \
                   println(int: f(a: abs x, b: dat x)); return 0; }";
     on_every_backend(|backend| {

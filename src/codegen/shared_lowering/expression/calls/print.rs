@@ -2,31 +2,33 @@ use crate::codegen::{
     BackendContractError, BackendInstruction, BackendValueId, BackendValueType, SymbolIdentity,
 };
 use crate::lexer::SourceSpan;
+use crate::semantic::{ConsoleForm, ConsoleStream};
 
 use super::super::SharedExpressionProvider;
 
+/// What a console action writes, and where.
+#[derive(Clone, Copy)]
+pub(super) struct ConsoleCall {
+    pub(super) stream: ConsoleStream,
+    pub(super) newline: bool,
+    pub(super) form: ConsoleForm,
+}
+
+impl ConsoleCall {
+    fn writes_to_error(self) -> bool {
+        self.stream == ConsoleStream::Error
+    }
+}
+
 pub(super) fn lower_print_call(
     provider: &mut SharedExpressionProvider<'_>,
-    callee: &str,
-    source_arguments: &[crate::ast::Argument],
+    console: ConsoleCall,
     mut arguments: Vec<BackendValueId>,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let bool_index = if source_arguments.first().and_then(|argument| argument.name.as_deref())
-        == Some("format")
-    {
-        Some(1)
-    } else if source_arguments.first().and_then(|argument| argument.name.as_deref()) == Some("bool")
-    {
-        Some(0)
-    } else {
-        None
-    };
-    if let Some(index) = bool_index {
-        normalize_bool_argument(provider, &mut arguments, index, span, instructions)?;
-    }
-    if source_arguments.first().and_then(|argument| argument.name.as_deref()) == Some("format") {
+    if matches!(console.form, ConsoleForm::FormattedInt | ConsoleForm::FormattedBool) {
+        normalize_bool_argument(provider, &mut arguments, 1, span, instructions)?;
         let [format, value] = arguments.as_slice() else {
             return Err(super::super::super::errors::unsupported(
                 span,
@@ -34,28 +36,28 @@ pub(super) fn lower_print_call(
             ));
         };
         let (format, value) = (*format, *value);
-        let bool_value =
-            source_arguments.get(1).and_then(|argument| argument.name.as_deref()) == Some("bool");
+        let bool_value = console.form == ConsoleForm::FormattedBool;
         let integer = if bool_value {
             None
         } else {
-            integer_class(provider, value, span)?.map(|class| class.for_call(callee))
+            integer_class(provider, value, span)?.map(|class| class.for_call(console))
         };
-        let symbol = format_symbol(callee, bool_value, integer);
+        let symbol = format_symbol(console, bool_value, integer);
         if let Some(integer) = integer {
             extend_integer_argument(provider, &mut arguments, 1, integer, span, instructions);
         }
         let value = arguments[1];
         return emit_print_call(provider, symbol, vec![format, value], span, instructions);
     }
-    let label = source_arguments.first().and_then(|argument| argument.name.as_deref());
-    lower_value_print(provider, callee, label, arguments, span, instructions)
+    lower_value_print(provider, console, arguments, span, instructions)
 }
 
+/// Lowers a console call with one value. The type of the value chooses the runtime symbol: the label
+/// was compared with it, or it is `value:`, which names no kind.
+/// REQ-STD-0026
 fn lower_value_print(
     provider: &mut SharedExpressionProvider<'_>,
-    callee: &str,
-    label: Option<&str>,
+    console: ConsoleCall,
     mut arguments: Vec<BackendValueId>,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
@@ -63,13 +65,13 @@ fn lower_value_print(
     let [value] = arguments.as_slice() else {
         return Err(super::super::super::errors::unsupported(span, "print requires one value"));
     };
-    // A boolean was already normalized to the 32-bit parameter of the boolean symbols.
-    let integer = if label == Some("bool") {
-        None
-    } else {
-        integer_class(provider, *value, span)?.map(|class| class.for_call(callee))
-    };
-    let symbol = print_symbol(provider, callee, *value, label, integer, span)?;
+    if provider.value_type(*value) == Some(BackendValueType::Bool) {
+        normalize_bool_argument(provider, &mut arguments, 0, span, instructions)?;
+        let symbol = bool_symbol(console.writes_to_error(), console.newline);
+        return emit_print_call(provider, symbol, arguments, span, instructions);
+    }
+    let integer = integer_class(provider, *value, span)?.map(|class| class.for_call(console));
+    let symbol = print_symbol(provider, console, *value, integer, span)?;
     if let Some(integer) = integer {
         extend_integer_argument(provider, &mut arguments, 0, integer, span, instructions);
     }
@@ -101,9 +103,9 @@ impl PrintInteger {
 
     /// REQ-STD-0010: `print` and `eprint` write through the 64-bit entry points, which have
     /// no line ending; `println` and `eprintln` keep the class their entry points have.
-    fn for_call(self, callee: &str) -> Self {
+    fn for_call(self, console: ConsoleCall) -> Self {
         match self {
-            Self::Int32 if !adds_newline(callee) => Self::Signed64,
+            Self::Int32 if !console.newline => Self::Signed64,
             other => other,
         }
     }
@@ -134,10 +136,14 @@ fn integer_class(
 
 /// REQ-STD-0010, REQ-STD-0001: picks the formatted-print runtime entry point for a value class;
 /// `println` and `eprintln` end the line and `print` and `eprint` do not.
-fn format_symbol(callee: &str, bool_value: bool, integer: Option<PrintInteger>) -> &'static str {
+fn format_symbol(
+    console: ConsoleCall,
+    bool_value: bool,
+    integer: Option<PrintInteger>,
+) -> &'static str {
     use crate::runtime as rt;
-    let stderr = is_stderr_call(callee);
-    if !adds_newline(callee) {
+    let stderr = console.writes_to_error();
+    if !console.newline {
         return match (stderr, bool_value, integer) {
             (false, true, _) => rt::WRITE_FORMAT_BOOL_SYMBOL,
             (true, true, _) => rt::WRITE_FORMAT_BOOL_STDERR_SYMBOL,
@@ -230,37 +236,18 @@ fn emit_print_call(
     Ok(result)
 }
 
-/// Whether a console call writes to standard error: `eprint` and `eprintln`.
-fn is_stderr_call(callee: &str) -> bool {
-    matches!(callee, "eprint" | "eprintln")
-}
-
-/// Whether a console call ends its line: `println` and `eprintln`.
-fn adds_newline(callee: &str) -> bool {
-    matches!(callee, "println" | "eprintln")
-}
-
 /// REQ-STD-0001, REQ-STD-0002, REQ-STD-0010: the runtime symbol of one console call. `println`
 /// and `eprintln` call the line symbols; `print` and `eprint` call the symbols that write
 /// exactly the bytes of the value.
 fn print_symbol(
     provider: &SharedExpressionProvider<'_>,
-    callee: &str,
+    console: ConsoleCall,
     value: BackendValueId,
-    label: Option<&str>,
     integer: Option<PrintInteger>,
     span: SourceSpan,
 ) -> Result<&'static str, BackendContractError> {
     use crate::runtime as rt;
-    let (stderr, line) = (is_stderr_call(callee), adds_newline(callee));
-    if label == Some("bool") {
-        return Ok(match (stderr, line) {
-            (false, true) => rt::PRINT_BOOL_SYMBOL,
-            (true, true) => rt::PRINT_BOOL_STDERR_SYMBOL,
-            (false, false) => rt::WRITE_BOOL_SYMBOL,
-            (true, false) => rt::WRITE_BOOL_STDERR_SYMBOL,
-        });
-    }
+    let (stderr, line) = (console.writes_to_error(), console.newline);
     match provider.value_type(value) {
         Some(BackendValueType::Integer { .. }) => Ok(integer_symbol(integer, stderr, line)),
         Some(BackendValueType::Pointer)
@@ -280,6 +267,17 @@ fn print_symbol(
             (true, false) => rt::WRITE_STRING_STDERR_SYMBOL,
         }),
         _ => Err(super::super::super::errors::unsupported(span, "print value type")),
+    }
+}
+
+/// The runtime symbol that writes one `Bool`.
+fn bool_symbol(stderr: bool, line: bool) -> &'static str {
+    use crate::runtime as rt;
+    match (stderr, line) {
+        (false, true) => rt::PRINT_BOOL_SYMBOL,
+        (true, true) => rt::PRINT_BOOL_STDERR_SYMBOL,
+        (false, false) => rt::WRITE_BOOL_SYMBOL,
+        (true, false) => rt::WRITE_BOOL_STDERR_SYMBOL,
     }
 }
 

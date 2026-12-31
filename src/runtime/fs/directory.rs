@@ -7,8 +7,8 @@ use std::sync::{Mutex, OnceLock};
 use super::super::contract::{ABI_HANDLE_FAILURE, ABI_STATUS_END_OF_STREAM, ABI_STATUS_FAILURE};
 use super::super::path::ActusPath;
 use super::super::types::{ActusBuffer, ActusMetadata, BufferHandle};
+use super::host_path::with_host_path;
 use super::operations::write_metadata;
-use super::path_bridge::with_host_path;
 
 const DIRECTORY_STATUS_BUFFER_TOO_SMALL: i32 = -3;
 const DIRECTORY_STATUS_UNSUPPORTED: i32 = -4;

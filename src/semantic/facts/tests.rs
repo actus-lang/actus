@@ -92,7 +92,7 @@ fn indexed_types_carry_their_bounds() {
 
 #[test]
 fn compiler_generated_bindings_are_excluded() {
-    let source = "verb read(abs value: u32) -> Int { return value as Int; } verb main() -> Int { erg index: u32 = 41u32; return read(value: abs (index + 1u32)); }";
+    let source = "verb read(abs value: u32) -> Result[Int, Bool] { return Ok(value as Int); } verb next() -> Result[Int, Bool] { erg index: u32 = 41u32; return Ok(read(value: abs index)? + 1); } verb main() -> Int { return 0; }";
     let program = parse_program(source);
     let model = crate::semantic::analyze(&program).expect("program should analyze");
     assert!(model.bindings.iter().any(|binding| binding.name.starts_with("__actus_generated_")));

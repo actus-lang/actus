@@ -35,7 +35,7 @@ pub(super) fn vendor_command(arguments: impl Iterator<Item = String>) -> i32 {
         return 1;
     };
     let directory = directory.unwrap_or_else(|| DEFAULT_VENDOR_DIRECTORY.to_owned());
-    let context = crate::registry::RegistryContext::from_environment(offline);
+    let context = crate::packages::registry::RegistryContext::from_environment(offline);
     match vendor_archives(&manifest, &directory, &context) {
         Ok(report) => {
             outln!(

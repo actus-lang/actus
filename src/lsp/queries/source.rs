@@ -104,7 +104,7 @@ fn kind_is_requested(only: &Option<Vec<&str>>, family: &str) -> bool {
 pub(in crate::lsp) fn rename(
     id: Option<Value>,
     params: Value,
-    store: &DocumentStore,
+    (store, target): (&DocumentStore, &TargetSpec),
     output: &mut impl Write,
     mut metadata: ResponseMetadata,
     cancellation: Option<&CancellationToken>,
@@ -124,9 +124,9 @@ pub(in crate::lsp) fn rename(
         return super::server::respond(output, id, result, metadata, cancellation);
     }
     let result = if prepare {
-        super::rename::prepare(&params, store)
+        super::rename::prepare(&params, store, target)
     } else {
-        super::rename::rename(&params, store)
+        super::rename::rename(&params, store, target)
     };
     super::server::respond(output, id, result, metadata, cancellation)
 }

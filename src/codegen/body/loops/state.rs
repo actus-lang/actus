@@ -4,7 +4,11 @@ use super::super::super::{BackendValueId, BackendValueType};
 pub(crate) struct LoopValues {
     pub(crate) header: BackendValueId,
     pub(crate) body: BackendValueId,
+    /// The index that the body reads, when it has another type than the number that is counted.
+    pub(crate) index: Option<BackendValueId>,
     pub(crate) increment: BackendValueId,
+    /// The index that a turn ends with as the number that is counted, when the types differ.
+    pub(crate) counted: Option<BackendValueId>,
     pub(crate) one: BackendValueId,
     pub(crate) next: BackendValueId,
     pub(crate) condition: BackendValueId,

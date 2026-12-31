@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -257,6 +258,70 @@ fn assert_no_parent_name_duplicates(directory: &Path) {
     }
 }
 
+/// ADR-0106: the top of `src` holds module directories (`bin/` among them),
+/// `lib.rs` and `main.rs`; no other file is placed directly in `src`.
+fn assert_only_modules_at_source_root(source: &Path) {
+    let mut loose: Vec<String> = fs::read_dir(source)
+        .expect("source root should be readable")
+        .filter_map(Result::ok)
+        .filter(|entry| !entry.path().is_dir())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name != "lib.rs" && name != "main.rs")
+        .collect();
+    loose.sort();
+    assert!(loose.is_empty(), "files at the top of src that belong in a module: {loose:?}");
+}
+
+/// The first word of a file or directory name: the text before its first
+/// underscore, with a final `s` ignored, so `types` and `type_keys` share the
+/// word `type` (ADR-0106).
+fn first_word(name: &str) -> &str {
+    let word = name.split('_').next().unwrap_or(name);
+    word.strip_suffix('s').unwrap_or(word)
+}
+
+/// Collects, for `directory` and every directory below it, the siblings that
+/// share a first word and so form one module: three or more entries, or two
+/// when at least one is a directory. `mod.rs`, `tests.rs`, `lib.rs` and
+/// `main.rs` are not counted. A directory is written with a final `/`.
+fn first_word_families(directory: &Path, families: &mut Vec<String>) {
+    let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for entry in fs::read_dir(directory).expect("source directory should be readable") {
+        let path = entry.expect("source directory entry").path();
+        if path.is_dir() {
+            first_word_families(&path, families);
+            let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+            groups.entry(first_word(name).to_owned()).or_default().push(format!("{name}/"));
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            let stem = path.file_stem().and_then(|name| name.to_str()).unwrap_or_default();
+            if !["mod", "tests", "lib", "main"].contains(&stem) {
+                groups.entry(first_word(stem).to_owned()).or_default().push(stem.to_owned());
+            }
+        }
+    }
+    for (word, mut members) in groups {
+        let has_directory = members.iter().any(|member| member.ends_with('/'));
+        if members.len() >= 3 || (members.len() >= 2 && has_directory) {
+            members.sort();
+            families.push(format!("{}: `{word}`: {members:?}", source_relative(directory)));
+        }
+    }
+}
+
+/// ADR-0106: siblings that share a first word form one module. Two sibling
+/// directories, a file beside a directory, or three or more sibling files
+/// never share a first word. There is no allowlist.
+fn assert_no_first_word_families(source: &Path) {
+    let mut families = Vec::new();
+    first_word_families(source, &mut families);
+    families.sort();
+    assert!(
+        families.is_empty(),
+        "siblings that share a first word belong in one module:\n{}",
+        families.join("\n")
+    );
+}
+
 fn rust_sources(directory: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
     for entry in fs::read_dir(directory).expect("Rust source directory should be readable") {
@@ -304,7 +369,7 @@ fn pr_b3_allowlisted(relative: &str, function: &str) -> bool {
     matches!(
         (relative, function),
         ("src/semantic/patterns/coverage.rs", "validate_case_branches")
-            | ("src/semantic/analyzer/for_loops.rs", "for_range_type")
+            | ("src/semantic/analyzer/loops/for_statement.rs", "for_range_type")
             | (
                 "src/semantic/analyzer/statements/inferred_types.rs",
                 "record_inferred_binding_type"
@@ -369,6 +434,8 @@ fn source_layout_facades_and_boundaries_are_enforced() {
     assert_no_source_pairs(&source);
     assert_no_single_file_modules(&source);
     assert_no_parent_name_duplicates(&source);
+    assert_only_modules_at_source_root(&source);
+    assert_no_first_word_families(&source);
 }
 
 #[test]
@@ -379,7 +446,7 @@ fn standalone_resolution_stays_at_planless_entry_points() {
     let allowed = [
         "src/modules/aggregation/registry/declarations.rs",
         "src/semantic/analyzer/analysis.rs",
-        "src/lsp/editor/completion.rs",
+        "src/lsp/editor/completion/items.rs",
         "src/codegen/shared_lowering/orchestration.rs",
     ];
     for path in rust_sources(&repository_path("src")) {
@@ -405,10 +472,10 @@ fn plan_frontend_parses_only_through_the_compilation_session() {
     sources.extend(
         [
             "src/cli/check.rs",
-            "src/project_check/program_check.rs",
-            "src/project_check/run.rs",
-            "src/project_check/package_sources.rs",
-            "src/project_check/module_failure.rs",
+            "src/project/check/analysis_unit.rs",
+            "src/project/check/run.rs",
+            "src/project/check/package_sources.rs",
+            "src/project/check/module_failure.rs",
             "src/cli/build/loading.rs",
             "src/cli/test_runner/collection.rs",
         ]
@@ -458,12 +525,19 @@ fn compiler_layers_do_not_import_reverse_pipeline_or_backend_logic() {
 #[test]
 fn registry_and_package_identity_do_not_depend_on_configuration() {
     assert_layer_excludes(
-        "src/registry",
-        &["crate::configuration", "super::super::configuration", "crate::cli"],
+        "src/packages/registry",
+        &["crate::configuration", "super::configuration", "crate::cli"],
     );
     assert_layer_excludes(
-        "src/package_identity",
-        &["crate::configuration", "crate::registry", "crate::cli"],
+        "src/packages/identity",
+        &[
+            "crate::configuration",
+            "super::configuration",
+            "packages::registry",
+            "super::registry",
+            "packages::{",
+            "crate::cli",
+        ],
     );
 }
 
@@ -473,23 +547,32 @@ fn registry_and_package_identity_do_not_depend_on_configuration() {
 #[test]
 fn the_package_interface_and_the_registry_do_not_depend_on_each_other() {
     assert_layer_excludes(
-        "src/package_interface",
-        &["crate::registry", "crate::configuration", "crate::cli", "crate::lsp"],
+        "src/packages/interface",
+        &[
+            "packages::registry",
+            "super::registry",
+            "packages::{",
+            "crate::configuration",
+            "super::configuration",
+            "crate::cli",
+            "crate::lsp",
+        ],
     );
-    assert_layer_excludes("src/registry", &["crate::package_interface"]);
+    assert_layer_excludes(
+        "src/packages/registry",
+        &["packages::interface", "super::interface", "packages::{"],
+    );
 }
 
 /// ADR-0139: publishing builds on the registry, the configuration and the
 /// package interface; none of them knows about it, and it does not print.
 #[test]
 fn publication_is_used_by_the_command_line_and_by_nothing_below_it() {
-    for layer in
-        ["src/registry", "src/package_interface", "src/package_identity", "src/configuration"]
-    {
-        assert_layer_excludes(layer, &["crate::publication"]);
+    for layer in ["src/packages", "src/configuration"] {
+        assert_layer_excludes(layer, &["crate::project", "super::project"]);
     }
     assert_layer_excludes(
-        "src/publication",
+        "src/project/publication",
         &["crate::cli", "crate::lsp", "crate::mcp", "println!", "eprintln!", "outln!", "errln!"],
     );
 }
@@ -499,7 +582,7 @@ fn project_check_never_prints_and_does_not_depend_on_front_ends() {
     // ADR-0127: the project check returns its findings; only a front end
     // (the command line, the language server, the agent server) writes them.
     assert_layer_excludes(
-        "src/project_check",
+        "src/project/check",
         &[
             "crate::cli",
             "crate::lsp",
@@ -706,6 +789,29 @@ fn the_compiler_keeps_nothing_in_the_order_of_a_hash() {
                 let unordered = line.contains("HashMap") || line.contains("HashSet");
                 assert!(!unordered, "{} reads `{line}`", path.display());
             }
+        }
+    }
+}
+
+/// ADR-0155: one module makes the directories that a command uses for itself, so every one of
+/// them has an owner that removes it. The tests of a module and the runtime, which is a part of
+/// the programs, are not commands.
+///
+/// REQ-CLI-0035
+#[test]
+fn only_the_scratch_module_makes_temporary_paths() {
+    for path in rust_sources(&repository_path("src")) {
+        let relative = source_relative(&path);
+        let is_exempt = relative.contains("src/scratch/")
+            || relative.contains("src/runtime/")
+            || relative.ends_with("tests.rs");
+        if is_exempt {
+            continue;
+        }
+        let source = fs::read_to_string(&path).expect("Rust source should be readable");
+        let product = source.split("#[cfg(test)]").next().unwrap_or_default();
+        for token in ["temp_dir()", "process::id()"] {
+            assert!(!product.contains(token), "{relative} makes a path with `{token}`");
         }
     }
 }

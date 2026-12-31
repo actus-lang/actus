@@ -281,3 +281,161 @@ fn a_try_in_a_statement_of_an_arm_leaves_the_verb() {
         assert_run(&format!("arm-try-{label}"), body, expected);
     }
 }
+
+/// A returned `case` with an arm that ends with a `loop` or a block: the value of every other arm
+/// was lost, and the program stopped where the verb had returned.
+const JOINED: &str = r#"
+verb number(erg c: Int) -> Int {
+    return case c {
+        0 => { loop { return 7; } },
+        1 => { { return 5; } },
+        2 => if c == 1 { 8 } else { 9 },
+        3 => { erg n = node(id: 30); look(n: abs n, k: 1); },
+        5 => { loop { } },
+        _ => 2,
+    };
+}
+verb whole(erg c: Int, dat p: Node) -> Node {
+    return case c {
+        0 => { loop { return p; } },
+        1 => { erg made = node(id: 11); made; },
+        2 => case c { 2 => { erg inner = node(id: 12); loop { return inner; } }, _ => node(id: 13), },
+        _ => { erg other = node(id: 14); node(id: 15 + look(n: abs other, k: 0)); },
+    };
+}
+verb main() -> Int {
+    println(int: number(c: 0) * 1000 + number(c: 1) * 100 + number(c: 2) * 10 + number(c: 4));
+    println(int: number(c: 3));
+    for erg i in 0 .. 4 {
+        erg p = node(id: 1);
+        erg q = whole(c: i, p: dat p);
+        println(int: q.id);
+    }
+    return 0;
+}
+"#;
+
+/// REQ-CG-0063, REQ-CLEAN-0022
+#[test]
+fn an_arm_that_ends_with_a_loop_leaves_the_values_of_the_other_arms() {
+    let expected = "7592 -30 31 1 -1 -1 11 -11 -1 12 -12 -14 -1 29 -29";
+    assert_prints("joined-returns", &format!("{VERBS}{JOINED}"), expected);
+}
+
+/// A `return` in an arm of a returned conditional says nothing about the conditional that ends
+/// the arm: each of its arms still leaves the verb by the exit list of its own. The
+/// owner was released twice where the arm had released it, and never where another arm had.
+///
+/// GitHub issue #299.
+/// REQ-CLEAN-0022, REQ-CLEAN-0025, REQ-CLEAN-0002
+#[test]
+fn a_return_before_the_conditional_that_ends_a_returned_arm_leaves_its_exits() {
+    let tail = "if k == 5 { 3; } else { 4; }";
+    let early = "if k == 1 { return 8; }";
+    for (label, value, expected) in [
+        ("released", format!("case k {{ 0 => {{ {early} drop(d); {tail} }}, _ => 5, }}"), "-2 4"),
+        (
+            "released-elsewhere",
+            format!("case k {{ 0 => {{ {early} {tail} }}, _ => {{ drop(d); 5; }}, }}"),
+            "-2 4",
+        ),
+        ("if", format!("if k < 9 {{ {early} drop(d); {tail} }} else {{ 5 }}"), "-2 4"),
+        (
+            "case-in-a-loop",
+            format!(
+                "case k {{ 0 => {{ loop {{ {early} break; }} drop(d); case k {{ 5 => 3, _ => 4, }}; }}, _ => 5, }}"
+            ),
+            "-2 4",
+        ),
+        (
+            "early-conditional",
+            format!(
+                "case k {{ 0 => {{ if k == 1 {{ return if k == 2 {{ 6 }} else {{ 7 }}; }} drop(d); {tail} }}, _ => 5, }}"
+            ),
+            "-2 4",
+        ),
+    ] {
+        let source = format!(
+            "{VERBS}\nverb run(erg k: Int, dat d: Node) -> Int {{ return {value}; }}\n\
+             verb main() -> Int {{ erg d = node(id: 2); println(int: run(k: 0, d: dat d)); return 0; }}\n"
+        );
+        assert_prints(&format!("early-return-{label}"), &source, expected);
+    }
+}
+
+/// An arm of a `case` that is one expression is an arm like a block: what a literal, a
+/// constructor or a call in it has made by then is released when a later part of it leaves
+///. It was never released.
+///
+/// GitHub issue #300.
+/// REQ-CLEAN-0091, REQ-CLEAN-0048
+#[test]
+fn a_bare_arm_releases_what_it_made_when_a_part_of_it_leaves() {
+    let some = "Option[Node].Some(node(id: 5))";
+    for (label, value) in [
+        ("literal", format!("erg q = case c {{ 3 => Pair {{ left: node(id: 4), n: 0, right: {some}, }}, _ => Pair {{ left: node(id: 2), n: EXIT, right: Option[Node].None, }}, }};")),
+        ("constructor", "erg q = case c { 3 => E.None, _ => E.Both(node(id: 2), EXIT), };".to_owned()),
+        ("call", "erg q = case c { 3 => 1, _ => eat(n: dat node(id: 2), k: EXIT), };".to_owned()),
+        ("statement", "case c { 3 => 1, _ => eat(n: dat node(id: 2), k: EXIT), };".to_owned()),
+        ("case-operand", "erg q = case c { 3 => 1, _ => eat(n: dat node(id: 2), k: case c { 1 => { return Ok(60); }, _ => 4, }), };".to_owned()),
+    ] {
+        assert_run(&format!("bare-{label}"), &value.replace("EXIT", EXIT), "-2 -1 60 -2 -1 70");
+    }
+}
+
+/// GitHub issues #339 and #341: a condition and an operand of `!`, `-`, `-%` and `~` whose every
+/// arm leaves hand nothing over, so there is no value whose type could be wrong, whatever the
+/// place around them expects.
+///
+/// REQ-TYPE-0077
+#[test]
+fn a_condition_and_an_operand_that_leave_have_no_type() {
+    let leaves = "(if c == 1 { return Ok(60); } else { return Ok(61); })";
+    let matched = "(case c { 1 => { return Ok(60); }, _ => { return Ok(61); }, })";
+    for (label, body) in [
+        ("typed", format!("erg r: Int = if {leaves} {{ 4 }} else {{ 5 }};")),
+        ("untyped", format!("erg r = if {matched} {{ 4 }} else {{ 5 }};")),
+        ("assigned", format!("erg r = 1; r = if {leaves} {{ 4 }} else {{ 5 }};")),
+        (
+            "else-if",
+            format!("erg r: Int = if c == 9 {{ 4 }} else if {leaves} {{ 6 }} else {{ 5 }};"),
+        ),
+        ("statement", format!("if {leaves} {{ drop(p); return Ok(62); }}")),
+        ("not", format!("erg r = !{leaves};")),
+        ("negated", format!("erg r = -{matched};")),
+        ("wrapped", format!("erg r = -%{leaves};")),
+        ("complement", format!("erg r = ~{leaves};")),
+        ("condition", format!("if !{leaves} {{ return Ok(62); }}")),
+    ] {
+        assert_run(&format!("typeless-{label}"), &body, "-1 60 -1 61");
+    }
+}
+
+/// An operand of an operator of two whose every arm leaves hands nothing over. What stands before
+/// it is evaluated and released once, and what stands after it is not evaluated.
+/// GitHub issue #379
+/// REQ-TYPE-0077, REQ-CLEAN-0047
+#[test]
+fn an_operator_beside_an_operand_that_leaves_computes_nothing() {
+    let leaves = "(if c == 1 { return Ok(60); } else { return Ok(61); })";
+    let matched = "(case c { 1 => { return Ok(60); }, _ => { return Ok(61); }, })";
+    let made = "eat(n: dat node(id: 3), k: 4)";
+    for (label, operators, given, name) in [
+        ("number", "+ - * / % +% +| & | ^ == != < <= > >=", "", "k"),
+        ("shift", "<< >>", " as u8", "7u8"),
+        ("truth", "&& == !=", " == 7", "(k == 4)"),
+    ] {
+        let number = format!("({made}{given})");
+        for (position, operator) in operators.split(' ').enumerate() {
+            let run = |side: &str, value: String, printed: &str| {
+                let label = format!("binary-{label}-{position}-{side}");
+                let body = format!("erg k = 4; erg r = {value};");
+                assert_run(&label, &body, printed);
+            };
+            run("left", format!("{leaves} {operator} {number}"), "-1 60 -1 61");
+            run("both", format!("{matched} {operator} {leaves}"), "-1 60 -1 61");
+            run("right", format!("{number} {operator} {matched}"), "-3 -1 60 -3 -1 61");
+            run("name", format!("{matched} {operator} {name}"), "-1 60 -1 61");
+        }
+    }
+}

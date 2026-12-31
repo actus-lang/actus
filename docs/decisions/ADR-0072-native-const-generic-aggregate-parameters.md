@@ -41,13 +41,41 @@ pointer or dynamic allocation is introduced by this change.
 
 ## Invariants
 
-- Const arguments remain positive compile-time `Usize` values.
+- [REQ-TYPE-0082] The argument of a const parameter is a number that is known
+  when the program is compiled and that a `Usize` holds, 0 and 18446744073709551615
+  included: the number itself or another const parameter. The other parameter stays
+  that parameter in every field and payload of the type: in `verb f[M: Usize]`, the
+  field `erg k: Kept[N]` of an `Out[M]` is a `Kept[M]`, so it goes where a `Kept[M]`
+  goes (REQ-TYPE-0081). A generic type takes the same numbers as a generic verb. What the parameter is used for decides which
+  number fits: the capacity of an array has its own limits (REQ-TYPE-0083), and a
+  division by 0 is stopped by the check of the run, as for every other 0.
 - Specialized aggregate layout names retain their complete type identity.
 - Pack-backed arrays preserve element size, alignment, and contiguous stride.
 - `ins`, `abs`, `erg`, and `dat` roles retain their existing ownership rules.
 - Generic, direct concrete, facade, and nested generic calls use the same ABI.
 - Invalid or unbounded aggregate applications remain rejected by semantic
   validation.
+
+## 2026-12-25: a const argument of 0 (GitHub issue #359)
+
+Until now the argument had to be positive, because the first const parameters
+were the capacities of arrays. A const parameter is not only a capacity. The
+verbs of `std::volatile` take the offset of a register, and the first register
+of a block is at offset 0, so no program reached it. The number has no role of
+its own (ADR-0126): it is a value that the verb or the type reads, and 0 is a
+`Usize` like the others. The rule that an array has an element is a rule of the
+array, so it is now stated there.
+
+## 2026-12-25: every number of a `Usize` as the argument of a type
+
+`at[4294967296]()` was accepted and `Box[4294967296]` was `E1023`, an unknown type:
+the analysis took the arguments of a type for types unless they looked like the
+capacity of an array, which has 32 bits. The declaration says which argument is a
+number (its parameter is a const parameter), so the declaration is asked and the
+text of the argument is not. An `Arena[4294967296]` was `E1023` for the same reason
+and is `E1170` now, as each arena that is larger than a value can be. A number that
+a const parameter gives an array and that no array has as its capacity is `E1083`
+at the place that gives it.
 
 ## Verification
 

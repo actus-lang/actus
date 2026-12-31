@@ -403,6 +403,127 @@ fn accepts_disjoint_fields_other_participants_and_scalars_in_one_call() {
     }
 }
 
+/// What an action observes or is lent is held when it acts: no argument has handed it over,
+/// whatever its depth, and another field may have left.
+///
+/// REQ-OWN-0131
+/// GitHub issue #387
+#[test]
+fn a_place_that_an_argument_hands_over_is_not_observed() {
+    let declared = "struct Pair { erg a: Buffer, erg b: Buffer, n: Int, } \
+        struct Deep { erg p: Pair, erg q: Pair, } \
+        role Look { verb look(abs self: Self, erg n: Int) -> Int; } \
+        perform Look for Buffer { verb look(abs self: Buffer, erg n: Int) -> Int { return n; } } \
+        perform Look for Pair { verb look(abs self: Pair, erg n: Int) -> Int { return n; } } \
+        verb eat(dat b: Buffer) -> Int { return 1; } verb own(erg b: Buffer) -> Int { return 1; } \
+        verb any[T](dat b: T) -> Int { return 1; } \
+        verb see(abs b: Buffer, erg n: Int) -> Int { return n; } \
+        verb last(erg n: Int, abs b: Buffer) -> Int { return n; } \
+        verb lent(ins b: Buffer, erg n: Int) -> Int { return n; } \
+        verb both(abs b: Buffer, abs c: Buffer, erg n: Int) -> Int { return n; } \
+        verb gen[T](abs b: T, erg n: Int) -> Int { return n; } \
+        verb bound[T: Look](abs b: T, erg n: Int) -> Int { return look(self: abs b, n: n); } \
+        verb dynamic_look(abs b: dynamic Look, erg n: Int) -> Int { return look(self: abs b, n: n); }";
+    let actions = [
+        ("see(b: abs SEEN, n: LEFT)", "E1016"),
+        ("last(n: LEFT, b: abs SEEN)", "E1005"),
+        ("lent(b: ins SEEN, n: LEFT)", "E1016"),
+        ("lent(n: LEFT, b: ins SEEN)", "E1005"),
+        ("both(b: abs SEEN, c: abs SEEN, n: LEFT)", "E1016"),
+        ("gen(b: abs SEEN, n: LEFT)", "E1016"),
+        ("bound(b: abs SEEN, n: LEFT)", "E1016"),
+        ("dynamic_look(b: abs SEEN, n: LEFT)", "E1016"),
+        ("look(self: abs SEEN, n: LEFT)", "E1016"),
+        ("see(b: abs SEEN, n: see(b: abs SEEN, n: 2 + LEFT))", "E1016"),
+        ("crc32(buffer: abs SEEN, start: 0, end: LEFT)", "E1016"),
+        ("crc32_matches(buffer: abs SEEN, start: 0, end: 1, expected: LEFT)", "E1016"),
+        (
+            "validate_fixed_frame(buffer: abs SEEN, little: 0, version_offset: 0, expected_version: 1, \
+             payload_offset: 1, payload_length: 1, checksum_start: 0, checksum_end: 1, \
+             checksum_offset: LEFT)",
+            "E1016",
+        ),
+        (
+            "0); abs part = ref raw_slice(buffer: abs SEEN, start: 0, length: LEFT); \
+             println(int: buffer_length(buffer: abs part)",
+            "E1016",
+        ),
+    ];
+    let judged = |body: &str| {
+        let source = format!(
+            "{declared} verb main() {{ erg x = Buffer[2]; \
+             erg d = Deep {{ p: Pair {{ a: Buffer[1], b: Buffer[1], n: 1, }}, \
+             q: Pair {{ a: Buffer[1], b: Buffer[1], n: 1, }}, }}; {body} }}"
+        );
+        match analyze_source(&source) {
+            Ok(_) => "accepted".to_owned(),
+            Err(error) => actus::diagnostics::semantic_diagnostic(&error).code().to_owned(),
+        }
+    };
+    for (action, expected) in actions {
+        for (seen, left, held) in [
+            ("x", "eat(b: dat x)", false),
+            ("d.p.a", "eat(b: dat d.p.a)", false),
+            ("d.p.a", "own(b: erg d.p.a)", false),
+            ("d.p.a", "any(b: dat d.p)", false),
+            ("d.p.a", "eat(b: dat d.p.b)", true),
+            ("d.p.a", "any(b: dat d.q)", true),
+        ] {
+            let call = action.replace("SEEN", seen).replace("LEFT", left);
+            let expected = if held { "accepted" } else { expected };
+            assert_eq!(judged(&format!("println(int: {call});")), expected, "{call}");
+        }
+    }
+    for (body, expected) in [
+        ("println(int: gen(b: abs d.p, n: eat(b: dat d.p.a)));", "E1016"),
+        ("println(int: look(self: abs d.p, n: eat(b: dat d.p.a)));", "E1016"),
+        ("println(int: gen(b: abs d.p, n: eat(b: dat d.q.a)));", "accepted"),
+        ("println(int: gen(b: abs d.p.n, n: any(b: dat d.p)));", "accepted"),
+        ("println(int: d.p.n + any(b: dat d.p));", "accepted"),
+    ] {
+        assert_eq!(judged(body), expected, "{body}");
+    }
+}
+
+/// An operator observes its operands when it acts, and a part of what a call lent is held as long
+/// as what the call was given.
+///
+/// REQ-OWN-0131, REQ-OWN-0123
+/// GitHub issue #387
+#[test]
+fn an_operator_observes_what_is_still_held() {
+    let declared = "enum Side { Left, Right, } struct Sides { erg a: Side, erg b: Side, } \
+        struct Pair { erg a: Buffer, erg b: Buffer, } \
+        verb turn(dat side: Side) -> Side { return side; } verb eat(dat b: Buffer) -> Int { return 1; } \
+        verb side(abs s: Side) -> abs Side { return s; } \
+        verb pair(abs p: Pair) -> abs Pair { return p; } verb pairs(dat p: Pair) -> Int { return 1; } ";
+    for (body, expected) in [
+        ("if a == turn(side: dat a) { }", "E1016"),
+        ("if (a) != turn(side: dat a) { }", "E1016"),
+        ("if s.a == turn(side: dat s.a) { }", "E1016"),
+        ("if side(s: abs s.a) == turn(side: dat s.a) { }", "E1016"),
+        ("if turn(side: dat s.a) == s.a { }", "E1005"),
+        ("if s.a == turn(side: dat s.b) { }", "accepted"),
+        ("if side(s: abs s.a) == turn(side: dat s.b) { }", "accepted"),
+        ("if (if true { s.a } else { s.a }) == turn(side: dat s.b) { }", "accepted"),
+        ("println(int: pair(p: abs p).a[pairs(p: dat p)]);", "E1005"),
+        ("println(int: pair(p: abs p).a[eat(b: dat p.a)]);", "E1005"),
+        ("println(int: pair(p: abs p).a[eat(b: dat x)]);", "accepted"),
+        ("println(int: p.a[eat(b: dat p.a)]);", "E1005"),
+        ("println(int: p.a[eat(b: dat p.b)]);", "accepted"),
+    ] {
+        let source = format!(
+            "{declared} verb main() {{ erg a = Side.Left; erg x = Buffer[1]; \
+             erg s = Sides {{ a: Side.Left, b: Side.Right, }}; \
+             erg p = Pair {{ a: Buffer[1], b: Buffer[1], }}; {body} }}"
+        );
+        let code = analyze_source(&source)
+            .err()
+            .map(|error| actus::diagnostics::semantic_diagnostic(&error).code().to_owned());
+        assert_eq!(code.as_deref().unwrap_or("accepted"), expected, "{body}");
+    }
+}
+
 /// Verbs that lend or view a whole `Pair` next to one of its fields.
 const WHOLE_AND_FIELD: &str = "struct Pair { erg a: Buffer, erg b: Buffer, } \
      struct Rows { erg items: Array[Buffer, 2], erg name: Buffer, } \

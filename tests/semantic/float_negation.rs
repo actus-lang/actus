@@ -1,4 +1,4 @@
-//! Unary `-` applies to floats and is IEEE negation; `-%` is an integer
+//! Unary `-` acts on a number: it applies to floats and is IEEE negation; `-%` is an integer
 //! wrapping operator and is rejected on floats.
 use actus::lexer::scan;
 use actus::parser::parse;
@@ -39,5 +39,44 @@ fn wrapping_negation_rejects_floats() {
             "{statements}: {}",
             diagnostic.message()
         );
+    }
+}
+
+/// GitHub issue #250.
+/// REQ-TYPE-0075
+#[test]
+fn negation_takes_numbers_alone() {
+    const TYPES: &str = "struct S { n: Int, } enum Color { Red, Blue, } role Num { verb num(abs self: Self) -> Int; }\n";
+    let code = |verbs: &str| {
+        let (tokens, errors) = scan(&format!("{TYPES}{verbs}"));
+        assert!(errors.is_empty(), "{verbs}: {errors:?}");
+        let error = analyze(&parse(tokens).expect(verbs)).err()?;
+        let diagnostic = actus::diagnostics::semantic_diagnostic(&error);
+        Some(format!("{} {}", diagnostic.code(), diagnostic.message()))
+    };
+    for (operand, found) in [
+        ("erg v = true;", "Bool"),
+        ("erg v = \"a\";", "String"),
+        ("erg v = Color.Blue;", "Color"),
+        ("erg v = Buffer[4];", "Buffer"),
+        ("erg v = S { n: 1, };", "S"),
+        ("erg s = S { n: 1, }; abs v = ref s;", "S"),
+        ("erg v = Array[Int, 2]();", "Array[Int,2]"),
+    ] {
+        let message = code(&format!("verb main() {{ {operand} erg r = -v; }}")).expect(operand);
+        assert!(
+            message.starts_with("E1025") && message.contains("in `negation operator`"),
+            "{operand}: {message}"
+        );
+        let types = format!("expected `numeric`, found `{found}`");
+        assert!(message.contains(&types), "{operand}: {message}");
+    }
+    for (parameters, accepted) in [("[T: Numeric]", true), ("[T]", false), ("[T: Num]", false)] {
+        let error = code(&format!("verb negated{parameters}(erg v: T) -> T {{ return -v; }}"));
+        assert_eq!(error.is_none(), accepted, "{parameters}: {error:?}");
+    }
+    for operand in ["erg v = 3;", "erg v: Usize = 0;", "erg v = 4i64;", "erg v: f32 = 1.5;"] {
+        let error = code(&format!("verb main() {{ {operand} erg r = -v; erg s = -(-v); }}"));
+        assert_eq!(error, None, "{operand}");
     }
 }

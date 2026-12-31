@@ -7,10 +7,9 @@ use super::super::super::{
     BackendContractError, BackendInstruction, BackendValueId, BackendValueType,
 };
 use super::super::errors::unsupported;
-use super::super::scalar_types::{
-    backend_value_type, integer_value_fits, scalar_backend_type_name,
-};
+use super::super::scalar_types::{backend_value_type, scalar_backend_type_name};
 use super::SharedExpressionProvider;
+use crate::codegen::contract::LiteralNumber;
 
 pub(super) fn set_binding_value(
     provider: &mut SharedExpressionProvider<'_>,
@@ -176,10 +175,8 @@ fn coerce_integer_literal(
     target_type: BackendValueType,
     instructions: &mut [BackendInstruction],
 ) -> Option<BackendValueId> {
-    let (
-        BackendValueType::Integer { .. },
-        BackendValueType::Integer { signed: target_signed, width: target_width },
-    ) = (source_type, target_type)
+    let (BackendValueType::Integer { .. }, BackendValueType::Integer { .. }) =
+        (source_type, target_type)
     else {
         return None;
     };
@@ -190,20 +187,11 @@ fn coerce_integer_literal(
     else {
         return None;
     };
-    let fits = if target_signed {
-        // A negated literal (`-N`) is stored as its 64-bit two's complement.
-        let literal = *literal as i64;
-        let minimum = if target_width == 64 { i64::MIN } else { -(1i64 << (target_width - 1)) };
-        let maximum = if target_width == 64 { i64::MAX } else { (1i64 << (target_width - 1)) - 1 };
-        (minimum..=maximum).contains(&literal)
-    } else {
-        // Semantic analysis already rejected negative literals for unsigned
-        // targets, so an unsigned target accepts every value of its width.
-        integer_value_fits(*literal, false, target_width)
-    };
-    if !fits {
+    let number = LiteralNumber::of_constant(*ty, *literal);
+    if !target_type.holds_number(number) {
         return None;
     }
+    *literal = number.constant_value(target_type)?;
     *ty = target_type;
     provider.remember_value(value, target_type);
     Some(value)

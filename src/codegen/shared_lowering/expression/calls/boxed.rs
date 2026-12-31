@@ -4,7 +4,7 @@
 //! released as the analysis planned. No storage of the value's size exists
 //! outside the block.
 
-use crate::ast::{Expr, WrittenValue};
+use crate::ast::{Argument, Expr, HeldType, WrittenValue};
 use crate::codegen::abi::{RESULT_ERR, RESULT_OK};
 use crate::codegen::{
     BackendAggregateField, BackendCleanupBridge, BackendContractError, BackendEnumLayout,
@@ -15,6 +15,7 @@ use crate::lexer::SourceSpan;
 
 use super::super::super::errors::{expression_span, unsupported};
 use super::super::super::exits::{BoxConstruction, StepRelease};
+use super::super::super::lowered_callees::GivenBack;
 use super::super::SharedExpressionProvider;
 use super::super::cleanup::{emit_steps_when, release_moved_storage};
 
@@ -29,22 +30,21 @@ struct Parts {
 /// REQ-STD-0019: a call of `box` writes the value into its block, never into the frame first.
 pub(super) fn lower_box_call(
     provider: &mut SharedExpressionProvider<'_>,
-    call: &Expr,
+    contents: &HeldType,
+    arguments: &[Argument],
+    span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let Expr::Call { callee, arguments, span, .. } = call else {
-        return Err(unsupported(expression_span(call), "call expression expected"));
-    };
-    let construction = provider.exits.and_then(|exits| exits.box_call(*span)).ok_or_else(|| {
-        unsupported(*span, "internal compiler error: the analysis did not record this `box`")
+    let construction = provider.exits.and_then(|exits| exits.box_call(span)).ok_or_else(|| {
+        unsupported(span, "internal compiler error: the analysis did not record this `box`")
     })?;
-    let [argument] = arguments.as_slice() else {
-        return Err(unsupported(*span, "internal compiler error: `box` takes one argument"));
+    let [argument] = arguments else {
+        return Err(unsupported(span, "internal compiler error: `box` takes one argument"));
     };
     let layout = provider
         .layouts
         .layout_for(&construction.contents)
-        .ok_or_else(|| unsupported(*span, "the contents of the box have no neutral layout"))?;
+        .ok_or_else(|| unsupported(span, "the contents of the box have no neutral layout"))?;
     let mut parts = Parts::default();
     let place = BackendFieldLayout {
         offset: 0,
@@ -53,11 +53,14 @@ pub(super) fn lower_box_call(
         indirect: false,
     };
     lower_parts(provider, &place, &argument.expression, &mut parts, instructions)?;
-    let result = call_allocator(provider, callee, layout, *span, instructions)?;
+    let given = provider.callees.of_box(contents).ok_or_else(|| {
+        unsupported(span, "internal compiler error: the unit does not declare this `box`")
+    })?;
+    let result = call_allocator(provider, given, layout, span, instructions)?;
     let Some(BackendValueType::Enum { layout: result_layout }) = provider.value_type(result) else {
-        return Err(unsupported(*span, "`box` has no result layout"));
+        return Err(unsupported(span, "`box` has no result layout"));
     };
-    let outcome = Outcome::read(provider, (result, result_layout), *span, instructions);
+    let outcome = Outcome::read(provider, (result, result_layout), span, instructions);
     if !parts.fields.is_empty() {
         let condition = outcome.is(provider, RESULT_OK, instructions);
         let base = outcome.block(provider, instructions);
@@ -67,7 +70,7 @@ pub(super) fn lower_box_call(
             base,
             layout,
             fields,
-            span: *span,
+            span,
         });
     }
     release_handed_over(provider, construction, &parts, &outcome, instructions)?;
@@ -98,12 +101,12 @@ fn lower_parts(
             }
             return Ok(());
         }
-        Some(WrittenValue::Variant { variant, arguments, .. }) => {
+        Some(WrittenValue::Variant { constructor, variant, arguments }) => {
             if let Some(slots) = variant_slots(provider, place, variant) {
                 write_tag(provider, place, variant, parts, expression_span(value), instructions)?;
-                for (index, argument) in arguments.iter().enumerate() {
-                    let slot = slots.iter().find(|(name, _)| argument.fills_payload(index, name));
-                    let (_, slot) = slot.ok_or_else(|| {
+                let filled = provider.slots_of(constructor, expression_span(value))?;
+                for (argument, slot) in arguments.iter().zip(filled) {
+                    let slot = slots.get(*slot).ok_or_else(|| {
                         unsupported(
                             expression_span(value),
                             "internal compiler error: this argument has no payload field",
@@ -125,26 +128,23 @@ fn lower_parts(
     Ok(())
 }
 
-/// The places of the payload of `variant` in the enum value at `place`, each by
-/// the name of its payload field. `None` for a value that is one word, such as
-/// an `Option` of a view or a variant of an enum that has no payload, and for a
-/// payload without storage.
+/// The places of the payload slots of `variant` in the enum value at `place`, in the order in
+/// which the variant declares them. `None` for a value that is one word, such as
+/// an `Option` of a view or a variant of an enum that has no payload.
+/// REQ-CG-0056: a slot without bytes is a place like the others, and is paired like them.
 fn variant_slots(
     provider: &SharedExpressionProvider<'_>,
     place: &BackendFieldLayout,
     variant: &str,
-) -> Option<Vec<(String, BackendFieldLayout)>> {
+) -> Option<Vec<BackendFieldLayout>> {
     let layout = provider.enum_layout(&place.ty).filter(|layout| !layout.niche_pointer)?;
     layout.payload?;
     let fields = provider.enum_variant_payload_fields(&place.ty, variant)?;
-    if fields.iter().any(|field| field.layout.size == 0) {
-        return None;
-    }
     let start = place.offset + layout.payload_offset;
     let slots = fields.into_iter().map(|field| {
         let indirect = field.ty.reference_role.is_some();
         let (offset, layout, ty) = (start + field.offset, field.layout, field.ty);
-        (field.name, BackendFieldLayout { offset, layout, ty, indirect })
+        BackendFieldLayout { offset, layout, ty, indirect }
     });
     Some(slots.collect())
 }
@@ -183,7 +183,7 @@ fn write_tag(
 /// of the call's result (REQ-FFI-0001).
 fn call_allocator(
     provider: &mut SharedExpressionProvider<'_>,
-    callee: &str,
+    given: &GivenBack,
     layout: BackendLayout,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
@@ -196,12 +196,9 @@ fn call_allocator(
         instructions.push(BackendInstruction::Constant { result, ty: word, value, span });
         arguments.push(result);
     }
-    let result_type = provider
-        .return_type_for(callee)
-        .flatten()
-        .ok_or_else(|| unsupported(span, "`box` has no result type"))?;
+    let result_type = given.ty.ok_or_else(|| unsupported(span, "`box` has no result type"))?;
     let result = provider.allocate_value(result_type);
-    super::lowering::remember_return_metadata(provider, result, callee);
+    super::lowering::remember_given_value(provider, result, given);
     instructions.push(BackendInstruction::Call {
         callee: SymbolIdentity::external_raw(crate::runtime::BOXED_ALLOCATE_SYMBOL)
             .map_err(|error| unsupported(span, error.to_string()))?,

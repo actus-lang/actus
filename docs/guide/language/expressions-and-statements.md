@@ -7,9 +7,16 @@ perform an action or change control flow.
 
 A statement `if` performs a guarded action:
 
-```actus
-if index >= count {
-    break;
+```actus compiles
+verb count_up(erg count: Int) -> Int {
+    erg index = 0;
+    loop {
+        if index >= count {
+            break;
+        }
+        index += 1;
+    }
+    return index;
 }
 ```
 
@@ -19,12 +26,15 @@ Its branches do not produce a value. The condition must be `Bool`.
 
 An expression `if` produces one value:
 
-```actus
-erg selected: u32 = if ready {
-    primary
-} else {
-    fallback
-};
+```actus compiles
+verb choose(erg ready: Bool, erg primary: u32, erg fallback: u32) -> u32 {
+    erg selected: u32 = if ready {
+        primary
+    } else {
+        fallback
+    };
+    return selected;
+}
 ```
 
 The value branches must have compatible types, unless one branch diverges with
@@ -43,13 +53,17 @@ branch is taken.
 Use a bounded `for` when the iteration range is known and a `loop` when early
 termination or carried state is the clearer representation:
 
-```actus
-for erg index in 0..5 {
-    println(int: index);
-}
+```actus compiles
+import { open std::io };
 
-for erg index: u32 in 0..count {
-    inspect(value: abs values[index]);
+verb show(abs values: Array[u8, 8], erg count: u32) {
+    for erg index in 0..5 {
+        println(int: index);
+    }
+
+    for erg index: u32 in 0..count {
+        println(int: values[index] as Int);
+    }
 }
 ```
 
@@ -64,10 +78,13 @@ Ownership cleanup is performed at the relevant scope boundary.
 
 Assignment changes an owned mutable place:
 
-```actus
-erg count: u32 = 0u32;
-count = 1u32;
-count += 1u32;
+```actus compiles
+verb main() -> Int {
+    erg count: u32 = 0u32;
+    count = 1u32;
+    count += 1u32;
+    return count as Int;
+}
 ```
 
 The left side must be writable and its type must match the assigned value.
@@ -80,6 +97,32 @@ division, and remainder are typed operations. Read the [operator reference](oper
 for precedence and operand contracts.
 
 ## Case
+
+A `case` whose value is used hands one value to the place that receives it, so
+its arms agree on one type. The value of a block arm is the expression that ends
+it, which is written with a `;` like every statement of the block, or, when an
+`if` ends the block, the value of the arm of that `if` which ran. Only the
+blocks of an `if` expression may write their last expression without a `;`. An unsuffixed literal takes the type of the place:
+
+```actus compiles
+verb main() -> Int {
+    erg level = 2;
+    erg step: u8 = case level {
+        0 => 1,
+        _ => {
+            if level > 5 {
+                20;
+            } else {
+                10;
+            }
+        },
+    };
+    return step as Int;
+}
+```
+
+A `?` in any of these arms leaves the verb from there and releases what the arm
+and the scopes around it hold.
 
 `case` selects among enum or typed result variants. Each branch must satisfy
 pattern coverage and ownership rules. See [enums](enums.md) and [case and

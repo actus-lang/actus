@@ -7,7 +7,7 @@ declaration has no body; it ends with `;`. Only the standard library writes it
 The standard library declares one intrinsic, `box` of
 [`std::boxed`](../library/boxed/README.md):
 
-```actus
+```actus fragment
 """Builds a value in a block of its own and returns the owner of the block."""
 meta effect("allocation")
 meta intrinsic("box")

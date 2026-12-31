@@ -1,4 +1,3 @@
-use crate::ast::BuiltinType;
 use crate::lexer::SourceSpan;
 use crate::semantic::{CleanupAction, LoopExitKind, SemanticModel};
 use std::collections::BTreeSet;
@@ -96,15 +95,14 @@ pub(super) fn cleanup_bridge_descriptor(
         | LoweredCleanupInstruction::DropPayloadField { .. }
         | LoweredCleanupInstruction::ResetArena { .. } => return None,
     };
-    let binding = model.bindings.get(binding_index)?;
-    if binding.ty == Some(BuiltinType::Buffer) {
+    let type_name = model.binding_type_names.get(&binding_index)?;
+    if type_name.is_buffer() {
         return Some(crate::codegen::BackendCleanupBridgeDescriptor {
             bridge: crate::codegen::BackendCleanupBridge::BufferDrop,
             argument: crate::codegen::BackendCleanupArgument::Value,
             result: crate::codegen::BackendCleanupResult::Ignored,
         });
     }
-    let type_name = model.binding_type_names.get(&binding_index)?;
     if type_name.name == "Region" {
         return Some(crate::codegen::BackendCleanupBridgeDescriptor {
             bridge: crate::codegen::BackendCleanupBridge::RegionDrop,
@@ -311,6 +309,7 @@ mod tests {
                 actions: vec![action],
             }],
             explicit_drops: Vec::new(),
+            implied_releases: Vec::new(),
             replacement_drops: Vec::new(),
             reviving_assignments: Vec::new(),
             place_replacements: Vec::new(),
@@ -320,23 +319,22 @@ mod tests {
             viewed_contents: Vec::new(),
             observing_bindings: Vec::new(),
             copied_views: Vec::new(),
+            held_boxes: Vec::new(),
             verb_cleanups: Vec::new(),
             return_unwind_plans: Vec::new(),
             loop_unwind_plans: Vec::new(),
             generic_instances: Vec::new(),
+            written_verbs: Vec::new(),
             zeroed_parameters: Default::default(),
             unit_facts: Default::default(),
             pack_layouts: Vec::new(),
             serialization_contracts: Vec::new(),
-            reachable_performances: Vec::new(),
             dynamic_roles: Vec::new(),
             drop_types: Vec::new(),
             binding_type_names: std::collections::BTreeMap::new(),
             arena_provenance: std::collections::BTreeMap::new(),
             literal_facts: Vec::new(),
             conditional_facts: Vec::new(),
-            receiver_calls: Vec::new(),
-            verb_receiver_calls: Vec::new(),
         }
     }
 
@@ -356,7 +354,6 @@ mod tests {
                 name: "value".to_owned(),
                 origin: crate::ast::BindingOrigin::Written,
                 role: crate::ast::Role::Erg,
-                ty: Some(crate::ast::BuiltinType::Int),
                 span: crate::lexer::SourceSpan::new(0, 1),
                 ownership: crate::semantic::OwnershipState::Active,
                 access: crate::semantic::AccessState::Mutable,
@@ -374,6 +371,7 @@ mod tests {
                 ],
             }],
             explicit_drops: Vec::new(),
+            implied_releases: Vec::new(),
             replacement_drops: Vec::new(),
             reviving_assignments: Vec::new(),
             place_replacements: Vec::new(),
@@ -383,23 +381,22 @@ mod tests {
             viewed_contents: Vec::new(),
             observing_bindings: Vec::new(),
             copied_views: Vec::new(),
+            held_boxes: Vec::new(),
             verb_cleanups: Vec::new(),
             return_unwind_plans: Vec::new(),
             loop_unwind_plans: Vec::new(),
             generic_instances: Vec::new(),
+            written_verbs: Vec::new(),
             zeroed_parameters: Default::default(),
             unit_facts: Default::default(),
             pack_layouts: Vec::new(),
             serialization_contracts: Vec::new(),
-            reachable_performances: Vec::new(),
             dynamic_roles: Vec::new(),
             drop_types: Vec::new(),
             binding_type_names: std::collections::BTreeMap::new(),
             arena_provenance: std::collections::BTreeMap::new(),
             literal_facts: Vec::new(),
             conditional_facts: Vec::new(),
-            receiver_calls: Vec::new(),
-            verb_receiver_calls: Vec::new(),
         };
 
         assert!(validate_cleanup_plans(&model).is_err());

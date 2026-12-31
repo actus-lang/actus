@@ -21,9 +21,11 @@ system services. A package using those capabilities must select a profile that
 supplies them.
 
 The hosted `std` profile provides the current providers for `std::io`,
-`std::fs`, `std::path`, `std::string`, and `std::time`. `std::wire` and
-`std::region` expose transport/provider-neutral contracts, but their target
-adapters still have explicit capability boundaries. `std::boxed` builds for
+`std::fs`, `std::path`, `std::string`, `std::time` and `std::process`.
+`std::wire` and `std::region` expose transport/provider-neutral contracts, but
+their target adapters still have explicit capability boundaries. `std::charmap`
+needs no provider. `std::volatile` needs a provider that hands over the
+descriptor of a register block. `std::boxed` builds for
 every target; a target support without an allocator answers `box` with `Err`.
 
 ## Profile is not hardware proof

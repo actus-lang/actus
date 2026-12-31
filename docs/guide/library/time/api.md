@@ -5,7 +5,7 @@ and configuration constants remain private to the time module.
 
 ## Types
 
-```actus
+```actus compiles
 struct Instant {
     ticks: u64,
 }
@@ -22,7 +22,7 @@ struct Deadline {
 These values contain bounded scalars and own no OS handle, scheduler entry,
 callback, or heap allocation.
 
-```actus
+```actus compiles
 enum TimeError {
     NegativeDuration,
     Overflow,
@@ -88,7 +88,7 @@ verb sleep(abs duration: Duration) -> Result[Int, TimeError];
 
 ## Timer types and verbs
 
-```actus
+```actus compiles
 enum TimerMode { OneShot, Periodic }
 enum MissedTickPolicy { Coalesce, CatchUp, Skip }
 enum TimerState { Created, Armed, Expired, Canceled, Completed }

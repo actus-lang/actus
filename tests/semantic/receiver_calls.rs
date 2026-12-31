@@ -1,14 +1,40 @@
 //! A call `name(self: ROLE x, ...)` resolves to the verb or role method whose
 //! `self` parameter takes the type of `x` (ADR-0134).
 
+use actus::ast::{DeclarationId, RoleId};
 use actus::lexer::scan;
 use actus::parser::parse;
-use actus::semantic::{SemanticError, SemanticErrorKind, SemanticModel, analyze};
+use actus::semantic::{
+    Analysis, CallableId, Callee, MethodId, Resolution, SemanticError, SemanticErrorKind,
+    analyze_program,
+};
 
-fn analyze_source(source: &str) -> Result<SemanticModel, SemanticError> {
+pub(super) fn analyze_source(source: &str) -> Result<Analysis, SemanticError> {
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
-    analyze(&parse(tokens).expect("source should parse"))
+    analyze_program(&parse(tokens).expect("source should parse"))
+}
+
+/// The role methods that the calls of the program name: the role, the method and who performs it.
+pub(super) fn called_methods(analysis: &Analysis) -> Vec<String> {
+    let name = |declaration: DeclarationId| declaration.declaration_parts().expect("declared").2;
+    let described = |method: &MethodId, performer: &str| {
+        let RoleId::Declared(role) = method.role else { panic!("a call names no drop contract") };
+        format!("{}.{} of {performer}", name(role), method.name)
+    };
+    let calls = analysis.resolutions().iter().filter_map(|named| match named {
+        Resolution::Call(call) => Some(&call.callee),
+        Resolution::Variant(_) => None,
+    });
+    let method = |callee: &Callee| match callee {
+        Callee::Callable(CallableId::Performed { method, target }) => {
+            Some(described(method, name(target.declaration())))
+        }
+        Callee::Bound { method, .. } => Some(described(method, "a type parameter")),
+        Callee::Dynamic { method } => Some(described(method, "a dynamic value")),
+        Callee::Callable(CallableId::Verb { .. }) | Callee::Language(_) => None,
+    };
+    calls.filter_map(method).collect()
 }
 
 const COUNTER: &str = "role Counter { verb bump(ins self: Self) -> Int; } \
@@ -29,12 +55,8 @@ fn resolves_an_ins_receiver_to_the_method_of_a_perform() {
     let source = format!(
         "{COUNTER}verb main() -> Int {{ erg c = C {{ n: 1, }}; return bump(self: ins c); }}"
     );
-    let model = analyze_source(&source).expect("the performed method should resolve");
-    assert_eq!(model.receiver_calls.len(), 1);
-    assert_eq!(model.receiver_calls[0].callee, "bump");
-    assert_eq!(model.reachable_performances.len(), 1);
-    assert_eq!(model.reachable_performances[0].role_name, "Counter");
-    assert_eq!(model.reachable_performances[0].target_type, "C");
+    let analysis = analyze_source(&source).expect("the performed method should resolve");
+    assert_eq!(called_methods(&analysis), ["Counter.bump of C"]);
 }
 
 /// REQ-TYPE-0012
@@ -43,9 +65,8 @@ fn resolves_an_abs_receiver_to_the_method_of_a_perform() {
     let source = format!(
         "{FILE}verb main() -> Int {{ erg file = File {{ value: 1, }}; return peek(self: abs file); }}"
     );
-    let model = analyze_source(&source).expect("the abs method should resolve");
-    assert_eq!(model.receiver_calls.len(), 1);
-    assert_eq!(model.reachable_performances[0].method_name, "peek");
+    let analysis = analyze_source(&source).expect("the abs method should resolve");
+    assert_eq!(called_methods(&analysis), ["Reader.peek of File"]);
 }
 
 /// REQ-TYPE-0012
@@ -54,9 +75,12 @@ fn resolves_a_dat_receiver_to_the_method_of_a_perform_and_moves_the_owner() {
     let source = format!(
         "{FILE}verb main() -> Int {{ erg file = File {{ value: 1, }}; return eat(self: dat file); }}"
     );
-    let model = analyze_source(&source).expect("the dat method should resolve");
-    assert_eq!(model.receiver_calls.len(), 1);
-    assert!(matches!(model.bindings[0].ownership, actus::semantic::OwnershipState::Moved));
+    let analysis = analyze_source(&source).expect("the dat method should resolve");
+    assert_eq!(called_methods(&analysis), ["Eater.eat of File"]);
+    assert!(matches!(
+        analysis.model().bindings[0].ownership,
+        actus::semantic::OwnershipState::Moved
+    ));
 }
 
 /// REQ-TYPE-0012
@@ -66,9 +90,8 @@ fn resolves_a_generic_receiver_to_the_method_of_its_bound_role() {
         "{COUNTER}verb via[T: Counter](ins item: T) -> Int {{ return bump(self: ins item); }} \
          verb main() -> Int {{ erg c = C {{ n: 1, }}; return via(item: ins c); }}"
     );
-    let model = analyze_source(&source).expect("the bound method should resolve");
-    assert_eq!(model.receiver_calls.len(), 1);
-    assert_eq!(model.receiver_calls[0].callee, "bump");
+    let analysis = analyze_source(&source).expect("the bound method should resolve");
+    assert_eq!(called_methods(&analysis), ["Counter.bump of a type parameter"]);
 }
 
 /// REQ-TYPE-0012
@@ -78,12 +101,8 @@ fn resolves_a_dynamic_receiver_to_the_method_of_its_role() {
         "{FILE}verb send(abs writer: dynamic Writer) -> Int {{ return write(self: abs writer); }} \
          verb main() -> Int {{ erg file = File {{ value: 1, }}; return send(writer: ref file); }}"
     );
-    let model = analyze_source(&source).expect("the dynamic method should resolve");
-    assert_eq!(model.receiver_calls.len(), 1);
-    assert_eq!(model.receiver_calls[0].callee, "write");
-    assert!(
-        model.reachable_performances.iter().any(|performance| performance.method_name == "write")
-    );
+    let analysis = analyze_source(&source).expect("the dynamic method should resolve");
+    assert_eq!(called_methods(&analysis), ["Writer.write of a dynamic value"]);
 }
 
 /// REQ-TYPE-0012
@@ -91,8 +110,8 @@ fn resolves_a_dynamic_receiver_to_the_method_of_its_role() {
 fn keeps_a_plain_verb_with_that_first_parameter_an_ordinary_call() {
     let source = "struct C { n: Int, } verb bump(ins self: C) -> Int { self.n = self.n + 1; return self.n; } \
                   verb main() -> Int { erg c = C { n: 1, }; return bump(self: ins c); }";
-    let model = analyze_source(source).expect("the plain verb should resolve");
-    assert!(model.receiver_calls.is_empty());
+    let analysis = analyze_source(source).expect("the plain verb should resolve");
+    assert_eq!(called_methods(&analysis), Vec::<String>::new());
 }
 
 /// REQ-TYPE-0012
@@ -102,8 +121,9 @@ fn selects_the_role_method_when_the_plain_verb_takes_another_type() {
         "{COUNTER}struct D {{ n: Int, }} verb bump(ins self: D) -> Int {{ return 0; }} \
          verb main() -> Int {{ erg c = C {{ n: 1, }}; return bump(self: ins c); }}"
     );
-    let model = analyze_source(&source).expect("the method of the performed type should resolve");
-    assert_eq!(model.receiver_calls.len(), 1);
+    let analysis =
+        analyze_source(&source).expect("the method of the performed type should resolve");
+    assert_eq!(called_methods(&analysis), ["Counter.bump of C"]);
 }
 
 /// REQ-TYPE-0012
@@ -135,7 +155,7 @@ fn checks_the_written_receiver_role_against_the_method() {
     let error = analyze_source(&source).expect_err("an abs receiver does not satisfy `ins self`");
     assert!(matches!(
         error.kind,
-        SemanticErrorKind::InvalidArgumentRole { ref callee, ref parameter }
+        SemanticErrorKind::InvalidArgumentRole { ref callee, ref parameter, .. }
             if callee == "bump" && parameter == "self"
     ));
 }

@@ -1,6 +1,6 @@
-# Complete reference details
+# LSP and editor behavior
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## LSP and editor behavior
 
@@ -35,8 +35,7 @@ the document itself gets the error at the import declaration through which a
 failing file is reached. Every analysis of an open document publishes its list
 for that document, empty when there is nothing to report. The analysis is kept
 per document for one state of the workspace, and the diagnostics, the semantic
-model and the memory graph of a document version share it (ADR-0127,
-REQ-DIAG-0014, REQ-DIAG-0015).
+model and the memory graph of a document version share it (ADR-0127).
 
 ### Definition and completion in a package
 
@@ -67,7 +66,9 @@ types (`left::Header`, `right::Header`).
 
 Signature help of a call written after a module (`left::make(`) is the signature of
 that module's verb, qualified like the hover when the name has a twin, also while the
-call is being typed; a call with no module before it is answered by name in the file.
+call is being typed. A call with no module before it that the analysis judged shows the
+method or the verb that it names; a call that is still being typed shows the verb of
+the file and each method of that name.
 
 When the package checks, the analysis keeps an index of its declarations and of the
 places that use them, and definition and hover read it, so two declarations of one
@@ -76,6 +77,17 @@ answer comes from the names in the file and its imports: a name written after a
 module is still that module's declaration and never the file's own declaration of
 the same name. The verbs that take a struct of another module as `self` are offered
 after `x.` as a call qualified with that module (`left::read(self: abs x, )`).
+
+A verb of a module and the method of a role can have one name (`bump(self: ins c)` can
+reach either). The analysis records what each call names, by the type of the participant
+that performs the action, and the editor reads that record: definition, hover, signature
+help and the call hierarchy show the one callee. A rename of a method, and its references,
+take the method as one action: its declaration in the role, every performance and every
+call of it, and never the verb of the same name. Every file that declares the method has
+to be open. Without a record (the package does not check, the file has no package, the
+verb is for another target) such a call shows the verb and every method that it can
+name, and no rename is offered that could change the wrong one (REQ-DIAG-0036,
+REQ-DIAG-0037).
 
 A failure of `Actus.toml` (a dependency key that is no module name, a path
 dependency that is no library) or of `Actus.lock` (out of date) is published on
@@ -96,12 +108,12 @@ the variants are offered. After `x.` the fields of the struct that `x` is are
 offered, and the verbs whose `self` parameter takes the type of `x`: accepting
 one replaces `x.` with the call in the one form of ADR-0134,
 `verb(self: ROLE x, )`, with the role the signature declares. The methods of a
-`perform` or `role` block are not offered yet (BUG-0184).
+`perform` or `role` block are not offered yet.
 
 ### Semantic model
 
 The facts behind `actus/semanticModel` (bindings with ownership and access
-state, borrows, loans, cleanup, literals, packs, serializations, declarations
+state, views, loans, cleanup, literals, packs, serializations, declarations
 and target capabilities) are compiler-owned: `SemanticFacts::collect` in
 `src/semantic/facts/` builds them as typed values with byte spans, and carries
 no protocol type. The language server only renders them, adding LSP ranges and
@@ -109,6 +121,9 @@ JSON, so another front end reads the same facts without touching `src/lsp/`.
 For a document of a package the facts come from the analysis of the package
 (the one `check` runs), split to the document's file; a package that does not
 check answers `state: "invalid"` with a `reason` naming the first failure.
+The `type` of an entry of `literals` is the type of the value that the literal
+hands over: a literal without a suffix takes the type of the place that receives
+it, so the `1.5` of `erg x: f32 = 1.5;` is an `f32` (ADR-0127).
 
 ### Memory graph
 

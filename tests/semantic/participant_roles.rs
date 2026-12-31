@@ -50,7 +50,7 @@ fn rejected_role_in(source: &str, callee: &str, parameter: &str) {
     assert!(
         matches!(
             &error.kind,
-            SemanticErrorKind::InvalidArgumentRole { callee: found, parameter: name }
+            SemanticErrorKind::InvalidArgumentRole { callee: found, parameter: name, .. }
                 if found == callee && name == parameter
         ),
         "`{source}`: expected E1016 for `{parameter}` of `{callee}`, found {:?}",

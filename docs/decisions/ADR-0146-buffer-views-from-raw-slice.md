@@ -89,8 +89,8 @@ rejects it.
 
 [REQ-VIEW-0094] [B7] An `if` or `case` value with a branch that yields a view
 (a `raw_slice` result, a verb's `abs` result, an `abs` binding of a type that
-is not a scalar, or `ref` of a binding, field or element of such a type, bug
-#217) is a view. The action is the choice between the
+is not a scalar, a `String` included (GitHub issue #295), or `ref` of a binding, field
+or element of such a type, bug #217) is a view. The action is the choice between the
 branches, and the value that leaves it is a window onto whatever the taken
 branch observed, so whoever holds it observes every one of those origins.
 Its origins are the origins of all the branches that yield a view. It is
@@ -145,7 +145,9 @@ other participant can reach it. So the binding stays a view and is never
 dropped ([B1], REQ-CLEAN-0063), and the owner it observes is released exactly
 once where an owner declared in the binding's place would be: at the end of
 the binding's scope and on every `return`, `?`, `break` and `continue` that
-leaves it. When the value is an `if` or `case` ([B7]), every branch must make
+leaves it. A placement makes a fresh owner as well: the arena tells where the
+value lies, not who owns it (REQ-OWN-0098), so `abs x = ref place(..)` releases
+what the value holds at the end of the scope of `x`, before the arena ends. When the value is an `if` or `case` ([B7]), every branch must make
 a fresh owner, and then the whole value is the owner on every path (bug
 #202), or every branch must yield a view, and then there is nothing to
 release. Branches that mix fresh owners and views are rejected with `E1061`
@@ -155,7 +157,18 @@ REQ-CLEAN-0024). A value of a type that holds no resource releases nothing on
 any path, so its branches leave the same exit list and are not affected.
 An `abs` field or payload differs from a binding: it has no scope that could
 own a fresh value, so a fresh owner there is rejected (ADR-0046, 2026-12-08,
-REQ-VIEW-0098, `E1160`).
+REQ-VIEW-0098, `E1160`). The binding holds a whole value. A part of a new value,
+`abs left = ref make_pair().left;`, is not one: the binding takes nothing out of
+the pair, and the pair ends with the statement (REQ-VIEW-0127, `E1010`).
+
+[REQ-CLEAN-0097] A part of an owner that a branch declares, or that the
+pattern of its arm binds (`{ erg x = make(); x.page }`), is a fresh owner like
+the whole of it: `x` ends with the branch, and the part leaves the branch only
+as its value, so no participant but the binding reaches it. An `abs` binding,
+field and payload judge the branch by this one definition (REQ-CLEAN-0082,
+REQ-VIEW-0094, REQ-VIEW-0098). Before (2026-12-24, 0.8.0 as well), only the
+whole owner counted: `abs view = ref if c { erg x = make(); x.page } else {
+other.page };` was accepted, and the part that left `x` was never released.
 
 States, for `abs view = ref if c { Buffer[2] } else { Buffer[1] }`:
 
@@ -393,14 +406,32 @@ lives.
   taken names: `ref case k { 1 => p, _ => q, }` is
   `ref case k { 1 => ref p, _ => ref q, }`. An owner that the arm itself
   declares, or that the pattern of a `case dat` binds, still leaves the arm as
-  its value. A conditional that is given to an `abs` field or payload is
-  observed in the same way.
+  its value. The pattern of a `case` or a `case abs` binds observers, so an arm
+  that names a part of one (`Result.Ok(t) => t.left`) observes the part, and
+  the subject keeps it. A conditional that is given to an `abs` field or
+  payload is observed in the same way.
+- [REQ-VIEW-0118] An arm of an observed conditional that is a block observes
+  what the last expression of the block names, as an arm that is one
+  expression does, whether that expression is written with a `;` or without;
+  a block that ends with an `if` statement observes what the arm of that `if`
+  that is taken names (REQ-OWN-0111 in ADR-0153), at every depth. The observer
+  takes part in the action with `ref`: it is lent the owner, and the owner
+  stays active and frozen while the observer lives, and is released at the end
+  of its own scope. How an arm is written does not change who holds the owner.
 
 The other rules of such a value stay: a branch that makes a fresh owner beside
 one that names an owner is rejected with the `E1061` of branches that disagree
 (REQ-VIEW-0094), now with the message about the binding and not about `p`.
 Newly accepted: an `abs` binding and an `abs` field of a conditional whose arms
 name owners.
+
+Before REQ-VIEW-0118 (2026-12-23) a block arm handed its owner over:
+`abs w = ref case k { 1 => { a; }, _ => { b; }, };` took `a` out of the arm,
+although no participant received it, so `a` was never released and `b` was
+released in the arm. Newly accepted are the use of `a` after such a `case`
+(`E1173` before) and a field in a block arm (`1 => { a.t; }`, `E1061` before).
+A `drop` of `a` while `w` lives is still rejected, now with the `E1009` of a
+frozen owner instead of `E1173`.
 
 ## 2026-12-10: a view of any value is the place it observes
 
@@ -431,3 +462,71 @@ that was gone or written again.
   header, three words, and so does an `Option` or a `Result` of such a view. What
   reads the view observes that header, and what stores it copies the header and
   never the bytes.
+
+An enum whose variants carry no payload is one word, its tag, in every binding,
+parameter and result. A field or a payload that observed one took that word for
+the address of a place: the program read memory that nobody owns, or took the
+first variant for a `None`. The participant is frozen while it is observed, so its
+tag stays what it is, and an address would tell nothing more.
+
+- [REQ-CG-0069] A view of an enum without payloads is its tag, wherever the view
+  is held: in a binding, a parameter, a result, a field or a payload. An `Option`
+  or a `Result` of such a view is laid out like one of the enum itself, and
+  `None` is told apart from every variant.
+
+An element of an `Array[abs Page, N]` observes a page, as an `abs` field does. The
+element was laid out like the page instead: from the second element on, the program
+read another place than the one that is observed, unless the page was as large as one
+address. What was read was taken for the element, not for the page, so
+`abs v = ref if c { page } else { pages[0] };` passed the check and did not build
+(2026-12-27, GitHub issue #402).
+
+- [REQ-CG-0088] An element that holds a view is stored like a field or a payload that
+  holds one: as the address of the place that it observes, for a `Buffer` as the
+  header, and for an enum without payloads as the tag. An array of views is one such
+  element after the other. What reads the element, in an arm of a conditional too,
+  observes the place that the view observes, and copies nothing out of it.
+
+```text
+abs v = ref if c { page } else { pages[0] };
+page = abs, observes P1   pages[0] = abs, observes P2   v = abs, observes P1 or P2 itself
+```
+
+## 2026-12-24: a box that an arm makes is a fresh owner
+
+`abs page: Page = ref if c { make(count: 1)? } else { make(count: 2)? };` with
+arms that make a `Boxed[Page]` observes the contents of a box (ADR-0147,
+REQ-STD-0020). The type of the binding is `Page`, so the binding was taken for
+a view that has nothing to release, and nobody released the box (GitHub issue #293). The
+same program written with `case` was rejected with `E1027`.
+
+Who takes part does not depend on what the binding is declared to see. The arm
+makes an owner, the box, and hands it to nobody. The binding observes the
+contents in the role `abs`, and the box needs a holder while it does:
+
+- the binding's scope holds the box and releases it once at every exit: its
+  contents and its block (REQ-CLEAN-0082);
+- an arm that makes a box beside an arm that names one is a mix of a fresh owner
+  and a view, `E1061` (REQ-VIEW-0094);
+- an `abs` field or payload has no scope that could hold the box, `E1160`
+  (REQ-VIEW-0098).
+
+The scope that counts is the one that receives the whole conditional. An owner
+that an arm declares outside a nested conditional which names it ends with that
+arm, so it is as fresh as an owner that the innermost arm declares
+(REQ-CLEAN-0097); before, only the innermost arm was asked.
+
+```text
+abs page: Page = ref if c { make(count: 1)? } else { make(count: 2)? };
+page = abs, observes the contents   box = Active, of the scope of page
+end of the scope, `return`, `?`, `break`, `continue`:   box released once
+```
+
+## 2026-12-24: a branch that observes a `String` is a view (GitHub issue #295)
+
+A `String` is a participant, not a value: a verb that takes it `abs` observes it,
+and its owner keeps it. `erg x = p` is `E1019` for an `abs p: String`, and
+`return p` is `E1018`. The branches of a conditional were asked another
+question, whether the type moves like a struct, and a `String` was missing
+there, so `erg x = if a { p } else { q }` made an owner of what the verb only
+observed. REQ-VIEW-0094 asks for every branch whether its type is a scalar.

@@ -8,7 +8,9 @@ use cranelift_object::ObjectModule;
 use super::super::checks::{check_failed_if, emit_check_failure};
 use super::narrow::{canonicalize_for, integer_carrier_type};
 use super::overflow::{overflowing_in, saturating_in};
+use super::wide::{integer_constant, quotient_and_remainder};
 
+use crate::codegen::contract::CastLimits;
 use crate::codegen::{
     BackendEmitError, BackendInstruction, BackendIntegerBinaryOp, BackendIntegerCompareOp,
     BackendIntegerUnaryOp, BackendValueId, BackendValueType,
@@ -52,7 +54,7 @@ pub(in crate::codegen::cranelift) fn lower_integer_binary(
     };
     let value = if matches!(ty, BackendValueType::Bool) {
         let value_type = builder.func.dfg.value_type(value);
-        let zero = builder.ins().iconst(value_type, 0);
+        let zero = integer_constant(builder, value_type, 0);
         builder.ins().icmp(IntCC::NotEqual, value, zero)
     } else {
         value
@@ -96,6 +98,12 @@ fn arithmetic(
         | BackendIntegerBinaryOp::SaturatingMultiply => {
             saturating_in(builder, operation, ty, left, right)
         }
+        BackendIntegerBinaryOp::Divide if builder.func.dfg.value_type(left) == types::I128 => {
+            quotient_and_remainder(builder, signed, left, right).0
+        }
+        BackendIntegerBinaryOp::Remainder if builder.func.dfg.value_type(left) == types::I128 => {
+            quotient_and_remainder(builder, signed, left, right).1
+        }
         BackendIntegerBinaryOp::Divide if signed => builder.ins().sdiv(left, right),
         BackendIntegerBinaryOp::Divide => builder.ins().udiv(left, right),
         BackendIntegerBinaryOp::Remainder if signed => builder.ins().srem(left, right),
@@ -119,8 +127,11 @@ pub(in crate::codegen::cranelift) fn lower_integer_cast(
     let source_value = values.get(source).copied().ok_or_else(|| {
         BackendEmitError(format!("Cranelift cast source {} is unavailable", source.0))
     })?;
-    let wide = widen_integer(builder, source_value, *source_type)?;
-    let valid = cast_validity(builder, wide, *source_type, *target_type)?;
+    let limits = source_type
+        .cast_limits(*target_type)
+        .ok_or_else(|| BackendEmitError("integer cast types are invalid".to_owned()))?;
+    let wide = widen_integer(builder, source_value, (limits.source_signed, limits.width))?;
+    let valid = cast_validity(builder, wide, limits);
     let ok_block = builder.create_block();
     let trap_block = builder.create_block();
     builder.ins().brif(valid, ok_block, &[], trap_block, &[]);
@@ -130,70 +141,51 @@ pub(in crate::codegen::cranelift) fn lower_integer_cast(
     builder.switch_to_block(ok_block);
     builder.seal_block(ok_block);
     let target_ir = integer_ir_type(*target_type)?;
-    let converted =
-        if target_ir == types::I64 { wide } else { builder.ins().ireduce(target_ir, wide) };
+    let converted = if target_ir == builder.func.dfg.value_type(wide) {
+        wide
+    } else {
+        builder.ins().ireduce(target_ir, wide)
+    };
     values.insert(*result, converted);
     Ok(())
 }
 
+/// `value` at `width` bits, when it does not have as many already.
 fn widen_integer(
     builder: &mut FunctionBuilder<'_>,
     value: cranelift_codegen::ir::Value,
-    ty: BackendValueType,
+    (signed, width): (bool, u8),
 ) -> Result<cranelift_codegen::ir::Value, BackendEmitError> {
-    let signed = match ty {
-        BackendValueType::Integer { signed, .. } => signed,
-        BackendValueType::Bool => false,
-        _ => return Err(BackendEmitError("integer cast source must be an integer".to_owned())),
-    };
-    Ok(if builder.func.dfg.value_type(value) == types::I64 {
+    let wide = integer_ir_type(BackendValueType::Integer { signed, width })?;
+    Ok(if builder.func.dfg.value_type(value).bits() >= wide.bits() {
         value
     } else if signed {
-        builder.ins().sextend(types::I64, value)
+        builder.ins().sextend(wide, value)
     } else {
-        builder.ins().uextend(types::I64, value)
+        builder.ins().uextend(wide, value)
     })
 }
 
+/// Whether `value`, the source of a cast at the width of `limits`, is within them.
 fn cast_validity(
     builder: &mut FunctionBuilder<'_>,
     value: cranelift_codegen::ir::Value,
-    source: BackendValueType,
-    target: BackendValueType,
-) -> Result<cranelift_codegen::ir::Value, BackendEmitError> {
-    let source_signed = match source {
-        BackendValueType::Bool => false,
-        BackendValueType::Integer { signed, .. } => signed,
-        _ => return Err(BackendEmitError("integer cast types are invalid".to_owned())),
+    limits: CastLimits,
+) -> cranelift_codegen::ir::Value {
+    let (above, below) = match limits.source_signed {
+        true => (IntCC::SignedGreaterThanOrEqual, IntCC::SignedLessThanOrEqual),
+        false => (IntCC::UnsignedGreaterThanOrEqual, IntCC::UnsignedLessThanOrEqual),
     };
-    let BackendValueType::Integer { signed: target_signed, width: target_width } = target else {
-        return Err(BackendEmitError("integer cast types are invalid".to_owned()));
-    };
-    let zero = builder.ins().iconst(types::I64, 0);
-    let lower = if source_signed && !target_signed {
-        builder.ins().icmp(IntCC::SignedGreaterThanOrEqual, value, zero)
-    } else {
-        builder.ins().iconst(types::I8, 1)
-    };
-    let maximum = if target_signed {
-        if target_width == 64 { i64::MAX } else { (1i64 << (target_width - 1)) - 1 }
-    } else if target_width == 64 {
-        i64::MAX
-    } else {
-        (1i64 << target_width) - 1
-    };
-    let limit = builder.ins().iconst(types::I64, maximum);
-    let upper = if !target_signed && target_width == 64 && !source_signed {
-        builder.ins().iconst(types::I8, 1)
-    } else {
-        let predicate = if source_signed {
-            IntCC::SignedLessThanOrEqual
-        } else {
-            IntCC::UnsignedLessThanOrEqual
-        };
-        builder.ins().icmp(predicate, value, limit)
-    };
-    Ok(builder.ins().band(lower, upper))
+    let bounds = [(above, limits.smallest), (below, limits.largest.map(u128::cast_signed))];
+    let mut valid = builder.ins().iconst(types::I8, 1);
+    for (condition, bound) in bounds {
+        if let Some(bound) = bound {
+            let bound = integer_constant(builder, builder.func.dfg.value_type(value), bound);
+            let holds = builder.ins().icmp(condition, value, bound);
+            valid = builder.ins().band(valid, holds);
+        }
+    }
+    valid
 }
 
 fn integer_ir_type(ty: BackendValueType) -> Result<types::Type, BackendEmitError> {
@@ -218,7 +210,7 @@ pub(in crate::codegen::cranelift) fn lower_trap_if_zero(
         BackendEmitError(format!("Cranelift zero-guard value {} is unavailable", value.0))
     })?;
     let value_type = builder.func.dfg.value_type(value);
-    let zero = builder.ins().iconst(value_type, 0);
+    let zero = integer_constant(builder, value_type, 0);
     let nonzero = builder.ins().icmp(IntCC::NotEqual, value, zero);
     let ok_block = builder.create_block();
     let trap_block = builder.create_block();
@@ -245,7 +237,7 @@ pub(in crate::codegen::cranelift) fn lower_trap_if_shift_count_out_of_range(
         BackendEmitError(format!("Cranelift shift-count value {} is unavailable", count.0))
     })?;
     let count_type = builder.func.dfg.value_type(count);
-    let limit = builder.ins().iconst(count_type, i64::from(*width));
+    let limit = integer_constant(builder, count_type, i128::from(*width));
     let valid = builder.ins().icmp(IntCC::UnsignedLessThan, count, limit);
     let ok_block = builder.create_block();
     let trap_block = builder.create_block();
@@ -258,6 +250,9 @@ pub(in crate::codegen::cranelift) fn lower_trap_if_shift_count_out_of_range(
     Ok(())
 }
 
+/// The index and the capacity are compared at 64 bits, which hold both, or at the 128 bits of the
+/// index.
+/// REQ-CG-0068
 pub(in crate::codegen::cranelift) fn lower_trap_if_array_index_out_of_bounds(
     builder: &mut FunctionBuilder<'_>,
     instruction: &BackendInstruction,
@@ -265,15 +260,17 @@ pub(in crate::codegen::cranelift) fn lower_trap_if_array_index_out_of_bounds(
     module: &mut ObjectModule,
     failure: Option<&str>,
 ) -> Result<(), BackendEmitError> {
-    let BackendInstruction::TrapIfArrayIndexOutOfBounds { index, capacity, .. } = instruction
+    let BackendInstruction::TrapIfArrayIndexOutOfBounds { index, signed, capacity, .. } =
+        instruction
     else {
         return Err(BackendEmitError("Cranelift array-index guard expected".to_owned()));
     };
     let index = values.get(index).copied().ok_or_else(|| {
         BackendEmitError(format!("Cranelift array-index value {} is unavailable", index.0))
     })?;
-    let index_type = builder.func.dfg.value_type(index);
-    let limit = builder.ins().iconst(index_type, i64::from(*capacity));
+    let index = widen_integer(builder, index, (*signed, 64))?;
+    let limit =
+        integer_constant(builder, builder.func.dfg.value_type(index), i128::from(*capacity));
     let valid = builder.ins().icmp(IntCC::UnsignedLessThan, index, limit);
     let ok_block = builder.create_block();
     let trap_block = builder.create_block();
@@ -304,8 +301,8 @@ pub(in crate::codegen::cranelift) fn lower_trap_if_signed_division_overflow(
         BackendEmitError(format!("Cranelift division right operand {} is unavailable", right.0))
     })?;
     let value_type = builder.func.dfg.value_type(left);
-    let minimum = builder.ins().iconst(value_type, i64::MIN >> (64 - u32::from(*width)));
-    let minus_one = builder.ins().iconst(value_type, -1);
+    let minimum = integer_constant(builder, value_type, i128::MIN >> (128 - u32::from(*width)));
+    let minus_one = integer_constant(builder, value_type, -1);
     let minimum_match = builder.ins().icmp(IntCC::Equal, left, minimum);
     let minus_one_match = builder.ins().icmp(IntCC::Equal, right, minus_one);
     let overflow = builder.ins().band(minimum_match, minus_one_match);
@@ -417,7 +414,7 @@ pub(in crate::codegen::cranelift) fn lower_integer_unary(
         }
         BackendIntegerUnaryOp::TrappingNegate => {
             let carrier = builder.func.dfg.value_type(operand);
-            let zero = builder.ins().iconst(carrier, 0);
+            let zero = integer_constant(builder, carrier, 0);
             let (value, overflow) = overflowing_in(
                 builder,
                 BackendIntegerBinaryOp::TrappingSubtract,
@@ -430,7 +427,7 @@ pub(in crate::codegen::cranelift) fn lower_integer_unary(
         }
         BackendIntegerUnaryOp::LogicalNot => {
             let value_type = builder.func.dfg.value_type(operand);
-            let zero = builder.ins().iconst(value_type, 0);
+            let zero = integer_constant(builder, value_type, 0);
             builder.ins().icmp(IntCC::Equal, operand, zero)
         }
         BackendIntegerUnaryOp::BitwiseNot => {

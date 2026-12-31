@@ -153,7 +153,7 @@ fn object_build_emits_one_object_for_the_program() {
     assert!(build.status.success(), "build stderr: {}", String::from_utf8_lossy(&build.stderr));
     assert!(object.exists());
     assert!(!root.join("application.module.actus_mod_11_application_4_math.obj").exists());
-    let manifest = fs::read_to_string(object.with_extension("symbols")).expect("read manifest");
+    let manifest = fs::read_to_string(object.with_extension("obj.symbols")).expect("read manifest");
     assert_eq!(manifest.matches("[[objects]]").count(), 1, "manifest: {manifest}");
     fs::remove_dir_all(root).expect("remove module object project");
 }

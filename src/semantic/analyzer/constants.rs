@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use crate::ast::{ConstantDecl, DeclarationId, Expr, Program, TopLevelDecl};
 
-use super::super::errors::{ConstantError, SemanticError, SemanticErrorKind};
+use super::super::errors::{ConstantError, DeclaredPlace, SemanticError, SemanticErrorKind};
 use super::Analyzer;
 
 impl Analyzer {
@@ -37,6 +37,9 @@ impl Analyzer {
     pub(super) fn register_constants(&mut self, program: &Program) -> Result<(), SemanticError> {
         for declaration in &program.declarations {
             let TopLevelDecl::Constant(constant) = declaration else { continue };
+            self.reject_void_declaration(&constant.ty, || {
+                DeclaredPlace::Constant(declared_name(constant).to_owned())
+            })?;
             self.validate_type_reference(&constant.ty)?;
             if self.constants.contains_key(&constant.name) {
                 return Err(SemanticError {
@@ -47,9 +50,9 @@ impl Analyzer {
             self.constants.insert(constant.name.clone(), constant.ty.clone());
             self.constant_initializers.insert(constant.name.clone(), constant.initializer.clone());
         }
-        for declaration in &program.declarations {
-            let TopLevelDecl::Constant(constant) = declaration else { continue };
-            self.validate_constant(constant)?;
+        for owner in program.owners() {
+            let crate::ast::OwnerBody::Constant(constant) = owner.body else { continue };
+            self.judge_owner(&owner, |analyzer| analyzer.validate_constant(constant))?;
         }
         self.reject_constant_cycles(program)
     }
@@ -99,13 +102,13 @@ impl Analyzer {
                 constant.span,
             );
         }
-        if let Some(found) = self.expression_type_name(&constant.initializer)
-            && found != super::canonical_type_name(&constant.ty)
-        {
+        let given = self.type_of(&constant.initializer).is_some();
+        if given && !self.value_has_type(&constant.ty, &constant.initializer) {
+            let (expected, found) = self.mismatched_type_names(&constant.ty, &constant.initializer);
             return Err(SemanticError {
                 kind: SemanticErrorKind::BindingTypeMismatch {
                     binding: constant.name.clone(),
-                    expected: super::canonical_type_name(&constant.ty),
+                    expected,
                     found,
                 },
                 span: constant.span,

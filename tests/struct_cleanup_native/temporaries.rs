@@ -147,7 +147,7 @@ verb seen(erg t: Tracker) -> Int { return t.id + 50; } ";
         ("enum", "erg t = row().maybe; drop(t);", "3 2 1 4 9"),
         ("scalar", "println(int: row().n + row().pair.a.id);", "4 3 2 1 4 3 2 1 10 9"),
         ("discarded", "row().pair;", "4 3 2 1 9"),
-        ("held", "abs t = ref row().pair; println(int: t.a.id + 50);", "4 1 52 9 3 2"),
+        ("held", "erg r = row(); abs t = ref r.pair; println(int: t.a.id + 50);", "52 9 4 3 2 1"),
         ("returned", "erg t = first(); println(int: t.id + 50);", "4 3 2 51 9 1"),
         (
             "field",
@@ -180,7 +180,8 @@ verb seen(erg t: Tracker) -> Int { return t.id + 50; } ";
         ),
         (
             "held branches",
-            "erg n = 2; abs t = ref case n { 1 => row().first, _ => row().pair.b, }; println(int: t.id + 50);",
+            "erg n = 2; abs t = ref case n { 1 => { erg r = row(); r.first; }, \
+_ => { erg r = row(); r.pair.b; }, }; println(int: t.id + 50);",
             "4 2 1 53 9 3",
         ),
         (
@@ -200,7 +201,11 @@ verb seen(erg t: Tracker) -> Int { return t.id + 50; } ";
         ),
         ("large", "erg t = large().left; println(int: t.b.id + 50);", "7 6 52 9 2 1"),
         ("large field", "erg t = large().wide; println(int: t.only.id + 50);", "6 2 1 57 9 7"),
-        ("large held", "abs t = ref large().wide; println(int: t.only.id + 50);", "6 2 1 57 9 7"),
+        (
+            "large held",
+            "erg l = large(); abs t = ref l.wide; println(int: t.only.id + 50);",
+            "57 9 7 6 2 1",
+        ),
         (
             "large literal",
             "erg t = Wide { pad: Array[u8, 70000](), only: track(id: 7), }.only; println(int: t.id);",

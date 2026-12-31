@@ -88,9 +88,9 @@ fn accepts_usize_const_generic_arguments_and_rejects_invalid_values() {
     analyze_source(
         "struct Table[N: Usize] { cells: Array[Int, N], } verb main(erg table: Table[4]) { }",
     )
-    .expect("positive Usize const arguments should resolve");
+    .expect("Usize const arguments should resolve");
 
-    for argument in ["0", "runtime_size"] {
+    for argument in ["Int", "runtime_size"] {
         let source = format!(
             "struct Table[N: Usize] {{ cells: Array[Int, N], }} verb main(erg table: Table[{argument}]) {{ }}"
         );
@@ -105,7 +105,7 @@ fn accepts_usize_const_generic_arguments_and_rejects_invalid_values() {
 
 #[test]
 fn rejects_invalid_const_generic_aggregate_parameters() {
-    for argument in ["0", "runtime_size"] {
+    for argument in ["Int", "runtime_size"] {
         let source = format!(
             "struct Fabric[N: Usize] {{ cells: Array[Int, N], }} verb main(abs fabric: Fabric[{argument}]) {{ }}"
         );
@@ -128,7 +128,7 @@ fn resolves_const_generic_identifiers_in_generic_verb_expressions() {
 
 #[test]
 fn rejects_invalid_explicit_const_generic_verb_arguments() {
-    for argument in ["0", "runtime_size"] {
+    for argument in ["Int", "runtime_size"] {
         let source = format!(
             "verb capacity[N: Usize]() -> u32 {{ return N as u32; }} verb main() -> Int {{ return capacity[{argument}]() as Int; }}"
         );
@@ -412,6 +412,137 @@ fn a_call_gives_a_type_whose_size_the_verb_can_ask_for() {
         ("erg r = Row[Buffer] { x: Buffer[2], n: 1, }; erg s = row(u: abs r);", "Row[Buffer]"),
     ] {
         assert_eq!(code(body).as_deref(), Some(element), "{body}");
+    }
+}
+
+/// The code and message of the one error of `source`.
+fn fault(source: &str) -> (String, String) {
+    let error = analyze_source(source).expect_err("the type must be rejected");
+    let diagnostic = actus::diagnostics::semantic_diagnostic(&error);
+    (diagnostic.code().to_owned(), diagnostic.message().to_owned())
+}
+
+/// The fault of a program that writes `written` where a fixed size is needed.
+fn sized_place_faults(written: &str) -> Vec<(String, String)> {
+    const TYPES: &str = "struct Registers { status: u32, } struct Row[X] { erg x: X, n: Int, } ";
+    [
+        format!("verb main() {{ erg s = size_of[{written}](); }}"),
+        format!("verb main() {{ erg s = align_of[{written}](); }}"),
+        format!("verb inspect(abs values: Region[{written}]) {{ }} verb main() {{ }}"),
+        format!("struct Holder {{ erg values: Region[{written}], }} verb main() {{ }}"),
+        format!("verb main() {{ erg s = size_of[Row[Region[{written}]]](); }}"),
+    ]
+    .iter()
+    .map(|place| fault(&format!("{TYPES}{place}")))
+    .collect()
+}
+
+/// A type that is not well formed is reported with its own fault before its size is asked, for
+/// a type of the language by every name. `Map[Int, Int]`, `Region`, `VolatileWriteAddress`,
+/// `SerializationError[Int]`, `f64[Int]` and a volatile address of a target that is not
+/// `meta volatile` are what release 0.8.0 reported this way; the names after them were `E1088`
+/// there.
+///
+/// REQ-TYPE-0052
+#[test]
+fn a_type_that_is_not_well_formed_is_reported_before_its_size_is_asked() {
+    let arity = |name: &str, expected: usize, found: usize| {
+        let text = "wrong number of type arguments for";
+        ("E1053".to_owned(), format!("{text} `{name}`: expected {expected}, found {found}"))
+    };
+    let target = |address: &str| {
+        let text = format!("`Registers` cannot be the target of `{address}`");
+        ("E1134".to_owned(), format!("{text}; declare it `meta volatile`"))
+    };
+    let capacity = "arena capacity `missing` must be a positive compile-time byte count";
+    for (written, expected) in [
+        ("Map[Int, Int]", arity("Map", 0, 2)),
+        ("Region", arity("Region", 1, 0)),
+        ("VolatileWriteAddress", arity("VolatileAddress", 1, 0)),
+        ("SerializationError[Int]", arity("SerializationError", 0, 1)),
+        ("f64[Int]", arity("f64", 0, 1)),
+        ("VolatileAddress[Registers]", target("VolatileAddress")),
+        ("VolatileWriteAddress[Registers]", target("VolatileWriteAddress")),
+        ("Option", arity("Option", 1, 0)),
+        ("Result[Int]", arity("Result", 2, 1)),
+        ("Boxed", arity("Boxed", 1, 0)),
+        ("Buffer[8]", arity("Buffer", 0, 1)),
+        ("String[Int]", arity("String", 0, 1)),
+        ("Arena", ("E1076".to_owned(), capacity.to_owned())),
+        ("Box[Int]", ("E1023".to_owned(), "unknown type `Box`".to_owned())),
+        ("Row[Map[Int, Int]]", arity("Map", 0, 2)),
+        ("Missing", ("E1023".to_owned(), "unknown type `Missing`".to_owned())),
+    ] {
+        for found in sized_place_faults(written) {
+            assert_eq!(found, expected, "{written}");
+        }
+    }
+}
+
+/// A written type is checked as a type, whole, before the size of any element in it is asked: a
+/// region of an element without a fixed size that stands before a part that is not well formed
+/// does not hide the fault of that part. With every part well formed, the region is `E1088`.
+///
+/// REQ-TYPE-0052, REQ-TYPE-0048
+#[test]
+fn a_fault_in_any_part_of_a_written_type_is_reported_before_the_size_of_a_region_in_it() {
+    const TYPES: &str = "struct Registers { status: u32, } struct Pair[A, B] { erg a: A, erg b: B, } \
+         verb take[T](abs count: Int) { } ";
+    let arity = |name: &str, expected: usize, found: usize| {
+        let text = "wrong number of type arguments for";
+        ("E1053".to_owned(), format!("{text} `{name}`: expected {expected}, found {found}"))
+    };
+    let target =
+        "`Registers` cannot be the target of `VolatileAddress`; declare it `meta volatile`";
+    let unsized_buffer = "type `Buffer` has no fixed size, which `Region` and `size_of` need";
+    for (written, expected) in [
+        ("Pair[Region[Buffer], Map[Int, Int]]", arity("Map", 0, 2)),
+        ("Result[Region[Buffer], Option]", arity("Option", 1, 0)),
+        (
+            "Pair[Region[Buffer], VolatileAddress[Registers]]",
+            ("E1134".to_owned(), target.to_owned()),
+        ),
+        (
+            "Region[Pair[Region[Buffer], Missing]]",
+            ("E1023".to_owned(), "unknown type `Missing`".to_owned()),
+        ),
+        ("Boxed[Pair[Region[Buffer], Region]]", arity("Region", 1, 0)),
+        ("Pair[Region[Buffer], Int]", ("E1088".to_owned(), unsized_buffer.to_owned())),
+    ] {
+        for place in [
+            format!("verb main() {{ erg s = size_of[{written}](); }}"),
+            format!("verb inspect(abs values: {written}) {{ }} verb main() {{ }}"),
+            format!("struct Holder {{ erg values: {written}, }} verb main() {{ }}"),
+            format!("verb main() {{ take[{written}](count: 0); }}"),
+        ] {
+            assert_eq!(fault(&format!("{TYPES}{place}")), expected, "{place}");
+        }
+    }
+}
+
+/// A well-formed type of the language whose size is not fixed is still `E1088`, and the fault
+/// names the type.
+///
+/// REQ-TYPE-0048, REQ-TYPE-0052
+#[test]
+fn a_well_formed_type_without_a_fixed_size_is_still_reported_for_its_size() {
+    for (written, named) in [
+        ("Buffer", "Buffer"),
+        ("String", "String"),
+        ("Map", "Map"),
+        ("Region[u32]", "Region[u32]"),
+        ("Option[Int]", "Option[Int]"),
+        ("Result[Int, Bool]", "Result[Int,Bool]"),
+        ("Arena[64]", "Arena[64]"),
+        ("Boxed[Registers]", "Boxed[Registers]"),
+        ("SerializationError", "SerializationError"),
+        ("Void", "Void"),
+    ] {
+        let message =
+            format!("type `{named}` has no fixed size, which `Region` and `size_of` need");
+        for found in sized_place_faults(written).into_iter().take(4) {
+            assert_eq!(found, ("E1088".to_owned(), message.clone()), "{written}");
+        }
     }
 }
 

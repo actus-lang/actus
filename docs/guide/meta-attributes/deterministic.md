@@ -2,13 +2,17 @@
 
 `meta deterministic` declares that a verb's observable result must not depend
 on external nondeterministic sources. The compiler rejects calls carrying the
-`filesystem`, `network`, or `entropy` effects, and it rejects all
-floating-point use in the deterministic contract.
+`filesystem`, `network`, `entropy`, `clock` or `volatile` effects, and it
+rejects all floating-point use in the deterministic contract.
 
-```actus
+```actus compiles
 meta deterministic
-verb stable_hash(abs input: Buffer) -> Int {
-    return hash(input: abs input);
+verb stable_hash(abs input: Buffer) -> u32 {
+    erg hash: u32 = 0u32;
+    for erg index in 0..buffer_length(buffer: abs input) {
+        hash = (hash *% 31u32) +% (input[index] as u32);
+    }
+    return hash;
 }
 ```
 
@@ -19,7 +23,7 @@ verb stable_hash(abs input: Buffer) -> Int {
   implementations.
 - Duplicate declarations are rejected.
 - A deterministic verb cannot call a signature carrying `filesystem`,
-  `network`, or `entropy`.
+  `network`, `entropy`, `clock` or `volatile`.
 - A deterministic verb cannot declare, receive, return, construct, or operate
   on `f32` or `f64` values. This includes floating-point values nested inside
   generic and array types.

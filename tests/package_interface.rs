@@ -7,13 +7,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use actus::ast::Effect;
 use actus::configuration::Version;
-use actus::integrity::sha256_checksum;
-use actus::package_interface::{
+use actus::packages::integrity::sha256_checksum;
+use actus::packages::interface::{
     ChangeKind, InterfaceChange, PackageInterface, VersionStep, change_step, compare_interfaces,
     release_step, required_step,
 };
-use actus::publication::published_version_interface;
-use actus::registry::RegistryContext;
+use actus::packages::registry::RegistryContext;
+use actus::project::publication::published_version_interface;
 
 /// An edit of the text of a source file.
 type Edit = fn(&str) -> String;
@@ -124,6 +124,23 @@ fn the_interface_text_has_one_line_for_every_kind_of_public_declaration() {
         verb shapes::archive(dat log: builtin::Buffer, abs name: builtin::String) -> builtin::Int effects(blocking, filesystem)\n\
         verb shapes::area(abs shape: figures::shapes::Shape) -> builtin::Int\n";
     assert_eq!(text, expected, "a private verb is not part of the interface");
+}
+
+/// REQ-CG-0089
+#[test]
+fn a_drop_contract_is_a_method_of_a_role_of_the_language() {
+    let package = Package::new(&[(
+        "src/logs/logs.act",
+        "open struct Log { id: Int, }\n\
+         open perform Drop for Log { verb drop(ins self: Log) { println(int: self.id); } }\n",
+    )]);
+    let text = package.interface().text();
+    assert!(
+        text.contains(
+            "perform Drop for figures::logs::Log { verb drop(ins self: figures::logs::Log) }"
+        ),
+        "{text}"
+    );
 }
 
 /// An intrinsic is an action a package offers, like any verb.

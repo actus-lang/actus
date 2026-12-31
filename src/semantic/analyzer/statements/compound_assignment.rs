@@ -1,10 +1,15 @@
-use crate::ast::{Expr, Place};
+use crate::ast::{BinaryOp, Expr, HeldType, Place, TypeName};
 use crate::lexer::SourceSpan;
+use crate::semantic::NodeYield;
+use crate::semantic::analyzer::operator_validation::LeftOperand;
 
 use super::super::errors::SemanticError;
 use super::Analyzer;
 
 impl Analyzer {
+    /// Visits `target op= value`: the place is judged, then the value, which the place gives its
+    /// type, and then the operator between the two.
+    /// REQ-CG-0083
     pub(super) fn visit_compound_assignment(
         &mut self,
         target: &Place,
@@ -12,97 +17,60 @@ impl Analyzer {
         value: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let binary_operator = operator.binary_operator();
+        self.note_guard_assignment(target);
+        let operator = operator.binary_operator();
         match target {
-            Place::Binding { name, span: target_span } => {
+            Place::Binding { name, span: target_span, .. } => {
                 self.reject_constant_assignment(name, *target_span)?;
                 let binding = self.binding(name, span)?;
                 self.ensure_mutable(binding, name, span)?;
                 self.reject_write_to_pending_loan(binding, "", span)?;
-                let left = Expr::Identifier { name: name.clone(), span };
-                let expected = self.integer_place_type(&left);
-                self.visit_expression_with_expected(value, expected.as_ref())?;
-                self.validate_binary_operator(binary_operator, &left, value)
+                self.record_place(target);
+                let held = self.recorded(target.id()).and_then(NodeYield::named_type);
+                let expected = held.map(|held| self.spelled(held, *target_span));
+                self.visit_assigned_value(Some(operator), expected.as_ref(), value)?;
+                self.judge_assigned_operator(operator, held, value, span)
             }
-            Place::Field { object, field, .. } => {
-                let object_expression = object.to_expr();
-                let left = Expr::FieldAccess {
-                    object: Box::new(object_expression.clone()),
-                    field: field.clone(),
-                    resolved_type: None,
-                    span,
-                };
-                self.precheck_compound_operands(binary_operator, &left, value)?;
-                let placed = self.validate_field_assignment(&object_expression, field, value, span);
-                self.compound_place_result(placed, binary_operator, &left, value)?;
-                self.validate_binary_operator(binary_operator, &left, value)
-            }
+            Place::Field { object, field, .. } => self.validate_field_assignment(
+                (&object.to_expr(), field),
+                Some(operator),
+                value,
+                span,
+            ),
             Place::Index { target, index, .. } => {
-                let target_expression = target.to_expr();
-                let left = Expr::Index {
-                    target: Box::new(target_expression.clone()),
-                    index: index.clone(),
-                    span,
-                };
-                self.precheck_compound_operands(binary_operator, &left, value)?;
-                let placed = self.visit_index_assignment(&target_expression, index, value, span);
-                self.compound_place_result(placed, binary_operator, &left, value)?;
-                self.validate_binary_operator(binary_operator, &left, value)
+                self.visit_index_assignment((&target.to_expr(), index), Some(operator), value, span)
             }
         }
     }
 
-    /// The integer type of `place`, which an unsuffixed literal in the value
-    /// assigned to it takes (ADR-0119, BUG-0151); `None` for any other type.
-    fn integer_place_type(&self, place: &Expr) -> Option<crate::ast::TypeName> {
-        let type_name = self.resolved_type_name(place)?;
-        let canonical = crate::semantic::analyzer::canonical_type_name(&type_name);
-        matches!(
-            crate::ast::primitive_type(&canonical),
-            Some(crate::ast::PrimitiveType::Integer { .. })
-        )
-        .then_some(type_name)
-    }
-
-    /// Settles the result of the place's own check of a compound assignment.
-    /// The value of a conditional is typed by that check, so its mismatch with
-    /// the operator is reported here (`E1140`) once the value is analysed,
-    /// ahead of the place's plain mismatch (BUG-0151).
-    fn compound_place_result(
-        &self,
-        placed: Result<(), SemanticError>,
-        operator: crate::ast::BinaryOp,
-        place: &Expr,
+    /// Visits the value of an assignment, plain or by `operator`, to a place of the type `place`,
+    /// which gives a number its type. A count below zero is no count, whatever type it would take.
+    /// REQ-CG-0083, REQ-TYPE-0088
+    pub(in crate::semantic) fn visit_assigned_value(
+        &mut self,
+        operator: Option<BinaryOp>,
+        place: Option<&TypeName>,
         value: &Expr,
     ) -> Result<(), SemanticError> {
-        let Err(error) = placed else { return Ok(()) };
-        if matches!(value, Expr::If { .. } | Expr::Case { .. })
-            && self.expression_type_name(place).is_some()
-            && self.expression_type_name(value).is_some()
+        if let Some((operator, place)) = operator.zip(place)
+            && value.is_plain_integer_literal()
         {
-            self.validate_binary_operator(operator, place, value)?;
+            self.reject_count_below_zero(operator, value, &place.name)?;
         }
-        Err(error)
+        self.visit_expression_with_expected(value, place)
     }
 
-    /// Reports a mixed-type compound assignment to a field or element as the
-    /// operator error (`E1140`) before the place's own type check reports the
-    /// same difference as a plain assignment mismatch. Silent when either
-    /// type is unknown, so the place's own diagnostics stay in charge.
-    fn precheck_compound_operands(
+    /// Judges the operator of a compound assignment, which computes what the place receives from
+    /// what the place, of the type `place`, holds and from `value`. The place receives a value of
+    /// its own type, so `value` is judged by the operator alone.
+    /// REQ-CG-0083, REQ-CG-0084
+    pub(in crate::semantic) fn judge_assigned_operator(
         &self,
-        operator: crate::ast::BinaryOp,
-        place: &Expr,
+        operator: BinaryOp,
+        place: Option<HeldType>,
         value: &Expr,
+        span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        // The value of a conditional is typed once the place has analysed it
-        // (`compound_place_result`).
-        if !matches!(value, Expr::If { .. } | Expr::Case { .. })
-            && self.expression_type_name(place).is_some()
-            && self.expression_type_name(value).is_some()
-        {
-            return self.validate_binary_operator(operator, place, value);
-        }
-        Ok(())
+        self.validate_binary_operator(operator, LeftOperand::place(place, span), value)
     }
 }

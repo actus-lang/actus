@@ -13,7 +13,15 @@ const PRELUDE: &str = "verb eat(dat packet: Buffer) { drop(packet); } ";
 const SOURCE: &str = "erg x: Buffer = Buffer[4]; erg n: Int = 0; ";
 
 fn analyze_main(body: &str) -> Result<actus::semantic::SemanticModel, SemanticError> {
-    let source = format!("{PRELUDE}verb main() {{ {SOURCE}{body} }}");
+    analyze_entry("", body)
+}
+
+/// `body` in an entry point whose signature ends in `result`.
+fn analyze_entry(
+    result: &str,
+    body: &str,
+) -> Result<actus::semantic::SemanticModel, SemanticError> {
+    let source = format!("{PRELUDE}verb main(){result} {{ {SOURCE}{body} }}");
     let (tokens, errors) = scan(&source);
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
     analyze(&parse(tokens).expect("source should parse"))
@@ -91,14 +99,14 @@ fn a_move_before_a_return_does_not_reach_the_state_after_the_loop() {
     for (label, body) in [
         (
             "loop",
-            "loop { if n > 2 { eat(packet: dat x); return; } if n > 5 { break; } n += 1; } append(ins x, 1u8); drop(x);",
+            "loop { if n > 2 { eat(packet: dat x); return 1; } if n > 5 { break; } n += 1; } append(ins x, 1u8); drop(x); return 0;",
         ),
         (
             "for",
-            "for erg i in 0..3 { if n > 1 { eat(packet: dat x); return; } n += 1; } append(ins x, 1u8); drop(x);",
+            "for erg i in 0..3 { if n > 1 { eat(packet: dat x); return 1; } n += 1; } append(ins x, 1u8); drop(x); return 0;",
         ),
     ] {
-        if let Err(error) = analyze_main(body) {
+        if let Err(error) = analyze_entry(" -> Int", body) {
             panic!("{label}: a return never reaches the code after the loop: {:?}", error.kind);
         }
     }

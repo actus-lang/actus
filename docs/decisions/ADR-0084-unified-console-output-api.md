@@ -109,7 +109,9 @@ the `std::io` duplicates.
   in step B (`print(text:)` gets its byte-identical form there).
 - [REQ-STD-0009] `print(byte:)` and `println(byte:)` write the decimal number of
   the `u8` value, as `print(int:)` does for an integer; the byte is not a
-  character.
+  character. The position names the type `u8`, so it settles an unsuffixed literal
+  that it receives, alone or as the value of an arm (REQ-TYPE-0063 in ADR-0148;
+  before 2026-12-24 a conditional of literals was `E1021`, GitHub issue #298).
 
 `E1154` is an error, so a program does not build until it is migrated; the
 fix is `safe` for every call that does not use a `Result`, and `actus fix`
@@ -220,6 +222,14 @@ the line and do not change.
 The console names `print`, `eprint`, `println`, `eprintln` and `flush` are
 reserved for top-level verbs (REQ-TYPE-0017, ADR-0134), so no verb of a program
 can receive a console call.
+
+- [REQ-STD-0026] The label `value` names no kind, so the type of the value
+  chooses what is written: a `String` as `string:` does, a `Buffer` as
+  `buffer:` does, an integer as `int:` does and a `Bool` as `bool:` does,
+  `true` or `false`. It holds for `print`, `eprint`, `println` and `eprintln`.
+  A value of any other type is refused with `E1021`, and a participant writes
+  its role as with every other label. (GitHub issue #366: a `Bool` was
+  accepted and no back end could build the program.)
 
 `E1154` was retired in 0.5.0 (bug #197, REQ-STD-0007) with the forms it reported;
 its number stays in the registry's retired list (ADR-0123).

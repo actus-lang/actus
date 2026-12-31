@@ -1,85 +1,69 @@
 use crate::ast::{Argument, Expr, IntrinsicVerb, TypeName};
 use crate::lexer::SourceSpan;
 
-use super::analyzer::Analyzer;
+use super::analyzer::{Analyzer, JudgedNode};
+use super::callee::{FormAction, NamedByForm, call_parts, written_receiver};
 use super::errors::{SemanticError, SemanticErrorKind};
-use super::signatures;
+use crate::semantic::expression_types::{Handed, NodeYield};
+use crate::semantic::resolutions::{Callee, LanguageAction, NamedCallee};
 
 impl Analyzer {
     /// Analyses the call `expression`, then ends the views of the temporaries
-    /// that it consumed when its result cannot hold them (REQ-VIEW-0099).
+    /// that it consumed when its result cannot hold them (REQ-VIEW-0099). REQ-CG-0079: the record
+    /// of the call says what its result is.
     pub(in crate::semantic) fn visit_call_expression(
         &mut self,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
-        let Expr::Call { callee, resolved_type, generic_arguments, arguments, span } = expression
-        else {
-            unreachable!("the call visitor received an expression that is not a call")
-        };
         let mark = self.next_borrow_id;
-        self.visit_call(callee, arguments, resolved_type.as_ref(), generic_arguments, *span)?;
+        let handed = self.visit_call_form(expression)?;
+        self.record_call(expression, handed);
         self.end_views_of_consumed_temporaries(expression, mark);
         Ok(())
     }
 
-    pub(in crate::semantic) fn visit_call(
-        &mut self,
-        callee: &str,
-        arguments: &[Argument],
-        resolved_type: Option<&TypeName>,
-        generic_arguments: &[TypeName],
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        self.visit_call_form(callee, arguments, resolved_type, generic_arguments, span)
-    }
-
-    fn visit_call_form(
-        &mut self,
-        callee: &str,
-        arguments: &[Argument],
-        resolved_type: Option<&TypeName>,
-        generic_arguments: &[TypeName],
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        if self.visit_scalar_copy_call(callee, arguments, span)? {
-            return Ok(());
-        }
-        if self.is_built_in_console_call(callee, arguments) {
-            return self.with_used_values(|analyzer| {
-                analyzer.visit_intrinsic_call(callee, arguments, span).map(|_| ())
-            });
-        }
-        if crate::ast::is_flush_call(callee, arguments) {
-            return self.reject_output_call_value(callee, span);
-        }
-        if resolved_type.is_none()
-            && generic_arguments.is_empty()
-            && let Some(result) = self.visit_receiver_call(callee, arguments, span)
-        {
-            return result;
-        }
-        let intrinsic = self.with_used_values(|analyzer| {
-            match analyzer.visit_explicit_intrinsic_form(callee, arguments, span) {
-                Some(result) => Ok(Some(result)),
-                None => analyzer.visit_special_call(
-                    callee,
-                    arguments,
-                    resolved_type,
-                    generic_arguments,
-                    span,
-                ),
+    /// Judges the call `expression` by what its form names and gives what that hands over.
+    /// REQ-CG-0080
+    fn visit_call_form(&mut self, expression: &Expr) -> Result<Handed, SemanticError> {
+        let (callee, arguments, types, _) = call_parts(expression);
+        let call = JudgedNode::of(expression);
+        match self.resolve_callee(expression, written_receiver(expression))? {
+            NamedByForm::Method(method) => {
+                self.visit_method_call(callee, arguments, call, *method, false)
             }
-        })?;
-        if let Some(result) = intrinsic {
-            return result;
+            NamedByForm::MethodOfJudged(methods) => {
+                self.visit_judged_receiver_call(callee, arguments, call, &methods)
+            }
+            NamedByForm::Action(FormAction::Flush) => {
+                self.reject_output_call_value(callee, call.span)?;
+                self.record_action(call.id, LanguageAction::Flush, &[], arguments);
+                Ok(Some(NodeYield::Nothing))
+            }
+            NamedByForm::Action(action) => self.with_used_values(|analyzer| match action {
+                FormAction::Place => analyzer.visit_explicit_arena_place(arguments, call),
+                FormAction::RawSlice => analyzer.visit_explicit_raw_slice(arguments, call),
+                FormAction::MakeArena => {
+                    analyzer.visit_arena_constructor(callee, arguments, types.made(), call)
+                }
+                FormAction::MakeArray => {
+                    analyzer.visit_array_constructor(callee, arguments, types.made(), call)
+                }
+                FormAction::Flush => unreachable!("`flush` takes no value and is judged above"),
+                FormAction::Intrinsic(kind) => {
+                    analyzer.visit_intrinsic_call(kind, callee, arguments, call, types.arguments)
+                }
+            }),
+            NamedByForm::Verb { name, written } => {
+                self.visit_regular_call(name, written, arguments, call)
+            }
+            NamedByForm::Unknown(name) => self.visit_unknown_call(name, arguments, call.span),
         }
-        self.visit_regular_call(callee, arguments, resolved_type, generic_arguments, span)
     }
 
     /// Runs `visit`, the visit of an action of the language, whose arguments are used also when a
     /// statement discards what the action gives.
     /// REQ-TYPE-0019
-    fn with_used_values<T>(
+    pub(in crate::semantic) fn with_used_values<T>(
         &mut self,
         visit: impl FnOnce(&mut Self) -> Result<T, SemanticError>,
     ) -> Result<T, SemanticError> {
@@ -89,46 +73,21 @@ impl Analyzer {
         result
     }
 
-    /// Whether a console call (`print`, `eprint`, `println` or `eprintln`) is the
-    /// built-in intrinsic: it uses a label of the built-in form, and no verb in
-    /// scope names all of its labels.
-    pub(in crate::semantic) fn is_built_in_console_call(
-        &self,
-        callee: &str,
-        arguments: &[Argument],
-    ) -> bool {
-        is_console_name(callee)
-            && print_uses_label(arguments)
-            && !signatures::has_matching_named_signature(self.signatures.get(callee), arguments)
-    }
-
+    /// Judges the call of the verb `lookup_name` with the type arguments that the call writes, if
+    /// it writes any.
     fn visit_regular_call(
         &mut self,
-        callee: &str,
+        lookup_name: String,
+        explicit_type_application: Option<TypeName>,
         arguments: &[Argument],
-        resolved_type: Option<&TypeName>,
-        generic_arguments: &[TypeName],
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let mut explicit_type_application =
-            written_type_application(callee, resolved_type, generic_arguments, span);
-        let written_name = explicit_type_application.as_ref().map(|type_name| &*type_name.name);
-        let lookup_name = self.qualified_call_lookup_name(written_name.unwrap_or(callee), span)?;
-        let Some(mut signature) = self.signatures.get(&lookup_name).cloned() else {
-            for argument in arguments {
-                self.visit_expression(&argument.expression)?;
-            }
-            return Err(SemanticError {
-                kind: SemanticErrorKind::UnknownVerb { name: lookup_name.clone() },
-                span,
-            });
-        };
+        call: JudgedNode,
+    ) -> Result<Handed, SemanticError> {
+        let span = call.span;
+        let mut signature = self.signatures[&lookup_name].clone();
         let declared = signature.clone();
+        let mut given = Vec::new();
         if !signature.generic_parameters.is_empty() {
-            if let Some(type_name) = explicit_type_application.as_mut() {
-                resolve_generic_call_types(type_name, &signature, &lookup_name);
-            }
-            signature = self.instantiate_generic_signature(
+            (signature, given) = self.instantiate_generic_signature(
                 &lookup_name,
                 &signature,
                 arguments,
@@ -145,140 +104,34 @@ impl Analyzer {
                 span: type_name.span,
             });
         }
-        match signature.intrinsic {
-            None => {
-                self.visit_call_with_signature(&lookup_name, arguments, span, &signature, None)?;
-                self.reject_generic_arena_loan(&lookup_name, &declared, arguments)?;
-                self.record_views_left_by(&declared, arguments)
-            }
-            Some(IntrinsicVerb::Box) => {
-                self.visit_box_call(&lookup_name, arguments, span, &signature)
-            }
-        }
-    }
-
-    /// The type of the value that `call`, a call of a verb that was not analysed, gives.
-    /// REQ-TYPE-0047
-    pub(in crate::semantic) fn called_type(&self, call: &Expr) -> Option<TypeName> {
-        let Expr::Call { callee, resolved_type, generic_arguments, arguments, span } = call else {
-            return None;
+        given.extend(signature.type_arguments.iter().cloned());
+        let given = given.iter().map(|given| self.compared_type(given)).collect();
+        let named = NamedCallee {
+            callee: Callee::of_verb(&signature, given),
+            signature,
+            receiver_judged: false,
         };
-        let mut written =
-            written_type_application(callee, resolved_type.as_ref(), generic_arguments, *span);
-        let spelled = written.as_ref().map_or(callee.as_str(), |type_name| &type_name.name);
-        let name = self.call_signature_name(spelled)?;
-        let signature = self.signatures.get(&name)?;
-        if let Some(type_name) = written.as_mut() {
-            resolve_generic_call_types(type_name, signature, &name);
+        match named.signature.intrinsic {
+            None => {
+                let handed = self.visit_call_of(&lookup_name, arguments, call, &named)?;
+                self.reject_generic_arena_loan(&lookup_name, &declared, arguments)?;
+                self.record_views_left_by(&declared, arguments)?;
+                Ok(handed)
+            }
+            Some(IntrinsicVerb::Box) => self.visit_box_call(&lookup_name, arguments, call, &named),
         }
-        let written = written.as_ref().map(|type_name| type_name.arguments.as_slice());
-        self.returned_type(signature, written, arguments)
     }
 
-    fn visit_scalar_copy_call(
+    /// Judges the arguments of a call of `name`, which no verb has, before it is rejected.
+    pub(in crate::semantic) fn visit_unknown_call(
         &mut self,
-        callee: &str,
+        name: String,
         arguments: &[Argument],
         span: SourceSpan,
-    ) -> Result<bool, SemanticError> {
-        let intrinsic = self.should_use_scalar_copy_intrinsic(callee, arguments);
-        if intrinsic {
-            self.visit_intrinsic_call("copy", arguments, span)?;
+    ) -> Result<Handed, SemanticError> {
+        for argument in arguments {
+            self.visit_expression(&argument.expression)?;
         }
-        Ok(intrinsic)
+        Err(SemanticError { kind: SemanticErrorKind::UnknownVerb { name }, span })
     }
-
-    /// REQ-TYPE-0008: a local `copy` declaration keeps precedence. REQ-TYPE-0009: a one-argument
-    /// `value` call resolves to the intrinsic when no local declaration shadows it.
-    pub(in crate::semantic) fn should_use_scalar_copy_intrinsic(
-        &self,
-        callee: &str,
-        arguments: &[Argument],
-    ) -> bool {
-        if callee != "copy" || arguments.len() != 1 || arguments[0].name.as_deref() != Some("value")
-        {
-            return false;
-        }
-        if !self.local_signatures.contains(callee) {
-            return true;
-        }
-        self.signatures
-            .get(callee)
-            .is_none_or(|signature| signature.params.len() != 1 || signature.params[0].0 != "value")
-    }
-}
-
-/// Whether `callee` is one of the four console names: `print`, `eprint`,
-/// `println` and `eprintln`.
-pub(crate) fn is_console_name(callee: &str) -> bool {
-    matches!(callee, "print" | "eprint" | "println" | "eprintln")
-}
-
-/// Whether a console call (`print`, `eprint`, `println` or `eprintln`) uses a label of the built-in form, such
-/// as `string:` or `format:`; such a call is built in unless a verb in scope
-/// names all of its labels.
-pub(crate) fn print_uses_label(arguments: &[Argument]) -> bool {
-    arguments.iter().any(|argument| {
-        matches!(
-            argument.name.as_deref(),
-            Some("value")
-                | Some("format")
-                | Some("string")
-                | Some("int")
-                | Some("byte")
-                | Some("bool")
-                | Some("buffer")
-        )
-    })
-}
-
-fn resolve_generic_call_types(
-    type_name: &mut TypeName,
-    signature: &super::VerbSignature,
-    lookup_name: &str,
-) {
-    for argument in &mut type_name.arguments {
-        resolve_generic_call_types(argument, signature, lookup_name);
-    }
-    if type_name.resolved.is_some() {
-        return;
-    }
-    if crate::ast::lookup_builtin_type(&type_name.name).is_some()
-        || crate::ast::primitive_type(&type_name.name).is_some()
-    {
-        *type_name = TypeName::builtin(
-            type_name.name.clone(),
-            type_name.arguments.clone(),
-            type_name.reference_role.clone(),
-            type_name.span,
-        );
-    } else if signature.generic_parameters.iter().any(|parameter| parameter.name == type_name.name)
-    {
-        *type_name = TypeName::resolved(
-            crate::ast::DeclarationIdentity::generic_parameter(lookup_name, type_name.name.clone()),
-            type_name.name.clone(),
-            type_name.arguments.clone(),
-            type_name.reference_role.clone(),
-            type_name.span,
-        );
-    }
-}
-
-/// The callee with the types that the call writes for its type parameters, when it writes any.
-fn written_type_application(
-    callee: &str,
-    resolved_type: Option<&TypeName>,
-    generic_arguments: &[TypeName],
-    span: SourceSpan,
-) -> Option<TypeName> {
-    resolved_type.cloned().or_else(|| {
-        (!generic_arguments.is_empty()).then(|| {
-            TypeName::unresolved(
-                callee.split_once('[').map_or(callee, |(base, _)| base),
-                generic_arguments.to_vec(),
-                None,
-                crate::semantic::generics::type_arguments_span(generic_arguments, span),
-            )
-        })
-    })
 }

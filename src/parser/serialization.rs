@@ -31,6 +31,7 @@ impl Parser {
             endianness,
             sections,
             span: SourceSpan::new(start, end),
+            identity: None,
         })
     }
 

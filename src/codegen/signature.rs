@@ -10,6 +10,13 @@ use super::{
 pub trait BackendLayoutProvider {
     fn layout_for(&self, type_name: &TypeName) -> Option<BackendLayout>;
 
+    /// The storage of an element of type `type_name` in an array: what a view of a value stores
+    /// when the element is one, and the value otherwise.
+    /// REQ-CG-0088
+    fn element_layout_for(&self, type_name: &TypeName) -> Option<BackendLayout> {
+        self.layout_for(type_name)
+    }
+
     fn field_for(&self, _type_name: &TypeName, _field: &str) -> Option<BackendFieldLayout> {
         None
     }
@@ -25,6 +32,11 @@ pub trait BackendLayoutProvider {
     /// Whether the type is a pack, whose fields are bits of one storage value.
     fn is_pack(&self, _type_name: &TypeName) -> bool {
         false
+    }
+
+    /// Whether a value of the type may hold a view of another participant.
+    fn holds_view(&self, _type_name: &TypeName) -> bool {
+        true
     }
 
     /// The key by which the program finds what it declares for a type: one key for one type,
@@ -214,6 +226,8 @@ fn lower_verb_signature_as(
     Ok(BackendSignature { symbol, parameters, return_value })
 }
 
+/// The parameter of the lowered verb for `parameter`. REQ-CG-0057: an instance keeps the parameter
+/// of a type parameter that it gives `Void`, as a value without bytes.
 pub(crate) fn lower_parameter(
     parameter: &Param,
     layouts: &impl BackendLayoutProvider,
@@ -226,7 +240,12 @@ pub(crate) fn lower_parameter(
             passing: BackendPassingMode::Direct,
         });
     }
-    let (ty, layout) = lower_type(&parameter.ty, layouts)?;
+    let (ty, layout) = if parameter.ty.holds_nothing() {
+        let layout = BackendLayout::EMPTY;
+        (BackendValueType::Aggregate { layout }, Some(layout))
+    } else {
+        lower_type(&parameter.ty, layouts)?
+    };
     let passing = if is_word_receiver(parameter, layouts) {
         BackendPassingMode::ExclusiveScalarLoan { ty }
     } else {
@@ -242,7 +261,7 @@ pub(crate) fn lower_parameter(
 fn is_word_receiver(parameter: &Param, layouts: &impl BackendLayoutProvider) -> bool {
     parameter.name == "self"
         && parameter.role == Role::Abs
-        && layouts.enum_layout_for(&parameter.ty).is_some_and(|layout| layout.payload.is_none())
+        && layouts.enum_layout_for(&parameter.ty).is_some_and(|layout| layout.is_tag())
 }
 
 /// How a verb hands its result to its caller.
@@ -267,7 +286,7 @@ pub(crate) fn lower_return(
     if return_type.access == ReturnAccess::Abs && aggregate {
         return Ok(BackendReturn { role: Some(Role::Abs), ty, passing: BackendReturnMode::View });
     }
-    let passing = if is_opaque_runtime_type(&return_type.ty) {
+    let passing = if is_runtime_storage(&return_type.ty) || is_one_address(&return_type.ty) {
         BackendReturnMode::Direct
     } else {
         layout.map_or(BackendReturnMode::Direct, |layout| BackendReturnMode::ReturnSlot { layout })
@@ -314,8 +333,35 @@ fn view_return(
     })
 }
 
-/// The type and the stored layout of a value of `type_name` in a signature: a
-/// box is one pointer (REQ-STD-0018), and so is an `Option` of a view (REQ-CG-0032).
+/// Whether a value of the type is one address, which its binding, field or element holds: that of
+/// the characters of a `String`, of device memory, of the descriptor of a `Region`, or of the block
+/// of a box. A new value is another address, so a verb that lends such a participant with `ins` gets the place
+/// that holds the address, like a scalar's, and every path carries what the call left there.
+/// REQ-CG-0086, REQ-CG-0087, REQ-STD-0018
+pub(crate) fn is_one_address(type_name: &TypeName) -> bool {
+    ["String", "Region", "VolatileAddress", "VolatileWriteAddress"]
+        .iter()
+        .any(|name| type_name.is_language_type(name))
+        || type_name.boxed_contents().is_some()
+}
+
+impl BackendPassingMode {
+    /// The value of one word, a number or an address, that a loan of a participant of type `ty`
+    /// lends the place of. The callee reads it there and leaves there what it makes of it.
+    /// REQ-CG-0086, REQ-CG-0087
+    pub(in crate::codegen) fn lent_word(&self, ty: BackendValueType) -> Option<BackendValueType> {
+        match self {
+            Self::ExclusiveScalarLoan { ty } => Some(*ty),
+            // The place that is lent holds the address of the descriptor.
+            Self::ExclusiveLoan { .. } if matches!(ty, BackendValueType::Region { .. }) => Some(ty),
+            _ => None,
+        }
+    }
+}
+
+/// The type of a value of `type_name` in a signature, and the layout of its storage when the
+/// signature names the storage instead of the value. A value that is one address goes over as
+/// itself ([`is_one_address`]), and so does an `Option` of a view (REQ-CG-0032).
 fn lower_type(
     type_name: &TypeName,
     layouts: &impl BackendLayoutProvider,
@@ -326,12 +372,10 @@ fn lower_type(
         })?;
         return Ok((BackendValueType::Region { layout }, Some(layout)));
     }
-    if is_opaque_runtime_type(type_name) {
+    if is_runtime_storage(type_name) {
         return Ok((BackendValueType::Pointer, layouts.layout_for(type_name)));
     }
-    if type_name.boxed_contents().is_some() {
-        // A box is one pointer, passed and returned as a value;
-        // an `ins` parameter takes the place that holds it, like a scalar's.
+    if is_one_address(type_name) {
         return Ok((BackendValueType::Pointer, None));
     }
     let scalar = match type_name.name.as_str() {
@@ -352,10 +396,9 @@ fn lower_type(
     }
     if let Some(layout) = layouts.enum_layout_for(type_name) {
         if layout.niche_pointer {
-            // A view or none is one pointer, passed and returned as a value, like a box.
             return Ok((BackendValueType::NichePointerOption { layout: layout.layout }, None));
         }
-        if layout.payload.is_none() {
+        if layout.is_tag() {
             return Ok((BackendValueType::Integer { signed: false, width: 32 }, None));
         }
         return Ok((BackendValueType::Enum { layout }, Some(layout.layout)));
@@ -370,11 +413,10 @@ fn lower_type(
     Ok((ty, Some(layout)))
 }
 
-fn is_opaque_runtime_type(type_name: &TypeName) -> bool {
-    matches!(
-        type_name.name.as_str(),
-        "Arena" | "Buffer" | "String" | "Region" | "VolatileAddress" | "VolatileWriteAddress"
-    )
+/// Whether a value of the type is the storage that the runtime keeps for it, named by its address:
+/// a new value goes into that storage, and the address stays.
+fn is_runtime_storage(type_name: &TypeName) -> bool {
+    matches!(type_name.name.as_str(), "Arena" | "Buffer")
 }
 
 fn passing_for(

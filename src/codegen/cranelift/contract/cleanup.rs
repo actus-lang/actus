@@ -174,9 +174,9 @@ pub(super) fn lower_cleanup(
                 BackendEmitError("Cranelift field cleanup requires a field sublayout".to_owned())
             })?;
             let field_address = builder.ins().iadd_imm_s(value, i64::from(field.offset));
-            if operand.bridge == BackendCleanupBridge::BufferDrop {
-                // A buffer field stores the buffer handle, and the runtime
-                // releases the handle itself, not the slot that holds it.
+            if operand.bridge.releases_handle() {
+                // The field stores the handle, and the runtime releases the
+                // handle itself, not the slot that holds it.
                 builder.ins().load(
                     module.isa().pointer_type(),
                     cranelift_codegen::ir::MemFlagsData::new(),

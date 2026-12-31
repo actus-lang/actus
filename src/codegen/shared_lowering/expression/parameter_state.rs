@@ -132,9 +132,11 @@ fn register_aggregate_loan(
         (BackendValueId, crate::codegen::BackendLayout),
     >,
 ) {
-    if let Some(crate::codegen::BackendPassingMode::ExclusiveLoan { layout }) =
-        crate::codegen::lower_parameter(parameter, layouts).ok().map(|parameter| parameter.passing)
-    {
+    let Ok(lowered) = crate::codegen::lower_parameter(parameter, layouts) else { return };
+    if lowered.passing.lent_word(lowered.ty).is_some() {
+        return;
+    }
+    if let BackendPassingMode::ExclusiveLoan { layout } = lowered.passing {
         aggregate_loan_parameters
             .insert(parameter.name.clone(), (BackendValueId(index as u32), layout));
     }
@@ -144,10 +146,8 @@ fn is_scalar_loan(
     parameter: &crate::ast::Param,
     layouts: &impl super::super::super::BackendLayoutProvider,
 ) -> bool {
-    matches!(
-        crate::codegen::lower_parameter(parameter, layouts).ok().map(|parameter| parameter.passing),
-        Some(BackendPassingMode::ExclusiveScalarLoan { .. })
-    )
+    crate::codegen::lower_parameter(parameter, layouts)
+        .is_ok_and(|lowered| lowered.passing.lent_word(lowered.ty).is_some())
 }
 
 fn apply_scalar_loan(

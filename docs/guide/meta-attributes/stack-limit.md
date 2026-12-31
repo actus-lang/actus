@@ -4,7 +4,16 @@
 for a verb or another callable boundary. It is not a source-size estimate and
 it does not insert a runtime stack check.
 
-```actus
+The proof does not exist yet, for any target. The compiler checks the form of the
+attribute, recursion, dynamic calls and the claims of the verbs that are called,
+and then rejects the declaration with [`E1863`](../../language/diagnostics/E1863.md).
+A program cannot use the attribute until the proof is written for its target.
+
+```actus fails=E1863
+struct ControlState {
+    position: Int,
+}
+
 meta stack_limit(bytes: 2048u32)
 verb control_step(ins state: ControlState) -> Int {
     return 0;
@@ -29,9 +38,8 @@ call-frame rules, helper metadata, and checked max-plus arithmetic. Unknown
 frames, unresolved calls, open indirect dispatch, and reachable recursion are
 rejected; they are never treated as using zero bytes.
 
-The initial supported proof boundary is restricted to target/object-format
-contracts with complete frame evidence. LLVM ELF targets are the first planned
-implementation boundary. Mach-O, COFF, and Cranelift require their own proven
+A proof needs a target and an object format with complete frame evidence. LLVM
+ELF targets are the first planned implementation boundary. Mach-O, COFF, and Cranelift require their own proven
 frame-report contracts before they can accept this attribute.
 
 Native claims must describe the complete transitive stack use of the native
@@ -48,7 +56,8 @@ or migration is implied by `stack_limit`.
 
 ## Current implementation boundary
 
-The current frontend accepts and formats the typed metadata contract and
-provides parser and negative-fixture coverage. Machine frame extraction,
-interprocedural stack analysis, object publication rules, and native frame
-verification are later implementation work defined by ADR-0103.
+The frontend reads and formats the attribute and reports the errors that hold on
+every target. Reading the frames of the machine code, the analysis of the calls
+between them, the rules for publishing an object and the verification of native
+frames are later work defined by ADR-0103. Until then a declaration without such an
+error is `E1863`.

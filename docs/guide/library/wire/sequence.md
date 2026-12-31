@@ -3,7 +3,7 @@
 `WireSequenceWindow` is bounded replay suppression for one application
 context. It is not authentication and cannot prove who sent a frame.
 
-```actus
+```actus compiles
 struct WireSequenceWindow {
     initialized: Bool,
     context_id: u32,

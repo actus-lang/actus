@@ -2,7 +2,7 @@
 
 ## Construct and inspect a POSIX path
 
-```actus
+```actus compiles
 import { open std::path };
 
 verb file_length(dat raw: Buffer) -> Result[Int, PathError] {
@@ -15,12 +15,14 @@ verb file_length(dat raw: Buffer) -> Result[Int, PathError] {
 }
 ```
 
-The component is a borrowed view and is used before its source path leaves the
+The component is a view and is used before its source path leaves the
 scope.
 
 ## Join two owned paths
 
-```actus
+```actus compiles
+import { open std::path };
+
 verb child_path(dat root_storage: Buffer, dat child_storage: Buffer) -> Result[Path, PathError] {
     erg root = path_from_ascii(storage: dat root_storage)?;
     erg child = path_from_ascii(storage: dat child_storage)?;
@@ -33,7 +35,9 @@ left path and returns the combined owned path.
 
 ## Mutate a path in place
 
-```actus
+```actus compiles
+import { open std::path };
+
 verb rename_file(ins path: Path, abs name: Path, abs extension: Path) -> Result[Int, PathError] {
     set_file_name(self: ins path, name: abs name)?;
     return set_extension(self: ins path, extension: abs extension);
@@ -44,7 +48,9 @@ The receiver remains owned by the caller after each `ins` call.
 
 ## Platform classification
 
-```actus
+```actus compiles
+import { open std::path };
+
 verb classify(abs path: Path) -> Result[PosixRoot, PathError] {
     return posix_root(abs path);
 }

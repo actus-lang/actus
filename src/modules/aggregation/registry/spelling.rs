@@ -2,17 +2,28 @@
 
 use crate::ast::{DeclarationId, DeclarationIdentity};
 
-use super::declarations::DeclarationRegistry;
-use super::resolution;
+use super::declarations::{DeclarationRegistry, Named};
 
 impl DeclarationRegistry {
     /// REQ-TYPE-0025: the identity of the struct, enum, pack or role `name` that
-    /// the module of `scope` declares, found by the module and the name alone so
+    /// the module of `scope` declares.
+    pub(super) fn type_id(
+        &self,
+        scope: super::annotation::Scope<'_>,
+        name: &str,
+    ) -> Option<DeclarationId> {
+        self.declared_id(Named::Type, scope, name)
+    }
+
+    /// The identity of the declaration `name` that the module of `scope` has among the
+    /// declarations that are named as `named`, found by the module and the name alone so
     /// an opened import of the same name cannot make it ambiguous. The program
     /// of a unit plan is registered as the root module, so a name that the module
     /// does not hold is looked up there.
-    pub(super) fn type_id(
+    /// REQ-CG-0089
+    pub(super) fn declared_id(
         &self,
+        named: Named,
         scope: super::annotation::Scope<'_>,
         name: &str,
     ) -> Option<DeclarationId> {
@@ -20,11 +31,7 @@ impl DeclarationRegistry {
             let identities = self.index.get(&(module_path.to_owned(), name.to_owned()))?;
             identities
                 .iter()
-                .find(|identity| {
-                    self.declarations.get(&identity.key()).is_some_and(|registered| {
-                        matches!(registered.kind.as_str(), "struct" | "enum" | "pack" | "role")
-                    })
-                })
+                .find(|identity| self.declarations.contains_key(&(named, identity.key())))
                 .map(|identity| DeclarationId::intern(identity.clone()))
         })
     }
@@ -39,13 +46,10 @@ impl DeclarationRegistry {
     /// alias or a facade, are one spelling.
     pub(super) fn type_spelling(&self, identity: DeclarationId) -> Option<String> {
         let DeclarationIdentity::Declaration(path) = identity.identity() else { return None };
-        let registered = self.declarations.get(identity.canonical_key())?;
-        if !registered.is_type() && registered.kind != "role" {
-            return None;
-        }
+        self.declarations.get(&(Named::Type, identity.canonical_key().to_owned()))?;
         let shared = self.type_homes.get(path.name()).is_some_and(|homes| homes.len() > 1);
         let own = path.module_path() == super::ROOT_MODULE_PATH;
-        Some(if (shared && !own) || resolution::names_a_language_type(path.name()) {
+        Some(if (shared && !own) || crate::ast::language_declares_type(path.name()) {
             format!("{}::{}", path.module_path(), path.name())
         } else {
             path.name().to_owned()

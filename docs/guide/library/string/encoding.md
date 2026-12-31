@@ -17,7 +17,7 @@ may occupy one to four bytes. Therefore:
 
 - `utf8_length` is storage length in bytes;
 - `utf8_byte_at` returns one byte in the encoded sequence;
-- `string_byte_at` follows the same byte rule for borrowed `String` values;
+- `string_byte_at` follows the same byte rule for `String` values;
 - an index inside a multibyte sequence is valid as a byte index.
 
 The library does not promise that each returned byte is a complete character.

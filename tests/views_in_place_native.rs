@@ -175,6 +175,186 @@ verb main() -> Int {
     expect_success_on_every_backend("c-function", source);
 }
 
+/// The arrays of views that the C fixture gives; Actus makes none by itself.
+const ARRAYS_OF_VIEWS: &str = r#"
+struct Seen { abs page: Page, }
+struct Cell[T] { value: T, }
+enum Found { Yes(abs Page), No, }
+unsafe extern "C" verb two_pages(abs first: Page, abs second: Page) -> abs Array[abs Page, 2];
+unsafe extern "C" verb two_texts(abs first: Buffer, abs second: Buffer) -> abs Array[abs Buffer, 2];
+"#;
+
+/// Every element of an array of views is the place that it observes, whatever the size
+/// of a page is, and an element that observes a buffer is its header.
+///
+/// REQ-CG-0088
+/// GitHub issue #402
+#[test]
+fn an_element_that_holds_a_view_is_the_place_it_observes() {
+    let source = r#"
+verb length(abs texts: Array[abs Buffer, 2], erg index: Int) -> Int {
+    return buffer_length(buffer: abs texts[index]) * 10 + texts[index][0] as Int;
+}
+verb main() -> Int {
+    erg one = page(count: 4);
+    erg two = page(count: 5);
+    abs pages = ref two_pages(first: abs one, second: abs two);
+    for erg index in 0..2 {
+        if pages[index].count != 4 + index { return 1; }
+    }
+    if same_page(left: abs pages[0], right: abs one) != 1 { return 2; }
+    if same_page(left: abs pages[1], right: abs two) != 1 { return 3; }
+    erg first = Buffer[3];
+    erg second = Buffer[5];
+    first[0] = 7u8;
+    second[0] = 9u8;
+    abs texts = ref two_texts(first: abs first, second: abs second);
+    if length(texts: abs texts, index: 0) != 37 { return 4; }
+    if length(texts: abs texts, index: 1) != 59 { return 5; }
+    return 0;
+}
+"#;
+    expect_success_on_every_backend("view-elements", &format!("{ARRAYS_OF_VIEWS}{source}"));
+}
+
+/// `ref` of an element of what a parameter observes is the place of that element: of an array, of
+/// an array of views, of a nested array and of a field.
+///
+/// REQ-VIEW-0126, REQ-CG-0043, REQ-CG-0088
+/// GitHub issue #410
+#[test]
+fn a_declared_view_of_an_observed_element_is_the_place() {
+    let source = r#"
+struct Shelf { rows: Array[Array[Page, 2], 2], }
+verb viewed(abs pages: Array[abs Page, 2], abs own: Page, erg index: Int) -> Int {
+    abs view = ref pages[index];
+    return same_page(left: abs view, right: abs own) * 100 + view.count;
+}
+verb owned(abs pages: Array[Page, 2], erg index: Int) -> Int {
+    abs view = ref pages[index];
+    return same_page(left: abs view, right: abs pages[index]) * 100 + view.count;
+}
+verb nested(abs shelf: Shelf, erg index: Int) -> abs Page {
+    abs view = ref shelf.rows[1][index];
+    return view;
+}
+verb pages(erg count: Int) -> Array[Page, 2] {
+    erg made = Array[Page, 2]();
+    made[0] = page(count: count);
+    made[1] = page(count: count + 1);
+    return made;
+}
+verb main() -> Int {
+    erg one = page(count: 4);
+    erg two = page(count: 5);
+    abs both = ref two_pages(first: abs one, second: abs two);
+    if viewed(pages: abs both, own: abs two, index: 1) != 105 { return 1; }
+    erg many = pages(count: 7);
+    if owned(pages: abs many, index: 1) != 108 { return 2; }
+    erg rows = Array[Array[Page, 2], 2]();
+    rows[1] = pages(count: 9);
+    rows[0] = pages(count: 1);
+    erg shelf = Shelf { rows: rows, };
+    abs last = ref nested(shelf: abs shelf, index: 1);
+    if same_page(left: abs last, right: abs shelf.rows[1][1]) != 1 { return 3; }
+    return last.count - 10;
+}
+"#;
+    expect_success_on_every_backend("declared-elements", &format!("{ARRAYS_OF_VIEWS}{source}"));
+}
+
+/// An arm that names an element of an array of views observes the page of that element, beside
+/// an arm that names an owner, a view, a field, a cell, a payload, an element of an owner or
+/// the view that a verb gives.
+///
+/// REQ-CG-0088
+/// GitHub issue #402
+#[test]
+fn an_arm_observes_the_place_of_an_element_beside_any_other_arm() {
+    let mut source = ARRAYS_OF_VIEWS.to_owned();
+    let others = [
+        ("own", "own"),
+        ("seen", "own"),
+        ("held.page", "own"),
+        ("cell.value", "own"),
+        ("holder.value", "holder.value"),
+        ("given", "own"),
+        ("many[1]", "many[1]"),
+        ("again(of: abs own)", "own"),
+    ];
+    let conditionals = [
+        "if first { ELEMENT } else { OTHER }",
+        "if !first { OTHER } else { ELEMENT }",
+        "case first { true => ELEMENT, _ => OTHER, }",
+        "case first { true => if index == 1 { ELEMENT } else { pages[1] }, _ => OTHER, }",
+    ];
+    let mut calls = String::new();
+    for (number, (other, place)) in others.iter().enumerate() {
+        source.push_str(&format!(
+            "verb pair_{number}(abs pages: Array[abs Page, 2], abs own: Page, \
+             abs found: Found, erg first: Bool, erg index: Int) -> Int {{\n\
+             abs seen = ref again(of: abs own); erg held = Seen {{ page: own, }};\n\
+             erg cell = Cell[abs Page] {{ value: own, }};\n\
+             erg holder = Cell[Page] {{ value: page(count: 8), }};\n\
+             erg many = Array[Page, 2](); many[1] = page(count: 9);\n\
+             case abs found {{ Found.Yes(given) => {{\n"
+        ));
+        for conditional in conditionals {
+            let conditional =
+                conditional.replace("ELEMENT", "pages[index]").replace("OTHER", other);
+            source.push_str(&format!(
+                "{{ abs v = ref {conditional};\n\
+                 if first && same_page(left: abs v, right: abs pages[1]) != 1 {{ return 1; }}\n\
+                 if !first && same_page(left: abs v, right: abs {place}) != 1 {{ return 2; }} }}\n"
+            ));
+        }
+        source.push_str("}, Found.No => { return 3; }, };\nreturn 0;\n}\n");
+        for first in ["true", "false"] {
+            calls.push_str(&format!(
+                "if pair_{number}(pages: abs pages, own: abs own, found: abs found, \
+                 first: {first}, index: 1) != 0 {{ return {}; }}\n",
+                number + 1
+            ));
+        }
+    }
+    source.push_str(&format!(
+        "verb main() -> Int {{\n\
+         erg one = page(count: 4); erg two = page(count: 5); erg own = page(count: 6);\n\
+         abs pages = ref two_pages(first: abs one, second: abs two);\n\
+         erg found = Found.Yes(own);\n{calls}return 0;\n}}\n"
+    ));
+    expect_success_on_every_backend("view-element-arms", &source);
+}
+
+/// An arm that names an element that observes a buffer observes its bytes, beside an arm that
+/// names a buffer.
+///
+/// REQ-CG-0045, REQ-CG-0088
+/// GitHub issue #402
+#[test]
+fn an_arm_observes_the_buffer_of_an_element() {
+    let source = r#"
+verb first_byte(abs texts: Array[abs Buffer, 2], abs own: Buffer, erg index: Int) -> Int {
+    abs text = ref if index < 2 { texts[index] } else { own };
+    return text[0] as Int;
+}
+verb main() -> Int {
+    erg one = Buffer[3];
+    erg two = Buffer[5];
+    erg own = Buffer[1];
+    one[0] = 7u8;
+    two[0] = 8u8;
+    own[0] = 9u8;
+    abs texts = ref two_texts(first: abs one, second: abs two);
+    for erg index in 0..3 {
+        if first_byte(texts: abs texts, own: abs own, index: index) != 7 + index { return 1; }
+    }
+    return 0;
+}
+"#;
+    expect_success_on_every_backend("text-element-arms", &format!("{ARRAYS_OF_VIEWS}{source}"));
+}
+
 fn expect_success_on_every_backend(label: &str, body: &str) {
     let valgrind = Command::new("valgrind").arg("--version").output().is_ok();
     if !valgrind {

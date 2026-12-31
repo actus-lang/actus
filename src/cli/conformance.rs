@@ -7,9 +7,12 @@ use crate::diagnostics::{Diagnostic, DiagnosticSeverity};
 
 use super::diagnostics::{report_diagnostics, report_unlocated_diagnostic};
 use super::reporting::{ExplainHint, TerminalSink};
-use crate::project_check::{Finding, package_source_findings, source_limit_findings};
+use crate::project::check::{
+    Finding, implied_release_findings, package_release_findings, package_source_findings,
+    source_limit_findings,
+};
 
-pub(super) use crate::project_check::ConformanceMode;
+pub(super) use crate::project::check::ConformanceMode;
 
 /// Reports the source-limit findings of one file on the terminal; true when
 /// there are none.
@@ -39,6 +42,36 @@ pub(super) fn validate_package_sources(
     mode: ConformanceMode,
 ) -> bool {
     report_on_terminal(hint, package_source_findings(session, entry, configuration, mode))
+}
+
+/// Reports what the conformance mode finds in the sources of a build on the terminal: the
+/// findings of [`validate_package_sources`] and, when there are none, those of
+/// [`implied_release_findings`] (REQ-OWN-0117). True when there are none.
+pub(super) fn validate_build_sources(
+    hint: &ExplainHint,
+    session: &crate::session::CompilationSession,
+    analyzed: &crate::modules::AnalyzedPlan,
+    entry: &Path,
+    configuration: &crate::configuration::CompilerConfiguration,
+    mode: ConformanceMode,
+) -> bool {
+    validate_package_sources(hint, session, Some(entry), configuration, mode) && {
+        let findings =
+            implied_release_findings(session, analyzed, Some(entry), configuration, mode);
+        report_on_terminal(hint, findings)
+    }
+}
+
+/// Reports the conditionals in their short form of the package on the terminal, for a command
+/// that builds no program of the package: the findings of [`package_release_findings`]
+/// (REQ-OWN-0117). True when there are none.
+pub(super) fn validate_package_releases(
+    hint: &ExplainHint,
+    session: &crate::session::CompilationSession,
+    configuration: &crate::configuration::CompilerConfiguration,
+    mode: ConformanceMode,
+) -> bool {
+    report_on_terminal(hint, package_release_findings(session, configuration, mode))
 }
 
 pub(super) fn conformance_command(arguments: impl Iterator<Item = String>) -> i32 {

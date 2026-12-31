@@ -15,8 +15,10 @@ fn unique_suffix() -> String {
 fn backend_change_invalidates_generated_artifacts() {
     use std::fs;
 
-    use actus::build_graph::{invalidate_stale_artifact, metadata_path, write_metadata};
     use actus::configuration::CompilerConfiguration;
+    use actus::project::artifact_metadata::{
+        invalidate_stale_artifact, metadata_path, write_metadata,
+    };
 
     let root = std::env::temp_dir().join(format!("actus-build-graph-backend-{}", unique_suffix()));
     let cranelift_manifest = root.join("cranelift.toml");

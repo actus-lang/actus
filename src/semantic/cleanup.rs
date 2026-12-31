@@ -1,8 +1,9 @@
-use crate::ast::{PrimitiveType, Role, TypeName, primitive_type};
+use crate::ast::{BindingOrigin, Role, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::{Analyzer, ScopeFrame};
-use super::model::Binding;
+use super::errors::{SemanticError, SemanticErrorKind};
+use super::model::{Binding, SemanticModel};
 use super::state::OwnershipState;
 
 /// One step of an exit list (ADR-0125). Every action names its binding by
@@ -27,8 +28,8 @@ pub enum CleanupAction {
         binding_index: usize,
     },
     /// Releases what a partially moved owner still owns at this exit: every
-    /// owned field except the paths in `moved_fields` (ADR-0046). The owner's
-    /// own drop contract does not run, because it no longer holds a whole value.
+    /// owned field except the paths in `moved_fields` (ADR-0046). The owner has no
+    /// drop contract of its own: one that has is whole here (REQ-CLEAN-0107).
     DropRemainingFields {
         binding_index: usize,
         moved_fields: Vec<String>,
@@ -84,6 +85,32 @@ pub struct VerbCleanup {
     pub observing: std::ops::Range<usize>,
     /// The views whose value an `abs` binding keeps, in `copied_views`.
     pub copied: std::ops::Range<usize>,
+    /// The boxes that an `abs` binding holds, in `held_boxes`.
+    pub held: std::ops::Range<usize>,
+}
+
+/// The box that the `abs` binding `binding_index`, declared at `span`, holds because no other
+/// participant does: the binding observes the contents, and its scope releases the box.
+/// REQ-CLEAN-0082, REQ-STD-0020
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HeldBox {
+    pub binding_index: usize,
+    pub span: SourceSpan,
+    pub type_name: TypeName,
+}
+
+impl SemanticModel {
+    /// The type of the value that the release of the binding `binding_index` ends: the box that
+    /// it holds, or the value of the type of the binding.
+    pub(crate) fn released_type(&self, binding_index: usize) -> Option<&TypeName> {
+        let held = self.held_boxes.iter().find(|held| held.binding_index == binding_index);
+        held.map(|held| &held.type_name).or_else(|| self.binding_type_names.get(&binding_index))
+    }
+
+    /// Whether the binding `binding_index` holds a box and observes its contents.
+    pub(crate) fn holds_box(&self, binding_index: usize) -> bool {
+        self.held_boxes.iter().any(|held| held.binding_index == binding_index)
+    }
 }
 
 /// A value that an expression produces and no binding receives (ADR-0125,
@@ -165,15 +192,6 @@ pub struct LoopUnwindPlan {
     pub scopes: Vec<ScopeCleanup>,
 }
 
-/// REQ-COPY-0017: the scalar types are `Int`, `Bool`, `Usize`, the fixed-width
-/// integers, and the floats; every one of them is a value without ownership state.
-/// REQ-COPY-0027: a binding fact says whether its declared type is a scalar.
-pub(super) fn is_scalar_type_name(type_name: &str) -> bool {
-    matches!(type_name, "Int" | "Bool")
-        || primitive_type(type_name)
-            .is_some_and(|primitive| !matches!(primitive, PrimitiveType::Void))
-}
-
 /// The releases of the owners of `frame`, last declared first: each live owner, and in the
 /// place of an `abs` binding the fresh owner it holds (REQ-CLEAN-0082).
 fn owner_releases(
@@ -213,7 +231,13 @@ impl Analyzer {
     /// for it; tools and back ends see only real releases.
     /// REQ-CLEAN-0082: the fresh owner an `abs` binding holds is released where an owner declared
     /// in the binding's place would be, once, at every exit of its scope.
-    pub(super) fn plan_scope_cleanup(&self, depth: usize, frame: &ScopeFrame) -> ScopeCleanup {
+    /// REQ-CLEAN-0107: an owner with a drop contract is whole at the exit, whose place is `exit`;
+    /// `None` is the end of a scope that no path reaches, where no owner ends.
+    pub(super) fn plan_scope_cleanup(
+        &self,
+        (depth, exit): (usize, Option<SourceSpan>),
+        frame: &ScopeFrame,
+    ) -> Result<ScopeCleanup, SemanticError> {
         let mut actions = frame
             .borrow_ids
             .iter()
@@ -240,6 +264,11 @@ impl Analyzer {
             .copied()
             .filter(|index| self.is_live_owner(*index))
             .collect::<Vec<_>>();
+        if let Some(exit) = exit {
+            for owner in &live_owners {
+                self.ensure_binding_ends_whole(*owner, exit)?;
+            }
+        }
         actions.extend(owner_releases(frame, &live_owners, &self.model.bindings));
         actions.extend(
             live_owners
@@ -251,14 +280,16 @@ impl Analyzer {
                 })
                 .map(|index| CleanupAction::ResetArena { binding_index: *index }),
         );
-        ScopeCleanup { depth, span: frame.span, actions }
+        Ok(ScopeCleanup { depth, span: frame.span, actions })
     }
 
     /// REQ-CLEAN-0011, REQ-CLEAN-0012, REQ-CLEAN-0053: an owner that still holds a resource at this
     /// exit: an active or partly moved `erg` or `dat` binding that is not a scalar.
+    /// REQ-CG-0071: what was read of a compared place is a value, and the place still owns its own.
     fn is_live_owner(&self, index: usize) -> bool {
         let binding = &self.model.bindings[index];
         !self.binding_is_scalar(index)
+            && binding.origin != BindingOrigin::Read
             && matches!(binding.role, Role::Erg | Role::Dat)
             && matches!(
                 binding.ownership,
@@ -285,6 +316,7 @@ impl Analyzer {
             viewed: model.viewed_contents.len()..model.viewed_contents.len(),
             observing: model.observing_bindings.len()..model.observing_bindings.len(),
             copied: model.copied_views.len()..model.copied_views.len(),
+            held: model.held_boxes.len()..model.held_boxes.len(),
         };
         self.model.verb_cleanups.push(record);
     }
@@ -316,21 +348,23 @@ impl Analyzer {
             record.viewed.end = self.model.viewed_contents.len();
             record.observing.end = self.model.observing_bindings.len();
             record.copied.end = self.model.copied_views.len();
+            record.held.end = self.model.held_boxes.len();
         }
     }
 
     /// REQ-CLEAN-0022, REQ-CLEAN-0023: the exit list of a `return` or a `?` releases the live
     /// owners of every scope being left, innermost first.
     /// REQ-CLEAN-0059, REQ-CLEAN-0065: a returned owner is left out; the plan is the one of a scope end.
-    pub(super) fn plan_return_unwind(&mut self, span: SourceSpan) {
+    pub(super) fn plan_return_unwind(&mut self, span: SourceSpan) -> Result<(), SemanticError> {
         let plans = self
             .scopes
             .iter()
             .enumerate()
             .rev()
-            .map(|(index, frame)| self.plan_scope_cleanup(index + 1, frame))
-            .collect();
+            .map(|(index, frame)| self.plan_scope_cleanup((index + 1, Some(span)), frame))
+            .collect::<Result<_, _>>()?;
         self.model.return_unwind_plans.push(UnwindPlan { span, scopes: plans });
+        Ok(())
     }
 
     /// REQ-CLEAN-0022: the exit list of a `break` or a `continue` releases the live owners of the
@@ -341,13 +375,11 @@ impl Analyzer {
         &mut self,
         kind: LoopExitKind,
         keyword: &str,
-        span: crate::lexer::SourceSpan,
-    ) -> Result<(), super::errors::SemanticError> {
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
         let Some(&boundary) = self.loop_boundaries.last() else {
-            return Err(super::errors::SemanticError {
-                kind: super::errors::SemanticErrorKind::LoopControlOutsideLoop {
-                    keyword: keyword.to_owned(),
-                },
+            return Err(SemanticError {
+                kind: SemanticErrorKind::LoopControlOutsideLoop { keyword: keyword.to_owned() },
                 span,
             });
         };
@@ -355,8 +387,10 @@ impl Analyzer {
             .iter()
             .enumerate()
             .rev()
-            .map(|(offset, frame)| self.plan_scope_cleanup(boundary + offset + 1, frame))
-            .collect();
+            .map(|(offset, frame)| {
+                self.plan_scope_cleanup((boundary + offset + 1, Some(span)), frame)
+            })
+            .collect::<Result<_, _>>()?;
         self.model.loop_unwind_plans.push(LoopUnwindPlan { span, kind, scopes: plans });
         Ok(())
     }

@@ -15,17 +15,16 @@ pub(in crate::codegen::body) fn is_loop_carried_type(ty: BackendValueType) -> bo
     !matches!(ty, BackendValueType::Unit)
 }
 
-/// The backend type of a range binding declared as `name`; `u32` without
-/// an annotation.
+/// The backend type of a loop binding declared as `name`, or of an `Int`, which a loop counts with
+/// when its binding declares no type and its start is a plain literal.
+/// REQ-TYPE-0053
 pub(in crate::codegen::body) fn range_binding_type(
     name: Option<&str>,
     span: SourceSpan,
 ) -> Result<BackendValueType, BackendContractError> {
-    let name = name.unwrap_or("u32");
+    let name = name.unwrap_or("Int");
     let (signed, width) = match crate::ast::primitive_type(name) {
-        Some(crate::ast::PrimitiveType::Integer { signed, width }) if width <= 64 => {
-            (signed, width)
-        }
+        Some(crate::ast::PrimitiveType::Integer { signed, width }) => (signed, width),
         _ if name == "Int" => (true, 32),
         _ => return Err(unsupported(span, "range binding must have an integer type")),
     };
@@ -73,13 +72,10 @@ fn collect_statement_ins_argument_names(statement: &Stmt, names: &mut Vec<String
         }
         Stmt::Expression { expression, .. }
         | Stmt::OwnerDecl { initializer: expression, .. }
-        | Stmt::Return { value: Some(expression), .. } => {
+        | Stmt::Return { value: expression, .. } => {
             collect_expression_ins_argument_names(expression, names)
         }
-        Stmt::Return { value: None, .. }
-        | Stmt::Break { .. }
-        | Stmt::Continue { .. }
-        | Stmt::Drop { .. } => {}
+        Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Drop { .. } => {}
     }
 }
 
@@ -177,13 +173,10 @@ pub(in crate::codegen::body) fn collect_statement_assignment_names(
         }
         Stmt::Expression { expression, .. }
         | Stmt::OwnerDecl { initializer: expression, .. }
-        | Stmt::Return { value: Some(expression), .. } => {
+        | Stmt::Return { value: expression, .. } => {
             collect_expression_assignment_names(expression, names)
         }
-        Stmt::Return { value: None, .. }
-        | Stmt::Break { .. }
-        | Stmt::Continue { .. }
-        | Stmt::Drop { .. } => {}
+        Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Drop { .. } => {}
     }
 }
 

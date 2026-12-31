@@ -52,19 +52,28 @@ and compiler-internal fields must not appear in completion, hover, definition,
 semantic-token, or semantic-model responses. This boundary is verified by
 the module visibility and LSP semantic regression suites.
 
-Compiler-generated scalar locals used to normalize explicit `abs` call
-expressions are compiler metadata. They may participate in internal semantic
+The locals that the compiler generates for a statement with a `?` (ADR-0125) are
+compiler metadata. They may participate in internal semantic
 ownership and cleanup analysis, but their generated names are omitted from
 semantic-model bindings and source declarations. Hover, completion, formatter,
 and definition results continue to describe the user's source expression.
+
+A call names the verb or the method that the analysis recorded for it, so a verb
+of a module and the method of a role that share a name are never taken for one
+another (REQ-DIAG-0036). Definition, hover and signature help of
+`bump(self: ins meter)` show the `bump` that the type of `meter` performs. A
+rename of a method changes its role, every performance and every call of it, and
+leaves a verb of the same name alone. A text that does not check has no record:
+such a call shows every declaration that it can name, and a rename that it could
+break is not offered (REQ-DIAG-0037).
 
 ## Verification
 
 Run the same checks locally and in CI:
 
 ```sh
-cargo test --test lsp --all-features -- --test-threads=1
-cargo test --all-targets --all-features -- --test-threads=1
+cargo test --test lsp --all-features
+cargo test --all-targets --all-features
 ```
 
 The repository CI matrix executes both suites on Linux, macOS, and Windows.

@@ -22,7 +22,7 @@ fn rejects_test_metadata_on_external_verbs() {
 
 #[test]
 fn rejects_duplicate_test_metadata() {
-    let error = parse_error("meta test meta test verb main() { return 0; }");
+    let error = parse_error("meta test meta test verb main() -> Int { return 0; }");
     assert_eq!(error.code, ParseErrorCode::DuplicateMetadata);
 }
 

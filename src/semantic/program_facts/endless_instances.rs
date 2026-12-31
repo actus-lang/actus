@@ -8,11 +8,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{DeclarationIdentity, TypeName};
 use crate::lexer::SourceSpan;
-use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::errors::{EndlessInstances, SemanticError, SemanticErrorKind};
 
 use super::program::{BodyPlace, ProgramFacts};
-use super::unit_facts::{Call, Callee};
+use super::unit_facts::Call;
+use crate::semantic::resolutions::Callee;
+use crate::semantic::types::canonical_type_name;
 
 /// A type parameter of a generic verb, by its place in the list.
 type Parameter = (BodyPlace, usize);
@@ -65,8 +66,8 @@ impl ProgramFacts<'_> {
         let mut open = self.plain_bodies().collect::<Vec<_>>();
         while let Some(place) = open.pop() {
             for call in &self.body(place).calls {
-                let Callee::Body(id) = &call.callee else { continue };
-                let Some(called) = self.called_body(place.unit, id) else { continue };
+                let Callee::Callable(id) = &call.callee else { continue };
+                let Some(called) = self.body_of(id) else { continue };
                 if self.body(called).parameters.is_empty() {
                     continue;
                 }

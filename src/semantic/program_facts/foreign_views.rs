@@ -5,7 +5,8 @@
 use crate::semantic::errors::SemanticError;
 
 use super::program::{Entered, Frame, ProgramFacts, Seen, search};
-use super::unit_facts::{Call, Callee};
+use super::unit_facts::Call;
+use crate::semantic::resolutions::Callee;
 
 impl ProgramFacts<'_> {
     /// Rejects what a body may do with a view of a known place alone, where a call gives a
@@ -48,7 +49,7 @@ impl ProgramFacts<'_> {
 
     /// Whether `call` takes a C function that may give a view.
     fn takes_c_function(&self, call: &Call) -> bool {
-        let Callee::Body(id) = &call.callee else { return false };
+        let Callee::Callable(id) = &call.callee else { return false };
         self.units.iter().any(|unit| unit.foreign.contains(id))
     }
 }

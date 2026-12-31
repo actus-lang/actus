@@ -1,8 +1,11 @@
-use crate::ast::{EnumDef, EnumPayload, PackDecl, StructDef, StructFieldRole, TypeName};
+use crate::ast::{
+    DeclarationId, EnumDef, EnumPayload, PackDecl, StructDef, StructFieldRole, TypeName,
+};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
 use super::errors::{ArrayCopyError, SemanticError, SemanticErrorKind};
+use crate::semantic::types::canonical_type_name;
 
 /// One field of a struct or one payload of an enum variant under `meta copy`.
 struct CopyField<'a> {
@@ -17,22 +20,36 @@ impl Analyzer {
     /// Whether a value of this type may be duplicated by the written
     /// `copy(value: abs x)` (ADR-0124): a scalar, a struct, enum or pack
     /// declared `meta copy`, or an array of copy types. A view never is.
+    /// A type parameter is one when only a number can be given for it, whatever it is called
+    /// (REQ-COPY-0032, REQ-TYPE-0081).
     /// REQ-COPY-0010, REQ-COPY-0012: the types that the written `copy(value: abs x)` may duplicate.
     pub(in crate::semantic) fn type_is_copy(&self, type_name: &TypeName) -> bool {
         if type_name.reference_role.is_some() {
             return false;
         }
         let name = type_name.name.as_str();
+        if type_name.is_type_parameter() {
+            return self.is_numeric_parameter(name);
+        }
         if name == "Array" {
             return type_name.arguments.first().is_some_and(|element| self.type_is_copy(element));
         }
-        self.named_type_is_copy_operand(name)
+        self.type_is_scalar(type_name)
+            || self.struct_types.get(name).is_some_and(StructDef::is_copy)
+            || self.enum_types.get(name).is_some_and(EnumDef::is_copy)
+            || self.pack_types.get(name).is_some_and(PackDecl::is_copy)
     }
 
     /// The error of a use of the binding `index` after its value moved. An array was copied if the
     /// program had written so (REQ-OWN-0035).
+    /// REQ-OWN-0116: an owner that a conditional handed over on one path and released on
+    /// another is reported as that (`E1173`).
     pub(in crate::semantic) fn use_after_move(&self, index: usize) -> SemanticErrorKind {
         let name = self.model.bindings[index].name.clone();
+        if let Some(construct) = self.ended_apart.get(&index).copied() {
+            let fault = crate::semantic::BranchReleaseFault::UseAfter { name, construct };
+            return SemanticErrorKind::BranchRelease(fault);
+        }
         match self.uncopied_element(index) {
             Some(element) => SemanticErrorKind::ArrayCopy(Box::new(ArrayCopyError::UseAfterMove {
                 name,
@@ -76,21 +93,7 @@ impl Analyzer {
             || self.enum_types.contains_key(name)
             || self.pack_types.contains_key(name);
         let plain = declared && !self.type_holds_resource(element);
-        plain.then(|| Some(super::analyzer::canonical_type_name(element)))
-    }
-
-    /// Whether the named type is a scalar or a struct, enum or pack declared
-    /// `meta copy`; the head of a generic instance such as `Pair[Int]` names
-    /// the declaration. An array is judged by its element type in
-    /// `type_is_copy`, not by this name.
-    pub(in crate::semantic) fn named_type_is_copy_operand(&self, name: &str) -> bool {
-        let head = name.split('[').next().unwrap_or(name);
-        if self.type_name_is_scalar(head) {
-            return true;
-        }
-        self.struct_types.get(head).is_some_and(StructDef::is_copy)
-            || self.enum_types.get(head).is_some_and(EnumDef::is_copy)
-            || self.pack_types.get(head).is_some_and(PackDecl::is_copy)
+        plain.then(|| Some(canonical_type_name(element)))
     }
 
     /// Rejects `meta copy` on a struct, enum or pack with a drop contract or
@@ -99,13 +102,15 @@ impl Analyzer {
     /// deterministic.
     /// REQ-COPY-0009, REQ-COPY-0010: `meta copy` is accepted only when every field and payload is a
     /// copy type. REQ-COPY-0011: otherwise the declaration is rejected with `E1146`.
+    /// REQ-COPY-0033: so is a declaration with a drop contract for one of its instances.
     pub(in crate::semantic) fn validate_copy_declarations(&self) -> Result<(), SemanticError> {
-        for (name, span, fields) in self.copy_declarations() {
-            if self.drop_types.contains(name) {
+        for (declared, fields) in self.copy_declarations() {
+            let (name, span) = (declared.name.as_str(), declared.span);
+            if self.has_instance_with_drop_contract(&declared) {
                 return Err(copy_error(name, "it has a drop contract".to_owned(), span));
             }
             for field in fields {
-                let type_name = super::analyzer::canonical_type_name(field.type_name);
+                let type_name = canonical_type_name(field.type_name);
                 let reason = if field.view {
                     format!(
                         "field `{}` is a view of `{type_name}`, which is not a copy",
@@ -125,10 +130,25 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Whether a drop contract is performed for a type of the declaration `declared`, whatever its
+    /// type arguments are: `meta copy` is written once and holds for every instance.
+    /// REQ-COPY-0033
+    fn has_instance_with_drop_contract(&self, declared: &TypeName) -> bool {
+        self.performer(declared).is_some_and(|copied| {
+            self.drop_contracts
+                .keys()
+                .any(|contract| contract.declaration() == copied.declaration())
+        })
+    }
+
     /// Every struct, enum and pack declared `meta copy` with its fields, in
     /// source order.
-    fn copy_declarations(&self) -> Vec<(&str, SourceSpan, Vec<CopyField<'_>>)> {
-        let mut declarations: Vec<(&str, SourceSpan, Vec<CopyField<'_>>)> = Vec::new();
+    fn copy_declarations(&self) -> Vec<(TypeName, Vec<CopyField<'_>>)> {
+        let mut declarations: Vec<(TypeName, Vec<CopyField<'_>>)> = Vec::new();
+        let declared = |name: &str, identity: Option<DeclarationId>, span| TypeName {
+            resolved: identity,
+            ..TypeName::unresolved(name, Vec::new(), None, span)
+        };
         for definition in self.struct_types.values().filter(|definition| definition.is_copy()) {
             let fields = definition
                 .fields
@@ -140,11 +160,13 @@ impl Analyzer {
                     view: matches!(field.role, StructFieldRole::Abs | StructFieldRole::Ins),
                 })
                 .collect();
-            declarations.push((definition.name.as_str(), definition.span, fields));
+            declarations
+                .push((declared(&definition.name, definition.identity, definition.span), fields));
         }
         for definition in self.enum_types.values().filter(|definition| definition.is_copy()) {
             let payloads = enum_copy_fields(definition);
-            declarations.push((definition.name.as_str(), definition.span, payloads));
+            declarations
+                .push((declared(&definition.name, definition.identity, definition.span), payloads));
         }
         for definition in self.pack_types.values().filter(|definition| definition.is_copy()) {
             let fields = definition
@@ -157,9 +179,12 @@ impl Analyzer {
                     view: false,
                 })
                 .collect();
-            declarations.push((definition.name.as_str(), definition.span, fields));
+            declarations
+                .push((declared(&definition.name, definition.identity, definition.span), fields));
         }
-        declarations.sort_by_key(|(name, span, _)| (span.start, *name));
+        declarations.sort_by(|(one, _), (other, _)| {
+            (one.span.start, &one.name).cmp(&(other.span.start, &other.name))
+        });
         declarations
     }
 }

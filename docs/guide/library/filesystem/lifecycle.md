@@ -2,11 +2,11 @@
 
 ## Roles at the API boundary
 
-- `abs Path` borrows path data for one provider call.
-- `abs Buffer` borrows immutable write contents.
-- `ins File` loans an owned handle exclusively while reading, writing,
+- `abs Path` observes path data for one provider call.
+- `abs Buffer` observes the contents to write.
+- `ins File` is lent exclusively while reading, writing,
   flushing, seeking, or closing.
-- `ins Buffer` loans existing destination storage for a read.
+- `ins Buffer` lends existing destination storage for a read.
 - `dat OpenOptions` transfers the option value into `options_open` or the next
   builder.
 - `dat Path` transfers a staging path to `write_file_atomic` so cleanup has a

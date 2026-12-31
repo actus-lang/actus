@@ -305,7 +305,7 @@ fn a_placed_participant_is_written_with_dat() {
             format!("erg at = place(arena: ins arena, value: {role}node); println(int: at.n);");
         let error = analyze_placement(&body).expect_err(&body);
         assert!(
-            matches!(&error, SemanticErrorKind::InvalidArgumentRole { callee, parameter }
+            matches!(&error, SemanticErrorKind::InvalidArgumentRole { callee, parameter, .. }
                 if callee == "place" && parameter == "value"),
             "{body}: {error:?}"
         );

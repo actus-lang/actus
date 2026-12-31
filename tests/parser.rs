@@ -24,3 +24,5 @@ mod roles;
 mod suite;
 #[path = "parser/token_names.rs"]
 mod token_names;
+#[path = "parser/type_parameter_names.rs"]
+mod type_parameter_names;

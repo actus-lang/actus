@@ -2,10 +2,6 @@ use crate::cli::terminal_output::{errln, out, outln};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
@@ -79,18 +75,18 @@ fn resolve_watch_options(
 fn run_watch_loop(options: WatchOptions, configuration: CompilerConfiguration) -> i32 {
     let input = options.input.as_deref().expect("watch input is resolved");
     let mut snapshot = snapshot_paths(&watched_paths(&configuration, input));
-    let interrupted = match install_interrupt_handler() {
+    let interrupted = match crate::scratch::await_interrupt() {
         Ok(interrupted) => interrupted,
         Err(error) => {
-            errln!("error: cannot install watch interrupt handler: {error}");
+            errln!("error: {error}");
             return 1;
         }
     };
     outln!("watching `{input}`");
     execute_once(&options, &configuration);
-    while !interrupted.load(Ordering::Relaxed) {
+    while !interrupted() {
         thread::sleep(options.interval);
-        if interrupted.load(Ordering::Relaxed) {
+        if interrupted() {
             break;
         }
         let current = snapshot_paths(&watched_paths(
@@ -110,14 +106,6 @@ fn run_watch_loop(options: WatchOptions, configuration: CompilerConfiguration) -
     }
     errln!("watch interrupted");
     130
-}
-
-fn install_interrupt_handler() -> Result<Arc<AtomicBool>, String> {
-    let interrupted = Arc::new(AtomicBool::new(false));
-    let flag = Arc::clone(&interrupted);
-    ctrlc::set_handler(move || flag.store(true, Ordering::Relaxed))
-        .map_err(|error| error.to_string())?;
-    Ok(interrupted)
 }
 
 fn clear_refresh_output() {

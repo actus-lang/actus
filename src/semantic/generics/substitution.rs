@@ -1,9 +1,33 @@
 use std::collections::BTreeMap;
 
-use crate::ast::{GenericParam, GenericParamKind, TypeName};
+use crate::ast::{
+    DeclarationIdentity, Expr, GenericParam, GenericParamKind, HeldType, Holding, NodeId, TypeId,
+    TypeName,
+};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
+
+/// What an instance puts in place of a const generic parameter: the number or the parameter that
+/// stands for it, and the type that the declaration gives the parameter.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct ConstArgument {
+    given: TypeName,
+    domain: String,
+}
+
+impl ConstArgument {
+    /// `written` as an argument of the type `domain`. A parameter of the verb around it stays that
+    /// parameter; an argument that names no declaration is the number that it spells.
+    /// REQ-TYPE-0082
+    fn new(written: &TypeName, domain: &TypeName) -> Self {
+        let mut given = written.clone();
+        given.resolved = given
+            .resolved
+            .or_else(|| TypeName::constant(&written.name, &written.name, written.span).resolved);
+        Self { given, domain: domain.name.clone() }
+    }
+}
 
 /// A deterministic mapping from declaration parameters to concrete type arguments.
 ///
@@ -12,8 +36,8 @@ use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct TypeSubstitution {
     bindings: BTreeMap<String, TypeName>,
-    const_bindings: BTreeMap<String, String>,
-    call_bindings: BTreeMap<(String, usize, usize), String>,
+    const_bindings: BTreeMap<String, ConstArgument>,
+    instances: BTreeMap<NodeId, String>,
 }
 
 impl TypeSubstitution {
@@ -40,40 +64,49 @@ impl TypeSubstitution {
                 GenericParamKind::Type => {
                     bindings.insert(parameter.name.clone(), argument.clone());
                 }
-                GenericParamKind::Const { .. } => {
-                    const_bindings.insert(parameter.name.clone(), argument.name.clone());
+                GenericParamKind::Const { domain } => {
+                    const_bindings
+                        .insert(parameter.name.clone(), ConstArgument::new(argument, domain));
                 }
             }
         }
-        Ok(Self { bindings, const_bindings, call_bindings: BTreeMap::new() })
+        Ok(Self { bindings, const_bindings, instances: BTreeMap::new() })
     }
 
-    /// The same substitution with the instance that each generic call of the body reaches, by the
-    /// name it calls and where it is.
-    pub(crate) fn with_call_bindings(
-        self,
-        call_bindings: BTreeMap<(String, usize, usize), String>,
-    ) -> Self {
-        Self { call_bindings, ..self }
+    /// The same substitution with the name of the instance that each call of a generic verb in the
+    /// body reaches, by the node of the call.
+    /// REQ-CG-0096
+    pub(crate) fn with_instances(self, instances: BTreeMap<NodeId, String>) -> Self {
+        Self { instances, ..self }
     }
 
-    pub(crate) fn apply_call(&self, name: &str, span: SourceSpan) -> Option<&str> {
-        self.call_bindings.get(&(name.to_owned(), span.start, span.end)).map(String::as_str)
+    /// The name of the instance that the call `call` reaches; `None` for a call of anything else
+    /// than a generic verb.
+    /// REQ-CG-0096
+    pub(crate) fn instance(&self, call: NodeId) -> Option<&str> {
+        self.instances.get(&call).map(String::as_str)
     }
 
-    pub(crate) fn apply_const(&self, name: &str) -> Option<&str> {
-        self.const_bindings.get(name).map(String::as_str)
+    /// The expression that the read of the const generic parameter `name` is in the instance: the
+    /// number as a literal of the type that the parameter declares.
+    /// REQ-CG-0059: the instance reads a value of the type that its verb read (`N: Usize` gives a
+    /// `Usize`), so the types of the written verb hold for every instance of it.
+    pub(crate) fn const_value(&self, name: &str, span: SourceSpan, id: NodeId) -> Option<Expr> {
+        let ConstArgument { given, domain } = self.const_bindings.get(name)?;
+        Some(Expr::Integer { value: given.name.clone(), suffix: Some(domain.clone()), span, id })
     }
 
-    // Used by the forthcoming monomorphization pass after concrete instances
-    // become reachable from the semantic type graph.
-    #[allow(dead_code)]
+    /// `type_name` with what is given to each type parameter that it names, at any depth. A type
+    /// that a program declares with the name of a type parameter is not the parameter.
+    /// REQ-CG-0035
     pub(crate) fn apply(&self, type_name: &TypeName) -> TypeName {
-        if let Some(argument) = self.bindings.get(&type_name.name) {
-            return Self::replace_root(argument, type_name);
-        }
-        if let Some(value) = self.apply_const(&type_name.name) {
-            return TypeName::constant(value, value, type_name.span);
+        let names_parameter =
+            type_name.resolved_identity().is_none_or(DeclarationIdentity::is_type_parameter);
+        if names_parameter {
+            let constant = || Some(&self.const_bindings.get(&type_name.name)?.given);
+            if let Some(given) = self.bindings.get(&type_name.name).or_else(constant) {
+                return Self::replace_root(given, type_name);
+            }
         }
         TypeName {
             name: type_name.name.clone(),
@@ -82,6 +115,17 @@ impl TypeSubstitution {
             span: type_name.span,
             resolved: type_name.resolved,
         }
+    }
+
+    /// [`TypeSubstitution::apply`] of an interned type; `None` when a type that is given names no
+    /// declaration.
+    pub(crate) fn apply_held(&self, held: HeldType) -> Option<HeldType> {
+        HeldType::of(&self.apply(&held.type_name(SourceSpan::new(0, 0)))).ok()
+    }
+
+    /// [`TypeSubstitution::apply_held`] of the type alone.
+    pub(crate) fn apply_type(&self, ty: TypeId) -> Option<TypeId> {
+        self.apply_held(HeldType { ty, holding: Holding::Owned }).map(|held| held.ty)
     }
 
     fn replace_root(argument: &TypeName, source: &TypeName) -> TypeName {
@@ -179,7 +223,6 @@ mod tests {
         let substitution =
             TypeSubstitution::for_type("Buffer", &parameters, &[ty("4")], ty("Buffer").span)
                 .expect("arity should match");
-        assert_eq!(substitution.apply_const("N"), Some("4"));
         let applied = substitution.apply(&ty("N"));
         assert_eq!(
             applied.resolved_identity(),

@@ -30,7 +30,15 @@ fn analyze_source(declarations: &str) -> Result<actus::semantic::SemanticModel, 
 
 /// Analyzes `body` as the body of `verb run(erg c: Bool, erg n: Int)`.
 fn analyze_body(body: &str) -> Result<actus::semantic::SemanticModel, SemanticError> {
-    analyze_source(&format!("verb run(erg c: Bool, erg n: Int) {{ {body} }} verb main() {{ }}"))
+    analyze_run("", body)
+}
+
+/// Analyzes `body` as the body of `verb run(erg c: Bool, erg n: Int)` whose signature ends in
+/// `result`.
+fn analyze_run(result: &str, body: &str) -> Result<actus::semantic::SemanticModel, SemanticError> {
+    analyze_source(&format!(
+        "verb run(erg c: Bool, erg n: Int){result} {{ {body} }} verb main() {{ }}"
+    ))
 }
 
 /// Checks that each body is rejected with `E1160` and that the message names `holder` and
@@ -203,29 +211,32 @@ fn a_returned_holder_of_a_fresh_owner_keeps_the_escaping_view_error() {
     assert!(matches!(error.kind, SemanticErrorKind::FreshOwnerInViewField(_)), "{error:?}");
 }
 
-/// An `abs` binding holds what could leave the value that nothing holds: an `erg` field, and
-/// neither an element nor a value field. Nothing would release what it observed otherwise.
+/// An `abs` binding observes no part of a value that nothing holds when the end of the value acts:
+/// neither an `erg` field, nor an element, nor a value field. A scalar is a value.
 ///
-/// REQ-CLEAN-0090, REQ-CLEAN-0082
+/// REQ-VIEW-0127, REQ-CLEAN-0082
 #[test]
-fn an_abs_binding_holds_only_a_field_that_can_leave() {
+fn an_abs_binding_observes_no_part_of_a_value_that_ends() {
     for body in [
-        "abs b = ref made().b; println(int: buffer_length(buffer: abs b));",
-        "abs s = ref row().slots; println(int: buffer_length(buffer: abs s[0]));",
+        "erg own = made(); abs b = ref own.b; println(int: buffer_length(buffer: abs b));",
         "abs number = ref row().count; println(int: number);",
     ] {
         analyze_body(body).unwrap_or_else(|error| panic!("{body}: {error:?}"));
     }
-    let element = analyze_body("abs b = ref row().slots[1];").expect_err("an element").kind;
-    assert!(
-        matches!(&element, SemanticErrorKind::MoveOutOfElement(path, _) if path == "row().slots[1]"),
-        "{element:?}"
-    );
-    let arm = "abs b = ref if c { make() } else { row().slots[1] };";
-    let arm = analyze_body(arm).expect_err("an element in an arm").kind;
-    assert!(matches!(arm, SemanticErrorKind::MoveOutOfElement(..)), "{arm:?}");
-    let value = analyze_body("abs v = ref row().v;").expect_err("a value field").kind;
-    assert!(matches!(value, SemanticErrorKind::MoveOutOfValueField(_)), "{value:?}");
+    for (body, part) in [
+        ("abs b = ref made().b;", "made().b"),
+        ("abs s = ref row().slots;", "row().slots"),
+        ("abs b = ref row().slots[1];", "row().slots[1]"),
+        ("abs b = ref if c { make() } else { row().slots[1] };", "row().slots[1]"),
+        ("abs v = ref row().v;", "row().v"),
+    ] {
+        let error = analyze_body(body).expect_err(body).kind;
+        assert!(
+            matches!(&error, SemanticErrorKind::PartOfUnheldValue(observed)
+                if observed.part.path == part),
+            "{body}: {error:?}"
+        );
+    }
 }
 
 /// A conditional that is given to a view lends the owner that its arm names.
@@ -239,12 +250,6 @@ fn a_conditional_lends_the_owners_it_names_to_a_view() {
             "field",
             format!(
                 "{owners} erg h = OuterOwn {{ h: {chosen}, }}; erg x = buffer_length(buffer: abs h.h.b); abs y = ref p.b;"
-            ),
-        ),
-        (
-            "arm that leaves",
-            format!(
-                "{owners} erg h = OuterOwn {{ h: if c {{ p }} else {{ return; }}, }}; erg x = buffer_length(buffer: abs h.h.b);"
             ),
         ),
         (
@@ -262,6 +267,10 @@ fn a_conditional_lends_the_owners_it_names_to_a_view() {
     ] {
         analyze_body(&body).unwrap_or_else(|error| panic!("{label}: {error:?}"));
     }
+    let leaving = format!(
+        "{owners} erg h = OuterOwn {{ h: if c {{ p }} else {{ return 0; }}, }}; return buffer_length(buffer: abs h.h.b);"
+    );
+    analyze_run(" -> Int", &leaving).unwrap_or_else(|error| panic!("arm that leaves: {error:?}"));
     for (label, change, code) in
         [("handed over", "erg x = p;", "MoveFrozen"), ("replaced", "q = made();", "MutateFrozen")]
     {
@@ -275,4 +284,38 @@ fn a_conditional_lends_the_owners_it_names_to_a_view() {
         "the `abs` field `h` of `OuterOwn`",
         "the call to `made`",
     )]);
+}
+
+/// GitHub issue #317: a placement makes an owner that a field or a payload would hand to nobody.
+/// The arms of a conditional agree on who releases the value.
+/// REQ-VIEW-0098, REQ-CLEAN-0082
+#[test]
+fn a_placement_is_a_fresh_owner_in_a_view_slot() {
+    let arena = "erg a = Arena[64](); ";
+    let bare = "place(arena: ins a, value: made())";
+    let placed = format!("ref {bare}");
+    for body in [
+        format!("{arena}erg h = OuterOwn {{ h: {placed}, }};"),
+        format!("{arena}erg s = Option[abs Own].Some({placed});"),
+    ] {
+        let error = analyze_body(&body).expect_err(&body);
+        assert!(
+            matches!(&error.kind, SemanticErrorKind::FreshOwnerInViewField(_)),
+            "{body}: {error:?}"
+        );
+    }
+    let mixed = format!("{arena}erg own = made(); abs v = ref if c {{ {bare} }} else {{ own }};");
+    let error = analyze_body(&mixed).expect_err("one arm names an owner");
+    assert_eq!(actus::diagnostics::semantic_diagnostic(&error).code(), "E1061", "{error:?}");
+    for body in [
+        format!(
+            "{arena}erg p = ViewPlain {{ held: ref place(arena: ins a, value: Plain {{ number: 1, }}), }};"
+        ),
+        format!(
+            "{arena}erg own = place(arena: ins a, value: made()); erg h = OuterOwn {{ h: ref own, }};"
+        ),
+        format!("{arena}abs v = ref if c {{ {bare} }} else {{ made() }};"),
+    ] {
+        analyze_body(&body).unwrap_or_else(|error| panic!("{body}: {error:?}"));
+    }
 }

@@ -27,9 +27,9 @@ fn a_read_of_a_conditional_is_checked_in_the_arm_that_it_belongs_to() {
         // A field that is taken leaves the owner that only one arm names.
         ("erg t = (case k { 1 => p, _ => q, }).t;", "E1061"),
         ("erg t = (if k == 1 { p } else { row(n: 3) }).t;", "E1061"),
-        // A participant of an action is chosen before the action.
-        ("erg n = weigh(self: abs (if k == 1 { p } else { q }));", "E1061"),
-        ("erg n = wrap(self: dat (if k == 1 { p } else { q }));", "E1061"),
+        // A conditional is no participant that a role is written for, whatever its arms name.
+        ("erg n = weigh(self: abs (if k == 1 { p } else { q }));", "E1016"),
+        ("erg n = wrap(self: dat (if k == 1 { p } else { q }));", "E1010"),
         ("abs c = ref if k == 1 { p } else { q }; erg n = weigh(self: abs c);", "accepted"),
         // What the verb only observes holds its field.
         ("erg t = (case k { 1 => a, _ => b, }).t;", "E1010"),
@@ -39,15 +39,57 @@ fn a_read_of_a_conditional_is_checked_in_the_arm_that_it_belongs_to() {
     }
 }
 
+/// A part of a `case` whose arms are blocks is read as a part of the `case` whose arms are the
+/// expressions that end the blocks: the two spellings have one verdict, at every depth.
+///
+/// REQ-CG-0036, REQ-TYPE-0060
+#[test]
+fn a_read_belongs_to_the_value_that_ends_a_block_arm() {
+    let q_or = |arm: &str, rest: &str| format!("(case k {{ 1 => {arm}, _ => {rest}, }})");
+    let spellings = [
+        ("p", vec!["{ p; }", "{ if k == 1 { p; } else { q; } }"]),
+        ("a", vec!["{ a; }", "{ case k { 1 => { a; }, _ => { b; }, }; }"]),
+        ("row(n: 3)", vec!["{ row(n: 3); }", "{ erg made = row(n: 3); made; }"]),
+        ("case k { 1 => p, _ => q, }", vec!["case k { 1 => { p; }, _ => { q; }, }"]),
+        (
+            "if k == 1 { p } else { q }",
+            vec!["if k == 1 { case k { 1 => { p; }, _ => q, } } else { q }"],
+        ),
+    ];
+    for (bare, blocks) in spellings {
+        for (read, use_of) in [
+            ("count", "erg n: Int = READ;"),
+            ("count", "erg n = 1 + READ;"),
+            ("count", "erg n = 0; n = READ; if READ > 1 { n = 2; }"),
+            ("t", "erg t = READ;"),
+            ("t", "abs t = ref READ;"),
+        ] {
+            let with = |arm: &str, rest: &str| {
+                in_verb(&use_of.replace("READ", &format!("{}.{read}", q_or(arm, rest))))
+            };
+            let expected = crate::explicit_receiver_parity::outcome(&with(bare, "q"));
+            for block in &blocks {
+                let label = format!("{use_of} of {block}.{read}");
+                assert_outcome(&label, &with(block, "{ q; }"), &expected);
+            }
+        }
+    }
+    let observed = "erg n = (case k { 1 => { p; }, _ => { q; }, }).count;";
+    assert_outcome(observed, &in_verb(observed), "accepted");
+    let taken = "erg t = (case k { 1 => { p; }, _ => { q; }, }).t;";
+    assert_outcome(taken, &in_verb(taken), "E1061");
+}
+
 /// An index that acts is written once, so the value is chosen before it, and the arms leave what
-/// it changes in one state.
-/// REQ-CG-0044, REQ-CG-0036
+/// it changes in one state: an arm that still holds what the other released releases it where
+/// it ends, before its value.
+/// REQ-CG-0044, REQ-CG-0036, REQ-OWN-0111
 #[test]
 fn a_value_is_chosen_before_an_index_that_acts() {
     let arrays = "erg m = Array[Int, 2](); erg n = Array[Int, 2]();";
     let index = "if k < 5 { p = row(n: 4); 1 } else { p = row(n: 5); 0 }";
     for (chosen, expected) in [
-        ("if k == 1 { drop(p); m } else { n }", "E1061"),
+        ("if k == 1 { drop(p); m } else { n }", "accepted"),
         ("if k == 1 { drop(p); m } else { drop(p); n }", "accepted"),
         ("if k == 1 { m } else { n }", "accepted"),
     ] {

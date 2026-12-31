@@ -79,7 +79,6 @@ fn rejects_the_result_in_a_comparison_or_condition() {
 #[test]
 fn rejects_returning_the_result() {
     rejects("verb h() -> Int { return greet(); }", "greet", "greet()");
-    rejects("verb h() { return greet(); }", "greet", "greet()");
 }
 
 #[test]
@@ -134,7 +133,7 @@ fn accepts_a_void_call_as_a_statement() {
     accepts("verb main() { loop { greet(); break; } }");
     accepts("verb main() { case 1 { 1 => greet(), _ => greet(), }; }");
     accepts("verb main() { case 1 { 1 => { greet(); }, _ => { greet(); }, }; }");
-    accepts("verb main() { return; }");
+    accepts("verb main() { }");
 }
 
 #[test]
@@ -144,9 +143,27 @@ fn still_accepts_value_calls_in_every_position() {
     );
 }
 
+/// A payload of the type `Void` holds nothing, and a call of a verb without a result hands nothing
+/// over, so the call is no argument for it.
+/// REQ-TYPE-0057, REQ-OWN-0106
 #[test]
-fn accepts_a_void_call_as_the_unit_payload_of_a_result() {
-    accepts("verb main() -> Result[Void, String] { return Result[Void, String].Ok(explicit()); }");
+fn rejects_a_void_call_written_for_a_payload_of_the_type_void() {
+    rejects(
+        "verb main() -> Result[Void, String] { return Result[Void, String].Ok(explicit()); }",
+        "explicit",
+        "explicit()",
+    );
+    rejects(
+        "verb main() -> Result[Void, String] { return Result[Void, String].Ok(greet()); }",
+        "greet",
+        "greet()",
+    );
+    rejects(
+        "verb main() -> Result[Void, String] { return Ok(explicit()); }",
+        "explicit",
+        "explicit()",
+    );
+    accepts("verb main() -> Result[Void, String] { return Result[Void, String].Ok(); }");
 }
 
 #[test]
@@ -199,7 +216,6 @@ fn rejects_binding_the_result_of_print() {
 
 #[test]
 fn rejects_returning_the_result_of_print() {
-    rejects("verb h() { return print(int: 1); }", "print", "print(int: 1)");
     rejects("verb h() -> Int { return print(int: 1); }", "print", "print(int: 1)");
 }
 
@@ -220,7 +236,7 @@ fn rejects_print_as_a_conditional_value() {
 #[test]
 fn rejects_the_result_of_eprint() {
     rejects("verb main() { erg y = eprint(string: \"a\"); }", "eprint", "eprint(string: \"a\")");
-    rejects("verb main() { return eprint(int: 1); }", "eprint", "eprint(int: 1)");
+    rejects("verb main() -> Int { return eprint(int: 1); }", "eprint", "eprint(int: 1)");
 }
 
 #[test]
@@ -243,4 +259,35 @@ fn accepts_an_arm_that_prints_and_then_yields_a_value() {
     accepts(
         "verb main() { erg x: Int = if true { println(int: 3); 4 } else { 2 }; println(int: x); }",
     );
+}
+
+/// REQ-OWN-0134
+#[test]
+fn rejects_a_method_without_a_result_beside_a_verb_that_gives_one() {
+    let verb = "verb note(abs k: Int) -> Int { return 1; }";
+    let call = "note(self: abs p)";
+    for body in [
+        "erg x = 1; x = @;",
+        "erg a = Array[Int, 2](); a[0] = @;",
+        "erg x = if p.x > 1 { @ } else { 2 };",
+        "erg x = if p.x > 1 { 2 } else { @ };",
+    ] {
+        let body = body.replace('@', call);
+        rejects(
+            &format!("{verb} verb main() {{ erg p = Pair {{ x: 1, }}; {body} }}"),
+            "note",
+            call,
+        );
+    }
+}
+
+/// REQ-OWN-0134
+#[test]
+fn reports_what_a_call_names_before_that_it_gives_nothing() {
+    let generic = "verb gen[T](abs n: Int) { println(int: n); }";
+    for place in ["erg x = gen(n: 3);", "erg x = 1; x = gen(n: 3);"] {
+        let (_, result) = analyze_with_prelude(&format!("{generic} verb main() {{ {place} }}"));
+        let error = result.expect_err("the type argument of the call is not known");
+        assert_eq!(actus::diagnostics::semantic_diagnostic(&error).code(), "E1052", "{place}");
+    }
 }

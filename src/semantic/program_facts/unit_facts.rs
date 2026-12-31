@@ -4,9 +4,12 @@
 
 use std::collections::BTreeSet;
 
-use crate::ast::{DeclarationId, GenericParam, Role, TypeName};
+use crate::ast::{BoundedContract, Capability, Effect, GenericParam, Role, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::errors::SemanticError;
+use crate::semantic::resolutions::{CallableId, Callee};
+
+use super::budget::CostPlan;
 
 /// REQ-MOD-0022: the bodies a unit defines, the drop contracts it performs and
 /// the parts of the types it knows.
@@ -22,36 +25,36 @@ pub struct UnitFacts {
     /// The types that the unit writes or makes outside its generic verbs.
     pub(crate) held: Vec<TypeName>,
     /// The C functions that the unit declares and that may give a view.
-    pub(crate) foreign: Vec<BodyId>,
+    pub(crate) foreign: Vec<CallableId>,
+    pub(crate) unclaimed: Vec<UnclaimedVerb>,
 }
 
-/// Which body a fact is about.
-#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub(crate) enum BodyId {
-    Verb(DeclarationId),
-    /// A verb the compiler generated, which has no identity and is called by
-    /// its own unit alone.
-    Generated(String),
-    /// The method `method` that the type `target` performs for `role`, both by
-    /// identity key.
-    Performed {
-        role: String,
-        target: String,
-        method: String,
-    },
+/// A verb that the unit declares and another module or C defines, without `meta stack_limit`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct UnclaimedVerb {
+    pub(crate) id: CallableId,
+    /// Whether the body lies outside Actus.
+    pub(crate) native: bool,
 }
 
 /// A verb or a performed method.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Body {
-    pub(crate) id: BodyId,
+    /// REQ-CG-0089
+    pub(crate) id: CallableId,
+    pub(crate) span: SourceSpan,
     /// A performed method as a message names it; `None` for a verb, which a
     /// message names as its caller spells it.
     pub(crate) spelling: Option<String>,
     /// The contracts of the body that no call may return to on its way.
     pub(crate) path_contracts: Vec<PathContract>,
+    pub(crate) contracts: BodyContracts,
+    /// What the body costs without its releases, when it declares `meta bounded`.
+    pub(crate) budget: Option<CostPlan>,
     /// The type parameters of a generic verb.
     pub(crate) parameters: Vec<GenericParam>,
+    /// The places of the type parameters whose participant the body itself owns or lends with `ins`.
+    pub(crate) owned: Vec<usize>,
     pub(crate) releases: Vec<Release>,
     /// The calls the body makes, in source order.
     pub(crate) calls: Vec<Call>,
@@ -77,6 +80,17 @@ pub(crate) enum PathContract {
     Realtime,
 }
 
+/// What the metadata of a body promises of everything that the body does.
+/// REQ-EFF-0004, REQ-EFF-0013
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct BodyContracts {
+    pub(crate) effects: Vec<Effect>,
+    pub(crate) capabilities: Vec<Capability>,
+    pub(crate) deterministic: bool,
+    pub(crate) realtime: bool,
+    pub(crate) bounded: Option<BoundedContract>,
+}
+
 /// An owner that ends inside a body: its type, where the body creates or
 /// receives it, and the binding that holds it, if a source binding does.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -84,9 +98,23 @@ pub(crate) struct Release {
     pub(crate) type_name: TypeName,
     pub(crate) span: SourceSpan,
     pub(crate) binding: Option<String>,
+    pub(crate) end: ReleaseEnd,
+    /// The whole values that end, for each exit that can end the owner; one of them runs. A value
+    /// that gave a part away is no whole value any more: what it still holds ends (ADR-0046).
+    pub(crate) exits: Vec<Vec<TypeName>>,
 }
 
-/// A call a body makes.
+/// Where in its body an owner ends.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ReleaseEnd {
+    /// With the scope of this span.
+    Scope(SourceSpan),
+    /// By the action of this span.
+    Action(SourceSpan),
+}
+
+/// A call a body makes. It names a verb or a method of a role: an action of the language enters no
+/// body.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Call {
     pub(crate) callee: Callee,
@@ -97,26 +125,12 @@ pub(crate) struct Call {
     pub(crate) span: SourceSpan,
 }
 
-/// What a call reaches.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum Callee {
-    Body(BodyId),
-    /// The method `method` of `role`, performed by the type `target`, which
-    /// may be a type parameter of the body, or, for a `dynamic` receiver, by
-    /// any type of the program.
-    Method {
-        role: String,
-        method: String,
-        target: Option<TypeName>,
-    },
-}
-
 /// A drop contract: the identity key and the spelling of its type.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct DropContract {
     pub(crate) target: String,
     pub(crate) spelling: String,
-    pub(crate) body: BodyId,
+    pub(crate) body: CallableId,
 }
 
 /// The parts a value of a declared type owns: the types of its owned fields or

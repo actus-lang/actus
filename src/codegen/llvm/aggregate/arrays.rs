@@ -2,8 +2,9 @@ use std::collections::BTreeMap;
 
 use llvm_sys::core::{
     LLVMBuildAnd, LLVMBuildGEP2, LLVMBuildLShr, LLVMBuildLoad2, LLVMBuildMemMove, LLVMBuildMul,
-    LLVMBuildOr, LLVMBuildShl, LLVMBuildStore, LLVMBuildZExtOrBitCast, LLVMConstInt,
-    LLVMInt8TypeInContext, LLVMInt64TypeInContext,
+    LLVMBuildOr, LLVMBuildShl, LLVMBuildStore, LLVMBuildTrunc, LLVMBuildZExtOrBitCast,
+    LLVMConstInt, LLVMGetIntTypeWidth, LLVMInt8TypeInContext, LLVMInt64TypeInContext,
+    LLVMSetAlignment, LLVMTypeOf,
 };
 use llvm_sys::prelude::{LLVMBuilderRef, LLVMContextRef, LLVMValueRef};
 
@@ -36,12 +37,7 @@ pub(super) fn emit_array_element_load(
         .copied()
         .ok_or_else(|| BackendEmitError(format!("LLVM array index {} is unavailable", index.0)))?;
     let address = array_element_address(context, builder, base, index, *element_layout)?;
-    if matches!(
-        element_type,
-        BackendValueType::Aggregate { .. }
-            | BackendValueType::Enum { .. }
-            | BackendValueType::Region { .. }
-    ) {
+    if matches!(element_type, BackendValueType::Aggregate { .. } | BackendValueType::Enum { .. }) {
         values.insert(*result, address);
         return Ok(false);
     }
@@ -52,6 +48,7 @@ pub(super) fn emit_array_element_load(
     if value.is_null() {
         return Err(BackendEmitError("LLVM failed to load array element".to_owned()));
     }
+    unsafe { LLVMSetAlignment(value, element_layout.alignment) };
     let value = match (big_endian, element_type) {
         (true, BackendValueType::Integer { width, .. }) if *width > 8 => {
             byte_swap(context, builder, value, *width)
@@ -148,12 +145,7 @@ fn store_array_element_value(
     element_type: BackendValueType,
     value: LLVMValueRef,
 ) -> Result<(), BackendEmitError> {
-    if matches!(
-        element_type,
-        BackendValueType::Aggregate { .. }
-            | BackendValueType::Enum { .. }
-            | BackendValueType::Region { .. }
-    ) {
+    if matches!(element_type, BackendValueType::Aggregate { .. } | BackendValueType::Enum { .. }) {
         let size = unsafe {
             LLVMConstInt(LLVMInt64TypeInContext(context), u64::from(element_layout.size), 0)
         };
@@ -172,11 +164,11 @@ fn store_array_element_value(
             return Err(BackendEmitError("LLVM failed to copy array aggregate element".to_owned()));
         }
     } else {
-        let value_type = super::super::values::llvm_type(context, element_type)?;
-        if unsafe { LLVMBuildStore(builder, value, address) }.is_null() {
+        let store = unsafe { LLVMBuildStore(builder, value, address) };
+        if store.is_null() {
             return Err(BackendEmitError("LLVM failed to store array element".to_owned()));
         }
-        let _ = value_type;
+        unsafe { LLVMSetAlignment(store, element_layout.alignment) };
     }
     Ok(())
 }
@@ -189,8 +181,13 @@ fn array_element_address(
     element_layout: super::super::super::BackendLayout,
 ) -> Result<LLVMValueRef, BackendEmitError> {
     let index_type = unsafe { LLVMInt64TypeInContext(context) };
+    // The bounds check has shown that the index is below the capacity, so 64 bits hold it.
     let index = unsafe {
-        LLVMBuildZExtOrBitCast(builder, index, index_type, c"array.index".as_ptr().cast())
+        if LLVMGetIntTypeWidth(LLVMTypeOf(index)) > LLVMGetIntTypeWidth(index_type) {
+            LLVMBuildTrunc(builder, index, index_type, c"array.index".as_ptr())
+        } else {
+            LLVMBuildZExtOrBitCast(builder, index, index_type, c"array.index".as_ptr())
+        }
     };
     if index.is_null() {
         return Err(BackendEmitError("LLVM failed to normalize array index".to_owned()));

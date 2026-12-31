@@ -15,15 +15,17 @@ This directory documents the currently supported attributes:
   to source-size conformance limits.
 - [`meta must_use(...)`](must-use.md): requires an explicit use of a marked
   verb result.
-- [`meta deterministic`](deterministic.md): rejects filesystem, network, and
-  entropy effects from deterministic verbs.
+- [`meta deterministic`](deterministic.md): rejects the filesystem, network,
+  entropy, clock and volatile effects, and floating point, in deterministic
+  verbs.
 - [`meta realtime`](realtime.md): rejects host-dependent effects, unbounded
   loops, and floating-point operations in latency-sensitive verbs.
 - [`meta bounded(...)`](bounded.md): requires a statically proven total
   iteration budget across a verb's checked call graph.
 
 [`meta effect(...)`](effect.md) declares compiler-checked execution effects
-such as blocking, filesystem, network, allocation, and entropy.
+such as blocking, clock, filesystem, network, allocation, entropy, and
+volatile.
 
 [`meta capability(...)`](capability.md) declares a closed, target-checked
 platform capability and propagates that requirement across call boundaries.
@@ -45,9 +47,8 @@ duplicated, always by a written `copy(value: abs x)` (ADR-0124).
 performs itself (ADR-0134).
 
 [`meta stack_limit(...)`](stack-limit.md) documents the target-specific
-machine-stack proof contract described in ADR-0103. The frontend contract is
-implemented first; machine-level enforcement requires the staged proof model
-defined by the ADR.
+machine-stack proof contract described in ADR-0103. No target has the proof
+yet, so the attribute is rejected with `E1863`.
 
 ## General rules
 

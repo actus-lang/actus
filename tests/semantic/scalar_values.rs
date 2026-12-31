@@ -242,17 +242,15 @@ fn names(action: &actus::semantic::CleanupAction, index: usize) -> bool {
     }
 }
 
-/// A scalar expression passed as an `abs` argument is bound to a generated
-/// `erg` local. Its call scope ends like that of an explicit scalar owner
-/// written in the same place, at the end of a block, at a `break` and at a
-/// `return`: the exit lists and the final states are the same, and no exit
-/// lists a scalar, which is a value with nothing to release.
+/// A scalar expression passed as an `abs` argument is evaluated where it stands and makes no
+/// binding: the exit lists are those of a program that names the value first, at the end of a
+/// block, at a `break` and at a `return`.
 ///
-/// REQ-CLEAN-0072
+/// REQ-OWN-0136
 #[test]
-fn a_generated_scalar_local_ends_with_its_call_scope_like_an_explicit_owner() {
+fn a_scalar_argument_ends_with_its_call_like_a_named_value() {
     let read = "verb read(abs value: u32) { println(int: value as Int); } ";
-    for (label, generated, explicit) in [
+    for (label, argument, explicit) in [
         ("block", "read(value: abs (n + 1u32));", "erg e: u32 = n + 1u32; read(value: abs e);"),
         (
             "break",
@@ -261,23 +259,24 @@ fn a_generated_scalar_local_ends_with_its_call_scope_like_an_explicit_owner() {
         ),
         (
             "return",
-            "if n > 0u32 { read(value: abs (n * 2u32)); return; }",
-            "if n > 0u32 { erg e: u32 = n * 2u32; read(value: abs e); return; }",
+            "if n > 0u32 { read(value: abs (n * 2u32)); return 1; }",
+            "if n > 0u32 { erg e: u32 = n * 2u32; read(value: abs e); return 1; }",
         ),
     ] {
-        let program = |body: &str| format!("{read}verb main() {{ erg n: u32 = 1u32; {body} }}");
-        let with_generated = analyze_source(&program(generated)).expect(label);
+        let program = |body: &str| {
+            format!("{read}verb main() -> Int {{ erg n: u32 = 1u32; {body} return 0; }}")
+        };
+        let with_argument = analyze_source(&program(argument)).expect(label);
         let with_explicit = analyze_source(&program(explicit)).expect(label);
-        let local = with_generated
-            .bindings
-            .iter()
-            .position(|binding| binding.name.starts_with("__actus_generated_"))
-            .unwrap_or_else(|| panic!("{label}: the argument is bound to a generated local"));
-        assert_eq!(with_generated.bindings[local].role, actus::ast::Role::Erg, "{label}");
-        assert_eq!(exit_lists(&with_generated), exit_lists(&with_explicit), "{label}");
-        let returns = with_generated.return_unwind_plans.iter().flat_map(|plan| &plan.scopes);
-        let loops = with_generated.loop_unwind_plans.iter().flat_map(|plan| &plan.scopes);
-        let mut scopes = with_generated.cleanup_plans.iter().chain(returns).chain(loops);
+        assert_eq!(with_argument.bindings.len() + 1, with_explicit.bindings.len(), "{label}");
+        let local = with_explicit.bindings.iter().position(|binding| binding.name == "e");
+        let local = local.unwrap_or_else(|| panic!("{label}: the program declares `e`"));
+        let mut explicit_exits = exit_lists(&with_explicit);
+        explicit_exits.remove(local);
+        assert_eq!(exit_lists(&with_argument), explicit_exits, "{label}");
+        let returns = with_explicit.return_unwind_plans.iter().flat_map(|plan| &plan.scopes);
+        let loops = with_explicit.loop_unwind_plans.iter().flat_map(|plan| &plan.scopes);
+        let mut scopes = with_explicit.cleanup_plans.iter().chain(returns).chain(loops);
         assert!(
             scopes.all(|scope| scope.actions.iter().all(|action| !names(action, local))),
             "{label}: a scalar is never released"
@@ -287,17 +286,18 @@ fn a_generated_scalar_local_ends_with_its_call_scope_like_an_explicit_owner() {
 
 /// REQ-OWN-0066, BUG-0211
 #[test]
-fn source_code_cannot_name_a_generated_scalar_local() {
+fn source_code_cannot_name_a_generated_local() {
     let declarations = "verb read(abs value: u32) { println(int: value as Int); } \
+                        verb load() -> Result[u32, Bool] { return Ok(1u32); } \
                         struct Box { v: u32, } ";
     for (label, after) in [
-        ("returned", "return __actus_generated_0;"),
-        ("stored in an aggregate", "erg b = Box { v: __actus_generated_0, }; return b.v;"),
-        ("viewed after the call", "abs keep = ref __actus_generated_0; return n;"),
-        ("passed to another call", "read(value: abs __actus_generated_0); return n;"),
+        ("returned", "return Ok(__actus_generated_0);"),
+        ("stored in an aggregate", "erg b = Box { v: __actus_generated_0, }; return Ok(b.v);"),
+        ("viewed after the call", "abs keep = ref __actus_generated_0; return Ok(n);"),
+        ("passed to another call", "read(value: abs __actus_generated_0); return Ok(n);"),
     ] {
         let source = format!(
-            "{declarations}verb f() -> u32 {{ erg n: u32 = 1u32; read(value: abs (n + 1u32)); {after} }}"
+            "{declarations}verb f() -> Result[u32, Bool] {{ erg n: u32 = 1u32; erg next: u32 = n + load()?; read(value: abs next); {after} }}"
         );
         let error = analyze_source(&source).expect_err(label);
         assert!(
@@ -306,8 +306,8 @@ fn source_code_cannot_name_a_generated_scalar_local() {
         );
     }
     let model = analyze_source(&format!(
-        "{declarations}verb f() -> u32 {{ erg __actus_generated_0: u32 = 5u32; \
-         read(value: abs (__actus_generated_0 + 1u32)); return __actus_generated_0; }}"
+        "{declarations}verb f() -> Result[u32, Bool] {{ erg __actus_generated_0: u32 = 5u32; \
+         erg next: u32 = 1u32 + load()?; read(value: abs next); return Ok(__actus_generated_0); }}"
     ))
     .expect("a source binding keeps its own name");
     let names: Vec<_> = model

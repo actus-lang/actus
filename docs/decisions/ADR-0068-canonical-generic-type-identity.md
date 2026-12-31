@@ -63,10 +63,10 @@ Every pipeline boundary follows this rule:
 | --- | --- |
 | Semantic analysis | Record one `TypeIdentity` per nominal generic application. |
 | Facade export propagation | Reuse the structural identity; facade traversal never forks it. |
-| Generic cache | Index structural instances by toolchain, identity, caller context, and source call span. The latter two are discovery context, not type identity. |
-| Specialization | Select instances by `TypeIdentity`; preserve the ABI-aware canonical name on generated native definitions. |
+| Generic cache | Index the applications of generic types by toolchain, identity and source span. The span is discovery context, not type identity. |
+| Specialization | Take the instances of generic verbs from the records of the calls, by the declaration of the verb and the types it is given (REQ-CG-0096 in ADR-0148); preserve the ABI-aware canonical name on generated native definitions. |
 | Layout registry | Key generic layouts by structural identity and compute representation from the substituted type and target configuration. |
-| Native dependency planning | Compare reachable generic instances by structural identity and caller context. |
+| Native dependency planning | Compare reachable generic instances by the declaration of the verb and the types it is given. |
 | Native emission | Use ABI-aware canonical names and full native signatures for definitions, declarations, and symbols. |
 
 The native symbol binding table is scoped by module namespace and source
@@ -81,12 +81,11 @@ plan is materialized. A cache entry is invalidated when any of these change:
 
 - the compiler toolchain identity;
 - the structural generic identity;
-- the generic caller context;
-- the source call span used to distinguish independent discovered instances;
+- the source span used to distinguish independent discovered instances;
 - the target or ABI configuration used to compute native layout.
 
 The cache may deduplicate equivalent structural instances inside one
-toolchain, but it must not merge different ordered arguments, callers, target
+toolchain, but it must not merge different ordered arguments, target
 contracts, or ABI definitions. Cache keys are internal implementation data and
 must not be persisted as application state or serialized into Actus runtime
 formats.
@@ -171,11 +170,11 @@ instance of `zeroed[T]` with the type `U`, which the build then did not know.
 ### 2026-12-10: the instances of a generic verb come to an end
 
 ```actus
-verb grow[T](dat value: T, abs n: Int) {
+verb grow[T](dat value: T, abs n: Int) -> Int {
     if n > 0 {
-        grow(value: dat Box[T] { item: value, }, n: abs n - 1);
-        return;
+        return grow(value: dat Box[T] { item: value, }, n: abs n - 1);
     }
+    return 0;
 }
 ```
 
@@ -265,4 +264,106 @@ analysed.
 - [REQ-TYPE-0047] A call of a generic verb gives what the verb declares, with the
   types that the call writes or that its arguments give. Another generic call
   takes its own types from that, however deep the calls stand in one another,
-  also from the value that an operator computes of one (`id(x: id(x: a) + 1)`).
+  also from the value that an operator computes of one (`id(x: id(x: a) + 1)`),
+  and from a binding without a written type that holds such a value
+  (`erg c = -a; id(x: c)`).
+
+## 2026-12-22: a binding of an operator's value
+
+An operator computes a value of its operand's type, and a binding without a
+written type has the type of the value that it is given. With
+`verb id[X](dat x: X) -> X { return x; }`,
+`verb neg[T: Numeric](erg a: T) -> T { erg c = -a; return id(x: c); }` ended
+the compiler: "type `T` reached semantic analysis unresolved" (BUG-0285, GitHub
+issue #222). The type of `-a` was known by the name `T` alone, the binding took
+that name without the identity of the type parameter, and the call of `id`
+found a `T` that names no declaration. The type of an operator's value now has
+the identity of its operand wherever it is asked: for a binding, for an arm of
+an `if` or a `case`, and for an argument. REQ-TYPE-0047 names the binding, and
+the programs are listed in ADR-0148.
+
+## 2026-12-23: a type parameter has a name of its own
+
+A signature declares who takes part in the action and as what. A type parameter
+is a name in that signature which the caller fills in. The types of the language
+are names that every signature already reads, and that no caller fills in. In
+`verb f[Usize: Numeric](erg a: Usize, erg n: Usize) -> Usize` one name would
+stand for both, so the signature would not say as what `a` takes part. The
+compiler did not decide it either: in some places the name was the type
+parameter and in others the type of the language. An owner written
+`erg r: Usize` in such a verb was built as the `Usize` of the language, a
+negative `i8` ended the program at the conversion, and with a parameter named
+`Boxed` the verb was rejected with `E1053` (GitHub issue #224). A parameter that
+stands for a constant had the same fault: in `verb f[Int: Usize]() -> Int` the
+result was reported as the unknown type `2` (`E1023`).
+
+- [REQ-TYPE-0066] A type parameter does not have the name of a type of the
+  language, whether it stands for a type or for a constant (`N: Usize`). This
+  holds for every declaration that takes type parameters: a verb, an external
+  verb, a struct and an enum. The declaration is rejected with `E0031` at the
+  name. (Changed 2026-12-27, GitHub issue #411: a verb of a `perform` was in this
+  list. It has no type parameters now, REQ-PARSE-0008 in ADR-0014.)
+
+A type of the language is a type that the compiler declares itself and that no
+source file has: the integer types from `u8` to `i128`, `Int`, `Usize`, `f32`,
+`f64`, `Bool`, `String`, `Void`, `Buffer`, `Array`, `Map`, `VolatileAddress`,
+`VolatileWriteAddress`, `Arena`, `Region`, `Boxed`, `Option`, `Result` and
+`SerializationError`. A type that the standard library or the program declares,
+such as `BoxedError`, is not one. The compiler reads this from the one list that
+it has, `language_declares_type`.
+
+The rule is about type parameters only. A struct, an enum or a `pack` may still
+have the name of a type of the language: it is one declaration with one
+meaning, and its identity is its path.
+
+`E0031` is a new code. `E0005` says that a declaration lists one name twice, and
+`E1002` that a participant hides another one of the same body. Neither says that
+a name already belongs to the language. The names that are keywords (`u8`, `f32`,
+`Void`) were rejected before with `E0003`, "expected generic parameter name";
+they have the same fault and now have the same code.
+
+## 2026-12-25: what a participant offers before it is judged
+
+A verb declares its participants. What a participant is, its declaration says
+before the action begins; what happens to it, only the action says. A call
+needs the first of the two before it judges anything: the type arguments that a
+call leaves open and the method that a receiver selects depend on the types of
+the participants, and the participants are judged with the roles and types that
+the chosen signature declares.
+
+- [REQ-TYPE-0084] What an argument offers to a type parameter, and a receiver to
+  the search of its method, is the type that its declarations name before the
+  action begins. The same holds for the part of a place that a field or an
+  element is looked up in. The offer reads no owner, moves nothing and judges no
+  index. The participant is judged afterwards, and its record agrees with the
+  offer. A receiver that offers nothing, in a call of a name that no verb has, is
+  judged first, and its method is searched by its record.
+
+An offer comes from declarations: a name offers the type of its binding, a call
+the declared result of what it names, a verb, a method or an action of the
+language (REQ-CG-0095 in ADR-0148), a field and an element what the type before
+them holds, a payload binding the slot of its variant, and a conditional what
+its first arm that hands a value over offers. So `f(self: dat none())`, where
+`none[T]` takes `T` from the parameter, and `eat(q: dat t.q)`, which hands over
+one part and leaves the other, need no judgement of a participant before its
+turn. An offer is a typing before the judgement, and it stays one: it says which
+signature an action has and nothing else. It shares the rule of each form with
+the records (REQ-CG-0082), and a build with debug assertions compares every
+offer with the record of the node.
+
+A participant without an offer gives no type: a generic call whose own type
+arguments are open, and an action of the language. A type parameter that only
+such participants fill is then open (`E1052`), unless the place gives its type.
+
+A receiver has no offer either when such a call gives it, as the action of the
+language in `next(self: buffer_length(buffer: abs b))` does. The call of a method offers what
+the method that takes its receiver gives, so `next(self: next(self: 3))` needs no
+judgement (changed on 2026-12-27 with REQ-CG-0095 in ADR-0148; before, no question
+found the method). A receiver without an offer is the first participant of the
+action, so it is judged where it stands, and only once. The action has begun by then: a place that another
+argument lends with `ins`, in its written role or by the parameter of its name
+in a role method of the action, is lent while the receiver is judged, and a
+receiver that lends or writes the place is rejected (`E1065`). In a guard the
+receiver is judged only when every role method of the name takes what a guard
+may give (`E1062`). When the judged receiver performs no method of the name, the
+call is `E1069`, as for a name that neither a verb nor a role has.

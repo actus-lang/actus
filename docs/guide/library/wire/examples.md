@@ -2,7 +2,7 @@
 
 ## Encode with caller-owned storage
 
-```actus
+```actus compiles
 import { open std::wire };
 
 open verb encode(abs header: WireHeader, abs payload: Buffer, ins output: Buffer)
@@ -19,15 +19,16 @@ The caller sends only the returned byte count through its selected adapter.
 
 ## Incremental parser
 
-```actus
+```actus compiles
+import { open std::wire };
+
 open verb consume(ins parser: WireParser, abs chunk: Buffer, ins payload: Buffer)
-    -> Result[Int, WireError] {
-    erg result = wire_parser_feed(
+    -> Result[u32, WireError] {
+    return wire_parser_feed(
         parser: ins parser,
         chunk: abs chunk,
         payload_output: ins payload
     );
-    return result;
 }
 ```
 
@@ -36,7 +37,9 @@ bounded state between calls.
 
 ## Replay-window check
 
-```actus
+```actus compiles
+import { open std::wire };
+
 open verb accept_frame(ins window: WireSequenceWindow, erg context: u32,
     erg sequence: u32) -> Result[Int, WireError] {
     return wire_sequence_accept(
@@ -51,7 +54,9 @@ Only dispatch a decoded message after this policy accepts its sequence.
 
 ## Optional endpoint parsing
 
-```actus
+```actus compiles
+import { open std::wire };
+
 open verb parse_address(abs bytes: Buffer)
     -> Result[WireEndpoint, WireEndpointError] {
     return wire_endpoint_parse(input: abs bytes);
@@ -63,7 +68,9 @@ or require all wire users to use an address string.
 
 ## Fragment reassembly
 
-```actus
+```actus compiles
+import { open std::wire };
+
 open verb accept_message(ins reassembly: WireReassembly, abs fragment: Buffer)
     -> Result[Int, WireError] {
     return wire_reassembly_accept(

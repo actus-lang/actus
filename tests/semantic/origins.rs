@@ -147,7 +147,7 @@ fn only_a_view_returned_by_a_verb_declared_to_return_abs_freezes_the_receiver_ow
     let dropped_while_held = |callee: &str| {
         analyze_source(&format!(
             "{PACKET_VERBS}verb main() -> Int {{ erg p = Packet {{ data: Buffer[2], }}; \
-             abs v = ref {callee}(self: abs p); drop(p); return v[0]; }}"
+             abs v = ref {callee}(self: abs p); drop(p); return v[0] as Int; }}"
         ))
     };
     dropped_while_held("data_copy")

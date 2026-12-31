@@ -2,7 +2,7 @@ use std::path::Path;
 
 use crate::cli::terminal_output::{errln, outln};
 use crate::configuration::{AddRequest, add_dependency};
-use crate::registry::{IndexSource, OfflineIndexSource, ReaderIndexSource};
+use crate::packages::registry::{IndexSource, OfflineIndexSource, ReaderIndexSource};
 
 use super::lock::report_lock_error;
 

@@ -1,5 +1,5 @@
 use crate::diagnostics::{render_colored_diagnostic, render_unlocated_diagnostic};
-use crate::project_check::{Finding, FindingOrigin};
+use crate::project::check::{Finding, FindingOrigin};
 
 /// The line to print for `finding`. `terminal` says that the stream is a
 /// terminal, so a finding that may be colored is. A manifest or a module file

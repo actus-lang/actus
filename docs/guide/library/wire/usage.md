@@ -5,7 +5,9 @@
 Build a validated `WireHeader`, prepare a caller-owned output buffer large
 enough for header, payload, and CRC, then call `wire_frame_encode`:
 
-```actus
+```actus compiles
+import { open std::wire };
+
 open verb send_frame(abs header: WireHeader, abs payload: Buffer,
     ins output: Buffer) -> Result[u32, WireError] {
     return wire_frame_encode(
@@ -29,9 +31,11 @@ copying. Inspect the returned header only on `Ok`.
 Create one parser per input stream or frame consumer. Feed chunks as they
 arrive, inspect `wire_parser_status`, and reset after consuming `Ready`:
 
-```actus
+```actus compiles
+import { open std::wire };
+
 open verb feed(ins parser: WireParser, abs chunk: Buffer, ins payload: Buffer)
-    -> Result[Int, WireError] {
+    -> Result[u32, WireError] {
     return wire_parser_feed(
         parser: ins parser,
         chunk: abs chunk,

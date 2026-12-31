@@ -6,14 +6,23 @@ use crate::codegen::{
 use crate::lexer::SourceSpan;
 
 use super::super::SharedExpressionProvider;
-use super::super::aggregate::lower_array_element_location;
+use super::super::aggregate::{ElementPlace, lower_element_place};
+use super::super::packed::{PackedArray, PackedField};
 
-pub(super) struct ScalarLoanWriteback {
-    name: Option<String>,
+/// What a call gives back to the place that it lent: the place, and the address at which the
+/// callee left the value.
+pub(super) struct LoanWriteback {
+    place: LentPlace,
     address: BackendValueId,
-    ty: BackendValueType,
-    place: Option<ArrayLoanPlace>,
-    field: Option<AggregateFieldLoanPlace>,
+}
+
+enum LentPlace {
+    Binding(String, BackendValueType),
+    Element(ElementPlace, BackendValueType),
+    Field(AggregateFieldLoanPlace),
+    PackedField(PackedField),
+    /// The callee had the elements in an array of its own.
+    PackedArray(Box<PackedArray>),
 }
 
 struct AggregateFieldLoanPlace {
@@ -24,24 +33,34 @@ struct AggregateFieldLoanPlace {
     ty: BackendValueType,
 }
 
-struct ArrayLoanPlace {
-    base: BackendValueId,
-    index: BackendValueId,
-    aggregate_layout: crate::codegen::BackendLayout,
-    element_layout: crate::codegen::BackendLayout,
-    element_type: BackendValueType,
-    capacity: u32,
+/// The array field `array` of a pack as an argument with the role `role`: the callee takes an array, so
+/// it gets the elements in one, and a field that it fills is written after the call. A callee
+/// that hands on a view of its argument (`keeps_view`) can only be given a place of the storage.
+/// REQ-CG-0076
+pub(super) fn lower_packed_array_argument(
+    provider: &mut SharedExpressionProvider<'_>,
+    array: Box<PackedArray>,
+    (role, keeps_view): (Option<Role>, bool),
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<(BackendValueId, Option<LoanWriteback>), BackendContractError> {
+    if keeps_view || array.is_plain(provider) {
+        return Ok((array.place(provider, instructions)?, None));
+    }
+    let copy = array.copy_out(provider, instructions)?;
+    let lent = role == Some(Role::Ins);
+    let writeback =
+        lent.then_some(LoanWriteback { place: LentPlace::PackedArray(array), address: copy });
+    Ok((copy, writeback))
 }
 
-pub(super) fn lower_aggregate_loan_argument(
+/// The place of the storage of the caller that `value` is, for an `ins` parameter of `callee`.
+pub(super) fn lower_aggregate_loan(
     provider: &mut SharedExpressionProvider<'_>,
-    expression: &Expr,
-    callee: &str,
-    layout: crate::codegen::BackendLayout,
+    value: BackendValueId,
+    (callee, layout): (&str, crate::codegen::BackendLayout),
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let value = provider.lower_expression(expression, instructions)?;
     // A box lends its contents: the parameter takes their address.
     let value = super::super::boxed::contents_place(provider, value, span, instructions)?;
     let caller_owned_storage = match provider.value_type(value) {
@@ -76,27 +95,25 @@ pub(super) fn lower_scalar_loan_argument(
     ty: BackendValueType,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
-) -> Result<(BackendValueId, Option<ScalarLoanWriteback>), BackendContractError> {
-    let (value, writeback) = match &argument.expression {
+) -> Result<(BackendValueId, Option<LoanWriteback>), BackendContractError> {
+    let (value, place) = match &argument.expression {
         // What is only observed comes back as it was.
         observed if argument.role != Some(Role::Ins) => {
             (provider.lower_expression(observed, instructions)?, None)
         }
         Expr::Identifier { name, .. } => (
             provider.lower_expression(&argument.expression, instructions)?,
-            Some(ScalarLoanWriteback {
-                name: Some(name.clone()),
-                address: BackendValueId(0),
-                ty,
-                place: None,
-                field: None,
-            }),
+            Some(LentPlace::Binding(name.clone(), ty)),
         ),
         Expr::Index { target, index, .. } => {
-            lower_array_loan(provider, target, index, ty, span, instructions)?
+            let place = lower_element_place(provider, (target, index), span, instructions)?;
+            let value = place.read(provider, span, instructions)?;
+            (value, Some(LentPlace::Element(place, ty)))
         }
         Expr::FieldAccess { object, field, .. } => {
-            lower_field_loan(provider, object, field, ty, span, instructions)?
+            let (value, place) =
+                lower_field_loan(provider, (object, field), ty, span, instructions)?;
+            (value, Some(place))
         }
         _ => {
             return Err(super::super::super::errors::unsupported(
@@ -112,76 +129,31 @@ pub(super) fn lower_scalar_loan_argument(
         ty,
         span,
     });
-    let writeback = writeback.map(|mut writeback| {
-        writeback.address = address;
-        writeback
-    });
-    Ok((address, writeback))
-}
-
-fn lower_array_loan(
-    provider: &mut SharedExpressionProvider<'_>,
-    target: &Expr,
-    index: &Expr,
-    ty: BackendValueType,
-    span: SourceSpan,
-    instructions: &mut Vec<BackendInstruction>,
-) -> Result<(BackendValueId, Option<ScalarLoanWriteback>), BackendContractError> {
-    let (base, index, aggregate_layout, element_layout, _, element_type, capacity, big_endian) =
-        lower_array_element_location(provider, target, index, span, instructions)?;
-    let value = provider.allocate();
-    provider.remember_value(value, element_type);
-    instructions.push(BackendInstruction::ArrayElementLoad {
-        result: value,
-        base,
-        index,
-        aggregate_layout,
-        element_layout,
-        element_type,
-        capacity,
-        big_endian,
-        span,
-    });
-    Ok((
-        value,
-        Some(ScalarLoanWriteback {
-            name: None,
-            address: BackendValueId(0),
-            ty,
-            place: Some(ArrayLoanPlace {
-                base,
-                index,
-                aggregate_layout,
-                element_layout,
-                element_type,
-                capacity,
-            }),
-            field: None,
-        }),
-    ))
+    Ok((address, place.map(|place| LoanWriteback { place, address })))
 }
 
 fn lower_field_loan(
     provider: &mut SharedExpressionProvider<'_>,
-    object: &Expr,
-    field: &str,
+    (object, field): (&Expr, &str),
     ty: BackendValueType,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
-) -> Result<(BackendValueId, Option<ScalarLoanWriteback>), BackendContractError> {
+) -> Result<(BackendValueId, LentPlace), BackendContractError> {
     let base = provider.lower_expression(object, instructions)?;
     let base = super::super::boxed::contents_place(provider, base, span, instructions)?;
     let type_name = provider.nominal_type(base).cloned().ok_or_else(|| {
         super::super::super::errors::unsupported(span, "ins field place has no aggregate type")
     })?;
+    if let Some(packed) = PackedField::of(provider, base, (&type_name, field), span) {
+        return Ok((packed.read(provider, instructions), LentPlace::PackedField(packed)));
+    }
     let aggregate_layout = provider.layouts.layout_for(&type_name).ok_or_else(|| {
         super::super::super::errors::unsupported(span, "ins field place has no aggregate layout")
     })?;
     let metadata = provider.layouts.field_for(&type_name, field).ok_or_else(|| {
         super::super::super::errors::unsupported(span, "ins field place has no field layout")
     })?;
-    let value = provider.allocate();
-    provider.remember_value(value, ty);
+    let value = provider.allocate_value(ty);
     instructions.push(BackendInstruction::AggregateFieldLoad {
         result: value,
         base,
@@ -191,73 +163,71 @@ fn lower_field_loan(
         ty,
         span,
     });
-    Ok((
-        value,
-        Some(ScalarLoanWriteback {
-            name: None,
-            address: BackendValueId(0),
-            ty,
-            place: None,
-            field: Some(AggregateFieldLoanPlace {
-                base,
-                aggregate_layout,
-                offset: metadata.offset,
-                field_layout: metadata.layout,
-                ty,
-            }),
-        }),
-    ))
+    let place = AggregateFieldLoanPlace {
+        base,
+        aggregate_layout,
+        offset: metadata.offset,
+        field_layout: metadata.layout,
+        ty,
+    };
+    Ok((value, LentPlace::Field(place)))
 }
 
-pub(super) fn append_scalar_loan_writebacks(
+pub(super) fn append_loan_writebacks(
     provider: &mut SharedExpressionProvider<'_>,
-    writebacks: Vec<ScalarLoanWriteback>,
+    writebacks: Vec<LoanWriteback>,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
-) {
-    for writeback in writebacks {
-        append_writeback(provider, writeback, span, instructions);
-    }
+) -> Result<(), BackendContractError> {
+    writebacks
+        .into_iter()
+        .try_for_each(|writeback| append_writeback(provider, writeback, span, instructions))
 }
 
 fn append_writeback(
     provider: &mut SharedExpressionProvider<'_>,
-    writeback: ScalarLoanWriteback,
+    LoanWriteback { place, address }: LoanWriteback,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
-) {
-    let ScalarLoanWriteback { name, address, ty, place, field } = writeback;
-    let value = provider.allocate();
-    provider.remember_value(value, ty);
-    instructions.push(BackendInstruction::ScalarLoanLoad { result: value, address, ty, span });
-    if let Some(place) = place {
-        instructions.push(BackendInstruction::ArrayElementStore {
-            base: place.base,
-            index: place.index,
-            aggregate_layout: place.aggregate_layout,
-            element_layout: place.element_layout,
-            element_type: place.element_type,
-            value,
-            capacity: place.capacity,
-            big_endian: false,
-            span,
-        });
-    } else if let Some(field) = field {
-        instructions.push(BackendInstruction::AggregateFieldStore {
-            base: field.base,
-            aggregate_layout: field.aggregate_layout,
-            offset: field.offset,
-            field_layout: field.field_layout,
-            value,
-            ty: field.ty,
-            span,
-        });
-    } else if let Some(name) = name {
-        // The place still holds a value of the type it held: a box stays one.
-        let held = provider.binding_value(&name).and_then(|held| provider.nominal_type(held));
-        if let Some(type_name) = held.cloned() {
-            provider.remember_nominal_type(value, type_name);
+) -> Result<(), BackendContractError> {
+    let returned = |provider: &mut SharedExpressionProvider<'_>,
+                    ty,
+                    instructions: &mut Vec<BackendInstruction>| {
+        let result = provider.allocate_value(ty);
+        instructions.push(BackendInstruction::ScalarLoanLoad { result, address, ty, span });
+        result
+    };
+    match place {
+        LentPlace::Binding(name, ty) => {
+            let value = returned(provider, ty, instructions);
+            // The place still holds a value of the type it held: a box stays one.
+            let held = provider.binding_value(&name).and_then(|held| provider.nominal_type(held));
+            if let Some(type_name) = held.cloned() {
+                provider.remember_nominal_type(value, type_name);
+            }
+            super::super::state::set_binding_value(provider, &name, value);
         }
-        super::super::state::set_binding_value(provider, &name, value);
+        LentPlace::Element(place, ty) => {
+            let value = returned(provider, ty, instructions);
+            place.write(provider, value, span, instructions)?;
+        }
+        LentPlace::Field(field) => {
+            let value = returned(provider, field.ty, instructions);
+            instructions.push(BackendInstruction::AggregateFieldStore {
+                base: field.base,
+                aggregate_layout: field.aggregate_layout,
+                offset: field.offset,
+                field_layout: field.field_layout,
+                value,
+                ty: field.ty,
+                span,
+            });
+        }
+        LentPlace::PackedField(field) => {
+            let value = returned(provider, field.ty(), instructions);
+            field.write(provider, value, instructions)?;
+        }
+        LentPlace::PackedArray(array) => array.copy_in(provider, address, instructions)?,
     }
+    Ok(())
 }

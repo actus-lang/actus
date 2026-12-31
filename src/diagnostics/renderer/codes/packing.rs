@@ -18,6 +18,9 @@ pub(super) fn code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::PackLayout(PackLayoutError::PackUncoveredBits { .. }) => {
             DiagnosticCode::PACK_UNCOVERED_BITS
         }
+        SemanticErrorKind::PackLayout(PackLayoutError::KeptBits { .. }) => {
+            DiagnosticCode::KEPT_PACK_BITS
+        }
         _ => return None,
     })
 }
@@ -59,6 +62,11 @@ pub(super) fn message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::PackLayout(PackLayoutError::PackUncoveredBits { pack, start, end }) => {
             format!(
                 "pack `{pack}` leaves bits {start}..{end} uncovered; add an explicit `_reserved` field"
+            )
+        }
+        SemanticErrorKind::PackLayout(PackLayoutError::KeptBits { pack, field }) => {
+            format!(
+                "the elements of `{field}` are bits of the pack `{pack}`, not an array in its storage, so no view of `{field}` can be kept; give it to the verb that observes it, keep a view of the pack, or keep a copy (`copy`)"
             )
         }
         _ => return None,

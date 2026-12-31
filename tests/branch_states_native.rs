@@ -12,7 +12,7 @@ use checked_runs::assert_prints;
 
 const VERBS: &str = r#"
 struct S { b: Buffer, n: Int, }
-verb poke(ins s: S) { s.n += 1; return; }
+verb poke(ins s: S) { s.n += 1; }
 verb bump(ins x: Int) -> Int { x += 5; return x + 0; }
 verb id(erg n: Int) -> Int { return n; }
 verb load(erg n: Int) -> Result[Int, Int] { if n > 100 { return Err(n); } return Ok(n); }

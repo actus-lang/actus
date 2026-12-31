@@ -34,14 +34,121 @@ Hosted availability is selected by the runtime profile and provider contract.
 Freestanding targets must declare a compatible provider; the compiler does not
 silently link the hosted implementation.
 
-## `std::io`, `std::fs`, and `std::path`
+## `std::io`
 
-These existing facades expose typed ownership-aware I/O, filesystem, and path
-operations. Filesystem publication includes `metadata_absent` and the
-coordinator-serialized `publish_file_coordinated` operation, which returns
-typed `Published` or `Conflict` outcomes and rejects unsupported targets.
-Their public surfaces are documented in the language guide and their raw
-runtime bridges remain private.
+The guide pages are under [`std::io`](../guide/library/io/README.md).
+
+- `IoError` is the error of every console, stream and filesystem operation.
+- The roles `Reader` and `Writer`.
+- Console: `print`, `println`, `eprint`, `eprintln`, `read`, `read_line`,
+  `read_byte`, `write`.
+- `Cursor`, with `cursor`, `cursor_read`, `cursor_write`, `cursor_flush` and
+  `seek`: a stream in memory.
+- `BufferedReader` and `BufferedWriter`, with `buffered_reader`, `refill`,
+  `buffered_writer`, `buffered_write`, `flush_buffer`.
+- `copy_stream` moves bytes from a reader to a writer; `reserve` and `clear`
+  prepare a buffer.
+
+## `std::fs`
+
+The guide pages are under [`std::fs`](../guide/library/filesystem/README.md).
+
+- `File`: `file_open`, `file_create`, `file_read`, `file_write`, `file_flush`,
+  `file_sync_data`, `file_sync_all`, `file_close`, `file_metadata`, and
+  `file_seek_start`, `file_seek_current`, `file_seek_end` with `SeekFrom` and
+  the role `Seeker`.
+- `OpenOptions`: `options_new`, `options_read`, `options_write`,
+  `options_append`, `options_truncate`, `options_create`,
+  `options_create_new`, `options_close_on_exec`, `options_open`.
+- `CopyOptions`: `copy_options_new`, `copy_options_overwrite`,
+  `copy_options_preserve_metadata`.
+- Paths: `remove_file`, `rename`, `copy_file`, `copy_file_with_options`,
+  `create_dir`, `create_dir_all`, `remove_dir`, `remove_dir_all`,
+  `canonicalize`, `same_file`.
+- Whole files: `read_to_bytes`, `read_to_string`, `write_file`,
+  `write_file_atomic`, `write_file_atomic_synced`, `sync_parent_directory`,
+  `publish_file_coordinated` with `CoordinatedPublication`.
+- `Metadata`: `metadata`, `symlink_metadata`, `metadata_absent`,
+  `metadata_detailed` and `symlink_metadata_detailed` with `MetadataError`,
+  `is_readonly`, `is_symlink`.
+- `Directory`: `read_dir`, `read_dir_ordered`, `read_dir_filtered`,
+  `next_dir_entry`, `close_dir`, and `DirectoryEntry` with
+  `directory_entry_is_file`, `directory_entry_is_dir`,
+  `directory_entry_is_symlink`, `directory_entry_file_type`.
+- `Walker`: `walk`, `next_walk_event`, `close_walker`, `release_walker`, with
+  `WalkOptions`, `WalkEvent`, `WalkEventKind` and `WalkErrorPolicy`.
+- Locks: `file_lock_shared`, `file_lock_exclusive`, `file_try_lock`,
+  `file_unlock`.
+- Temporary resources: `temporary_file_open`, `temporary_directory_open`,
+  `temporary_file_cleanup`, `temporary_directory_cleanup`, with
+  `TemporaryFile`, `TemporaryDirectory` and `TemporaryError`.
+
+## `std::path`
+
+The guide pages are under [`std::path`](../guide/library/path/README.md).
+
+- `Path`, `PathPlatform` and `PathError`.
+- Construction: `path_from_posix`, `path_from_windows_utf16`,
+  `path_from_ascii`.
+- `PathComponent` and `PathComponents`: `parent`, `file_name`, `file_stem`,
+  `extension`, `components`, `next_component`.
+- Questions: `is_absolute`, `is_relative`, `has_root`, `starts_with`,
+  `ends_with`, and `posix_root`, `posix_is_separator`, `windows_root`,
+  `windows_is_separator` with `PosixRoot` and `WindowsRoot`.
+- Changes: `normalize`, `join`, `push`, `reserve_path`, `set_file_name`,
+  `set_extension`.
+
+## `std::string`
+
+The guide pages are under [`std::string`](../guide/library/string/README.md).
+
+- `string_length` and `string_byte_at` observe a `String`.
+- `Utf8Buffer` owns text: `utf8_from_buffer`, `utf8_from_string`,
+  `utf8_length`, `utf8_byte_at`.
+- `StringError` is the error of every operation.
+
+## `std::wire`
+
+The guide pages are under [`std::wire`](../guide/library/wire/README.md).
+
+- Frames: `WireHeader`, `wire_crc16_ccitt`, `wire_header_encode`,
+  `wire_header_decode`, `wire_frame_encode`, `wire_frame_decode`.
+- `WireParser` with `WireParserStatus`: `wire_parser_empty`,
+  `wire_parser_feed`, `wire_parser_status`, `wire_parser_header`,
+  `wire_parser_consumed`, `wire_parser_reset`.
+- `WireSequenceWindow`: `wire_sequence_empty`, `wire_sequence_accept`,
+  `wire_sequence_highest`, `wire_sequence_reset`,
+  `wire_sequence_replace_context`.
+- Fragments with `WireReassembly`, and `WireEndpoint` with
+  `wire_endpoint_parse`.
+- `WireError` and `WireEndpointError`.
+
+## `std::process`
+
+The guide page is [`std::process`](../guide/library/process/README.md).
+
+- `Arguments`: `arguments`, `count`, `next_arg`.
+- `ProcessError`, `PROCESS_MAX_ARGUMENTS` and `PROCESS_MAX_ARGUMENT_BYTES`.
+
+## `std::charmap`
+
+The guide page is [`std::charmap`](../guide/library/charmap/README.md).
+
+- `ka_encode` and `ka_decode` translate between UTF-8 and one byte for each
+  Georgian letter.
+- `CharmapError`, and the bounds of the code: `KA_FIRST_BYTE`, `KA_LAST_BYTE`,
+  `KA_FIRST_UTF8_TAIL`, `KA_LAST_UTF8_TAIL`, `KA_UTF8_PREFIX`,
+  `KA_UTF8_SECOND`.
+
+## `std::volatile`
+
+The guide page is [`std::volatile`](../guide/library/volatile/README.md).
+
+- `volatile_read_u8`, `volatile_read_u16`, `volatile_read_u32` and
+  `volatile_read_u64` read through a `VolatileAddress[T]`.
+- `volatile_write_u8`, `volatile_write_u16`, `volatile_write_u32` and
+  `volatile_write_u64` write through a `VolatileWriteAddress[T]`.
+- `VolatileError` is the error of every operation.
 
 ## `std::region`
 
@@ -75,10 +182,14 @@ file, allocate an unbounded collection, or expose a raw pointer.
 - `region_close[T](ins region: Region[T]) -> Result[Int, RegionError]`
   releases the capability exactly once.
 
-The current public API provides one explicit resident window and lifecycle
-operations. Window remapping, bounded range access, provider-neutral loading,
-pinning, and recovery extensions are proposed by [ADR-0079](../decisions/ADR-0079-region-capability-completeness.md)
-and are not part of the current compatibility baseline.
+- `region_read_range`, `region_write_range`, `region_volatile_read_range` and
+  `region_volatile_write_range` copy several elements in one call.
+- `region_logical_length`, `region_window_start`, `region_window_count`,
+  `region_generation`, `region_dirty` and `region_pinned` observe the state.
+- `region_remap` moves the window; `region_pin` and `region_unpin` hold it in
+  place.
+
+Their signatures are on the [API page of the guide](../guide/library/region/api.md).
 
 ### Public boundary and private implementation
 

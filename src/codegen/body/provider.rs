@@ -17,11 +17,8 @@ pub trait BackendBodyProvider {
         Ok(None)
     }
 
-    fn callee_for(
-        &self,
-        callee: &str,
-        span: SourceSpan,
-    ) -> Result<SymbolIdentity, BackendContractError>;
+    /// The function that the call `call` names.
+    fn callee_for(&self, call: &Expr) -> Result<SymbolIdentity, BackendContractError>;
 }
 
 pub trait BackendExpressionProvider {
@@ -46,10 +43,13 @@ pub trait BackendExpressionProvider {
         false
     }
 
-    fn array_capacity(
-        &self,
-        _value: BackendValueId,
+    /// Lowers the collection of a loop over an array as the place that it names, and gives the
+    /// number of its elements.
+    fn lower_array_collection(
+        &mut self,
+        _collection: &Expr,
         span: SourceSpan,
+        _instructions: &mut Vec<BackendInstruction>,
     ) -> Result<u32, BackendContractError> {
         Err(unsupported(span, "fixed-array iteration"))
     }
@@ -278,7 +278,7 @@ pub trait BackendExpressionProvider {
         &mut self,
         _object: &Expr,
         _field: &str,
-        _value: &Expr,
+        _value: BackendValueId,
         span: SourceSpan,
         _instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
@@ -289,7 +289,7 @@ pub trait BackendExpressionProvider {
         &mut self,
         _target: &Expr,
         _index: &Expr,
-        _value: &Expr,
+        _value: BackendValueId,
         span: SourceSpan,
         _instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
@@ -386,11 +386,18 @@ pub trait BackendExpressionProvider {
         Err(unsupported(span, "enum case matching"))
     }
 
+    /// The place of the payload slot that each argument of the constructor, or each sub-pattern
+    /// of the pattern, `_node` stands for, as the analysis recorded it.
+    fn recorded_slots(&self, _node: crate::ast::NodeId) -> Option<&[usize]> {
+        None
+    }
+
+    /// Binds each of the names `_bindings` to what the payload slot at its place holds.
     fn bind_enum_variant_payload(
         &mut self,
         _subject: BackendValueId,
         _variant: &str,
-        _payload: Option<&crate::ast::VariantPayload>,
+        _bindings: &[(&str, usize)],
         _mode: crate::ast::CaseMode,
         span: SourceSpan,
         _instructions: &mut Vec<BackendInstruction>,
@@ -405,44 +412,30 @@ pub trait BackendExpressionProvider {
         Ok(None)
     }
 
-    fn callee_for(
-        &mut self,
-        callee: &str,
-        span: SourceSpan,
-    ) -> Result<SymbolIdentity, BackendContractError>;
-
-    /// Whether the parameter of `callee` that `argument`, the argument written
-    /// at `written`, is given to takes a scalar: a value, not a participant.
-    fn parameter_is_scalar(
-        &self,
-        _callee: &str,
-        _written: usize,
-        _argument: &crate::ast::Argument,
-    ) -> bool {
+    /// Whether the parameter that the argument written at `_argument` of the call `_call` stands
+    /// for takes a scalar: a value, not a participant.
+    fn parameter_is_scalar(&self, _call: crate::ast::NodeId, _argument: usize) -> bool {
         false
     }
 
-    fn call_produces_value(&self, _callee: &str) -> bool {
+    /// Whether each part of `value`, a struct literal or a constructor, fills a slot that only
+    /// observes it: a part that names a participant, and not a value or an owner that the slot
+    /// takes over.
+    fn observed_parts(&self, value: &Expr) -> Vec<bool> {
+        vec![false; value.evaluated_parts().len()]
+    }
+
+    /// Whether the call `_call` is lowered as an expression, also where nothing takes its value.
+    fn call_produces_value(&self, _call: crate::ast::NodeId) -> bool {
         false
     }
 
+    /// Lowers the call `call`, whose value nothing takes.
     fn lower_unit_call(
         &mut self,
-        callee: &str,
-        arguments: &[crate::ast::Argument],
-        span: SourceSpan,
-        instructions: &mut Vec<BackendInstruction>,
+        call: &Expr,
+        _instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
-        let values = arguments
-            .iter()
-            .map(|argument| self.lower_expression(&argument.expression, instructions))
-            .collect::<Result<Vec<_>, _>>()?;
-        instructions.push(BackendInstruction::Call {
-            callee: self.callee_for(callee, span)?,
-            arguments: values,
-            result: None,
-            span,
-        });
-        Ok(())
+        Err(unsupported(call.span(), "call"))
     }
 }

@@ -27,7 +27,7 @@ fn path_in(value: &Value) -> &Path {
 const MANIFEST: &str =
     "[package]\nname = \"overlaid\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n";
 const VALID_MAIN: &str = "import shapes;\n\nverb main() {\n}\n";
-const BROKEN_MAIN: &str = "import shapes;\n\nverb main() {\n    return missing;\n}\n";
+const BROKEN_MAIN: &str = "import shapes;\n\nverb main() -> Int {\n    return missing;\n}\n";
 const MOVED_BUFFER: &str = "verb finish(dat data: Buffer) {\n    drop(data);\n}\n\nverb main() {\n    erg data: Buffer = Buffer[4];\n    finish(data: dat data);\n    print(buffer_length(buffer: abs data));\n}\n";
 const FACADE: &str = "open circle;\n";
 const DOCUMENTED_FACADE: &str = "\"\"\"Re-export the circle operations.\"\"\"\nopen circle;\n";

@@ -1,6 +1,6 @@
 use actus::ast::{
-    BindingOrigin, Block, DispatchMode, Expr, ForBinding, Param, ReturnAccess, ReturnType, Role,
-    Stmt, TypeName, VerbDecl,
+    BindingOrigin, Block, DispatchMode, Expr, ForBinding, NodeIds, Param, ReturnAccess, ReturnType,
+    Role, Stmt, TypeName, VerbDecl,
 };
 use actus::codegen::{
     BackendAggregateFragment, BackendAggregateLocation, BackendBlock, BackendBlockId,
@@ -33,12 +33,9 @@ impl BackendCleanupProvider for TestCleanupProvider {
     fn resolve_binding(
         &self,
         type_name: Option<&TypeName>,
-        builtin: Option<actus::ast::BuiltinType>,
     ) -> Result<Option<actus::codegen::BackendCleanupResolvedDescriptor>, BackendContractError>
     {
-        let descriptor = if builtin == Some(actus::ast::BuiltinType::Buffer)
-            || type_name.is_some_and(|name| name.name == "Buffer")
-        {
+        let descriptor = if type_name.is_some_and(|name| name.name == "Buffer") {
             actus::codegen::BackendCleanupBridgeDescriptor {
                 bridge: actus::codegen::BackendCleanupBridge::BufferDrop,
                 argument: actus::codegen::BackendCleanupArgument::Value,
@@ -107,15 +104,6 @@ impl BackendExpressionProvider for ConstantExpressionProvider {
         });
         Ok(result)
     }
-
-    fn callee_for(
-        &mut self,
-        callee: &str,
-        _span: SourceSpan,
-    ) -> Result<SymbolIdentity, BackendContractError> {
-        SymbolIdentity::new("test", SymbolKind::Verb, callee)
-            .map_err(|_| BackendContractError::InvalidCallSymbol)
-    }
 }
 
 impl BackendBodyProvider for TestBodyProvider {
@@ -126,11 +114,10 @@ impl BackendBodyProvider for TestBodyProvider {
         Ok(actus::codegen::BackendValueId(7))
     }
 
-    fn callee_for(
-        &self,
-        callee: &str,
-        _span: SourceSpan,
-    ) -> Result<SymbolIdentity, BackendContractError> {
+    fn callee_for(&self, call: &Expr) -> Result<SymbolIdentity, BackendContractError> {
+        let Expr::Call { callee, .. } = call else {
+            return Err(BackendContractError::InvalidCallSymbol);
+        };
         SymbolIdentity::new("test", SymbolKind::Verb, callee)
             .map_err(|_| BackendContractError::InvalidCallSymbol)
     }
@@ -177,7 +164,18 @@ fn type_name(name: &str, role: Option<Role>) -> TypeName {
     TypeName::unresolved(name, Vec::new(), role, SourceSpan::new(0, name.len()))
 }
 
+/// The value that a `return` of a test body names (REQ-OWN-0108).
+fn returned_integer(node_ids: &mut NodeIds, value: &str) -> Expr {
+    Expr::Integer {
+        value: value.to_owned(),
+        suffix: Some("u32".to_owned()),
+        span: SourceSpan::new(0, 1),
+        id: node_ids.fresh(),
+    }
+}
+
 fn verb_with_signature() -> VerbDecl {
+    let mut node_ids = NodeIds::default();
     VerbDecl {
         is_open: false,
         doc: None,
@@ -185,6 +183,7 @@ fn verb_with_signature() -> VerbDecl {
         metadata: Vec::new(),
         name: "process".to_owned(),
         generic_parameters: Vec::new(),
+        instance: None,
         params: vec![
             Param {
                 role: Role::Abs,
@@ -220,9 +219,10 @@ fn verb_with_signature() -> VerbDecl {
             ty: type_name("Result", None),
             span: SourceSpan::new(26, 32),
         }),
-        body: Block { statements: Vec::new(), span: SourceSpan::new(0, 32) },
+        body: Block { statements: Vec::new(), span: SourceSpan::new(0, 32), id: node_ids.fresh() },
         span: SourceSpan::new(0, 32),
         identity: None,
+        node_ids,
     }
 }
 
@@ -916,11 +916,12 @@ fn adapts_validated_semantic_cleanup_to_the_neutral_contract() {
         origin: BindingOrigin::Written,
         name: "arena".to_owned(),
         role: Role::Erg,
-        ty: Some(actus::ast::BuiltinType::Int),
         span: SourceSpan::new(0, 5),
         ownership: OwnershipState::Active,
         access: AccessState::Mutable,
     });
+    let int = TypeName::unresolved("Int", Vec::new(), None, SourceSpan::new(0, 5));
+    model.binding_type_names.insert(0, int);
     model.cleanup_plans.push(ScopeCleanup {
         depth: 1,
         span: SourceSpan::new(0, 5),
@@ -945,7 +946,6 @@ fn derives_runtime_cleanup_bridges_from_authoritative_binding_types() {
             origin: BindingOrigin::Written,
             name: "buffer".to_owned(),
             role: Role::Erg,
-            ty: Some(actus::ast::BuiltinType::Buffer),
             span: SourceSpan::new(0, 6),
             ownership: OwnershipState::Active,
             access: AccessState::Mutable,
@@ -954,15 +954,19 @@ fn derives_runtime_cleanup_bridges_from_authoritative_binding_types() {
             origin: BindingOrigin::Written,
             name: "region".to_owned(),
             role: Role::Erg,
-            ty: None,
             span: SourceSpan::new(7, 13),
             ownership: OwnershipState::Active,
             access: AccessState::Mutable,
         },
     ]);
-    model
-        .binding_type_names
-        .insert(1, TypeName::unresolved("Region", Vec::new(), None, SourceSpan::new(7, 13)));
+    for (index, (name, span)) in
+        [("Buffer", SourceSpan::new(0, 6)), ("Region", SourceSpan::new(7, 13))]
+            .into_iter()
+            .enumerate()
+    {
+        let ty = TypeName::unresolved(name, Vec::new(), None, span);
+        model.binding_type_names.insert(index, ty);
+    }
     model.cleanup_plans.push(ScopeCleanup {
         depth: 1,
         span: SourceSpan::new(0, 13),
@@ -1043,7 +1047,6 @@ fn lowers_semantic_moved_fields_through_the_cleanup_provider() {
         origin: BindingOrigin::Written,
         name: "outer".to_owned(),
         role: Role::Erg,
-        ty: None,
         span: SourceSpan::new(0, 5),
         ownership: OwnershipState::PartiallyMoved {
             fields: vec!["inner.first".to_owned(), "inner.second".to_owned()],
@@ -1150,21 +1153,22 @@ fn validates_functions_and_external_symbols_as_one_neutral_module() {
 #[test]
 fn lowers_return_and_direct_calls_through_a_neutral_body_provider() {
     let mut verb = verb_with_signature();
+    verb.return_type = None;
     verb.body = Block {
-        statements: vec![
-            Stmt::Expression {
-                expression: Expr::Call {
-                    callee: "emit".to_owned(),
-                    resolved_type: None,
-                    generic_arguments: Vec::new(),
-                    arguments: Vec::new(),
-                    span: SourceSpan::new(40, 44),
-                },
-                span: SourceSpan::new(40, 45),
+        statements: vec![Stmt::Expression {
+            expression: Expr::Call {
+                callee: "emit".to_owned(),
+                resolved_type: None,
+                generic_arguments: Vec::new(),
+                arguments: Vec::new(),
+                span: SourceSpan::new(40, 44),
+                id: verb.node_ids.fresh(),
             },
-            Stmt::Return { value: None, span: SourceSpan::new(46, 52) },
-        ],
+            span: SourceSpan::new(40, 45),
+            id: verb.node_ids.fresh(),
+        }],
         span: SourceSpan::new(40, 52),
+        id: verb.node_ids.fresh(),
     };
 
     let blocks = lower_verb_body(&verb, &TestBodyProvider).expect("body should lower");
@@ -1184,14 +1188,17 @@ fn lowers_expression_values_into_neutral_instructions() {
     });
     verb.body = Block {
         statements: vec![Stmt::Return {
-            value: Some(Expr::Integer {
+            value: Expr::Integer {
                 value: "42".to_owned(),
                 suffix: Some("u32".to_owned()),
                 span: SourceSpan::new(0, 2),
-            }),
+                id: verb.node_ids.fresh(),
+            },
             span: SourceSpan::new(0, 2),
+            id: verb.node_ids.fresh(),
         }],
         span: SourceSpan::new(0, 2),
+        id: verb.node_ids.fresh(),
     };
 
     let blocks = lower_verb_body_with_expressions(&verb, &mut ConstantExpressionProvider)
@@ -1206,20 +1213,40 @@ fn lowers_if_control_flow_with_explicit_value_provider() {
     verb.body = Block {
         statements: vec![
             Stmt::If {
-                condition: Expr::BoolLiteral { value: true, span: SourceSpan::new(0, 4) },
+                condition: Expr::BoolLiteral {
+                    value: true,
+                    span: SourceSpan::new(0, 4),
+                    id: verb.node_ids.fresh(),
+                },
                 then_branch: Block {
-                    statements: vec![Stmt::Return { value: None, span: SourceSpan::new(5, 11) }],
+                    statements: vec![Stmt::Return {
+                        value: returned_integer(&mut verb.node_ids, "1"),
+                        span: SourceSpan::new(5, 11),
+                        id: verb.node_ids.fresh(),
+                    }],
                     span: SourceSpan::new(5, 11),
+                    id: verb.node_ids.fresh(),
                 },
                 else_branch: Some(actus::ast::IfBranch::Block(Block {
-                    statements: vec![Stmt::Return { value: None, span: SourceSpan::new(12, 18) }],
+                    statements: vec![Stmt::Return {
+                        value: returned_integer(&mut verb.node_ids, "2"),
+                        span: SourceSpan::new(12, 18),
+                        id: verb.node_ids.fresh(),
+                    }],
                     span: SourceSpan::new(12, 18),
+                    id: verb.node_ids.fresh(),
                 })),
                 span: SourceSpan::new(0, 18),
+                id: verb.node_ids.fresh(),
             },
-            Stmt::Return { value: None, span: SourceSpan::new(19, 25) },
+            Stmt::Return {
+                value: returned_integer(&mut verb.node_ids, "3"),
+                span: SourceSpan::new(19, 25),
+                id: verb.node_ids.fresh(),
+            },
         ],
         span: SourceSpan::new(0, 25),
+        id: verb.node_ids.fresh(),
     };
 
     let blocks = lower_verb_body(&verb, &TestBodyProvider).expect("if should lower");
@@ -1234,7 +1261,11 @@ fn preserves_fallthrough_continuation_block_when_both_if_branches_jump_to_it() {
     let mut verb = verb_with_signature();
     verb.body = Block {
         statements: vec![Stmt::If {
-            condition: Expr::BoolLiteral { value: true, span: SourceSpan::new(0, 4) },
+            condition: Expr::BoolLiteral {
+                value: true,
+                span: SourceSpan::new(0, 4),
+                id: verb.node_ids.fresh(),
+            },
             then_branch: Block {
                 statements: vec![Stmt::Expression {
                     expression: Expr::Call {
@@ -1243,10 +1274,13 @@ fn preserves_fallthrough_continuation_block_when_both_if_branches_jump_to_it() {
                         generic_arguments: Vec::new(),
                         arguments: Vec::new(),
                         span: SourceSpan::new(5, 9),
+                        id: verb.node_ids.fresh(),
                     },
                     span: SourceSpan::new(5, 9),
+                    id: verb.node_ids.fresh(),
                 }],
                 span: SourceSpan::new(5, 9),
+                id: verb.node_ids.fresh(),
             },
             else_branch: Some(actus::ast::IfBranch::Block(Block {
                 statements: vec![Stmt::Expression {
@@ -1256,14 +1290,19 @@ fn preserves_fallthrough_continuation_block_when_both_if_branches_jump_to_it() {
                         generic_arguments: Vec::new(),
                         arguments: Vec::new(),
                         span: SourceSpan::new(10, 14),
+                        id: verb.node_ids.fresh(),
                     },
                     span: SourceSpan::new(10, 14),
+                    id: verb.node_ids.fresh(),
                 }],
                 span: SourceSpan::new(10, 14),
+                id: verb.node_ids.fresh(),
             })),
             span: SourceSpan::new(0, 14),
+            id: verb.node_ids.fresh(),
         }],
         span: SourceSpan::new(0, 14),
+        id: verb.node_ids.fresh(),
     };
 
     let blocks = lower_verb_body(&verb, &TestBodyProvider).expect("if should lower");
@@ -1275,10 +1314,9 @@ fn preserves_fallthrough_continuation_block_when_both_if_branches_jump_to_it() {
 #[test]
 fn integrates_signature_and_body_into_a_valid_neutral_function() {
     let mut verb = verb_with_signature();
-    verb.body = Block {
-        statements: vec![Stmt::Return { value: None, span: SourceSpan::new(0, 6) }],
-        span: SourceSpan::new(0, 6),
-    };
+    verb.return_type = None;
+    verb.body =
+        Block { statements: Vec::new(), span: SourceSpan::new(0, 6), id: verb.node_ids.fresh() };
 
     let function = lower_verb("app", &verb, &TestLayouts, &TestBodyProvider, BackendBlockId(0))
         .expect("signature and body should form a valid function");
@@ -1290,10 +1328,9 @@ fn integrates_signature_and_body_into_a_valid_neutral_function() {
 #[test]
 fn preserves_cleanup_plans_on_the_neutral_function_contract() {
     let mut verb = verb_with_signature();
-    verb.body = Block {
-        statements: vec![Stmt::Return { value: None, span: SourceSpan::new(0, 6) }],
-        span: SourceSpan::new(0, 6),
-    };
+    verb.return_type = None;
+    verb.body =
+        Block { statements: Vec::new(), span: SourceSpan::new(0, 6), id: verb.node_ids.fresh() };
     let cleanup = vec![actus::codegen::BackendCleanupPlan {
         depth: 2,
         span: SourceSpan::new(0, 6),
@@ -1348,16 +1385,19 @@ fn lowers_typed_failures_without_backend_specific_handles() {
     let mut verb = verb_with_signature();
     verb.body = Block {
         statements: vec![Stmt::Return {
-            value: Some(Expr::Call {
+            value: Expr::Call {
                 callee: "Err".to_owned(),
                 resolved_type: None,
                 generic_arguments: Vec::new(),
                 arguments: Vec::new(),
                 span: SourceSpan::new(0, 6),
-            }),
+                id: verb.node_ids.fresh(),
+            },
             span: SourceSpan::new(0, 10),
+            id: verb.node_ids.fresh(),
         }],
         span: SourceSpan::new(0, 10),
+        id: verb.node_ids.fresh(),
     };
 
     let function = lower_verb("app", &verb, &TestLayouts, &TestBodyProvider, BackendBlockId(0))
@@ -1373,8 +1413,13 @@ fn lowers_typed_failures_without_backend_specific_handles() {
 fn rejects_body_constructs_without_a_neutral_lowering_contract() {
     let mut verb = verb_with_signature();
     verb.body = Block {
-        statements: vec![Stmt::Drop { name: "resource".to_owned(), span: SourceSpan::new(0, 4) }],
+        statements: vec![Stmt::Drop {
+            name: "resource".to_owned(),
+            span: SourceSpan::new(0, 4),
+            id: verb.node_ids.fresh(),
+        }],
         span: SourceSpan::new(0, 4),
+        id: verb.node_ids.fresh(),
     };
 
     let error =
@@ -1395,17 +1440,26 @@ fn reports_range_loop_as_a_typed_neutral_contract_gap() {
                 ty: Some("u32".to_owned()),
                 written_type: None,
                 span,
+                id: verb.node_ids.fresh(),
             },
-            start: Expr::Integer { value: "0".to_owned(), suffix: Some("u32".to_owned()), span },
+            start: Expr::Integer {
+                value: "0".to_owned(),
+                suffix: Some("u32".to_owned()),
+                span,
+                id: verb.node_ids.fresh(),
+            },
             end: Box::new(Expr::Integer {
                 value: "4".to_owned(),
                 suffix: Some("u32".to_owned()),
                 span,
+                id: verb.node_ids.fresh(),
             }),
-            body: Block { statements: Vec::new(), span },
+            body: Block { statements: Vec::new(), span, id: verb.node_ids.fresh() },
             span,
+            id: verb.node_ids.fresh(),
         }],
         span,
+        id: verb.node_ids.fresh(),
     };
 
     let error = lower_verb_body(&verb, &TestBodyProvider)

@@ -1,8 +1,11 @@
-use crate::ast::{DispatchMode, GenericParam, Param, Program, ReturnType, Role, TopLevelDecl};
+use crate::ast::{
+    DispatchMode, GenericParam, OwnerBody, Param, Program, ReturnType, Role, TopLevelDecl,
+};
 
-use super::super::analyzer::{Analyzer, canonical_type_name};
+use super::super::analyzer::Analyzer;
 use super::super::calls::VerbSignature;
-use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::errors::{DeclaredPlace, ReservedName, SemanticError, SemanticErrorKind};
+use crate::semantic::resolutions::CallableId;
 
 struct SignatureRegistration<'a> {
     name: &'a str,
@@ -54,21 +57,21 @@ impl Analyzer {
         &mut self,
         registration: SignatureRegistration<'_>,
     ) -> Result<(), SemanticError> {
-        let previous_owner = self.current_generic_owner.take();
-        self.current_generic_owner =
-            (!registration.generic_parameters.is_empty()).then(|| registration.name.to_owned());
-        let result = self.validate_signature_types(
-            registration.params,
-            registration.return_type,
+        self.validate_signature_types(
+            registration.name,
+            (registration.params, registration.return_type),
             registration.generic_parameters,
-        );
-        self.current_generic_owner = previous_owner;
-        result?;
+        )?;
         if super::super::intrinsics::is_reserved_name(registration.name) {
             return Err(SemanticError {
                 kind: reserved_name_kind(registration.name, registration.params),
                 span: registration.span,
             });
+        }
+        if names_constructor(registration.name) {
+            let name = ReservedName::Constructor(registration.name.to_owned());
+            let kind = SemanticErrorKind::ReservedName(name);
+            return Err(SemanticError { kind, span: registration.span });
         }
         if let Some(existing) = self.signatures.get(registration.name) {
             if equivalent_signature(existing, &registration.signature) {
@@ -85,6 +88,9 @@ impl Analyzer {
                 span: registration.span,
             });
         }
+        let given = registration.signature.type_arguments.iter();
+        let given = given.map(|given| self.compared_type(given)).collect();
+        self.callees.declare_verb(&registration.signature, given);
         self.signatures.insert(registration.name.to_owned(), registration.signature);
         self.signature_origins
             .insert(registration.name.to_owned(), (registration.imported, registration.span));
@@ -96,16 +102,24 @@ impl Analyzer {
         Ok(())
     }
 
-    fn validate_signature_types(
+    /// Judges the types that the declaration of the verb `name` writes, of its parameters and of its
+    /// result: those of a verb of the program, of a C function and of a verb of a `perform` alike.
+    /// REQ-TYPE-0098
+    pub(in crate::semantic) fn validate_signature_types(
         &mut self,
-        params: &[Param],
-        return_type: Option<&ReturnType>,
+        name: &str,
+        (params, return_type): (&[Param], Option<&ReturnType>),
         generic_parameters: &[GenericParam],
     ) -> Result<(), SemanticError> {
-        self.with_generic_scope(generic_parameters, |analyzer| {
+        let generic_owner = (!generic_parameters.is_empty()).then(|| name.to_owned());
+        let previous_owner = std::mem::replace(&mut self.current_generic_owner, generic_owner);
+        let result = self.with_generic_scope(generic_parameters, |analyzer| {
             for parameter in params {
                 analyzer.validate_dynamic_parameter(parameter)?;
                 if parameter.dispatch == DispatchMode::Static {
+                    analyzer.reject_void_declaration(&parameter.ty, || {
+                        DeclaredPlace::Parameter(parameter.name.clone())
+                    })?;
                     analyzer.validate_type_reference(&parameter.ty)?;
                 }
             }
@@ -113,40 +127,49 @@ impl Analyzer {
                 analyzer.validate_type_reference(&return_type.ty)?;
             }
             Ok(())
-        })
+        });
+        self.current_generic_owner = previous_owner;
+        result
     }
 
+    /// REQ-CG-0050: each verb and each method of a `perform` of this program is judged as the
+    /// owner of its nodes, the verbs first and the methods after them.
     pub(super) fn analyze_verbs(&mut self, program: &Program) -> Result<(), SemanticError> {
-        for declaration in &program.declarations {
-            if let TopLevelDecl::Verb(verb) = declaration {
-                let parameters = verb.generic_parameters.clone();
-                self.current_generic_owner = (!parameters.is_empty()).then(|| verb.name.clone());
-                self.current_generic_owner_verb = verb.identity.filter(|_| !parameters.is_empty());
-                let result = self
-                    .with_generic_scope(&parameters, |analyzer| analyzer.analyze_verb_body(verb));
-                self.current_generic_owner = None;
-                self.current_generic_owner_verb = None;
-                result?;
-            }
+        for owner in program.owners() {
+            let OwnerBody::Verb(verb) = owner.body else { continue };
+            let parameters = verb.generic_parameters.clone();
+            self.current_generic_owner = (!parameters.is_empty()).then(|| verb.name.clone());
+            self.current_generic_owner_verb = verb.identity.filter(|_| !parameters.is_empty());
+            self.instance_gives_void = verb.gives_void();
+            self.void_participants =
+                verb.instance.as_ref().map(|made| made.void_values.clone()).unwrap_or_default();
+            self.current_callable = CallableId::of_verb(verb.identity, verb.instance.as_ref());
+            self.open_judged_body();
+            self.open_written_verb(verb);
+            let result = self.judge_owner(&owner, |analyzer| {
+                analyzer
+                    .with_generic_scope(&parameters, |analyzer| analyzer.analyze_verb_body(verb))
+            });
+            self.current_generic_owner = None;
+            self.current_generic_owner_verb = None;
+            self.instance_gives_void = false;
+            self.void_participants.clear();
+            self.close_written_verb();
+            result?;
         }
-        for declaration in &program.declarations {
-            if let TopLevelDecl::Perform(perform) = declaration {
-                if perform.module_import {
-                    continue;
-                }
-                self.current_performance_target = Some(canonical_type_name(&perform.target));
-                for method in &perform.methods {
-                    let parameters = method.generic_parameters.clone();
-                    self.current_generic_owner =
-                        (!parameters.is_empty()).then(|| method.name.clone());
-                    self.with_generic_scope(&parameters, |analyzer| {
-                        analyzer.analyze_verb_body(method)
-                    })?;
-                    self.current_generic_owner = None;
-                }
-                self.current_performance_target = None;
+        for owner in program.owners() {
+            let OwnerBody::Method { perform, method } = owner.body else { continue };
+            if perform.module_import {
+                continue;
             }
+            let performer = self.performer(&perform.target);
+            self.current_callable = performer
+                .and_then(|performer| CallableId::performed(perform, &method.name, performer));
+            self.open_judged_body();
+            self.judge_owner(&owner, |analyzer| analyzer.analyze_verb_body(method))?;
         }
+        self.current_callable = None;
+        self.judged_before = None;
         Ok(())
     }
 }
@@ -154,7 +177,6 @@ impl Analyzer {
 fn equivalent_signature(left: &VerbSignature, right: &VerbSignature) -> bool {
     left.params == right.params
         && left.dynamic_params == right.dynamic_params
-        && left.return_type == right.return_type
         && left.return_type_name == right.return_type_name
         && left.return_access == right.return_access
         && left.must_use == right.must_use
@@ -164,6 +186,13 @@ fn equivalent_signature(left: &VerbSignature, right: &VerbSignature) -> bool {
         && left.bounded == right.bounded
         && left.generic_parameters == right.generic_parameters
         && left.intrinsic == right.intrinsic
+}
+
+/// Whether a call `name(..)` constructs a participant of the language, so that no verb has the name:
+/// `Ok` and `Err` make a `Result`, and `Array[..]` and `Arena[..]` a value of that type.
+/// REQ-TYPE-0092
+fn names_constructor(name: &str) -> bool {
+    matches!(name, "Ok" | "Err" | "Array" | "Arena")
 }
 
 /// Builds the E1022 kind for a verb declared with a reserved name. A free
@@ -177,5 +206,5 @@ fn reserved_name_kind(name: &str, params: &[Param]) -> SemanticErrorKind {
         [only] if only.role == Role::Ins && only.name == "self" => Some(only.ty.name.clone()),
         _ => None,
     };
-    SemanticErrorKind::ReservedDropName { cleanup_type }
+    SemanticErrorKind::ReservedName(ReservedName::Drop { cleanup_type })
 }

@@ -43,6 +43,61 @@ fn semantic_model_exposes_compiler_owned_resource_and_target_facts() {
     assert!(!active_declaration(&model, "windows_only"));
 }
 
+/// REQ-DIAG-0035
+#[test]
+fn the_type_of_a_literal_is_the_one_of_the_place_that_receives_it() {
+    let uri = "file:///tmp/actus-lsp-literal-types.act";
+    let source = concat!(
+        "struct Reading { erg level: i16, }\n",
+        "verb twice(erg n: u64) -> u64 { return n * 2; }\n",
+        "verb main() -> Int { erg low: f32 = 1.5; erg high = 2.5; erg small: u8 = 7; erg plain = 8; ",
+        "erg reading = Reading { level: -9, }; erg wide = twice(n: 10); erg flag = true; ",
+        "erg marked = 11i32; erg chosen: u16 = if flag { 12 } else { 13 }; ",
+        "return if small == 14 && wide == 15 && chosen == 16 && reading.level == 17 ",
+        "&& low == 3.5f32 && high == 4.5 && marked == 18 { plain } else { 19 }; }\n",
+    );
+    let messages = [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"text":source}}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"actus/semanticModel","params":{"textDocument":{"uri":uri,"version":1}}}),
+        json!({"jsonrpc":"2.0","id":3,"method":"shutdown","params":null}),
+        json!({"jsonrpc":"2.0","method":"exit","params":null}),
+    ];
+    let model = response_with_id(&run_lsp(messages.to_vec()), 2);
+    let literals = model["result"]["literals"].as_array().expect("the model has literals");
+    let mut types = literals
+        .iter()
+        .map(|fact| {
+            let named = |key: &str| fact[key].as_str().unwrap_or("none").to_owned();
+            format!("{}: {}", named("value"), named("type"))
+        })
+        .collect::<Vec<_>>();
+    types.sort();
+    let expected = [
+        "1.5: f32",
+        "10: u64",
+        "11: i32",
+        "12: u16",
+        "13: u16",
+        "14: u8",
+        "15: u64",
+        "16: u16",
+        "17: i16",
+        "18: i32",
+        "19: Int",
+        "2.5: f64",
+        "2: u64",
+        "3.5: f32",
+        "4.5: f64",
+        "7: u8",
+        "8: Int",
+        "9: i16",
+        "true: Bool",
+    ];
+
+    assert_eq!(types, expected);
+}
+
 #[test]
 fn semantic_model_exposes_serialization_contract_sections() {
     let uri = "file:///tmp/actus-lsp-serialization-contract.act";

@@ -3,7 +3,7 @@ use crate::lexer::{LexError, LexErrorKind};
 use crate::parser::ParseErrorCode;
 use crate::semantic::{
     ArenaHolderError, ArrayCopyError, BoxedFormError, ConstantError, IntrinsicDeclarationError,
-    RealtimeError, RoleMethodError, SemanticErrorKind,
+    PartObserver, RealtimeError, ReservedName, ReturnFault, RoleMethodError, SemanticErrorKind,
 };
 
 use super::packing;
@@ -58,6 +58,9 @@ pub(crate) fn parse_code(code: ParseErrorCode) -> DiagnosticCode {
         ParseErrorCode::UnsupportedCapability => DiagnosticCode::PARSE_UNSUPPORTED_CAPABILITY,
         ParseErrorCode::UnknownIntrinsic => DiagnosticCode::PARSE_UNKNOWN_INTRINSIC,
         ParseErrorCode::IntrinsicVerbBody => DiagnosticCode::PARSE_INTRINSIC_VERB_BODY,
+        ParseErrorCode::LanguageTypeParameter => DiagnosticCode::PARSE_LANGUAGE_TYPE_PARAMETER,
+        ParseErrorCode::ReturnWithoutValue => DiagnosticCode::MISSING_RETURN_VALUE,
+        ParseErrorCode::ReturnWithoutResult => DiagnosticCode::RETURN_WITHOUT_RESULT,
         ParseErrorCode::UnsupportedRepresentation => {
             DiagnosticCode::PARSE_UNSUPPORTED_REPRESENTATION
         }
@@ -65,10 +68,9 @@ pub(crate) fn parse_code(code: ParseErrorCode) -> DiagnosticCode {
 }
 
 pub(crate) fn semantic_code(kind: &SemanticErrorKind) -> &'static str {
-    if let SemanticErrorKind::CollidingReceiverCall { cause, .. } = kind {
-        return semantic_code(cause);
-    }
     packing::code(kind)
+        .or_else(|| super::branch_release::code(kind))
+        .or_else(|| super::released_contracts::code(kind))
         .or_else(|| role_semantic_code(kind))
         .or_else(|| type_semantic_code(kind))
         .or_else(|| ownership_semantic_code(kind))
@@ -81,7 +83,9 @@ pub(crate) fn semantic_code(kind: &SemanticErrorKind) -> &'static str {
 fn declaration_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
     Some(match kind {
         SemanticErrorKind::DuplicateVerbName { .. } => DiagnosticCode::DUPLICATE_VERB_NAME,
-        SemanticErrorKind::DuplicateStructName { .. } => DiagnosticCode::DUPLICATE_STRUCT_NAME,
+        SemanticErrorKind::DuplicateStructName { .. } | SemanticErrorKind::TypesOfOneName(..) => {
+            DiagnosticCode::DUPLICATE_STRUCT_NAME
+        }
         SemanticErrorKind::DuplicatePackName { .. } => DiagnosticCode::DUPLICATE_PACK_NAME,
         SemanticErrorKind::InvalidSerializationContract { .. } => {
             DiagnosticCode::INVALID_SERIALIZATION_CONTRACT
@@ -101,7 +105,9 @@ fn declaration_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode>
         SemanticErrorKind::InvalidBindingRole { .. } => DiagnosticCode::INVALID_BINDING_ROLE,
         SemanticErrorKind::DottedCallForm { .. } => DiagnosticCode::METHOD_CALL_FORM,
         SemanticErrorKind::AmbiguousReceiverCall { .. } => DiagnosticCode::AMBIGUOUS_RECEIVER_CALL,
-        SemanticErrorKind::FrozenStructField { .. } => DiagnosticCode::FROZEN_STRUCT_FIELD,
+        SemanticErrorKind::FrozenStructField { .. } | SemanticErrorKind::ObservedElement(_) => {
+            DiagnosticCode::FROZEN_STRUCT_FIELD
+        }
         SemanticErrorKind::SelfAssignment { .. } => DiagnosticCode::SELF_ASSIGNMENT,
         SemanticErrorKind::InvalidReprC { .. } => DiagnosticCode::INVALID_REPR_C,
         SemanticErrorKind::InvalidCopyType { .. } => DiagnosticCode::INVALID_COPY_TYPE,
@@ -167,7 +173,7 @@ fn expression_value_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         }
         SemanticErrorKind::ReturnTypeMismatch { .. } => DiagnosticCode::RETURN_TYPE_MISMATCH,
         SemanticErrorKind::BindingTypeMismatch { .. } => DiagnosticCode::BINDING_TYPE_MISMATCH,
-        SemanticErrorKind::MissingReturnValue => DiagnosticCode::MISSING_RETURN_VALUE,
+        SemanticErrorKind::Return(fault) => return_fault_code(*fault),
         SemanticErrorKind::InvalidFieldAssignmentTarget { .. } => {
             DiagnosticCode::INVALID_FIELD_ASSIGNMENT_TARGET
         }
@@ -178,11 +184,12 @@ fn expression_value_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
 
 fn expression_pattern_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
     Some(match kind {
-        SemanticErrorKind::UnknownMethod { .. } => DiagnosticCode::UNKNOWN_VERB,
         SemanticErrorKind::InvalidReceiver { .. } => DiagnosticCode::INVALID_RECEIVER,
         SemanticErrorKind::ReceiverTypeMismatch { .. } => DiagnosticCode::TYPE_MISMATCH,
         SemanticErrorKind::UnknownEnumVariant { .. } => DiagnosticCode::UNKNOWN_ENUM_VARIANT,
-        SemanticErrorKind::EnumVariantArgumentCount { .. } => {
+        SemanticErrorKind::VoidPlace(_) => DiagnosticCode::VOID_VALUE,
+        SemanticErrorKind::EnumVariantArgumentCount { .. }
+        | SemanticErrorKind::EnumVariantWithoutParentheses(..) => {
             DiagnosticCode::ENUM_VARIANT_ARGUMENT_COUNT
         }
         SemanticErrorKind::EnumVariantArgumentName { .. }
@@ -232,6 +239,11 @@ fn ownership_binding_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         }
         SemanticErrorKind::MoveOutOfElement(..) => DiagnosticCode::INVALID_DAT_ARGUMENT,
         SemanticErrorKind::MoveOutOfValueField(..) => DiagnosticCode::INVALID_DAT_ARGUMENT,
+        SemanticErrorKind::EndedWithoutPart(_) => DiagnosticCode::OWNER_ENDED_WITHOUT_PART,
+        SemanticErrorKind::PartOfUnheldValue(observed) => match observed.observer {
+            PartObserver::Binding(_) => DiagnosticCode::INVALID_DAT_ARGUMENT,
+            PartObserver::Slot(_) => DiagnosticCode::FRESH_OWNER_IN_VIEW_FIELD,
+        },
         SemanticErrorKind::MisplacedTry(_) => DiagnosticCode::INVALID_ARGUMENT_ROLE,
         SemanticErrorKind::ZeroOnDropFieldMove { .. } => DiagnosticCode::ZERO_ON_DROP_FIELD_MOVE,
         SemanticErrorKind::MoveFrozen { .. }
@@ -256,6 +268,15 @@ fn realtime_code(error: &RealtimeError) -> DiagnosticCode {
     }
 }
 
+fn reserved_name_code(name: &ReservedName) -> DiagnosticCode {
+    match name {
+        ReservedName::Constructor(_) | ReservedName::Drop { .. } => {
+            DiagnosticCode::RESERVED_INTRINSIC_NAME
+        }
+        ReservedName::Role(_) => DiagnosticCode::DUPLICATE_ROLE_NAME,
+    }
+}
+
 fn ownership_call_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
     Some(match kind {
         SemanticErrorKind::InvalidAbsReturnOrigin { .. } => {
@@ -277,8 +298,8 @@ fn ownership_call_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::LoopControlOutsideLoop { .. } => {
             DiagnosticCode::LOOP_CONTROL_OUTSIDE_LOOP
         }
-        SemanticErrorKind::ReservedIntrinsicName { .. }
-        | SemanticErrorKind::ReservedDropName { .. } => DiagnosticCode::RESERVED_INTRINSIC_NAME,
+        SemanticErrorKind::ReservedIntrinsicName { .. } => DiagnosticCode::RESERVED_INTRINSIC_NAME,
+        SemanticErrorKind::ReservedName(name) => reserved_name_code(name),
         SemanticErrorKind::ExclusiveLoanAlias { .. }
         | SemanticErrorKind::ObservedAndHandedOver(..) => DiagnosticCode::EXCLUSIVE_LOAN_ALIAS,
         SemanticErrorKind::EscapingLoan { .. } => DiagnosticCode::ESCAPING_LOAN,
@@ -327,7 +348,9 @@ fn type_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
             DiagnosticCode::GENERIC_CONSTRAINT_MISMATCH
         }
         SemanticErrorKind::InvalidMutation { .. } => DiagnosticCode::INVALID_MUTATION,
-        SemanticErrorKind::InvalidArrayCapacity { .. } => DiagnosticCode::INVALID_ARRAY_CAPACITY,
+        SemanticErrorKind::InvalidArrayCapacity { .. } | SemanticErrorKind::HandedCapacity(_) => {
+            DiagnosticCode::INVALID_ARRAY_CAPACITY
+        }
         SemanticErrorKind::InvalidRegionElementType { .. } => {
             DiagnosticCode::INVALID_REGION_ELEMENT_TYPE
         }
@@ -341,13 +364,15 @@ fn type_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
             DiagnosticCode::UNRESOLVED_RESULT_CONSTRUCTOR
         }
         SemanticErrorKind::InvalidCaseRole { .. } => DiagnosticCode::INVALID_CASE_ROLE,
-        SemanticErrorKind::InvalidGuardAccess { .. } => DiagnosticCode::INVALID_GUARD_ACCESS,
+        SemanticErrorKind::InvalidGuardAccess { .. }
+        | SemanticErrorKind::Guard(_)
+        | SemanticErrorKind::GuardNeverAnswers(_) => DiagnosticCode::INVALID_GUARD_ACCESS,
         SemanticErrorKind::GuardTypeMismatch { .. }
         | SemanticErrorKind::ConditionTypeMismatch { .. } => {
             DiagnosticCode::GUARD_OR_CONDITION_TYPE_MISMATCH
         }
         SemanticErrorKind::BranchStateMismatch { .. }
-        | SemanticErrorKind::HeldBranchMismatch { .. } => DiagnosticCode::BRANCH_STATE_MISMATCH,
+        | SemanticErrorKind::HeldBranchMismatch(_) => DiagnosticCode::BRANCH_STATE_MISMATCH,
         SemanticErrorKind::DynamicRequiresAbs { .. } => DiagnosticCode::DYNAMIC_REQUIRES_ABS,
         SemanticErrorKind::UnknownDynamicRole { .. } => DiagnosticCode::UNKNOWN_DYNAMIC_ROLE,
         SemanticErrorKind::DynamicRoleMismatch { .. } => DiagnosticCode::DYNAMIC_ROLE_MISMATCH,
@@ -410,5 +435,14 @@ fn intrinsic_declaration_code(error: &IntrinsicDeclarationError) -> DiagnosticCo
         IntrinsicDeclarationError::SignatureMismatch { .. } => {
             DiagnosticCode::INTRINSIC_SIGNATURE_MISMATCH
         }
+    }
+}
+
+/// REQ-OWN-0097, REQ-OWN-0107: the code of a verb that ends or returns against its signature.
+fn return_fault_code(fault: ReturnFault) -> DiagnosticCode {
+    match fault {
+        ReturnFault::MissingValue => DiagnosticCode::MISSING_RETURN_VALUE,
+        ReturnFault::InVerbWithoutResult => DiagnosticCode::RETURN_WITHOUT_RESULT,
+        ReturnFault::ErrorBeforeTry => DiagnosticCode::UNRESOLVED_RESULT_CONSTRUCTOR,
     }
 }

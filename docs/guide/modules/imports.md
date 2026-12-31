@@ -5,10 +5,17 @@ private sibling or bypasses a parent facade. The preferred form binds a module
 namespace explicitly, so the owner of each symbol remains visible at the call
 site:
 
-```actus fragment
+```actus compiles file=src/main.act
 import config;
 
-config::MAX_VALUE;
+verb main() -> Int {
+    return config::MAX_VALUE;
+}
+```
+
+```actus file=src/config/config.act
+"""The largest value that a reading may have."""
+open const MAX_VALUE: Int = 100;
 ```
 
 For nested application modules, keep the complete canonical path at the import
@@ -67,7 +74,7 @@ The complete form places all external imports in one block. `open` is allowed
 there when an external consumer intentionally needs selected public
 declarations in unqualified scope:
 
-```actus
+```actus fragment
 import {
     driver::{i2c, uart},
     telemetry::uart as telem_uart,
@@ -86,10 +93,19 @@ independently, including their local names and source spans.
 A path names modules only. A declaration of a module is picked with braces
 after the module, not with another `::` segment:
 
-```actus fragment
+```actus compiles file=src/main.act
 import { greeting { hello } };
 
-hello(name: abs visitor);
+verb main() -> Int {
+    return hello(times: 2);
+}
+```
+
+```actus file=src/greeting/greeting.act
+"""Returns the number of greetings, one for each time."""
+open verb hello(erg times: Int) -> Int {
+    return times;
+}
 ```
 
 The selecting import brings `hello` into the unqualified scope of the file;
@@ -123,7 +139,7 @@ Directory facades are a separate scope. Inside a canonical facade, `open`
 remains the declaration used to re-export public declarations from sibling
 files:
 
-```actus
+```actus compiles
 open reader;
 open writer;
 ```
@@ -146,7 +162,7 @@ child::validate(...);
 If two sibling paths have the same final segment, alias both namespace
 bindings explicitly:
 
-```actus
+```actus fragment
 import parent::child as local_child;
 import other::child as other_child;
 ```

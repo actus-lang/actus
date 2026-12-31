@@ -11,7 +11,9 @@ impl Parser {
             condition: Box::new(condition),
             then_branch,
             else_branch,
+            reads: 0,
             span: SourceSpan::new(start.start, end),
+            id: self.node_id(),
         })
     }
 
@@ -22,6 +24,7 @@ impl Parser {
             then_branch,
             else_branch,
             span: SourceSpan::new(start.start, end),
+            id: self.node_id(),
         })
     }
 
@@ -61,7 +64,9 @@ impl Parser {
                 condition: Box::new(condition),
                 then_branch,
                 else_branch,
+                reads: 0,
                 span: SourceSpan::new(start.start, end),
+                id: self.node_id(),
             }))));
         }
         let block = if allow_statement_conditionals {

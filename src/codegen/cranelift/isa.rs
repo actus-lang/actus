@@ -4,6 +4,8 @@ use cranelift_codegen::settings::{self, Configurable};
 use crate::configuration::OptimizationLevel;
 use crate::target::{TargetSpec, TargetSpecError};
 
+/// The code generator of Cranelift for `target`.
+/// REQ-CG-0074
 pub(crate) fn build_isa_with_optimization(
     target: &TargetSpec,
     position_independent: bool,
@@ -15,6 +17,10 @@ pub(crate) fn build_isa_with_optimization(
         .map_err(|error| TargetSpecError::from(error.to_string()))?;
     shared_flags
         .set("opt_level", optimization_level_name(optimization_level))
+        .map_err(|error| TargetSpecError::from(error.to_string()))?;
+    // A number of 128 bits is handed over in two registers, as LLVM does it.
+    shared_flags
+        .set("enable_llvm_abi_extensions", "true")
         .map_err(|error| TargetSpecError::from(error.to_string()))?;
     if target.matches_platform("windows") {
         shared_flags

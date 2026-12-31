@@ -16,7 +16,7 @@ A pack is different from a normal `struct`:
 The backing storage is declared first. It can be a fixed-width integer or a
 byte array with a compile-time extent:
 
-```actus
+```actus compiles
 pack ControlRegister {
     erg storage: u32;
     layout little;
@@ -32,7 +32,7 @@ pack ControlRegister {
 For a multi-word representation, use a byte array whose size is fixed in the
 type:
 
-```actus
+```actus compiles
 pack CacheLine {
     erg storage: Array[u8, 64];
     layout little;
@@ -63,13 +63,14 @@ The compiler validates the complete layout before native lowering:
 - fields may not overlap;
 - all storage bits must be covered;
 - uncovered space must be represented by an explicit reserved field;
-- the reserved field's default can document and initialize unused bits;
+- the default of a field states the value that its bits are meant to hold and
+  writes no bit: the `storage` that the literal gives decides all of them;
 - runtime values cannot determine storage capacity or field offsets.
 
 For example, this layout covers all eight bits and makes the unused region
 explicit:
 
-```actus
+```actus compiles
 pack Flags {
     erg storage: u8;
     layout little;
@@ -102,26 +103,58 @@ the declaration next to the field offsets that depend on it.
 
 Initialize the backing storage explicitly, then access named fields:
 
-```actus
+```actus compiles
+pack ControlRegister {
+    erg storage: u32;
+    layout little;
+    fields {
+        erg enabled: u1 at 0;
+        abs ready: u1 at 1;
+        erg mode: u2 at 2;
+        abs _reserved: u28 at 4 = 0;
+    }
+}
+
 verb read_control() -> Int {
     erg control = ControlRegister { storage: 0u32, };
-    control.enabled = 1u8;
-    control.mode = 2u8;
-    return control.enabled + control.mode + control.ready;
+    control.enabled = 1;
+    control.mode = 2;
+    return (control.enabled as Int) + (control.mode as Int) + (control.ready as Int);
 }
 ```
 
 Field reads and writes are lowered through the declared layout. The compiler
-performs the required mask and shift operations and checks the field value
-against its declared width. A value that cannot fit the field is rejected by
-the type/runtime contract instead of silently corrupting a neighboring field.
+performs the required mask and shift operations, and a write changes the bits of
+its field and no neighboring one.
+
+A field takes a number of its own type. A literal without a suffix takes the type
+of the field and is checked against its range: `control.mode = 9;` into the `u2`
+is `E1068`. A number of another integer type is converted where the field receives
+it: `control.mode = n as u2;` stops the program when `n` does not fit, and
+`control.mode = n;` with an `Int` is `E1033`. So is a `Bool`, a `String` or a
+`Buffer`. The same holds for an integer `storage`, and for a default in the
+declaration: `erg a: u4 at 0 = 16` is `E1068`, and a default that names nothing is
+`E1003`. An array field and an array `storage` take an array
+of their own type. Arithmetic on a field is done at its declared width, so a
+`u3` that holds 5 stops the program at `field += 4`.
 
 An `erg` pack owner can mutate writable `erg` fields. An `abs` pack view can
 inspect fields but cannot mutate them:
 
-```actus
+```actus compiles
+pack ControlRegister {
+    erg storage: u32;
+    layout little;
+    fields {
+        erg enabled: u1 at 0;
+        abs ready: u1 at 1;
+        erg mode: u2 at 2;
+        abs _reserved: u28 at 4 = 0;
+    }
+}
+
 verb inspect(abs control: ControlRegister) -> u8 {
-    return control.enabled;
+    return control.enabled as u8;
 }
 ```
 
@@ -137,7 +170,7 @@ return move it, exactly as they move a struct; a field read and an `abs`
 argument leave it usable. To keep the source, declare the pack `meta copy` and
 write the copy:
 
-```actus
+```actus compiles
 meta copy
 pack Flags {
     erg storage: u8;
@@ -151,7 +184,7 @@ pack Flags {
 verb main() -> Int {
     erg original = Flags { storage: 0u8, };
     erg duplicate = copy(value: abs original);
-    duplicate.enabled = 1u8;
+    duplicate.enabled = 1;
     return (original.enabled as Int) + (duplicate.enabled as Int);
 }
 ```
@@ -165,7 +198,7 @@ without it `copy` is rejected. See [`meta copy`](../meta-attributes/copy.md).
 A pack field can itself be a fixed array. Its elements retain ordinary bounded
 array indexing and ownership rules:
 
-```actus
+```actus compiles
 pack Links {
     erg storage: Array[u8, 8];
     layout little;
@@ -187,6 +220,38 @@ is scoped to the call that receives it.
 Indexed pack fields compose with arrays of packs and nested aggregate places.
 The compiler keeps the pack stride, field width, and indexed element bounds in
 the layout contract; callers do not calculate byte offsets manually.
+
+The elements may have every integer type, also one that is no whole number of
+bytes. They follow one another without a gap, and a write changes the bits of its
+element and no neighbor:
+
+```actus compiles
+pack Levels {
+    erg storage: u16;
+    layout little;
+    fields {
+        erg level: Array[u3, 5] at 0;
+        erg on: u1 at 15;
+    }
+}
+
+verb raise(ins levels: Levels, erg channel: Int) {
+    levels.level[channel] += 1;
+}
+```
+
+In `layout little`, element 0 has the lowest bits of the field. In `layout big`,
+where the last byte of the storage has the lowest bits, element 0 has the highest
+ones. In both layouts the elements lie in the storage from the first byte on.
+
+The whole field is an array of its type. It is assigned from one, copied with
+`copy(value: abs levels.level)`, and handed to a verb as `abs` or `ins`. When the
+elements are not whole bytes, the verb works on an array that the compiler fills
+from the bits and, for `ins`, writes back when the call ends. A view of such a
+field cannot be kept after the call, because the bits are not an array in memory:
+a binding, an `abs` field or payload, or a `-> abs` result of it is rejected with
+[`E1174`](../../language/diagnostics/E1174.md). Keep a view of the pack, or a copy
+of the field.
 
 ## Native representation and ownership
 
@@ -218,7 +283,7 @@ in the filesystem layer rather than hiding I/O inside pack field access.
 | --- | --- | --- |
 | Field out of bounds | The field end is past the backing capacity. | Reduce the field width/offset or enlarge fixed storage. |
 | Field overlap | Two bit ranges claim the same storage. | Move one field or redesign the layout. |
-| Uncovered bits | A storage region is not represented by a field. | Add an explicit reserved field with a documented default. |
+| Uncovered bits | A storage region is not represented by a field. | Add an explicit reserved field, with the value that its bits are meant to hold as its default. |
 | Invalid storage | The backing type is unsupported or has runtime extent. | Use a supported fixed integer or byte array. |
 | Read-only mutation | An `abs` pack or field is written. | Use an owned mutable value or an `ins` loan. |
 | Use after move | A pack was stored or passed and then read. | Declare `meta copy` and write `copy(value: abs pack)`. |

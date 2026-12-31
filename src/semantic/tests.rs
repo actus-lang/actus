@@ -1,9 +1,9 @@
 //! Unit tests of the semantic module: choosing the closest name, and the
 //! generated locals of scalar arguments.
 
-use super::generated_locals::normalize_program;
 use super::name_suggestion::closest_name;
-use crate::ast::{Expr, Role, Stmt, TopLevelDecl};
+use super::normalization::normalize_program;
+use crate::ast::{Expr, Stmt, TopLevelDecl};
 
 #[test]
 fn offers_the_unique_closest_name() {
@@ -122,39 +122,21 @@ fn parse_source(source: &str) -> crate::ast::Program {
     crate::parser::parse(tokens).expect("source should parse")
 }
 
-/// REQ-OWN-0067
+/// A scalar is a value: an argument that computes one makes no participant.
+/// REQ-OWN-0136
 #[test]
-fn materializes_pure_scalar_abs_arguments_in_source_order() {
+fn a_scalar_argument_is_evaluated_where_it_stands() {
     let program = parse_source(
-        "verb read(abs value: u32) { return; } verb main() { erg index: u32 = 1u32; read(value: abs (index + 1u32)); }",
+        "verb read(abs value: u32) { } verb main() { erg index: u32 = 1u32; read(value: abs index + 1u32); }",
     );
-    let normalized = normalize_program(&program);
-    let TopLevelDecl::Verb(main) = &normalized.declarations[1] else {
-        panic!("expected main verb")
-    };
-    assert_eq!(main.body.statements.len(), 3);
-    let Stmt::OwnerDecl { name, role, ty, .. } = &main.body.statements[1] else {
-        panic!("expected generated owner")
-    };
-    assert_eq!(name, "__actus_generated_0");
-    assert_eq!(*role, Role::Erg);
-    assert_eq!(ty.as_deref(), Some("u32"));
-    let Stmt::Expression { expression: Expr::Call { arguments, .. }, .. } =
-        &main.body.statements[2]
-    else {
-        panic!("expected normalized call")
-    };
-    assert!(matches!(
-        arguments[0].expression,
-        Expr::Identifier { ref name, .. } if name == "__actus_generated_0"
-    ));
-    crate::semantic::analyze(&program).expect("generated scalar call should remain valid");
+    assert_eq!(normalize_program(&program), program);
+    crate::semantic::analyze(&program).expect("the scalar argument is accepted");
 }
 
 #[test]
 fn leaves_calls_outside_the_pure_scalar_boundary_unchanged() {
     let program = parse_source(
-        "verb read(abs value: u32) { return; } verb make() -> u32 { return 1u32; } verb main() { read(value: abs make()); }",
+        "verb read(abs value: u32) { } verb make() -> u32 { return 1u32; } verb main() { read(value: abs make()); }",
     );
     let normalized = normalize_program(&program);
     let TopLevelDecl::Verb(main) = &normalized.declarations[2] else {
@@ -174,13 +156,13 @@ fn leaves_calls_outside_the_pure_scalar_boundary_unchanged() {
 #[test]
 fn leaves_borrowed_and_aggregate_arguments_outside_the_generated_boundary() {
     let borrowed = parse_source(
-        "verb read(abs value: u32) { return; } verb main() { erg source: u32 = 1u32; read(value: abs ref source); }",
+        "verb read(abs value: u32) { } verb main() { erg source: u32 = 1u32; read(value: abs ref source); }",
     );
     assert_eq!(normalize_program(&borrowed), borrowed);
     assert!(crate::semantic::analyze(&borrowed).is_ok());
 
     let aggregate = parse_source(
-        "verb read(abs value: Array[u32, 2]) { return; } verb main() { erg values: Array[u32, 2] = Array[u32, 2](); read(value: abs values); }",
+        "verb read(abs value: Array[u32, 2]) { } verb main() { erg values: Array[u32, 2] = Array[u32, 2](); read(value: abs values); }",
     );
     assert_eq!(normalize_program(&aggregate), aggregate);
     assert!(crate::semantic::analyze(&aggregate).is_ok());
@@ -189,7 +171,7 @@ fn leaves_borrowed_and_aggregate_arguments_outside_the_generated_boundary() {
 #[test]
 fn avoids_source_name_collisions_for_generated_locals() {
     let program = parse_source(
-        "verb read(abs value: u32) { return; } verb main() { erg __actus_generated_0: u32 = 1u32; read(value: abs (1u32 + 1u32)); }",
+        "verb read() -> Result[u32, Bool] { return Ok(1u32); } verb main() -> Result[u32, Bool] { erg __actus_generated_0: u32 = 1u32; erg next: u32 = 1u32 + read()?; return Ok(next); }",
     );
     let normalized = normalize_program(&program);
     let TopLevelDecl::Verb(main) = &normalized.declarations[1] else {
@@ -201,11 +183,99 @@ fn avoids_source_name_collisions_for_generated_locals() {
     assert_eq!(name, "__actus_generated_1");
 }
 
-/// REQ-OWN-0068
+/// REQ-OWN-0136
 #[test]
-fn generated_read_does_not_hide_a_prior_move() {
+fn a_scalar_argument_does_not_hide_a_prior_move() {
     let program = parse_source(
-        "verb consume(dat value: Buffer) { return; } verb read(abs value: Int) { return; } verb main() { erg source: Buffer = Buffer[4]; consume(value: dat source); read(value: abs (buffer_length(buffer: abs source) + 1)); }",
+        "verb consume(dat value: Buffer) { } verb read(abs value: Int) { } verb main() { erg source: Buffer = Buffer[4]; consume(value: dat source); read(value: abs (buffer_length(buffer: abs source) + 1)); }",
     );
     assert!(crate::semantic::analyze(&program).is_err());
+}
+
+/// REQ-CG-0048
+#[test]
+fn the_rewriting_before_analysis_gives_every_node_an_identity_of_its_own() {
+    let program = parse_source(
+        "enum Fault { Bad, } struct Pair { erg left: Int, erg right: Int, } \
+         verb read(abs value: Int) -> Int { return value; } \
+         verb load() -> Result[Int, Fault] { return Ok(1); } \
+         verb ready() -> Result[Bool, Fault] { return Ok(true); } \
+         verb main(abs flag: Bool, abs key: Int) -> Result[Int, Fault] { \
+             erg pair = Pair { left: read(value: abs (key + 1)), right: load()? + load()?, }; \
+             erg both: Bool = flag && ready()?; \
+             erg either: Bool = (flag || ready()?) && both; \
+             erg chosen: Int = (case key { 1 => pair, _ => Pair { left: 0, right: 0, }, }).left; \
+             erg sum: Int = read(value: abs (chosen + 2)) + if both { load()? } else { 0 }; \
+             sum += if either { load()? } else if ready()? { 1 } else { 2 }; \
+             return Ok(sum); \
+         }",
+    );
+    let nodes = |program: &crate::ast::Program| match program.declarations.last() {
+        Some(TopLevelDecl::Verb(main)) => main.node_ids.count(),
+        _ => panic!("expected main verb"),
+    };
+    let normalized = normalize_program(&program);
+    assert!(nodes(&normalized) > nodes(&program), "the rewriting adds nodes to `main`");
+    assert_eq!(normalized.node_identity_faults(), Vec::new());
+}
+
+/// REQ-CG-0049
+///
+/// A capacity that the analysis rewrites to the value of the constant it names
+/// is that value: the array is the type that writes the value as a literal.
+#[test]
+fn a_capacity_rewritten_to_the_value_of_a_constant_has_the_identity_of_the_value() {
+    use crate::ast::{DeclarationIdentity, HeldType, NodeIds, TypeName};
+    let span = crate::lexer::SourceSpan::new(0, 0);
+    let builtin = |name: &str, arguments| TypeName::builtin(name, arguments, None, span);
+    let mut analyzer = super::analyzer::Analyzer::default();
+    analyzer.constants.insert("SLOTS".to_owned(), builtin("Usize", Vec::new()));
+    analyzer.constant_initializers.insert(
+        "SLOTS".to_owned(),
+        Expr::Integer { value: "4".to_owned(), suffix: None, span, id: NodeIds::default().fresh() },
+    );
+    let named = DeclarationIdentity::Unknown { spelling: "SLOTS".to_owned() };
+    let capacity = TypeName::resolved(named, "SLOTS", Vec::new(), None, span);
+    let mut array = builtin("Array", vec![builtin("Int", Vec::new()), capacity]);
+    let literal = TypeName::constant("4", "4", span);
+    let written = builtin("Array", vec![builtin("Int", Vec::new()), literal]);
+
+    analyzer.normalize_array_capacities(&mut array).expect("the capacity names a constant");
+
+    assert_eq!(array.arguments[1].name, "4");
+    assert_eq!(array, written);
+    assert_eq!(HeldType::of(&array), HeldType::of(&written));
+}
+
+/// The owners that the analysis declares in the body of the last verb of `program`.
+fn owners_made_by_the_analysis(program: &crate::ast::Program) -> usize {
+    let Some(TopLevelDecl::Verb(verb)) = program.declarations.last() else {
+        panic!("the last declaration is a verb");
+    };
+    let made = |statement: &&Stmt| {
+        matches!(statement, Stmt::OwnerDecl { origin: crate::ast::BindingOrigin::Analysis, .. })
+    };
+    verb.body.statements.iter().filter(made).count()
+}
+
+/// REQ-CG-0053
+///
+/// The program that comes back with the records is the one the analysis
+/// judged: it holds the nodes that the rewrites of the analysis added, which
+/// the program given to the analysis does not have.
+#[test]
+fn the_analysis_returns_the_program_it_judged_after_its_rewrites() {
+    let written = parse_source(
+        "verb parse() -> Result[Int, Int] { return Result[Int, Int].Ok(1); } \
+         verb main() -> Result[Int, Int] { erg sum: Int = parse()? + parse()?; \
+         return Result[Int, Int].Ok(sum); }",
+    );
+    let analysis = super::analyze_program(&written).expect("the program is accepted");
+
+    let mut resolved = written.clone();
+    crate::modules::DeclarationRegistry::resolve_standalone(&mut resolved);
+    assert_eq!(analysis.program, normalize_program(&resolved));
+    assert_eq!(owners_made_by_the_analysis(&resolved), 0);
+    assert_eq!(owners_made_by_the_analysis(&analysis.program), 2);
+    assert_eq!(super::analyze(&written), Ok(analysis.model));
 }

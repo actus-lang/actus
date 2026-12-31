@@ -137,7 +137,7 @@ impl<'program> ProgramLayouts<'program> {
         type_name: &TypeName,
         visiting: &mut Vec<String>,
     ) -> Option<BackendLayout> {
-        for argument in type_name.arguments.iter().filter(|argument| argument.name != "Void") {
+        for argument in type_name.arguments.iter().filter(|argument| !argument.holds_nothing()) {
             self.payload_storage_layout(argument, visiting)?;
         }
         self.result_layout(type_name, visiting).map(|layout| layout.layout)
@@ -188,7 +188,7 @@ impl<'program> ProgramLayouts<'program> {
             return None;
         };
         let capacity = capacity.name.parse::<u32>().ok()?;
-        let element = self.type_layout(element, visiting)?;
+        let element = self.payload_storage_layout(element, visiting)?;
         let size = element.size.checked_mul(capacity)?;
         Some(BackendLayout {
             size: Self::align_up(size, element.alignment)?,
@@ -245,11 +245,25 @@ impl<'program> ProgramLayouts<'program> {
         substitution: Option<&crate::semantic::TypeSubstitution>,
         visiting: &mut Vec<String>,
     ) -> Option<BackendLayout> {
-        definition
-            .variants
-            .iter()
-            .filter_map(|variant| self.enum_variant_payload_layout(variant, substitution, visiting))
-            .max_by_key(|layout| (layout.size, layout.alignment))
+        let variants = definition.variants.iter();
+        Self::payload_area(variants.filter_map(|variant| {
+            self.enum_variant_payload_layout(variant, substitution, visiting)
+        }))
+    }
+
+    /// The bytes that hold the payload of any one variant, as a union of C has them: as many as
+    /// the largest payload takes, at an alignment that suits every payload. `None` for an enum
+    /// that stores no payload.
+    /// GitHub issue #276.
+    /// REQ-CG-0032
+    pub(super) fn payload_area(
+        payloads: impl Iterator<Item = BackendLayout>,
+    ) -> Option<BackendLayout> {
+        let area = payloads.reduce(|area, payload| BackendLayout {
+            size: area.size.max(payload.size),
+            alignment: area.alignment.max(payload.alignment),
+        })?;
+        Some(BackendLayout { size: Self::align_up(area.size, area.alignment)?, ..area })
     }
 
     fn enum_variant_payload_layout(
@@ -288,8 +302,9 @@ impl<'program> ProgramLayouts<'program> {
         Some(BackendLayout { size: Self::align_up(size, alignment)?, alignment })
     }
 
-    /// REQ-VIEW-0018: the storage of an enum payload of type `type_name`: a
-    /// view, or any other payload by value.
+    /// The storage of an enum payload or of an array element of type `type_name`: a view, or any
+    /// other value by itself.
+    /// REQ-VIEW-0018, REQ-CG-0088
     pub(super) fn payload_storage_layout(
         &self,
         type_name: &TypeName,
@@ -303,10 +318,14 @@ impl<'program> ProgramLayouts<'program> {
     }
 
     /// The storage of a view of a value of type `viewed`: the address of the
-    /// viewed value, whatever its size, and for a `Buffer` the header of the
-    /// view, which belongs to the participant that holds it.
-    /// REQ-VIEW-0018, REQ-CG-0045
+    /// viewed value, whatever its size; for a `Buffer` the header of the view,
+    /// which belongs to the participant that holds it; for an enum without
+    /// payloads its tag.
+    /// REQ-VIEW-0018, REQ-CG-0045, REQ-CG-0069
     fn view_layout(&self, viewed: &TypeName) -> BackendLayout {
+        if self.is_tag(viewed) {
+            return Self::scalar_layout(4);
+        }
         let word = self.pointer_layout();
         match viewed.is_language_type("Buffer") {
             true => BackendLayout { size: word.size * 3, alignment: word.alignment },
@@ -349,15 +368,17 @@ impl<'program> ProgramLayouts<'program> {
         value.checked_add(alignment - 1).map(|rounded| rounded & !(alignment - 1))
     }
 
+    /// The storage of a field of role `role` and type `type_name`: a view when the field is
+    /// declared so or when the type that its instance is given is one, and the value otherwise.
+    /// REQ-VIEW-0124
     pub(in crate::codegen::shared_lowering::layout) fn field_storage_layout(
         &self,
         role: &StructFieldRole,
         type_name: &TypeName,
     ) -> Option<BackendLayout> {
-        if matches!(role, StructFieldRole::Abs | StructFieldRole::Ins) {
-            Some(self.view_layout(type_name))
-        } else {
-            self.type_layout(type_name, &mut Vec::new())
+        match role {
+            StructFieldRole::Abs | StructFieldRole::Ins => Some(self.view_layout(type_name)),
+            _ => self.payload_storage_layout(type_name, &mut Vec::new()),
         }
     }
 

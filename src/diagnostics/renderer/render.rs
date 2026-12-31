@@ -1,6 +1,6 @@
 use crate::diagnostics::DiagnosticCode;
 use crate::lexer::{LexError, LexErrorKind};
-use crate::parser::{ParseError, ParseErrorKind};
+use crate::parser::{ParseError, ParseErrorKind, ReturnSyntaxFault};
 use crate::semantic::SemanticError;
 
 use super::codes::{lex_code, parse_code, semantic_code, semantic_message};
@@ -54,22 +54,7 @@ pub fn semantic_diagnostic(error: &SemanticError) -> Diagnostic {
         }
         // A view in a field escapes (E1018): where its origin begins and where it ends.
         crate::semantic::SemanticErrorKind::EscapingFieldView(escape) => {
-            let (origin, made) = if escape.is_temporary() {
-                ("the temporary value".to_owned(), "is made")
-            } else {
-                (format!("`{}`", escape.origin), "is declared")
-            };
-            diagnostic
-                .with_related_location(DiagnosticRelatedLocation::new(
-                    None,
-                    escape.origin_span,
-                    format!("{origin} {made} here"),
-                ))
-                .with_related_location(DiagnosticRelatedLocation::new(
-                    None,
-                    escape.scope_end,
-                    format!("{origin} ends here"),
-                ))
+            escaping_view_diagnostic(diagnostic, escape)
         }
         // A drop contract that starts itself again (E1157): what it does instead.
         crate::semantic::SemanticErrorKind::ReenteredDropContract(type_name, _) => diagnostic
@@ -77,10 +62,15 @@ pub fn semantic_diagnostic(error: &SemanticError) -> Diagnostic {
                 "release what the contract is responsible for in place, through `self`; do not \
                  build, copy or hand on another `{type_name}`"
             ))),
-        // A fresh owner in an `abs` field or payload (E1160): the owner it needs.
+        // A fresh owner in an `abs` field, payload or element (E1160): the owner it needs.
         crate::semantic::SemanticErrorKind::FreshOwnerInViewField(_) => diagnostic.with_suggestion(
             "bind the value to an `erg` binding first and let the holder observe that \
                  binding, for example `erg buffer = make(); erg held = Held { b: buffer };`",
+        ),
+        // A part of a value that ends with the statement (E1010, E1160): the owner it needs.
+        crate::semantic::SemanticErrorKind::PartOfUnheldValue(_) => diagnostic.with_suggestion(
+            "bind the value to an `erg` binding first and observe its part, for example \
+                 `erg shelf = make(); abs note = ref shelf.note;`",
         ),
         crate::semantic::SemanticErrorKind::Boxed(error) => boxed_diagnostic(diagnostic, error),
         crate::semantic::SemanticErrorKind::ZeroedElements(error) => {
@@ -91,6 +81,22 @@ pub fn semantic_diagnostic(error: &SemanticError) -> Diagnostic {
         }
         _ => diagnostic,
     }
+}
+
+/// Shows where the origin of a view that escapes in a field begins and where it ends.
+fn escaping_view_diagnostic(
+    diagnostic: Diagnostic,
+    escape: &crate::semantic::EscapingFieldView,
+) -> Diagnostic {
+    let (origin, made) = if escape.is_temporary() {
+        ("the temporary value".to_owned(), "is made")
+    } else {
+        (format!("`{}`", escape.origin), "is declared")
+    };
+    let shown = |span, text| DiagnosticRelatedLocation::new(None, span, text);
+    diagnostic
+        .with_related_location(shown(escape.origin_span, format!("{origin} {made} here")))
+        .with_related_location(shown(escape.scope_end, format!("{origin} ends here")))
 }
 
 fn zeroed_part_name(part: crate::semantic::ZeroedPart) -> &'static str {
@@ -232,6 +238,21 @@ fn lex_message(error: &LexError) -> String {
 /// Message for a verb body that ends in a value without `return`; it shows the fix.
 const VALUE_WITHOUT_RETURN_MESSAGE: &str = "expected `;` after this expression; a verb returns a value with `return`, as in `return <expression>;`";
 
+/// REQ-OWN-0108: message for a `return` without a value in a verb that returns a value.
+const RETURN_WITHOUT_VALUE_MESSAGE: &str = "`return` without a value; write the value this verb hands to its caller, as in `return <expression>;`";
+
+/// REQ-OWN-0107: message for a `return` in a verb that returns nothing.
+pub(super) const RETURN_WITHOUT_RESULT_MESSAGE: &str = "this verb hands nothing to its caller, so it has no `return`; it ends at the end of its body: remove the `return` and choose what runs with `if` and `else`";
+
+/// What the author writes instead, for each fault in the way a verb hands its value over.
+fn return_syntax_message(fault: ReturnSyntaxFault) -> &'static str {
+    match fault {
+        ReturnSyntaxFault::ValueWithoutReturn => VALUE_WITHOUT_RETURN_MESSAGE,
+        ReturnSyntaxFault::ReturnWithoutValue => RETURN_WITHOUT_VALUE_MESSAGE,
+        ReturnSyntaxFault::ReturnWithoutResult => RETURN_WITHOUT_RESULT_MESSAGE,
+    }
+}
+
 /// The loop forms Actus has, named for a keyword it does not (`while`).
 fn foreign_loop_message(name: &str) -> String {
     format!(
@@ -257,6 +278,7 @@ fn parse_message(error: &ParseError) -> String {
         ParseErrorKind::UnsupportedCapability { name } => unsupported_message("capability", name),
         ParseErrorKind::UnknownIntrinsic { name } => unknown_intrinsic_message(name),
         ParseErrorKind::IntrinsicVerbBody { name } => intrinsic_body_message(name),
+        ParseErrorKind::LanguageTypeParameter { name } => language_type_parameter_message(name),
         ParseErrorKind::UnsupportedRepresentation { name } => {
             unsupported_message("representation", name)
         }
@@ -269,9 +291,7 @@ fn parse_message(error: &ParseError) -> String {
         ParseErrorKind::MetadataFileScopeNotAllowed => {
             "file-scoped limitless metadata must appear once at the start of the file".to_owned()
         }
-        ParseErrorKind::UnsupportedLimitlessScope { name } => {
-            format!("unsupported limitless scope `{name}`; expected `verb` or `file`")
-        }
+        ParseErrorKind::UnsupportedLimitlessScope { name } => limitless_scope_message(name),
         ParseErrorKind::DuplicateMetadata { name } => {
             format!("duplicate metadata attribute `{name}`")
         }
@@ -295,8 +315,19 @@ fn parse_message(error: &ParseError) -> String {
         ParseErrorKind::OpenImportRequiresBlock => {
             "`open` imports are only allowed inside an `import { ... };` block".to_owned()
         }
-        ParseErrorKind::ValueWithoutReturn => VALUE_WITHOUT_RETURN_MESSAGE.to_owned(),
+        ParseErrorKind::Return(fault) => return_syntax_message(*fault).to_owned(),
     }
+}
+
+/// The type parameter `name` has the name of a type of the language.
+fn language_type_parameter_message(name: &str) -> String {
+    format!(
+        "a type parameter cannot have the name `{name}`, which names a type of the language; give the parameter another name"
+    )
+}
+
+fn limitless_scope_message(name: &str) -> String {
+    format!("unsupported limitless scope `{name}`; expected `verb` or `file`")
 }
 
 fn unsupported_message(what: &str, name: &str) -> String {

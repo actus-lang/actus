@@ -6,6 +6,7 @@ use super::errors::{SemanticError, SemanticErrorKind};
 use super::history::{OwnershipCause, OwnershipEventKind, Transition};
 use super::model::BorrowRecord;
 use super::state::AccessState;
+use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
     pub(super) fn borrow_case_subject(
@@ -16,7 +17,10 @@ impl Analyzer {
         let Some((name, subject_span)) = borrow_base(subject) else {
             return Err(invalid_case_role("abs", "non-binding", span));
         };
-        let index = self.binding(name, *subject_span)?;
+        let Some(index) = self.participant(name, *subject_span)? else {
+            return Err(invalid_case_role("abs", "non-binding", span));
+        };
+        self.reject_kept_bits(subject)?;
         self.ensure_place_readable(subject, index, name, *subject_span)?;
         if self.model.bindings[index].role != Role::Abs {
             self.add_borrow(name, borrow_field(subject), index, span);
@@ -51,7 +55,8 @@ impl Analyzer {
         let mark = self.next_borrow_id;
         let result = self.register_held_view_borrow(source, span);
         self.temporary_view_borrows.extend(mark..self.next_borrow_id);
-        result
+        result?;
+        self.reject_kept_bits(source)
     }
 
     fn register_held_view_borrow(
@@ -79,25 +84,21 @@ impl Analyzer {
         self.register_borrow_of(source, span)
     }
 
-    /// REQ-VIEW-0002: `ref x` freezes `x`. A value that is no place is observed once the binding
-    /// that observes it is declared (`observe_in_binding`).
+    /// REQ-VIEW-0002: `ref x` freezes `x`. REQ-OWN-0119: a constant has no owner to freeze. A
+    /// value that is no place is observed once the binding that observes it is declared
+    /// (`observe_in_binding`).
     fn register_borrow_of(
         &mut self,
         expression: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let Some((name, owner_span)) = borrow_base(expression) else { return Ok(()) };
-        let owner_index = self.binding(name, *owner_span)?;
-        let arena_reference = self.binding_arena_provenance.contains_key(&owner_index);
+        let Some(owner_index) = self.participant(name, *owner_span)? else { return Ok(()) };
         let field = borrow_field(expression);
-        self.validate_borrow_target(
-            name,
-            owner_index,
-            expression,
-            field.as_deref(),
-            arena_reference,
-            span,
-        )?;
+        self.reject_view_of_a_view(expression, name, owner_index, span)?;
+        if let Some(field) = &field {
+            self.validate_borrow_field(expression, field, name, span)?;
+        }
         self.ensure_place_readable(expression, owner_index, name, *owner_span)?;
         self.add_borrow(name, field, owner_index, span);
         Ok(())
@@ -121,41 +122,26 @@ impl Analyzer {
         }
     }
 
-    fn validate_borrow_target(
+    /// Rejects `ref k` of a whole binding `k` that only observes: `k` is that view already. A part
+    /// of what `k` observes, a field or an element at any depth, is a place of its own, which a new
+    /// view observes for as long as `k` may.
+    /// REQ-VIEW-0126
+    fn reject_view_of_a_view(
         &self,
+        place: &Expr,
         name: &str,
-        owner_index: usize,
-        expression: &Expr,
-        field: Option<&str>,
-        arena_reference: bool,
+        index: usize,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        self.validate_borrow_role(owner_index, field.is_some(), arena_reference, name, span)?;
-        if let Some(field_name) = field {
-            self.validate_borrow_field(expression, field_name, name, span)?;
-        }
-        Ok(())
-    }
-
-    fn validate_borrow_role(
-        &self,
-        owner_index: usize,
-        reference_field: bool,
-        arena_reference: bool,
-        name: &str,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        if !matches!(self.model.bindings[owner_index].role, Role::Erg | Role::Dat | Role::Ins)
-            && !(arena_reference && self.model.bindings[owner_index].role == Role::Abs)
-            && !(reference_field && self.model.bindings[owner_index].role == Role::Abs)
-            && !self.binding_is_generated(owner_index)
+        if !matches!(place, Expr::Identifier { .. })
+            || self.model.bindings[index].role != Role::Abs
+            || self.binding_arena_provenance.contains_key(&index)
+            || self.binding_is_generated(index)
         {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::InvalidBorrowTarget { name: name.to_owned() },
-                span,
-            });
+            return Ok(());
         }
-        Ok(())
+        let kind = SemanticErrorKind::InvalidBorrowTarget { name: name.to_owned() };
+        Err(SemanticError { kind, span })
     }
 
     fn validate_borrow_field(
@@ -169,16 +155,16 @@ impl Analyzer {
             Expr::FieldAccess { object, .. } => object.as_ref(),
             _ => expression,
         };
-        let Some(struct_name) = self.place_struct_type(owner_expression) else {
+        let Some(owner) = self.place_struct_type(owner_expression) else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidBorrowTarget { name: name.to_owned() },
                 span,
             });
         };
-        if self.struct_field(&struct_name, field_name).is_none() {
+        if self.struct_field(&owner.name, field_name).is_none() {
             return Err(SemanticError {
                 kind: SemanticErrorKind::UnknownStructField {
-                    struct_name,
+                    struct_name: canonical_type_name(&owner),
                     field: field_name.to_owned(),
                 },
                 span,
@@ -199,13 +185,15 @@ impl Analyzer {
         initializer: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
+        self.reject_kept_bits(initializer)?;
         let origin = self.record_view_origin(index, initializer);
-        if borrow_base(super::view_values::borrowed_value(initializer)).is_some() {
+        if borrow_base(super::views::borrowed_value(initializer)).is_some() {
             return Ok(());
         }
         let depth = self.binding_scope_depth[&index];
         for owner in origin.bindings().into_iter().filter(|owner| *owner != index) {
-            if self.binding_scope_depth[&owner] > depth {
+            let is_deeper = self.binding_scope_depth[&owner] > depth;
+            if is_deeper || self.ends_with_statement(owner, index) {
                 return Err(self.escaping_field_view(initializer, Some(owner), span));
             }
             self.freeze_owner(owner, depth, None, span)?;
@@ -255,19 +243,19 @@ impl Analyzer {
             span,
         );
         match self.model.bindings[owner_index].access.clone() {
-            AccessState::Mutable => self.model.record_access(
+            AccessState::Mutable => self.record_access(
                 owner_index,
                 AccessState::Frozen { borrow_ids: vec![borrow_id] },
                 frozen,
             ),
             AccessState::Frozen { mut borrow_ids } => {
                 borrow_ids.push(borrow_id);
-                self.model.record_access(owner_index, AccessState::Frozen { borrow_ids }, frozen);
+                self.record_access(owner_index, AccessState::Frozen { borrow_ids }, frozen);
             }
             AccessState::Suspended { .. } => return borrow_id,
         }
         if !self.model.bindings[owner_index].ownership.is_live() {
-            self.model.record_access(
+            self.record_access(
                 owner_index,
                 AccessState::Mutable,
                 Transition::new(
@@ -293,7 +281,7 @@ fn invalid_case_role(mode: &str, subject: &str, span: SourceSpan) -> SemanticErr
 
 fn borrow_base(expression: &Expr) -> Option<(&String, &SourceSpan)> {
     match expression {
-        Expr::Identifier { name, span } => Some((name, span)),
+        Expr::Identifier { name, span, .. } => Some((name, span)),
         Expr::FieldAccess { object, .. } => borrow_base(object),
         Expr::Index { target, .. } => borrow_base(target),
         _ => None,

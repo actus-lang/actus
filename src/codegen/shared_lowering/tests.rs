@@ -14,7 +14,7 @@ use crate::parser::parse;
 
 #[test]
 fn lowers_result_layouts_for_scalar_and_region_payloads() {
-    let source = "verb scalar() -> Result[Int, Error] { return; } verb region() -> Result[Region[u32], Error] { return; }";
+    let source = "verb scalar() -> Result[Int, Error] { return Ok(1); } verb region() -> Result[Region[u32], Error] { return Err(Error.Lost); }";
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty(), "Result layout fixture should lex: {errors:?}");
     let program = parse(tokens).expect("Result layout fixture should parse");
@@ -153,7 +153,7 @@ fn lowers_plain_result_case_into_neutral_branches() {
 
 #[test]
 fn lowers_drop_cleanup_with_case_branch_and_loop_control_flow() {
-    let source = "struct Resource { erg handle: Int, } perform Drop for Resource { verb drop(ins self: Resource) { return; } } verb produce() -> Result[Resource, Int] { return Result[Resource, Int].Ok(Resource { handle: 1, }); } verb main() -> Int { erg result = produce(); return case dat result { Result.Ok(resource) => { for erg index: u32 in 0u32 .. 2u32 { if index == 1u32 { return 0; } } 1; }, Result.Err(_) => 2, }; }";
+    let source = "struct Resource { erg handle: Int, } perform Drop for Resource { verb drop(ins self: Resource) { } } verb produce() -> Result[Resource, Int] { return Result[Resource, Int].Ok(Resource { handle: 1, }); } verb main() -> Int { erg result = produce(); return case dat result { Result.Ok(resource) => { for erg index: u32 in 0u32 .. 2u32 { if index == 1u32 { return 0; } } 1; }, Result.Err(_) => 2, }; }";
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty(), "Drop CFG fixture should lex: {errors:?}");
     let program = parse(tokens).expect("Drop CFG fixture should parse");
@@ -183,7 +183,7 @@ fn lowers_drop_cleanup_with_case_branch_and_loop_control_flow() {
 
 #[test]
 fn lowers_drop_cleanup_when_case_branch_falls_through() {
-    let source = "struct Resource { erg handle: Int, } perform Drop for Resource { verb drop(ins self: Resource) { return; } } verb produce() -> Result[Resource, Int] { return Result[Resource, Int].Ok(Resource { handle: 1, }); } verb main() -> Int { erg result = produce(); case dat result { Result.Ok(resource) => { }, Result.Err(_) => { }, }; return 0; }";
+    let source = "struct Resource { erg handle: Int, } perform Drop for Resource { verb drop(ins self: Resource) { } } verb produce() -> Result[Resource, Int] { return Result[Resource, Int].Ok(Resource { handle: 1, }); } verb main() -> Int { erg result = produce(); case dat result { Result.Ok(resource) => { }, Result.Err(_) => { }, }; return 0; }";
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty(), "fallthrough Drop fixture should lex: {errors:?}");
     let program = parse(tokens).expect("fallthrough Drop fixture should parse");
@@ -199,13 +199,13 @@ fn lowers_drop_cleanup_when_case_branch_falls_through() {
 }
 
 #[test]
-fn lowers_unit_return_case_calls_as_discarded_calls() {
-    let source = "verb consume() { return; } verb dispatch(erg flag: Bool) { return case flag { true => { consume(); }, _ => { }, }; }";
+fn lowers_statement_case_calls_as_discarded_calls() {
+    let source = "verb consume() { } verb dispatch(erg flag: Bool) { case flag { true => { consume(); }, _ => { }, }; }";
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty(), "unit case fixture should lex: {errors:?}");
     let program = parse(tokens).expect("unit case fixture should parse");
     let module = super::super::lower_program_to_backend_module("actus_root", &program, None, None)
-        .expect("unit return case should lower through the neutral contract");
+        .expect("statement case should lower through the neutral contract");
     let dispatch = module
         .functions
         .iter()
@@ -228,7 +228,7 @@ impl BackendLayoutProvider for RegionLayouts {
 
 #[test]
 fn lowers_region_signature_and_cleanup_through_shared_pipeline() {
-    let source = "verb inspect(erg region: Region[u32]) { return; }";
+    let source = "verb inspect(erg region: Region[u32]) { }";
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty(), "lexer errors: {errors:?}");
     let program = parse(tokens).expect("Region fixture should parse");
@@ -293,7 +293,7 @@ fn lowers_region_call_and_return_through_shared_pipeline() {
 
 #[test]
 fn lowers_buffer_cleanup_before_shared_return() {
-    let source = "verb inspect(erg buffer: Buffer) { return; }";
+    let source = "verb inspect(erg buffer: Buffer) { }";
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty(), "lexer errors: {errors:?}");
     let program = parse(tokens).expect("Buffer fixture should parse");
@@ -427,7 +427,7 @@ fn an_imported_verb_takes_the_symbol_of_its_provider_not_of_its_source_name() {
             Some(&bindings),
         )
         .expect("the provider has a symbol");
-        assert_eq!(symbols["module::size"].as_str(), expected);
+        assert_eq!(symbols[0].as_str(), expected);
     }
 }
 

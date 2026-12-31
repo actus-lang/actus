@@ -97,7 +97,7 @@ fn strict_build_fails_closed_before_codegen_and_cleans_failed_outputs() {
             );
             assert_eq!(result, 1);
             assert!(!output.exists());
-            assert!(!output.with_extension("actmeta").exists());
+            assert!(!actus::project::artifact_metadata::metadata_path(&output).exists());
         }
         let _ = fs::remove_file(input);
         let _ = fs::remove_file(output);

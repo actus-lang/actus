@@ -4,7 +4,7 @@ use super::super::contract::{ABI_HANDLE_FAILURE, ABI_STATUS_FAILURE};
 use super::super::path::ActusPath;
 use super::super::types::BufferHandle;
 use super::file::handle_to_actus;
-use super::path_bridge::{replace_output_path, with_host_path};
+use super::host_path::{replace_output_path, with_host_path};
 
 const TEMP_INVALID_PREFIX: i32 = -2;
 const TEMP_COLLISION_EXHAUSTED: i32 = -3;

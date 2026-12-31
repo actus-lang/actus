@@ -12,18 +12,26 @@
 
 #[path = "struct_cleanup_native/arenas.rs"]
 mod arenas;
+#[path = "struct_cleanup_native/arm_values.rs"]
+mod arm_values;
 #[path = "struct_cleanup_native/arrays.rs"]
 mod arrays;
+#[path = "struct_cleanup_native/branch_releases.rs"]
+mod branch_releases;
 #[path = "struct_cleanup_native/element_copies.rs"]
 mod element_copies;
 #[path = "struct_cleanup_native/enums.rs"]
 mod enums;
 #[path = "struct_cleanup_native/exits.rs"]
 mod exits;
+#[path = "struct_cleanup_native/guard_observation.rs"]
+mod guard_observation;
 #[path = "struct_cleanup_native/harness.rs"]
 mod harness;
 #[path = "struct_cleanup_native/large_aggregates.rs"]
 mod large_aggregates;
+#[path = "struct_cleanup_native/operand_conditionals.rs"]
+mod operand_conditionals;
 #[path = "struct_cleanup_native/place_assignments.rs"]
 mod place_assignments;
 #[path = "struct_cleanup_native/reassignment.rs"]

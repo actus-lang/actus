@@ -4,7 +4,7 @@
 `temporary` child module. The caller must provide a validated workspace root
 and a bounded ASCII prefix:
 
-```actus
+```actus compiles
 import {
     open std::fs,
     open std::path,
@@ -19,7 +19,10 @@ publish, or explicitly clean up the exact object created.
 
 Use explicit cleanup when the result must be observable:
 
-```actus
+```actus compiles
+import { open std::fs, open std::io, open std::path };
+
+meta effect("filesystem", "blocking", "entropy")
 open verb create_workspace(abs root: Path, abs prefix: Buffer)
     -> Result[Int, IoError] {
     erg created = temporary_directory_open(root: abs root, prefix: abs prefix);

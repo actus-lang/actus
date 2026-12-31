@@ -8,7 +8,7 @@ public API.
 
 ### `StringError`
 
-```actus
+```actus compiles
 enum StringError {
     Null,
     InvalidUtf8,
@@ -28,17 +28,17 @@ string provider.
 
 ### `Utf8Buffer`
 
-```actus
+```actus compiles
 struct Utf8Buffer {
-    storage: Buffer,
-    length: Int,
+    erg storage: Buffer,
+    erg length: Int,
 }
 ```
 
 The aggregate owns validated caller-provided storage. `length` is the logical
 UTF-8 byte length and is checked before the value is accepted or read.
 
-## Borrowed access
+## Reading a `String`
 
 ```actus fragment
 verb string_length(abs text: String) -> Result[Int, StringError];
@@ -67,10 +67,10 @@ verb utf8_from_string(
 
 Both constructors use caller-provided storage. The buffer is consumed by the
 call. `utf8_from_buffer` validates the existing bytes. `utf8_from_string`
-copies the borrowed source, checks provider status and capacity, then applies
+copies the source, checks provider status and capacity, then applies
 the same UTF-8 validation.
 
-## Owned access
+## Reading a `Utf8Buffer`
 
 ```actus fragment
 verb utf8_length(
@@ -83,7 +83,7 @@ verb utf8_byte_at(
 ) -> Result[Int, StringError];
 ```
 
-Owned access borrows the aggregate and does not transfer its storage. It
+These verbs observe the aggregate and do not take its storage. It
 returns `InvalidStorage` for an invalid aggregate and `OutOfBounds` for an
 invalid index.
 

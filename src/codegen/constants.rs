@@ -4,16 +4,18 @@ use std::collections::BTreeMap;
 use std::ops::Deref;
 
 use crate::ast::{
-    Block, CaseBody, EnumPayload, Expr, GenericParam, IfBranch, PackStorage, Place, Program, Stmt,
-    TopLevelDecl, TypeName,
+    BinaryOp, Block, CaseBody, ConstantDecl, EnumPayload, Expr, GenericParam, IfBranch, NodeIds,
+    PackStorage, Place, PrimitiveType, Program, Stmt, TopLevelDecl, TypeName, UnaryOp,
+    primitive_type,
 };
 use crate::lexer::SourceSpan;
 
-/// The constants of a program. `expanding` holds the ones whose values are being inlined, outermost
-/// first.
+/// The constants of a program. `integers` has the declared type of each one that is an integer, and
+/// `expanding` holds the ones whose values are being inlined, outermost first.
 #[derive(Clone)]
 struct Inlining {
     values: BTreeMap<String, Expr>,
+    integers: BTreeMap<String, String>,
     expanding: RefCell<Vec<String>>,
 }
 
@@ -28,6 +30,14 @@ impl Inlining {
         let mut inside = self.clone();
         inside.values.retain(|name, _| parameters.iter().all(|parameter| parameter.name != *name));
         Cow::Owned(inside)
+    }
+
+    /// Whether `length` is the name of an integer constant that is no `Int`. The length of a
+    /// `Buffer` is an `Int`, so the name stays and is judged as an owner of its type is (E1021).
+    /// REQ-TYPE-0078
+    fn is_no_length(&self, length: &Expr) -> bool {
+        let Expr::Identifier { name, .. } = length.ungrouped() else { return false };
+        self.contains_key(name) && self.integers.get(name).is_some_and(|declared| declared != "Int")
     }
 }
 
@@ -45,17 +55,21 @@ impl Deref for Inlining {
 /// codegen preparation makes that contract explicit while leaving semantic
 /// validation in the semantic phase.
 pub(super) fn inline_constants(program: &mut Program) {
-    let constants = program
-        .declarations
-        .iter()
-        .filter_map(|declaration| match declaration {
-            TopLevelDecl::Constant(constant) => {
-                Some((constant.name.clone(), constant.initializer.clone()))
-            }
+    let declared = || {
+        program.declarations.iter().filter_map(|declaration| match declaration {
+            TopLevelDecl::Constant(constant) => Some(constant),
             _ => None,
         })
-        .collect::<BTreeMap<_, _>>();
-    let constants = Inlining { values: constants, expanding: RefCell::default() };
+    };
+    let values = declared().map(|constant| (constant.name.clone(), typed_value(constant)));
+    let integers = declared()
+        .filter(|constant| is_integer(&constant.ty.name))
+        .map(|constant| (constant.name.clone(), constant.ty.name.clone()));
+    let constants = Inlining {
+        values: values.collect(),
+        integers: integers.collect(),
+        expanding: RefCell::default(),
+    };
     for declaration in &mut program.declarations {
         inline_declaration_types(declaration, &constants);
         match declaration {
@@ -71,16 +85,46 @@ pub(super) fn inline_constants(program: &mut Program) {
                 }
             }
             TopLevelDecl::Verb(verb) => {
-                inline_block(&mut verb.body, &constants.inside(&verb.generic_parameters));
+                let inside = constants.inside(&verb.generic_parameters);
+                inline_block(&mut verb.body, &inside, &mut verb.node_ids);
             }
             TopLevelDecl::Perform(perform) => {
                 for method in &mut perform.methods {
-                    inline_block(&mut method.body, &constants);
+                    inline_block(&mut method.body, &constants, &mut method.node_ids);
                 }
             }
             _ => {}
         }
     }
+}
+
+/// The value of `constant` as its reader sees it: a literal without a suffix is written with the
+/// type that the declaration names, so the place that reads the constant judges the type of the
+/// constant and gives the literal none. Any other value has the declared type by its parts.
+/// REQ-CG-0062
+fn typed_value(constant: &ConstantDecl) -> Expr {
+    let mut value = constant.initializer.clone();
+    if value.is_plain_numeric_literal()
+        && let Some(suffix) = numeric_literal_suffix(&mut value)
+    {
+        *suffix = Some(constant.ty.name.clone());
+    }
+    value
+}
+
+/// The suffix of the numeric literal under any number of `-` and parentheses.
+fn numeric_literal_suffix(literal: &mut Expr) -> Option<&mut Option<String>> {
+    match literal {
+        Expr::Integer { suffix, .. } | Expr::FloatLiteral { suffix, .. } => Some(suffix),
+        Expr::Grouping { expression, .. } | Expr::Unary { expression, .. } => {
+            numeric_literal_suffix(expression)
+        }
+        _ => None,
+    }
+}
+
+fn is_integer(type_name: &str) -> bool {
+    type_name == "Int" || matches!(primitive_type(type_name), Some(PrimitiveType::Integer { .. }))
 }
 
 fn inline_declaration_types(declaration: &mut TopLevelDecl, constants: &Inlining) {
@@ -187,54 +231,51 @@ fn evaluate_constant_name(
     value
 }
 
-fn inline_block(block: &mut Block, constants: &Inlining) {
+fn inline_block(block: &mut Block, constants: &Inlining, ids: &mut NodeIds) {
     for statement in &mut block.statements {
         match statement {
-            Stmt::OwnerDecl { initializer, .. } => inline_expression(initializer, constants),
+            Stmt::OwnerDecl { initializer, .. } => inline_expression(initializer, constants, ids),
             Stmt::Assignment { target, value, .. }
             | Stmt::CompoundAssignment { target, value, .. } => {
-                inline_place(target, constants);
-                inline_expression(value, constants);
+                inline_place(target, constants, ids);
+                inline_expression(value, constants, ids);
             }
-            Stmt::Expression { expression, .. } => inline_expression(expression, constants),
+            Stmt::Expression { expression, .. } => inline_expression(expression, constants, ids),
             Stmt::If { condition, then_branch, else_branch, .. } => {
-                inline_expression(condition, constants);
-                inline_block(then_branch, constants);
+                inline_expression(condition, constants, ids);
+                inline_block(then_branch, constants, ids);
                 if let Some(branch) = else_branch {
                     match branch {
-                        IfBranch::Block(block) => inline_block(block, constants),
-                        IfBranch::ElseIf(expression) => inline_expression(expression, constants),
+                        IfBranch::Block(block) => inline_block(block, constants, ids),
+                        IfBranch::ElseIf(expression) => {
+                            inline_expression(expression, constants, ids)
+                        }
                     }
                 }
             }
-            Stmt::Return { value: Some(expression), .. } => {
-                inline_expression(expression, constants)
-            }
-            Stmt::Loop(nested) | Stmt::Block(nested) => inline_block(nested, constants),
+            Stmt::Return { value: expression, .. } => inline_expression(expression, constants, ids),
+            Stmt::Loop(nested) | Stmt::Block(nested) => inline_block(nested, constants, ids),
             Stmt::ForRange { start, end, body, .. } => {
-                inline_expression(start, constants);
-                inline_expression(end, constants);
-                inline_block(body, constants);
+                inline_expression(start, constants, ids);
+                inline_expression(end, constants, ids);
+                inline_block(body, constants, ids);
             }
             Stmt::ForArray { collection, body, .. } => {
-                inline_expression(collection, constants);
-                inline_block(body, constants);
+                inline_expression(collection, constants, ids);
+                inline_block(body, constants, ids);
             }
-            Stmt::Return { value: None, .. }
-            | Stmt::Break { .. }
-            | Stmt::Continue { .. }
-            | Stmt::Drop { .. } => {}
+            Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Drop { .. } => {}
         }
     }
 }
 
-fn inline_place(place: &mut Place, constants: &Inlining) {
+fn inline_place(place: &mut Place, constants: &Inlining, ids: &mut NodeIds) {
     match place {
         Place::Binding { .. } => {}
-        Place::Field { object, .. } => inline_place(object, constants),
+        Place::Field { object, .. } => inline_place(object, constants, ids),
         Place::Index { target, index, .. } => {
-            inline_place(target, constants);
-            inline_expression(index, constants);
+            inline_place(target, constants, ids);
+            inline_expression(index, constants, ids);
         }
     }
 }
@@ -242,20 +283,47 @@ fn inline_place(place: &mut Place, constants: &Inlining) {
 /// Replaces each constant name with its value. A name met again inside its own value is a cycle
 /// (BUG-0260): it is left as written, so the inlining ends and the analysis of the declarations
 /// reports the cycle with E1118 instead of the compiler overflowing its stack.
-fn inline_expression(expression: &mut Expr, constants: &Inlining) {
-    if let Expr::Identifier { name, span } = expression
+///
+/// REQ-CG-0048: the value that stands in the place of the name is a copy of the value of the
+/// constant, made in the verb or the method that reads the constant, so every node of the copy
+/// takes a new identity from `ids`, the identities of that verb or method.
+fn inline_expression(expression: &mut Expr, constants: &Inlining, ids: &mut NodeIds) {
+    if let Expr::Identifier { name, span, .. } = expression
         && !constants.expanding.borrow().contains(name)
         && let Some(replacement) = constants.get(name)
     {
         let use_site = *span;
         constants.expanding.borrow_mut().push(name.clone());
         *expression = replacement.clone();
-        inline_expression(expression, constants);
+        expression.renumber(ids);
+        inline_expression(expression, constants, ids);
         constants.expanding.borrow_mut().pop();
         relocate_to_use_site(expression, use_site);
         return;
     }
-    inline_expression_node(expression, constants);
+    inline_expression_node(expression, constants, ids);
+}
+
+/// Inlines the operand of the unary operation `expression`. `-K` of a constant `K` with an integer
+/// type becomes `0 - K`: the sign before a number is a part of the literal, and before a constant
+/// it is an action on its value. So the two are judged in one way: a result that the type does not
+/// hold is E1138, and `-K` of an unsigned 0 is 0 (REQ-CG-0062).
+fn inline_unary(expression: &mut Expr, constants: &Inlining, ids: &mut NodeIds) {
+    let Expr::Unary { operator, expression: operand, span, id } = expression else { return };
+    let integer = match operand.ungrouped() {
+        Expr::Identifier { name, .. } if *operator == UnaryOp::Negate => {
+            constants.integers.get(name).filter(|_| constants.contains_key(name)).cloned()
+        }
+        _ => None,
+    };
+    inline_expression(operand, constants, ids);
+    if integer.is_none() {
+        return;
+    }
+    let zero =
+        Expr::Integer { value: "0".to_owned(), suffix: integer, span: *span, id: ids.fresh() };
+    let (left, right) = (Box::new(zero), operand.clone());
+    *expression = Expr::Binary { left, operator: BinaryOp::Subtract, right, span: *span, id: *id };
 }
 
 /// Gives an inlined constant value the span of the name it replaces, so a
@@ -268,7 +336,7 @@ fn relocate_to_use_site(expression: &mut Expr, use_site: SourceSpan) {
         | Expr::BoolLiteral { span, .. }
         | Expr::FloatLiteral { span, .. }
         | Expr::Identifier { span, .. } => *span = use_site,
-        Expr::Grouping { expression, span }
+        Expr::Grouping { expression, span, .. }
         | Expr::Unary { expression, span, .. }
         | Expr::Cast { expression, span, .. } => {
             *span = use_site;
@@ -283,50 +351,53 @@ fn relocate_to_use_site(expression: &mut Expr, use_site: SourceSpan) {
     }
 }
 
-fn inline_expression_node(expression: &mut Expr, constants: &Inlining) {
+/// REQ-CG-0072: the pass visits every part of the expression.
+fn inline_expression_node(expression: &mut Expr, constants: &Inlining, ids: &mut NodeIds) {
     match expression {
-        Expr::Grouping { expression, .. } | Expr::Unary { expression, .. } => {
-            inline_expression(expression, constants)
-        }
+        Expr::Grouping { expression, .. } => inline_expression(expression, constants, ids),
+        Expr::Unary { .. } => inline_unary(expression, constants, ids),
         Expr::Cast { expression, target, .. } => {
             inline_type_name(target, constants);
-            inline_expression(expression, constants);
+            inline_expression(expression, constants, ids);
         }
         Expr::Borrow { expression, .. } | Expr::Try { expression, .. } => {
-            inline_expression(expression, constants)
+            inline_expression(expression, constants, ids)
         }
         Expr::Binary { left, right, .. } => {
-            inline_expression(left, constants);
-            inline_expression(right, constants);
+            inline_expression(left, constants, ids);
+            inline_expression(right, constants, ids);
         }
         Expr::Call { callee, resolved_type, arguments, .. } => {
-            inline_call(callee, resolved_type.as_mut(), arguments, constants)
+            inline_call(callee, resolved_type.as_mut(), arguments, constants, ids)
         }
         Expr::DottedCall { target, arguments, .. } => {
-            inline_dotted_call(target, arguments, constants);
+            inline_dotted_call(target, arguments, constants, ids);
         }
         Expr::Constructor { arguments, .. } => {
             for argument in arguments {
-                inline_expression(&mut argument.expression, constants);
+                inline_expression(&mut argument.expression, constants, ids);
             }
         }
         Expr::StructLit { type_arguments, fields, .. } => {
-            inline_struct_literal(type_arguments, fields, constants);
+            inline_struct_literal(type_arguments, fields, constants, ids);
         }
         Expr::FieldAccess { object, .. } => {
-            inline_expression(object, constants);
+            inline_expression(object, constants, ids);
         }
         Expr::Index { target: object, index, .. } => {
-            inline_expression(object, constants);
-            inline_expression(index, constants);
+            inline_expression(object, constants, ids);
+            inline_expression(index, constants, ids);
         }
-        Expr::Case { subject, branches, .. } => inline_case(subject, branches, constants),
+        Expr::Case { subject, branches, .. } => inline_case(subject, branches, constants, ids),
         Expr::If { condition, then_branch, else_branch, .. } => {
-            inline_conditional(condition, then_branch, else_branch.as_mut(), constants);
+            inline_conditional(condition, then_branch, else_branch.as_mut(), constants, ids);
         }
-        Expr::Integer { .. }
+        Expr::BufferLiteral { length, .. } if !constants.is_no_length(length) => {
+            inline_expression(length, constants, ids);
+        }
+        Expr::BufferLiteral { .. }
+        | Expr::Integer { .. }
         | Expr::BoolLiteral { .. }
-        | Expr::BufferLiteral { .. }
         | Expr::FloatLiteral { .. }
         | Expr::StringLiteral { .. }
         | Expr::Identifier { .. } => {}
@@ -338,6 +409,7 @@ fn inline_call(
     resolved_type: Option<&mut TypeName>,
     arguments: &mut [crate::ast::Argument],
     constants: &Inlining,
+    ids: &mut NodeIds,
 ) {
     if let Some(type_name) = resolved_type {
         inline_type_name(type_name, constants);
@@ -346,7 +418,7 @@ fn inline_call(
         }
     }
     for argument in arguments {
-        inline_expression(&mut argument.expression, constants);
+        inline_expression(&mut argument.expression, constants, ids);
     }
 }
 
@@ -356,10 +428,11 @@ fn inline_dotted_call(
     target: &mut Expr,
     arguments: &mut [crate::ast::Argument],
     constants: &Inlining,
+    ids: &mut NodeIds,
 ) {
-    inline_expression(target, constants);
+    inline_expression(target, constants, ids);
     for argument in arguments {
-        inline_expression(&mut argument.expression, constants);
+        inline_expression(&mut argument.expression, constants, ids);
     }
 }
 
@@ -367,12 +440,13 @@ fn inline_struct_literal(
     type_arguments: &mut [TypeName],
     fields: &mut [crate::ast::StructFieldInit],
     constants: &Inlining,
+    ids: &mut NodeIds,
 ) {
     for type_argument in type_arguments {
         inline_type_name(type_argument, constants);
     }
     for field in fields {
-        inline_expression(&mut field.value, constants);
+        inline_expression(&mut field.value, constants, ids);
     }
 }
 
@@ -380,15 +454,16 @@ fn inline_case(
     subject: &mut Box<Expr>,
     branches: &mut [crate::ast::CaseBranch],
     constants: &Inlining,
+    ids: &mut NodeIds,
 ) {
-    inline_expression(subject, constants);
+    inline_expression(subject, constants, ids);
     for branch in branches {
         if let Some(guard) = &mut branch.guard {
-            inline_expression(guard, constants);
+            inline_expression(guard, constants, ids);
         }
         match &mut branch.body {
-            CaseBody::Expression(value) => inline_expression(value, constants),
-            CaseBody::Block(block) => inline_block(block, constants),
+            CaseBody::Expression(value) => inline_expression(value, constants, ids),
+            CaseBody::Block(block) => inline_block(block, constants, ids),
         }
     }
 }
@@ -412,13 +487,14 @@ fn inline_conditional(
     then_branch: &mut Block,
     else_branch: Option<&mut IfBranch>,
     constants: &Inlining,
+    ids: &mut NodeIds,
 ) {
-    inline_expression(condition, constants);
-    inline_block(then_branch, constants);
+    inline_expression(condition, constants, ids);
+    inline_block(then_branch, constants, ids);
     if let Some(branch) = else_branch {
         match branch {
-            IfBranch::Block(block) => inline_block(block, constants),
-            IfBranch::ElseIf(expression) => inline_expression(expression, constants),
+            IfBranch::Block(block) => inline_block(block, constants, ids),
+            IfBranch::ElseIf(expression) => inline_expression(expression, constants, ids),
         }
     }
 }

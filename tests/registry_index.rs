@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use actus::ast::Effect;
 use actus::configuration::{PackageName, RuntimeProfile, Version};
-use actus::registry::{FetchError, IndexError, RegistryReader, RegistryTransport};
+use actus::packages::registry::{FetchError, IndexError, RegistryReader, RegistryTransport};
 
 const CHECKSUM: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 

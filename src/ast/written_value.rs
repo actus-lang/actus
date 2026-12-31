@@ -1,6 +1,6 @@
 //! The forms in which a program writes a value part by part where it is made.
 
-use super::{Argument, Expr, StructFieldInit, TypeName};
+use super::{Argument, Expr, NodeId, StructFieldInit};
 
 /// A value that is written part by part.
 #[derive(Clone, Copy, Debug)]
@@ -10,8 +10,8 @@ pub enum WrittenValue<'a> {
     Literal(&'a [StructFieldInit]),
     /// An array constructor, whose elements are all zero.
     ZeroedArray,
-    /// A variant of an enum with its payload.
-    Variant { enum_type: &'a TypeName, variant: &'a str, arguments: &'a [Argument] },
+    /// A variant of an enum with its payload, written by the constructor `constructor`.
+    Variant { constructor: NodeId, variant: &'a str, arguments: &'a [Argument] },
 }
 
 impl Expr {
@@ -32,22 +32,10 @@ impl Expr {
             Expr::Call { resolved_type: Some(made), .. } if made.is_language_type("Array") => {
                 Some(WrittenValue::ZeroedArray)
             }
-            Expr::Constructor { enum_type, variant, arguments, .. } => {
-                Some(WrittenValue::Variant { enum_type, variant, arguments })
+            Expr::Constructor { variant, arguments, id, .. } => {
+                Some(WrittenValue::Variant { constructor: *id, variant, arguments })
             }
             _ => None,
-        }
-    }
-}
-
-impl Argument {
-    /// Whether the argument, at `index` among those of a variant, is written
-    /// for the payload field `name`. A payload field without a name is named
-    /// by its place.
-    pub fn fills_payload(&self, index: usize, name: &str) -> bool {
-        match &self.name {
-            Some(written) => written == name,
-            None => index.to_string() == name,
         }
     }
 }

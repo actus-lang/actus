@@ -1,12 +1,15 @@
 use std::collections::BTreeMap;
 
-use super::analyzer::Analyzer;
+use super::analyzer::{Analyzer, expression_span, is_integer_type_name};
+use super::calls::shapes::integer_literal_takes_type;
 use super::errors::{ConstantError, PackLayoutError, SemanticError, SemanticErrorKind};
 use super::model::{PackFieldContract, PackLayoutContract};
 use crate::ast::{
-    Expr, PackDecl, PackField, PackStorage, PrimitiveType, Program, Role, TopLevelDecl,
-    primitive_type,
+    Expr, Node, PackDecl, PackField, PackStorage, PrimitiveType, Program, Role, TopLevelDecl,
+    TypeName, primitive_type,
 };
+use crate::lexer::SourceSpan;
+use crate::semantic::types::canonical_type_name;
 
 type PackCoverage = (Vec<bool>, Vec<(u16, u16)>);
 
@@ -17,9 +20,11 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         for declaration in &program.declarations {
             let TopLevelDecl::Pack(pack) = declaration else { continue };
+            self.declared_types.declare(pack.identity, &pack.name);
             let mut resolved_pack = pack.clone();
             resolve_pack_offsets(&mut resolved_pack, &self.constant_initializers)?;
             let contract = validate_pack(&resolved_pack)?;
+            self.record_nodes(|analyzer| analyzer.validate_pack_defaults(&resolved_pack))?;
             if self.pack_types.insert(resolved_pack.name.clone(), resolved_pack).is_some() {
                 return Err(SemanticError {
                     kind: SemanticErrorKind::DuplicatePackName { name: pack.name.clone() },
@@ -44,8 +49,57 @@ impl Analyzer {
             });
         };
         let storage = self.validate_pack_literal_fields(name, fields, span)?;
-        self.visit_expression(&storage.value)?;
-        self.validate_expected_literal(&storage.value, pack.storage.type_name())
+        self.visit_expression_with_expected(&storage.value, Some(pack.storage.type_name()))?;
+        self.validate_pack_value(
+            (name, "storage"),
+            pack.storage.type_name(),
+            &storage.value,
+            storage.span,
+        )
+    }
+
+    /// Whether the pack field `field` of `pack`, or its `storage`, of the type `expected` takes
+    /// `value`: a value of that type, or a literal that takes it, as a field of a struct does.
+    /// REQ-TYPE-0076
+    pub(super) fn validate_pack_value(
+        &self,
+        (pack, field): (&str, &str),
+        expected: &TypeName,
+        value: &Expr,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        if value.always_leaves() {
+            return Ok(());
+        }
+        if integer_literal_takes_type(&expected.name, value) || self.value_has_type(expected, value)
+        {
+            return self.validate_literal_range(value, expected);
+        }
+        let (expected, found) = self.mismatched_type_names(expected, value);
+        Err(pack_value_mismatch((pack, field), expected, found, span))
+    }
+
+    /// Judges the default that the declaration of a field writes as a value that the field
+    /// receives. The verbs and the structs of the program are not known here, so a default that uses
+    /// one is only told from what is no number. The records of its nodes serve this judgement alone.
+    /// REQ-TYPE-0076
+    fn validate_pack_defaults(&mut self, pack: &PackDecl) -> Result<(), SemanticError> {
+        for field in &pack.fields {
+            let Some(value) = &field.default_value else { continue };
+            let place = (pack.name.as_str(), field.name.as_str());
+            if !needs_declarations(value) {
+                self.visit_expression_with_expected(value, Some(&field.ty))?;
+                self.validate_pack_value(place, &field.ty, value, expression_span(value))?;
+                continue;
+            }
+            let Some(found) = self.offered_type(value) else { continue };
+            if !is_integer_type_name(&found.name) {
+                let (expected, found) =
+                    (canonical_type_name(&field.ty), canonical_type_name(&found));
+                return Err(pack_value_mismatch(place, expected, found, field.span));
+            }
+        }
+        Ok(())
     }
 
     fn validate_pack_literal_fields<'a>(
@@ -84,13 +138,26 @@ impl Analyzer {
     }
 
     pub(super) fn pack_field(&self, pack: &str, field: &str) -> Option<&PackField> {
-        let pack = pack
-            .strip_prefix("abs ")
-            .or_else(|| pack.strip_prefix("ins "))
-            .or_else(|| pack.strip_prefix("erg "))
-            .or_else(|| pack.strip_prefix("dat "))
-            .unwrap_or(pack);
         self.pack_types.get(pack)?.fields.iter().find(|candidate| candidate.name == field)
+    }
+}
+
+/// The fault of a value that a pack field or a `storage` does not take, at the place.
+/// REQ-TYPE-0076
+fn pack_value_mismatch(
+    (pack, field): (&str, &str),
+    expected: String,
+    found: String,
+    span: SourceSpan,
+) -> SemanticError {
+    SemanticError {
+        kind: SemanticErrorKind::StructFieldTypeMismatch {
+            struct_name: pack.to_owned(),
+            field: field.to_owned(),
+            expected,
+            found,
+        },
+        span,
     }
 }
 
@@ -291,6 +358,23 @@ fn field_width(pack: &PackDecl, field: &PackField) -> Result<u16, SemanticError>
             .ok_or_else(|| invalid_pack_field_type(pack, field));
     }
     Err(invalid_pack_field_type(pack, field))
+}
+
+/// Whether a part of `value` is a call, whatever it performs, or a value of a declared struct.
+fn needs_declarations(value: &Expr) -> bool {
+    let mut needs = false;
+    value.for_each_node(|node| {
+        needs |= matches!(
+            node,
+            Node::Expression(
+                Expr::Call { .. }
+                    | Expr::DottedCall { .. }
+                    | Expr::Constructor { .. }
+                    | Expr::StructLit { .. }
+            )
+        );
+    });
+    needs
 }
 
 fn indexed_field_count(field: &PackField) -> Option<u32> {

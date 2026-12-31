@@ -3,7 +3,7 @@
 `Duration` is a non-negative span stored as an exact `u64` nanosecond count.
 It has no clock domain and does not represent a timestamp.
 
-```actus
+```actus compiles
 struct Duration {
     nanos: u64,
 }
@@ -14,7 +14,9 @@ struct Duration {
 `duration_nanos` accepts every `u64` count. The unit constructors multiply a
 whole input by its exact scale and reject overflow:
 
-```actus
+```actus compiles
+import { open std::time };
+
 open verb budget() -> Result[Duration, TimeError] {
     return duration_milliseconds(milliseconds: 25u64);
 }
@@ -47,7 +49,7 @@ This rule prevents accidental truncation in timeout and persistence logic.
 - `duration_mul` checks multiplication before performing it; zero is valid.
 - `duration_div` rejects zero and rejects non-exact division.
 
-The operations borrow their duration inputs with `abs`, do not mutate them,
+The operations observe their duration inputs with `abs`, do not mutate them,
 and allocate no storage.
 
 ## Integer-only contract

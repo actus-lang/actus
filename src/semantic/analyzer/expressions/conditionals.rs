@@ -1,19 +1,25 @@
-use crate::ast::{Expr, IfBranch, PrimitiveType, Stmt, primitive_type};
-use crate::semantic::OwnershipCause;
+use crate::ast::{Expr, HeldType, IfBranch, Stmt};
 use crate::semantic::history::{OwnershipEventKind, Transition, end_of, start_of};
+use crate::semantic::{NodeYield, OwnershipCause};
 
-use super::super::errors::{BranchConstruct, SemanticError, SemanticErrorKind, describe_ownership};
+use super::super::errors::{
+    BranchConstruct, Conditional, SemanticError, SemanticErrorKind, describe_ownership,
+};
 use super::Analyzer;
 use crate::lexer::SourceSpan;
-use crate::semantic::analyzer::canonical_type_name;
+use crate::semantic::analyzer::JudgedNode;
 use crate::semantic::analyzer::validation::expression_span;
-use crate::semantic::calls::shapes::integer_literal_takes_type;
-use crate::semantic::conditional_origins::ConditionalOrigin;
+use crate::semantic::calls::shapes::literal_takes_type;
+use crate::semantic::expression_types::agreed_yield;
+use crate::semantic::views::ConditionalOrigin;
 
-/// The ownership and access state of one binding at the end of a branch.
-type BranchState = (crate::semantic::state::OwnershipState, crate::semantic::state::AccessState);
+use crate::semantic::analyzer::arm_joins::ArmEnd;
+use crate::semantic::analyzer::binding_states::{BindingStates, BranchState};
+use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
+    /// REQ-TYPE-0077: the condition hands over a `Bool`, and one that leaves on every path hands
+    /// nothing over.
     pub(in crate::semantic::analyzer) fn visit_if_expression(
         &mut self,
         expression: &Expr,
@@ -22,92 +28,111 @@ impl Analyzer {
             unreachable!("conditional visitor received a non-conditional expression")
         };
         self.visit_consumed_expression(condition)?;
-        let condition_type =
-            self.expression_type_name(condition).unwrap_or_else(|| "unknown".to_owned());
-        if condition_type != "Bool" {
+        let condition_type = self.found_name(condition);
+        let answers = self.type_of(condition).is_some_and(HeldType::is_bool);
+        if !answers && !condition.always_leaves() {
             return Err(SemanticError {
                 kind: SemanticErrorKind::ConditionTypeMismatch { found: condition_type },
                 span: expression_span(condition),
             });
         }
-        let returned = self.returned_arms == Some(expression_span(expression));
-        let returns_nothing = returned && !self.returns_value();
         self.visit_if_branches(expression, then_branch, else_branch.as_ref())?;
+        self.validate_arm_literals(expression, then_branch, else_branch.as_ref())?;
         // A statement `if` has no unterminated tail (the parser requires `;`),
         // so this only rejects the value of an `if` expression.
         self.reject_void_block_value(then_branch)?;
         if let Some(IfBranch::Block(block)) = else_branch {
             self.reject_void_block_value(block)?;
         }
-        let used = !self.discarded_expression && !returns_nothing;
-        let used = used || self.expected_expression_type.is_some();
+        let used = !self.discarded_expression || self.expected_expression_type.is_some();
         self.validate_if_result(then_branch, else_branch.as_ref(), used, expression)?;
-        self.record_if_result_type(then_branch, else_branch.as_ref(), expression)?;
         self.model.conditional_facts.push(super::super::model::ConditionalFact {
             span: expression_span(expression),
             condition_span: expression_span(condition),
             condition_type,
-            then_type: block_tail_type(self, then_branch),
-            else_type: else_branch.as_ref().and_then(|branch| match branch {
-                IfBranch::Block(block) => block_tail_type(self, block),
-                IfBranch::ElseIf(expression) => self.expression_type_name(expression),
+            then_type: self.arm_type_name(self.block_yield(then_branch), then_branch.span),
+            else_type: else_branch.as_ref().and_then(|branch| {
+                self.arm_type_name(self.else_yield(branch), expression_span(expression))
             }),
         });
         Ok(())
+    }
+
+    /// Visits an `if` statement as the `if` that it is. An `if` statement discards the values
+    /// of its arms.
+    /// REQ-TYPE-0055, REQ-TYPE-0019, REQ-OWN-0111: one that ends an arm as the value of that
+    /// arm hands the values of its arms to the place that receives the arm, so they are
+    /// judged at the type that the place expects, as the arms of an `if` value are.
+    pub(in crate::semantic::analyzer) fn visit_if_statement(
+        &mut self,
+        expression: &Expr,
+    ) -> Result<(), SemanticError> {
+        let expected = self.expected_expression_type.clone();
+        if !self.ends_arm_as_value(expression) {
+            self.expected_expression_type = None;
+        }
+        let dropped = !self.ends_arm_as_value(expression);
+        let discarded = std::mem::replace(&mut self.discarded_expression, dropped);
+        let result = self.visit_if_expression(expression);
+        self.discarded_expression = discarded;
+        self.expected_expression_type = expected;
+        result
+    }
+
+    /// Whether `conditional` is an `if` statement that ends an arm as the value of that arm
+    /// (REQ-OWN-0111), or an `else if` of one.
+    fn ends_arm_as_value(&self, conditional: &Expr) -> bool {
+        self.nodes.valued_if_tails.contains(&conditional.id())
     }
 
     /// Analyses both branches of an `if` from the same starting state and
     /// joins their states. The value of a returned `if` leaves through each
     /// branch, so such a branch takes no part in the join (ADR-0125).
     /// REQ-OWN-0085: only the bindings declared before the `if` take part in the join.
+    /// REQ-TYPE-0019: an `else if` continues the `if`, so its arms are values or discards as
+    /// the arms of the `if` are; it is no operand.
     fn visit_if_branches(
         &mut self,
         expression: &Expr,
         then_branch: &crate::ast::Block,
         else_branch: Option<&IfBranch>,
     ) -> Result<(), SemanticError> {
-        let returning = self.returned_arms == Some(expression_span(expression));
-        if returning {
-            self.returned_arms = None;
+        let returning = self.takes_returned_arms(expression.id());
+        if self.discarded_expression && !returning {
+            // A statement or an arm of a `case` statement: nothing receives the value.
+            self.nodes.unreceived_values.insert(expression.id());
         }
+        self.note_valued_arms(expression.id(), then_branch, else_branch);
         let initial_state = self.snapshot_binding_states();
-        let binding_count = initial_state.len();
+        let initial_apart = self.ended_apart.clone();
         let mut views = self.fork_held_views();
         let (then_returns, mut origin) = self.visit_branch_block(then_branch, returning)?;
         let leaves = then_returns || then_branch.always_leaves();
-        self.end_held_views(&mut views, leaves, then_branch.span);
-        let then_state = self.snapshot_binding_prefix(binding_count);
+        self.end_held_views(&mut views, leaves, &origin.arenas, then_branch.span);
+        let then_end = (self.arm_end(0, initial_state.end()), leaves);
         let else_span = else_span(then_branch, else_branch);
         self.restore_for_else(&initial_state, else_span);
-        let else_returns = match else_branch {
-            Some(IfBranch::Block(block)) => {
-                let (returns, yields) = self.visit_branch_block(block, returning)?;
-                origin = origin.with(yields);
-                returns
-            }
+        self.ended_apart.clone_from(&initial_apart);
+        let (else_returns, yields) = match else_branch {
+            Some(IfBranch::Block(block)) => self.visit_branch_block(block, returning)?,
             Some(IfBranch::ElseIf(nested)) => {
-                if returning {
-                    self.returned_arms = Some(expression_span(nested));
-                }
-                self.visit_consumed_expression(nested)?;
-                origin = origin.with(self.conditional_origin(expression_span(nested)));
-                returning
+                self.note_returned_arms(returning.then(|| nested.id()));
+                // An `else if` is the conditional it continues, not an operand: its arms are
+                // values exactly when the arms of this `if` are.
+                self.visit_expression(nested)?;
+                (returning, self.conditional_origin(nested.id()))
             }
-            None => false,
+            None => (false, ConditionalOrigin::default()),
         };
         let leaves = else_returns || else_branch.is_some_and(IfBranch::always_leaves);
-        self.end_held_views(&mut views, leaves, else_span);
-        self.join_held_views(views);
-        self.record_conditional_origin(expression_span(expression), origin);
-        let else_state = self.snapshot_binding_prefix(binding_count);
-        self.join_if_states(
-            &initial_state,
-            (&then_state, then_returns),
-            (&else_state, else_returns),
-            then_branch,
-            else_branch,
-            expression,
-        )
+        self.end_held_views(&mut views, leaves, &yields.arenas, else_span);
+        let arenas = self.join_held_views(views);
+        origin = origin.with(yields);
+        self.nodes.conditional_origins.insert(expression.id(), origin);
+        let else_end = (self.arm_end(1, initial_state.end()), leaves);
+        self.join_if_states((&initial_state, initial_apart), then_end, else_end, expression)?;
+        self.join_arenas(arenas, Some(expression.id()));
+        Ok(())
     }
 
     /// The right operand of `&&` and `||` runs on one path only, so it is a
@@ -122,9 +147,9 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let skipped = self.snapshot_binding_states();
         let views = self.fork_held_views();
-        self.visit_consumed_expression(right)?;
+        self.visit_operand_of_one_type(right)?;
         self.join_skipped_views(views);
-        let acted = self.snapshot_binding_prefix(skipped.len());
+        let acted = self.snapshot_binding_prefix(skipped.end());
         self.reject_conditional_release(&skipped, &acted, expression_span(right))
     }
 
@@ -134,17 +159,14 @@ impl Analyzer {
     /// REQ-OWN-0018
     fn reject_conditional_release(
         &self,
-        skipped: &[BranchState],
-        acted: &[BranchState],
+        skipped: &BindingStates<BranchState>,
+        acted: &BindingStates<BranchState>,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        for (index, ((before, _), (after, _))) in skipped.iter().zip(acted).enumerate() {
-            let binding = &self.model.bindings[index];
-            let holds_resource = binding.ty == Some(crate::ast::BuiltinType::Buffer)
-                || self
-                    .binding_type_names
-                    .get(&index)
-                    .is_some_and(|type_name| self.type_holds_resource(type_name));
+        for (index, (before, _)) in skipped.iter() {
+            let (after, _) = &acted[index];
+            let type_name = self.binding_type_names.get(&index);
+            let holds_resource = type_name.is_some_and(|ty| self.type_holds_resource(ty));
             if before != after && holds_resource {
                 return Err(SemanticError {
                     kind: SemanticErrorKind::BranchStateMismatch {
@@ -166,22 +188,18 @@ impl Analyzer {
     /// the state that the right operand leaves it in.
     fn join_operand_states(
         &self,
-        before: &[BranchState],
-        then_state: &[BranchState],
-        else_state: &[BranchState],
+        before: &BindingStates<BranchState>,
+        then_state: &BindingStates<BranchState>,
+        else_state: &BindingStates<BranchState>,
         expression: &Expr,
-    ) -> Result<Vec<BranchState>, SemanticError> {
+    ) -> Result<BindingStates<BranchState>, SemanticError> {
         let span = expression_span(expression);
         self.reject_conditional_release(before, then_state, span)?;
         self.reject_conditional_release(before, else_state, span)?;
-        let paths = before.iter().zip(then_state.iter().zip(else_state));
-        Ok(paths
-            .map(
-                |(before, (then_state, else_state))| {
-                    if then_state == before { else_state.clone() } else { then_state.clone() }
-                },
-            )
-            .collect())
+        Ok(before.map(|index, before| {
+            let acted = if then_state[index] == *before { else_state } else { then_state };
+            acted[index].clone()
+        }))
     }
 
     /// Analyses one branch block of an `if` in a scope of its own (ADR-0125).
@@ -196,7 +214,10 @@ impl Analyzer {
     /// theirs. Returns whether the branch left the verb that way, so that it
     /// takes no part in the join after the `if`, and what its value observes.
     /// REQ-CLEAN-0003: the branch is a scope of its own. REQ-OWN-0017: the value of the branch
-    /// moves out before the branch releases its owners.
+    /// moves out before the branch releases its owners, also when the branch ends an `if` that
+    /// is the value of the arm it ends (BUG-0287).
+    /// REQ-CLEAN-0098, REQ-TYPE-0019: a value that nothing receives is a discard, which is
+    /// checked as one and released there.
     fn visit_branch_block(
         &mut self,
         block: &crate::ast::Block,
@@ -205,46 +226,53 @@ impl Analyzer {
         self.enter_scope(block.span);
         let tail = block.statements.last();
         let nested = returning
-            && self.returns_value()
             && match tail {
                 Some(Stmt::Expression { expression, .. }) => {
-                    self.returned_arms = crate::semantic::ownership::returned_arms_span(expression);
-                    self.returned_arms.is_some()
+                    self.note_returned_arms(crate::semantic::ownership::returned_arms(expression))
                 }
-                Some(Stmt::If { span, .. }) => {
-                    self.returned_arms = Some(*span);
-                    true
-                }
+                Some(Stmt::If { id, .. }) => self.note_returned_arms(Some(*id)),
                 _ => false,
             };
-        // An unterminated tail, or any tail of a returned `if`, is the value of the branch, not a
-        // discard (see `mark_value_tail`).
-        if let Some(Stmt::Expression { expression, span }) = tail
-            && (returning || span.end == expression_span(expression).end)
+        // An unterminated tail, any tail of a returned `if`, and the tail of an `if` that is the
+        // value of the arm that it ends (`note_valued_arms`) is the value of the branch, not a
+        // discard (see `mark_value_tail`): the value leaves the branch in each case.
+        let value = match tail {
+            Some(Stmt::Expression { expression, span, .. }) => {
+                let tail_span = expression_span(expression);
+                let valued = self.nodes.valued_if_tails.contains(&expression.id());
+                (returning || valued || span.end == tail_span.end).then_some((expression, *span))
+            }
+            _ => None,
+        };
+        // Nothing takes the value of an arm whose conditional has no receiver: it is a discard.
+        if let Some((expression, _)) = value
+            && !self.is_unreceived(expression)
         {
             self.mark_value_tail(expression);
         }
         self.visit_block(block)?;
-        if let Some(Stmt::Expression { expression, span }) = tail
-            && (returning || span.end == expression_span(expression).end)
-        {
-            self.consume_value_tail(expression, *span, OwnershipCause::BlockValue)?;
+        if let Some((expression, span)) = value {
+            self.consume_value_tail(expression, span, OwnershipCause::BlockValue)?;
+            self.release_unreceived(expression);
         }
         let leaves = returning && (nested || !block.always_leaves());
         if leaves && !nested {
-            self.plan_return_unwind(block.span);
+            self.plan_return_unwind(block.span)?;
         }
         let origin = self.block_origin(block)?;
-        self.leave_branch_scope(match tail {
-            Some(Stmt::Expression { expression, .. }) => Some(expression),
-            _ => None,
-        });
+        // The owners declared in the branch are released where the branch ends, by its own exit
+        // list, so a path that never runs the branch never releases them.
+        self.leave_scope(!block.always_leaves())?;
         Ok((leaves, origin))
     }
 
     /// Starts the path of the `else` part of an `if` from the state before
     /// the `if`; the path that skips the `then` block starts there too.
-    fn restore_for_else(&mut self, initial_state: &[BranchState], else_span: SourceSpan) {
+    fn restore_for_else(
+        &mut self,
+        initial_state: &BindingStates<BranchState>,
+        else_span: SourceSpan,
+    ) {
         let else_start = Transition::new(
             OwnershipEventKind::Restored,
             OwnershipCause::BranchStart(BranchConstruct::If),
@@ -254,44 +282,42 @@ impl Analyzer {
     }
 
     /// REQ-OWN-0013: the paths of an `if` agree on the state of every binding before the join.
+    /// REQ-OWN-0109, REQ-OWN-0111: an owner that the arms that stay end on some paths only is
+    /// joined by `join_arms`. Each arm comes with whether it leaves (REQ-OWN-0097).
     fn join_if_states(
         &mut self,
-        initial_state: &[(
-            crate::semantic::state::OwnershipState,
-            crate::semantic::state::AccessState,
-        )],
-        (then_state, then_returns): (&[BranchState], bool),
-        (else_state, else_returns): (&[BranchState], bool),
-        then_branch: &crate::ast::Block,
-        else_branch: Option<&IfBranch>,
+        (initial_state, initial_apart): (
+            &BindingStates<BranchState>,
+            std::collections::BTreeMap<usize, Conditional>,
+        ),
+        (then_end, then_diverges): (ArmEnd, bool),
+        (else_end, else_diverges): (ArmEnd, bool),
         expression: &Expr,
     ) -> Result<(), SemanticError> {
-        let then_diverges = then_returns || then_branch.always_leaves();
-        let else_diverges = else_returns || else_branch.is_some_and(IfBranch::always_leaves);
+        let span = expression_span(expression);
         let joined = Transition::new(
             OwnershipEventKind::Joined,
             OwnershipCause::BranchJoin(BranchConstruct::If),
-            end_of(expression_span(expression)),
+            end_of(span),
         );
-        match (then_diverges, else_diverges) {
-            (true, false) => self.restore_binding_states(else_state, &joined),
-            (false, true) => self.restore_binding_states(then_state, &joined),
-            (true, true) => self.restore_binding_states(initial_state, &joined),
-            (false, false) if expression.is_short_circuit() => {
-                let acted =
-                    self.join_operand_states(initial_state, then_state, else_state, expression)?;
-                self.restore_binding_states(&acted, &joined);
-            }
-            (false, false) => {
-                self.validate_branch_join(
-                    &[then_state.to_vec(), else_state.to_vec()],
-                    BranchConstruct::If,
-                    expression_span(expression),
-                )?;
-                self.restore_binding_states(then_state, &joined);
+        if !then_diverges && !else_diverges && expression.is_short_circuit() {
+            let (then_state, else_state) = (&then_end.states, &else_end.states);
+            let acted =
+                self.join_operand_states(initial_state, then_state, else_state, expression)?;
+            self.restore_binding_states(&acted, &joined);
+        } else {
+            let mut arms = Vec::new();
+            arms.extend((!then_diverges).then_some(then_end));
+            arms.extend((!else_diverges).then_some(else_end));
+            match self.join_arms(&arms, Conditional::If, JudgedNode::of(expression))? {
+                Some(states) => self.restore_binding_states(&states, &joined),
+                None => {
+                    self.restore_binding_states(initial_state, &joined);
+                    self.ended_apart = initial_apart;
+                }
             }
         }
-        self.refreeze_holder_borrows(expression_span(expression));
+        self.refreeze_holder_borrows(span);
         Ok(())
     }
 
@@ -305,112 +331,127 @@ impl Analyzer {
         used: bool,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
+        if self.ends_arm_as_value(expression) {
+            return self.validate_arm_value_if(then_branch, else_branch, expression);
+        }
         let Some(else_branch) = else_branch else {
-            if used {
-                return Err(self.if_type_mismatch("value", "Void", expression));
-            }
-            return Ok(());
+            return if used { Err(missing_value(expression)) } else { Ok(()) };
         };
-        let then_type = block_tail_type(self, then_branch);
-        let else_type = match else_branch {
-            IfBranch::Block(block) => block_tail_type(self, block),
-            IfBranch::ElseIf(nested) => self.expression_type_name(nested),
-        };
+        let (then_yield, else_yield) =
+            (self.block_yield(then_branch), self.else_yield(else_branch));
         // A branch that leaves yields nothing.
         let missing = match (then_branch.always_leaves(), else_branch.always_leaves()) {
             (true, true) => return Ok(()),
-            (true, false) => else_type.is_none(),
-            (false, true) => then_type.is_none(),
+            (true, false) => else_yield.is_none(),
+            (false, true) => then_yield.is_none(),
             // A typed position reports at the use site that no branch yields a value.
-            (false, false) if then_type.is_none() && else_type.is_none() => {
+            (false, false) if then_yield.is_none() && else_yield.is_none() => {
                 self.expected_expression_type.is_none()
             }
-            (false, false) if then_type == else_type => return Ok(()),
+            (false, false) if arms_agree(then_yield, else_yield) => return Ok(()),
             (false, false) => {
-                return Err(self.if_type_mismatch(
-                    then_type.as_deref().unwrap_or("Void"),
-                    else_type.as_deref().unwrap_or("Void"),
-                    expression,
-                ));
+                return Err(self.if_type_mismatch(then_yield, else_yield, expression));
             }
         };
-        match missing && used {
-            true => Err(self.if_type_mismatch("value", "Void", expression)),
-            false => Ok(()),
-        }
+        if missing && used { Err(missing_value(expression)) } else { Ok(()) }
     }
 
-    /// The type of the tail of an `if` arm. An unsuffixed integer literal
-    /// takes the integer type that the `if` is declared to produce (ADR-0119).
-    fn arm_tail_type(&self, expression: &Expr) -> Option<String> {
-        if let Some(expected) = self.expected_expression_type.as_ref() {
-            let name = canonical_type_name(expected);
-            if integer_literal_takes_type(&name, expression) {
-                return Some(name);
-            }
-        }
-        self.expression_type_name(expression)
-    }
-
-    /// Remembers the declared integer type of an `if` value when one of its
-    /// arms has it, so the type of the whole `if` is that type and not `Int`.
-    fn record_if_result_type(
-        &mut self,
+    /// REQ-TYPE-0055: the arms that stay of an `if` statement that ends an arm as the value
+    /// of that arm hand over values of one type (E1025). An arm of it that hands nothing
+    /// over, and an `if` without `else`, is reported by the conditional that receives the
+    /// arm (REQ-TYPE-0054).
+    fn validate_arm_value_if(
+        &self,
         then_branch: &crate::ast::Block,
         else_branch: Option<&IfBranch>,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
-        let Some(expected) = self.expected_expression_type.clone() else { return Ok(()) };
-        if expression.arms_always_leave() {
-            // No arm yields a value, so none disagrees with the type of the place.
-            let key = self.expression_cache_key(expression_span(expression));
-            self.if_result_types.insert(key, expected);
+        let Some(else_branch) = else_branch else { return Ok(()) };
+        if then_branch.always_leaves() || else_branch.always_leaves() {
             return Ok(());
         }
-        let name = canonical_type_name(&expected);
-        if !matches!(primitive_type(&name), Some(PrimitiveType::Integer { .. })) {
-            return Ok(());
-        }
-        let arms = std::iter::once(then_branch).chain(match else_branch {
-            Some(IfBranch::Block(block)) => Some(block),
-            _ => None,
-        });
-        for arm in arms {
-            if let Some(Stmt::Expression { expression: tail, .. }) = arm.statements.last()
-                && integer_literal_takes_type(&name, tail)
+        match (self.block_yield(then_branch), self.else_yield(else_branch)) {
+            (Some(then_yield), Some(else_yield))
+                if agreed_yield(then_yield, else_yield).is_none() =>
             {
-                self.validate_expected_literal(tail, &expected)?;
+                Err(self.if_type_mismatch(Some(then_yield), Some(else_yield), expression))
             }
+            _ => Ok(()),
         }
-        let else_type = else_branch.and_then(|branch| match branch {
-            IfBranch::Block(block) => block_tail_type(self, block),
-            IfBranch::ElseIf(nested) => self.expression_type_name(nested),
+    }
+
+    /// REQ-TYPE-0056: an unsuffixed literal that ends an arm of the `if` `conditional` takes the
+    /// numeric type that the receiving place expects and has to fit it (E1068). Where every arm
+    /// leaves, nothing arrives there.
+    fn validate_arm_literals(
+        &self,
+        conditional: &Expr,
+        then_branch: &crate::ast::Block,
+        else_branch: Option<&IfBranch>,
+    ) -> Result<(), SemanticError> {
+        let expected = self.expected_expression_type.as_ref();
+        let Some(expected) = expected.filter(|_| !conditional.arms_always_leave()) else {
+            return Ok(());
+        };
+        let name = canonical_type_name(expected);
+        let otherwise = else_branch.and_then(|branch| match branch {
+            IfBranch::Block(block) => Some(block),
+            IfBranch::ElseIf(_) => None,
         });
-        if block_tail_type(self, then_branch).or(else_type).as_deref() == Some(name.as_str()) {
-            let key = self.expression_cache_key(expression_span(expression));
-            self.if_result_types.insert(key, expected);
+        for arm in std::iter::once(then_branch).chain(otherwise) {
+            if let Some(Stmt::Expression { expression: tail, .. }) = arm.statements.last()
+                && literal_takes_type(&name, tail)
+            {
+                self.validate_expected_literal(tail, expected)?;
+            }
         }
         Ok(())
     }
 
-    fn if_type_mismatch(&self, expected: &str, found: &str, expression: &Expr) -> SemanticError {
-        SemanticError {
-            kind: SemanticErrorKind::TypeMismatch {
-                callee: "if".to_owned(),
-                parameter: "branches".to_owned(),
-                expected: expected.to_owned(),
-                found: found.to_owned(),
-            },
-            span: expression_span(expression),
-        }
+    /// How a message and the editor name the type that an arm hands over.
+    fn arm_type_name(&self, handed: Option<NodeYield>, span: SourceSpan) -> Option<String> {
+        handed.map(|handed| canonical_type_name(&self.yielded_type(handed, span)))
+    }
+
+    /// The arms of the `if` `expression` hand over values that differ; `None` is an arm without one.
+    /// REQ-TYPE-0059, REQ-TYPE-0081
+    fn if_type_mismatch(
+        &self,
+        first: Option<NodeYield>,
+        other: Option<NodeYield>,
+        expression: &Expr,
+    ) -> SemanticError {
+        let span = expression_span(expression);
+        let (expected, found) = self.differing_yields(first, other, span);
+        branch_mismatch(expected, found, span)
     }
 }
 
-fn block_tail_type(analyzer: &Analyzer, block: &crate::ast::Block) -> Option<String> {
-    let Some(Stmt::Expression { expression, span }) = block.statements.last() else {
-        return None;
-    };
-    (span.end == expression_span(expression).end).then(|| analyzer.arm_tail_type(expression))?
+/// Whether two arms hand over one type, or both hand over nothing.
+/// REQ-CG-0081
+fn arms_agree(first: Option<NodeYield>, other: Option<NodeYield>) -> bool {
+    match (first, other) {
+        (Some(first), Some(other)) => agreed_yield(first, other).is_some(),
+        (first, other) => first == other,
+    }
+}
+
+/// An arm of the `if` `expression`, whose value is used, has none.
+/// REQ-OWN-0097
+fn missing_value(expression: &Expr) -> SemanticError {
+    branch_mismatch("value".to_owned(), "Void".to_owned(), expression_span(expression))
+}
+
+fn branch_mismatch(expected: String, found: String, span: SourceSpan) -> SemanticError {
+    SemanticError {
+        kind: SemanticErrorKind::TypeMismatch {
+            callee: "if".to_owned(),
+            parameter: "branches".to_owned(),
+            expected,
+            found,
+        },
+        span,
+    }
 }
 
 /// The span of the `else` part of an `if`: its block or its nested `if`. An

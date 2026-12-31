@@ -46,6 +46,14 @@ rejected before layout because it has no indexable slot and would otherwise
 require a target-specific zero-sized representation. Future zero-sized
 storage requires a separate decision rather than inheriting this contract.
 
+[REQ-TYPE-0083] An array has an element or more, and 4294967295 elements or
+fewer: every layout counts them in 32 bits. A type or a generic verb whose const
+parameter is the capacity of an array, itself or through the types and verbs that
+it hands the parameter to, is rejected for 0 and for a larger number with
+`E1083`, at the place that gives the argument. The message names the parameter
+and the declaration that it belongs to. For a number above the limit, written as
+the capacity or given to the parameter, the message names the limit.
+
 Array storage may be owned directly by an `erg` binding, embedded in an arena
 allocation, or exposed through a documented borrowed view. The representation
 must remain contiguous in all supported storage locations.
@@ -145,7 +153,8 @@ For a field with bit offset `o`, width `w`, and backing integer width `b`:
   backing bits;
 - signed fields apply sign extension only after extraction and only when the
   declared field type is signed;
-- writes validate the source range before truncation and reject overflow;
+- a write takes a number of the type of the field (REQ-TYPE-0076), so nothing is
+  truncated; a conversion with `as` checks the range before it;
 - overlapping fields and fields outside the backing capacity remain rejected
   during layout validation;
 - no user-facing Actus code is required to reproduce these bit operations by
@@ -283,6 +292,24 @@ casts emit a native runtime range check and trap deterministically on overflow
 or underflow. A cast never changes ownership, creates an allocation, or hides
 an ABI boundary.
 
+[REQ-CG-0067] A cast gives a number of the target type at the width of that
+type, whatever the width, or stops the program: for a number below the smallest
+one of the target as for a number above the largest (`-200i16 as i8`). Both back
+ends take these bounds from one function.
+
+[REQ-CG-0068] An index is compared with the capacity in a type that holds both
+numbers, not in the type of the index: an array of 300 elements takes every `u8`
+index. A negative index is out of bounds.
+
+[REQ-CG-0074] Every integer type of 1 to 128 bits is built by both back ends: a
+number of it is written as a literal, computed with, compared, cast with its
+range check, counted by a loop, stored in an array, a structure or an enum,
+handed to a verb, and used as an index. A number is a value and not a participant
+(ADR-0126), so no role depends on its width, and a width that the check accepts
+and a back end refuses would be a hole between the two. The remainder of the
+smallest number divided by -1 is 0. `print` takes no number of more than 64 bits
+(`E1139`).
+
 ## Non-goals
 
 - This ADR does not define an unbounded dynamic array or general allocator.
@@ -315,3 +342,86 @@ storage that it got, which an owner that ended may have left.
 No code makes the elements `None`: the tag of `None` is 0 (REQ-CG-0033), so the
 zeroed bytes are `None`. The size of the code therefore does not depend on
 `N`, and no place that zeroes a value can forget an `Option` inside it.
+
+### 2026-12-24: what a pack field takes, and its width (GitHub issue #269)
+
+A pack is one participant, and a field of it is a number that the pack keeps in
+a run of its bits. A write hands the pack a value for those bits. A `Bool`, a
+`String` or a `Buffer` is not a number, so no bits stand for it, and an owner
+that is written there would have nobody to release it. Such a program passed the
+check and then stopped the compiler or crashed when it ran.
+
+[REQ-TYPE-0076] A value that is written into an integer field of a pack, into its
+`storage` or into a field of a struct is judged in one way, by what the value is
+and not by the kind of the place. A place declares a type and takes a value of that
+type (REQ-TYPE-0002). An unsuffixed literal has no type of its own, so it takes the
+type of the place and is checked against its range (ADR-0119, `E1068`), also as the
+value of an arm of an `if` or a `case` (REQ-TYPE-0056): `if on { u } else { 2 }`
+beside a `u: u8` is a `u8`. A binding, a constant, a computed value and a literal
+with a suffix have a type, and one of another type is `E1033` at the place that
+receives it, a number of another integer type included; arms of two types are
+`E1025`. The program converts such a number with `as`, which stops it when the type
+does not hold the number. An array field and an array `storage` take an array of
+their own type. A value of a type parameter is not known to be a number of the
+field, so a generic verb does not write one there.
+
+A default that the declaration writes for a field is judged as a value that the
+field receives: a literal out of range is `E1068`, a name that nothing declares is
+`E1003`, and a number of another integer type is `E1033`, each at the default. The
+default takes no part in an action. It states the value that the bits are meant to
+hold, and the `storage` that a literal hands over decides every bit, so a program
+that gives another number there reads that number. A default that calls a verb is
+only told from what is no number (GitHub issue #342).
+
+Before, a pack took a number of every integer type and checked its range when it
+was written, which narrowed a value without a word in the source:
+`register.payload = input;` with an `Int` is `register.payload = input as u8;` now.
+Newly accepted is a conditional with a literal beside a value of the type of the
+field, which was `E1025`.
+
+[REQ-CG-0070] A field is read as a number of its declared type and written as
+one, whatever its width. A number that the type does not hold stops the program
+before a bit of the pack changes (`9` into a `u3`), and arithmetic on the field
+overflows, wraps and saturates at that width (ADR-0115): with `5` in a `u3`,
+`field += 4` stops the program and `field +|= 4` leaves 7. Before, the width
+was the next one of 8, 16, 32 and 64 bits.
+
+### 2026-12-24: the elements of an array field (GitHub issue #344)
+
+An array field is one part of the pack, and each element of it is a number that
+the pack keeps in a run of its bits, as a field with a number is. The verb names
+the pack as the participant; the elements beside the one that an index names take
+no part in the action, so they come out of it as they went in. Before, an element
+was built only when its width was one of a machine number, and in `layout big` the
+elements of a field that did not fill the storage lay over the bits of its
+neighbours.
+
+[REQ-CG-0075] The bits of a pack are the bits of its storage as one number, bit 0
+the lowest: `layout little` has the lowest eight bits in the first byte and
+`layout big` in the last one. A field at `at o` with `w` bits is the run that
+begins at bit `o`. Element `i` of an array field with `N` elements begins at
+`o + i * w` in `layout little` and at `o + (N - 1 - i) * w` in `layout big`, so the
+elements follow one another from the first byte on in both, as an array does. A
+read, a write and a compound assignment of a field or of an element, for every
+width of 1 to 128 bits, by a constant and by a computed index, reaches these bits
+and changes no other bit of the storage.
+
+[REQ-CG-0076] An array field as a whole is an array of its declared type for the
+action that takes it. An assignment writes each element into its bits, `copy`
+gives an array of its own, and a verb that takes the field as `abs` or `ins` gets
+the elements as an array and, for `ins`, gives them back into the bits when the
+call ends. Where the elements already lie in the storage as they do in an array,
+the verb gets that place itself. The program never gets the address of a copy for
+longer than the call.
+
+[REQ-VIEW-0120] The elements of an array field lie as those of an array when each
+has 8, 16, 32, 64 or 128 bits and begins at a whole byte, when its bytes are in
+the order of a number (`layout little`, or elements of 8 bits) and, for 128 bits,
+when the storage is one number. The elements of every other array field are bits
+of the storage. A view observes a participant where it is, and such a field is
+nowhere as an array: only a call can observe it, for as long as it runs. Nothing
+keeps a view of it (`E1174`): no `abs` binding, no `abs` field or payload, no `-> abs`
+result and no `case` of the field, and it is no `abs` or `ins` participant of a call
+whose result is a view or can hold one. An `if` or a `case` that yields the field
+in an arm is judged as the field. The pack itself is a participant with a place, so
+a view of the pack is kept as any other.

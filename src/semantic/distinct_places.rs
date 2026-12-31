@@ -63,17 +63,17 @@ impl Places<'_> {
         match statement {
             Stmt::OwnerDecl { initializer: value, .. }
             | Stmt::Expression { expression: value, .. } => self.expression(value),
-            Stmt::Assignment { target, value, span }
+            Stmt::Assignment { target, value, span, .. }
             | Stmt::CompoundAssignment { target, value, span, .. } => {
                 self.note(Found::Change, *span);
                 target.indexes().into_iter().for_each(|index| self.expression(index));
                 self.expression(value);
             }
-            Stmt::Return { value, span } => {
+            Stmt::Return { value, span, .. } => {
                 self.note(Found::Exit, *span);
-                value.iter().for_each(|value| self.expression(value));
+                self.expression(value);
             }
-            Stmt::If { condition, then_branch, else_branch, span } => {
+            Stmt::If { condition, then_branch, else_branch, span, .. } => {
                 self.conditional(*span, condition);
                 self.branches(then_branch, else_branch.as_ref());
             }
@@ -87,7 +87,7 @@ impl Places<'_> {
                 self.expression(collection);
                 self.block(body);
             }
-            Stmt::Break { span } | Stmt::Continue { span } => self.note(Found::Exit, *span),
+            Stmt::Break { span, .. } | Stmt::Continue { span, .. } => self.note(Found::Exit, *span),
             Stmt::Drop { span, .. } => self.note(Found::Change, *span),
         }
     }
@@ -116,7 +116,7 @@ impl Places<'_> {
 
     fn expression(&mut self, expression: &Expr) {
         match expression {
-            Expr::If { condition, then_branch, else_branch, span } => {
+            Expr::If { condition, then_branch, else_branch, span, .. } => {
                 self.conditional(*span, condition);
                 self.branches(then_branch, else_branch.as_ref());
             }

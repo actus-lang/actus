@@ -406,16 +406,19 @@ pub(super) fn emit_steps_when(
             }
             StepRelease::Elements { offset, count, element: element_layout, steps } => {
                 let element = provider.allocate_value(BackendValueType::Pointer);
+                let index =
+                    provider.allocate_value(BackendValueType::Integer { signed: false, width: 32 });
                 let mut release = Vec::new();
                 emit_steps(provider, element, &action, steps, span, &mut release);
-                BackendInstruction::ReleaseElements {
+                BackendInstruction::EachElement {
                     condition,
                     base,
                     offset: *offset,
                     count: *count,
                     element_layout: *element_layout,
+                    index,
                     element,
-                    release,
+                    steps: release,
                     span,
                 }
             }

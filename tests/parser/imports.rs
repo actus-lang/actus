@@ -107,7 +107,7 @@ fn parses_qualified_call_and_type_names() {
         panic!("expected verb");
     };
     assert_eq!(verb.return_type.as_ref().unwrap().ty.name, "telemetry::Packet");
-    let actus::ast::Stmt::Return { value: Some(actus::ast::Expr::Call { callee, .. }), .. } =
+    let actus::ast::Stmt::Return { value: actus::ast::Expr::Call { callee, .. }, .. } =
         &verb.body.statements[0]
     else {
         panic!("expected qualified call");

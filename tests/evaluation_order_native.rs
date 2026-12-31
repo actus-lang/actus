@@ -9,7 +9,7 @@ mod checked_runs;
 #[path = "codegen/cli_objects.rs"]
 mod cli_objects;
 
-use checked_runs::assert_prints;
+use checked_runs::{assert_prints, assert_stops};
 
 /// `bump` adds 5 to what it borrows and gives it back, `try_bump` the same in
 /// a `Result`, `say` and `yes` print their number.
@@ -159,6 +159,91 @@ fn the_indexes_of_an_assigned_place_are_evaluated_in_order() {
         ("leaves", "a[if c == 1 { println(int: 8); return Ok(0); } else { 2 }] = say(n: 3);", "8"),
     ] {
         assert_run(&format!("index-{label}"), body, expected);
+    }
+}
+
+/// What an assigned element is in each program: its declaration, the place with the index `$`,
+/// and the same place with the index 1.
+const ELEMENTS: [(&str, &str, &str, &str); 5] = [
+    ("array", "erg a = Array[u8, 3]();", "a[$]", "a[1]"),
+    ("buffer", "erg a = Buffer[3];", "a[$]", "a[1]"),
+    ("field", "erg a = Array[Cell, 3]();", "a[$].x", "a[1].x"),
+    ("part", "erg a = Grid { cells: Array[Cell, 3](), };", "a.cells[$].x", "a.cells[1].x"),
+    ("nested", "erg a = Array[Array[u8, 3], 3]();", "a[$][at(n: 5, i: 1)]", "a[1][1]"),
+];
+
+/// The values that an element is given, each of which prints 2 when it is evaluated.
+const VALUES: [(&str, &str); 4] = [
+    ("call", "said(n: 2)"),
+    ("try", "tried(n: 2)?"),
+    ("if", "if k == 1 { said(n: 2) } else { 0 }"),
+    ("case", "case k { 1 => said(n: 2), _ => 0, }"),
+];
+
+/// Makes the values part of the elements with `operator`: a call for each element, and each value
+/// for the elements of an array and of a `Buffer`. The element is 7 then, and with an index
+/// outside it the program stops, after the value when `value_first` holds.
+fn assert_element_order(operator: &str, value_first: bool) {
+    for (place, (element, declared, target, read)) in ELEMENTS.into_iter().enumerate() {
+        for (made, value) in &VALUES[..if place < 2 { VALUES.len() } else { 1 }] {
+            let program = |index: i32| {
+                let target = target.replace('$', &format!("at(n: 1, i: {index})"));
+                format!(
+                    "struct Cell {{ x: u8, }}
+struct Grid {{ cells: Array[Cell, 3], }}
+verb at(erg n: Int, erg i: Int) -> Int {{ println(int: n); return i; }}
+verb said(erg n: u8) -> u8 {{ println(int: n); return n + 5; }}
+verb tried(erg n: u8) -> Result[u8, Int] {{ return Ok(said(n: n)); }}
+verb run(erg k: Int) -> Result[Int, Int] {{
+    {declared} {target} {operator} {value}; println(int: {read}); return Ok(0);
+}}
+verb main() -> Int {{ erg r = run(k: 1); drop(r); return 0; }}
+"
+                )
+            };
+            let label = format!("element-{value_first}-{element}-{made}");
+            let indexes = if element == "nested" { "1 5" } else { "1" };
+            assert_prints(&label, &program(1), &format!("{indexes} 2 7"));
+            let printed = if value_first { format!("{indexes} 2") } else { indexes.to_owned() };
+            assert_stops(&label, &program(3), (&printed, "index out of bounds"));
+        }
+    }
+}
+
+/// The assignment takes its place after the value was evaluated, whatever the value is made
+/// with, and an index outside the element stops the program then.
+/// GitHub issue #279.
+/// REQ-CG-0038, REQ-CG-0039
+#[test]
+fn an_assigned_element_is_taken_after_its_value() {
+    assert_element_order("=", true);
+}
+
+/// A compound assignment reads its element before it evaluates the value, whatever the value is
+/// made with, and evaluates each index of the element once.
+/// GitHub issue #279.
+/// REQ-CG-0038
+#[test]
+fn a_compound_assignment_reads_its_element_before_its_value() {
+    assert_element_order("+=", false);
+}
+
+/// An index in the place hands its owner over once, for the read and the write of the operator.
+/// REQ-CG-0083
+#[test]
+fn the_index_of_a_compound_assignment_hands_its_owner_over_once() {
+    let verbs = "struct Cell { n: Int, } \
+        verb shown(dat b: Buffer) -> Int { println(int: buffer_length(buffer: abs b)); return 1; }";
+    for (label, declared, place) in [
+        ("element", "Array[Int, 3]()", "xs[shown(b: dat b)]"),
+        ("field", "Array[Cell, 3]()", "xs[shown(b: dat b)].n"),
+    ] {
+        let read = place.replace("shown(b: dat b)", "1");
+        let source = format!(
+            "{verbs} verb main() -> Int {{ erg b = Buffer[4]; erg xs = {declared}; \
+             {read} = 5; {place} += 2; println(int: {read}); return 0; }}\n"
+        );
+        assert_prints(&format!("compound-index-{label}"), &source, "4 7");
     }
 }
 
@@ -376,4 +461,248 @@ verb main() -> Int {{
     let name = format!("__nested_if_{start}_{}_0", start + chosen.len());
     assert_eq!(at(&name), start);
     assert_prints("step-name", &source(&name), "4 7");
+}
+
+/// `last` and `eat` change the participant that they take, `Node` prints when it ends, and `ends`
+/// takes an arena.
+const HANDED_OVER: &str = r#"
+struct Node { erg id: Int, erg bytes: Buffer, }
+struct Value { erg n: Int, }
+struct Two { a: Int, b: Int, }
+struct Hold { erg v: Value, n: Int, }
+struct Look { abs of: Node, n: Int, }
+struct Own { n: Int, erg v: Value, m: Int, }
+struct Told { erg n: Int, }
+enum Pair { Both(Int, Int), Nil, }
+enum Mode { First, Second, }
+struct Paint { mode: Mode, erg v: Value, }
+perform Drop for Told { verb drop(ins self: Told) { self.n = 40; println(int: self.n); } }
+verb node() -> Node { return Node { id: 7, bytes: Buffer[2], }; }
+verb last(erg n: Node) -> Int { n.id = 50; return n.id; }
+verb eat(dat h: Hold) -> Result[Int, Int] { return Ok(h.v.n); }
+verb two(erg a: Int, erg b: Int) -> Int { return a * 1000 + b; }
+verb three(erg c: Int, dat n: Node, erg k: Int) -> Int { return c * 1000 + n.id * 10 + k; }
+verb renewed(ins n: Node) -> Node { n.id = 50; return node(); }
+verb ends(dat a: Arena[256]) -> Result[Int, Int] { return Ok(50); }
+verb strip(dat p: Paint) -> Result[Mode, Int] { return Ok(Mode.First); }
+verb change(ins m: Mode) -> Result[Mode, Int] { m = Mode.Second; return Ok(Mode.First); }
+verb load(erg k: Int) -> Result[Int, Int] { if k == 0 { return Err(9); } return Ok(k); }
+"#;
+
+/// Runs `body` with `k` 1 as the body of a verb that returns `Result[Int, Int]`, and prints what
+/// it returns.
+fn assert_handed_over(label: &str, body: &str, expected: &str) {
+    let source = format!(
+        "{HANDED_OVER}verb run(erg k: Int) -> Result[Int, Int] {{ {body} }}\n\
+         verb main() -> Int {{ erg r = run(k: 1); \
+         println(int: case dat r {{ Result.Ok(v) => v, Result.Err(v) => 0 - v, }}); return 0; }}\n"
+    );
+    assert_prints(label, &source, expected);
+}
+
+/// GitHub issues #304, #306 and #311: a hand-over without `dat`, a release and the end of an
+/// arena in a later part changed what an earlier part had read.
+/// REQ-CG-0038
+#[test]
+fn a_value_is_held_before_a_later_part_ends_its_participant() {
+    for (label, body, expected) in [
+        (
+            "operand",
+            "erg v = Value { n: 7, }; return Ok(v.n + case k { 1 => { erg y = v; y.n = 50; 1; }, _ => { erg y = v; y.n; }, });",
+            "8",
+        ),
+        (
+            "argument",
+            "erg v = Value { n: 7, }; return Ok(two(a: v.n, b: if k == 1 { erg y = v; y.n = 50; 1 } else { erg y = v; 2 }));",
+            "7001",
+        ),
+        (
+            "field",
+            "erg v = Value { n: 7, }; erg r = Two { a: v.n, b: if k == 1 { erg y = v; y.n = 50; 1 } else { erg y = v; 2 }, }; return Ok(r.a * 10 + r.b);",
+            "71",
+        ),
+        (
+            "payload",
+            "erg v = Value { n: 7, }; erg r = Pair.Both(v.n, if k == 1 { erg y = v; y.n = 50; 1 } else { erg y = v; 2 }); return Ok(case r { Pair.Both(a, b) => a * 10 + b, Pair.Nil => 0, });",
+            "71",
+        ),
+        (
+            "erg-argument",
+            "erg n = node(); return Ok(two(a: n.id, b: case k { 1 => last(n: erg n), _ => last(n: erg n), }));",
+            "7050",
+        ),
+        (
+            "drop",
+            "erg t = Told { n: 7, }; return Ok(t.n + if k == 1 { erg y = t; drop(y); 1 } else { erg y = t; 3 });",
+            "40 8",
+        ),
+        (
+            "arena",
+            "erg one = Arena[256](); erg v = place(arena: ins one, value: Value { n: 7, }); \
+             return Ok(v.n + case k { 1 => { one = Arena[256](); erg w = place(arena: ins one, value: Value { n: 50, }); w.n; }, _ => 3, });",
+            "57",
+        ),
+        // The view observes the owner itself, and not what was read of it.
+        (
+            "view",
+            "erg n = node(); erg l = Look { of: n, n: case k { 1 => 1, _ => 2, }, }; return Ok(l.of.id * 10 + l.n);",
+            "71",
+        ),
+    ] {
+        assert_handed_over(&format!("ended-{label}"), body, expected);
+    }
+}
+
+/// GitHub issues #305, #311 and #319: the read of a scalar or of a compared place stayed behind a
+/// part that may leave the verb, so it was judged and evaluated after that part.
+/// REQ-CG-0038, REQ-CG-0071
+#[test]
+fn a_value_is_held_before_a_later_part_that_may_leave() {
+    for (label, body, expected) in [
+        (
+            "operand",
+            "erg v = Value { n: 7, }; return Ok(v.n + case k { 1 => { erg y = v; load(k: k)?; }, _ => 3, });",
+            "8",
+        ),
+        (
+            "dat-try",
+            "erg v = Value { n: 7, }; return Ok(v.n + eat(h: dat Hold { v: v, n: 1, })?);",
+            "14",
+        ),
+        (
+            "scalar-parameter",
+            "erg n = node(); return Ok(three(c: n.id, n: dat renewed(n: ins n), k: case k { 1 => 5, _ => { return Ok(9); }, }));",
+            "7075",
+        ),
+        (
+            "literal",
+            "erg v = Value { n: 7, }; erg s = Own { n: v.n, v: v, m: load(k: 3)?, }; return Ok(s.n * 100 + s.v.n * 10 + s.m);",
+            "773",
+        ),
+        (
+            "arena",
+            "erg one = Arena[256](); erg v = place(arena: ins one, value: Value { n: 7, }); return Ok(v.n + ends(a: dat one)?);",
+            "57",
+        ),
+        (
+            "compared",
+            "erg m = Mode.First; if m == change(m: ins m)? { return Ok(case m { Mode.First => 1, Mode.Second => 2, }); } return Ok(3);",
+            "2",
+        ),
+        (
+            "compared-part",
+            "erg p = Paint { mode: Mode.First, v: Value { n: 7, }, }; if p.mode == strip(p: dat p)? { return Ok(1); } return Ok(2);",
+            "1",
+        ),
+    ] {
+        assert_handed_over(&format!("leaving-{label}"), body, expected);
+    }
+}
+
+/// Each `Mode` that the comparison names is released once, where its owner ends: what the
+/// comparison read of it is a value.
+/// REQ-CG-0071
+#[test]
+fn what_a_comparison_read_is_not_released() {
+    let source = "enum Mode { First, Second, } \
+        perform Drop for Mode { verb drop(ins self: Mode) { println(int: 7); } } \
+        verb load() -> Result[Mode, Int] { return Ok(Mode.First); } \
+        verb run() -> Result[Int, Int] { erg m = Mode.First; \
+            if m == load()? { println(int: 1); } println(int: 2); return Ok(3); } \
+        verb main() -> Int { erg r = run(); \
+            println(int: case dat r { Result.Ok(v) => v, Result.Err(v) => v, }); return 0; }\n";
+    assert_prints("compared-release", source, "1 2 7 7 3");
+}
+
+/// The elements of a field that stays are written after another field was handed over, and every
+/// value that an element held is released once.
+/// GitHub issue #367
+/// REQ-CG-0083, REQ-CLEAN-0035
+#[test]
+fn elements_are_written_beside_a_field_that_left() {
+    let source = "struct Point { n: Int, }
+struct Line { erg note: Buffer, xs: Array[Int, 2], points: Array[Point, 2], erg parts: Array[Buffer, 2], erg text: Buffer, }
+verb eat(dat b: Buffer) -> Int { return buffer_length(buffer: abs b); }
+verb main() -> Int {
+    erg line = Line {
+        note: Buffer[2], xs: Array[Int, 2](), points: Array[Point, 2](), parts: Array[Buffer, 2](), text: Buffer[3],
+    };
+    println(int: eat(b: dat line.note));
+    line.xs[1] = 7;
+    line.xs[1] <<= 2u8;
+    line.points[1].n = 5;
+    line.text[2] = 9u8;
+    line.parts[0] = Buffer[4];
+    line.parts[0] = Buffer[6];
+    println(int: line.xs[1] + line.points[1].n);
+    println(int: line.text[2]);
+    line.xs[eat(b: dat line.text) - 3] = 8;
+    println(int: line.xs[0]);
+    println(int: buffer_length(buffer: abs line.parts[0]));
+    return 0;
+}
+";
+    assert_prints("elements-beside-a-moved-field", source, "2 33 9 8 6");
+}
+
+/// `append` is lent a part of an owner whose other part has left, and every buffer is released
+/// once.
+/// GitHub issue #378
+/// REQ-OWN-0130
+#[test]
+fn a_byte_is_appended_beside_a_field_that_left() {
+    let source = "struct Line { erg note: Buffer, erg text: Buffer, erg parts: Array[Buffer, 2], }
+struct Page { erg line: Line, erg foot: Buffer, }
+verb eat(dat b: Buffer) -> Int { return buffer_length(buffer: abs b); }
+verb first(ins b: Buffer) -> u8 { b[0] = 8u8; return b[0]; }
+verb main() -> Int {
+    erg page = Page {
+        line: Line { note: Buffer[2], text: Buffer[3], parts: Array[Buffer, 2](), }, foot: Buffer[1],
+    };
+    page.line.parts[1] = Buffer[1];
+    println(int: eat(b: dat page.line.note));
+    append(handle: ins page.line.text, byte: 5u8);
+    append(handle: ins (page.foot), byte: first(b: ins page.line.text));
+    append(handle: ins page.line.parts[1], byte: 6u8);
+    append(handle: ins page.line.parts[1], byte: 7u8);
+    println(int: page.line.text[3]);
+    println(int: page.line.text[0]);
+    println(int: page.foot[1]);
+    println(int: page.line.parts[1][2]);
+    println(int: buffer_length(buffer: abs page.line.text));
+    return 0;
+}
+";
+    assert_prints("append-beside-a-moved-field", source, "2 5 8 8 7 4");
+}
+
+/// The arms of the value of a compound assignment leave: the place keeps what it holds, and what
+/// it owns is released on the way out.
+/// GitHub issue #368
+/// REQ-TYPE-0077
+#[test]
+fn a_compound_assignment_that_control_leaves_writes_nothing() {
+    for number in ["Int", "u8", "i64"] {
+        let source = format!(
+            "struct Line {{ n: {number}, erg note: Buffer, }}
+verb act(ins line: Line, erg k: Int) -> Int {{
+    erg own = Line {{ n: 1, note: Buffer[4], }};
+    if k == 1 {{ own.n += if k == 1 {{ return 5; }} else {{ return 6; }}; }}
+    line.n <<= case k {{ 2 => {{ return 7; }}, _ => {{ return 8; }}, }};
+    return own.n as Int;
+}}
+verb main() -> Int {{
+    erg line = Line {{ n: 3, note: Buffer[2], }};
+    erg n: {number} = 4;
+    println(int: act(line: ins line, k: 1));
+    println(int: act(line: ins line, k: 2));
+    println(int: act(line: ins line, k: 3));
+    println(int: line.n);
+    n += if line.n == 3 {{ return 0; }} else {{ return 1; }};
+    return n as Int;
+}}
+"
+        );
+        assert_prints(&format!("compound-leaves-{number}"), &source, "5 7 8 3");
+    }
 }

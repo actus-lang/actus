@@ -9,7 +9,7 @@ for a concrete type.
 
 The role is part of every parameter contract:
 
-```actus
+```actus compiles
 verb inspect(abs value: u32) -> Bool {
     return value == 0u32;
 }
@@ -26,20 +26,32 @@ verb consume(dat value: Buffer) {
 
 `abs` receives a read-only view, `ins` receives an exclusive temporary loan,
 and `dat` transfers ownership to the callee. The caller must provide an
-argument whose type and ownership state satisfy that contract. The role can be
-made explicit at the call site:
+argument whose type and ownership state satisfy that contract. The call writes
+the role again:
 
-```actus
-erg count: u32 = 0u32;
-inspect(value: abs count);
-increment(value: ins count);
+```actus compiles
+struct Meter {
+    count: u32,
+}
+
+verb inspect(abs value: Meter) -> u32 {
+    return value.count;
+}
+
+verb increment(ins value: Meter) {
+    value.count += 1u32;
+}
+
+verb main() -> Int {
+    erg meter = Meter { count: 0u32, };
+    increment(value: ins meter);
+    return inspect(value: abs meter) as Int;
+}
 ```
 
-Role inference is intentionally narrow. The compiler may infer a compatible
-role for simple scalar calls in the supported cases, but aggregate values,
-buffers, external calls, generic boundaries, dynamic calls, and ownership
-transfers should keep the role explicit. Do not rely on inference to hide a
-lifetime or mutation boundary.
+A participant writes its role at every call; a missing role is `E1016`. A
+number or a `Bool` is a value and needs no role, except `ins`, when the verb
+changes it (ADR-0151).
 
 A verb returns a value only with `return`. A final expression without `;` gives
 a value only inside an expression block, such as the branches of
@@ -47,13 +59,44 @@ a value only inside an expression block, such as the branches of
 rejected, and the message shows the fix. To return a conditional value, write
 `return if v > 10 { 3 } else { 1 };`. See ADR-0118.
 
+A `return` hands a value to the caller, so it always names the value:
+`return count;`. A `return;` without a value is not a statement of the
+language (`E1028` in a verb that returns a value). A verb that declares no
+result, or `Void`, hands nothing over: it has no `return` (`E1172`) and ends at
+the end of its body. To run only part of such a body, choose it with `if` and
+`else`:
+
+```actus compiles
+verb show(erg count: Int) {
+    if count >= 0 {
+        println(int: count);
+    }
+}
+```
+
+A participant that only one of the paths hands over is released on the other
+paths, where their arm ends; write `drop(name);` there to show it, as strict
+mode requires (see [Cleanup and scope](../ownership/cleanup-and-scope.md)).
+
+The caller receives what the signature names. A verb that declares `-> Int`
+hands an `Int` over, and a value of another integer type is `E1026`: write the
+conversion, `return wide as Int;`, which checks the value when the program
+runs. The same holds for every numeric result and for the payload that
+`return f()?;` hands on. A literal without a suffix takes the type of the
+result, and a literal with a suffix has the type that the suffix names.
+
+A verb that can fail and has nothing to hand over declares `Result[Void, E]` and
+ends with `return Ok();`, without an argument (see [enums](enums.md)).
+
+See ADR-0152, ADR-0153 and ADR-0154.
+
 ## Declaring a role
 
 A role lists the methods a conforming type must provide. Each method has an
 explicit receiver parameter; `self` is an ordinary parameter name, not a
 special keyword:
 
-```actus
+```actus compiles
 struct File {
     value: Int,
 }
@@ -76,7 +119,7 @@ names and method names must be unique within their declaration.
 
 A `perform` block associates a role with one concrete type:
 
-```actus
+```actus compiles
 struct File {
     value: Int,
 }
@@ -101,7 +144,11 @@ verb main() -> Int {
 The implementation must match the role method name, receiver type, receiver
 role, parameter names/types/roles, return type, and failure contract. Every
 required method must be implemented. A missing method, unknown role, duplicate
-performance, or receiver mismatch is a semantic error.
+performance, or receiver mismatch is a semantic error. A block may hold further verbs that
+the role does not declare. Their parameters and results name types like those of any other
+verb, so an unknown type is `E1023` there too, and their `self`, when they have one, is the
+performer (`E1059`). A verb of a role or of a performance has no type parameters: a `[` after
+its name is `E0003`. Write a generic action as a verb outside the block.
 
 The call `write(self: abs view)` is resolved from the concrete type and its `Writer`
 performance. Static role dispatch is the normal path: the compiler records the
@@ -111,7 +158,11 @@ reachable implementation and lowers a direct, deterministic native call.
 
 The receiver role determines what happens to the caller's value:
 
-```actus
+```actus compiles
+struct File {
+    value: Int,
+}
+
 role Consumer {
     verb consume(dat self: Self);
 }
@@ -135,9 +186,16 @@ remaining cleanup/use state. These are the same ownership rules used by free
 verbs; `perform` does not create an exception to them.
 
 For deterministic resource cleanup, the built-in `Drop` performance requires
-an exclusive receiver:
+an exclusive receiver. The language declares the role `Drop`, so a program
+performs it without declaring it; a `role Drop` of its own is `E1055`:
 
-```actus
+```actus compiles
+import { open std::io };
+
+struct File {
+    value: Int,
+}
+
 perform Drop for File {
     verb drop(ins self: File) {
         print(int: self.value);
@@ -153,13 +211,17 @@ live.
 
 A generic declaration can require a role:
 
-```actus
+```actus compiles
+role Writer {
+    verb write(ins self: Self) -> Int;
+}
+
 struct Adapter[Source: Writer] {
     erg source: Source,
 }
 
-verb flush[Source: Writer](ins adapter: Adapter[Source]) -> Int {
-    return write(self: abs adapter.source);
+verb forward[Source: Writer](ins adapter: Adapter[Source]) -> Int {
+    return write(self: ins adapter.source);
 }
 ```
 
@@ -174,7 +236,11 @@ Static dispatch is the default. Dynamic dispatch is an explicit boundary when
 the program needs to carry a role value whose concrete type is selected at
 runtime:
 
-```actus
+```actus compiles
+role Writer {
+    verb write(abs self: Self) -> Int;
+}
+
 verb send(abs writer: dynamic Writer) -> Int {
     return write(self: abs writer);
 }
@@ -192,7 +258,9 @@ Roles, performances, and their methods are private unless exposed through the
 canonical module facade. `open` controls whether a declaration can cross that
 facade; it does not change ownership or dispatch:
 
-```actus
+```actus compiles
+import { std::io { IoError } };
+
 open role Reader {
     verb read(ins self: Self, ins buffer: Buffer) -> Result[Int, IoError];
 }

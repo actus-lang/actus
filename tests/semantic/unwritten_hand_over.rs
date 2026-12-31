@@ -40,7 +40,7 @@ fn rejected_without_role(label: &str, body: &str, callee: &str, parameter: &str)
     assert!(
         matches!(
             &error.kind,
-            SemanticErrorKind::InvalidArgumentRole { callee: found, parameter: name }
+            SemanticErrorKind::InvalidArgumentRole { callee: found, parameter: name, .. }
                 if found == callee && name == parameter
         ),
         "{label}: {:?}",

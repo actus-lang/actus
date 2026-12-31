@@ -39,7 +39,7 @@ fn preferred_file_limit_reports_decomposition_evidence() {
 
 #[test]
 fn comments_and_blank_lines_do_not_count_toward_file_limit() {
-    let mut source = String::from("verb main() { return; }\n");
+    let mut source = String::from("verb main() { }\n");
     for index in 0..400 {
         source.push_str(&format!("// architectural note {index}\n\n"));
     }
@@ -48,7 +48,7 @@ fn comments_and_blank_lines_do_not_count_toward_file_limit() {
 
 #[test]
 fn actus_documentation_blocks_do_not_count_toward_file_limit() {
-    let mut source = String::from("verb main() { return; }\n");
+    let mut source = String::from("verb main() { }\n");
     for index in 0..600 {
         source.push_str(&format!("\"\"\"architectural note {index}\"\"\"\n"));
     }
@@ -81,7 +81,7 @@ fn code_on_the_line_of_a_closing_documentation_delimiter_counts() {
 
 #[test]
 fn actus_hash_comments_do_not_count_toward_file_limit() {
-    let mut source = String::from("verb main() { return; }\n");
+    let mut source = String::from("verb main() { }\n");
     for index in 0..400 {
         source.push_str(&format!("# architectural note {index}\n\n"));
     }
@@ -94,7 +94,7 @@ fn comments_and_blank_lines_do_not_count_toward_function_limit() {
     for index in 0..80 {
         source.push_str(&format!("// implementation note {index}\n\n"));
     }
-    source.push_str("return;\n}\n");
+    source.push_str("}\n");
     assert!(source_limit_diagnostics(Path::new("src/example.act"), &source, policy()).is_empty());
 }
 
@@ -105,7 +105,7 @@ fn actus_documentation_blocks_do_not_count_toward_function_limit() {
         source.push_str(&format!("\"\"\"implementation note {index}\"\"\"\n"));
         source.push_str(&format!("\"\"\"\nmulti-line note {index}\n\"\"\"\n"));
     }
-    source.push_str("return;\n}\n");
+    source.push_str("}\n");
     assert!(source_limit_diagnostics(Path::new("src/example.act"), &source, policy()).is_empty());
 }
 
@@ -115,7 +115,7 @@ fn function_code_lines_still_count_next_to_documentation() {
     for index in 0..80 {
         source.push_str(&format!("step_{index};\n\"\"\"\nnote\n\"\"\"\n"));
     }
-    source.push_str("return;\n}\n");
+    source.push_str("}\n");
     let diagnostics = source_limit_diagnostics(Path::new("src/example.act"), &source, policy());
     assert!(diagnostics.iter().any(|diagnostic| diagnostic.code() == "E1855"));
 }
@@ -126,7 +126,7 @@ fn actus_hash_comments_do_not_count_toward_function_limit() {
     for index in 0..80 {
         source.push_str(&format!("# implementation note {index}\n\n"));
     }
-    source.push_str("return;\n}\n");
+    source.push_str("}\n");
     assert!(source_limit_diagnostics(Path::new("src/example.act"), &source, policy()).is_empty());
 }
 
@@ -165,7 +165,7 @@ fn package_limitless_policy_skips_source_limit_diagnostics() {
 fn file_limitless_metadata_skips_file_and_function_diagnostics() {
     let mut source = String::from("meta limitless(\"file\")\n\"\"\"\n");
     source.push_str(&lines(301));
-    source.push_str("\"\"\"\nverb large() { return; }\n");
+    source.push_str("\"\"\"\nverb large() { }\n");
     assert!(source_limit_diagnostics(Path::new("src/example.act"), &source, policy()).is_empty());
 }
 
@@ -185,7 +185,7 @@ fn verb_limitless_metadata_skips_only_function_diagnostic() {
     for index in 0..80 {
         source.push_str(&format!("line_{index};\n"));
     }
-    source.push_str("return;\n}\n");
+    source.push_str("}\n");
     let diagnostics = source_limit_diagnostics(Path::new("src/example.act"), &source, policy());
     assert!(diagnostics.iter().all(|diagnostic| !diagnostic.message().contains("large")));
 }
@@ -196,11 +196,11 @@ fn verb_limitless_metadata_does_not_exempt_a_sibling_verb() {
     for index in 0..60 {
         source.push_str(&format!("exempt_{index};\n"));
     }
-    source.push_str("return;\n}\nverb sibling() {\n");
+    source.push_str("}\nverb sibling() {\n");
     for index in 0..60 {
         source.push_str(&format!("sibling_{index};\n"));
     }
-    source.push_str("return;\n}\n");
+    source.push_str("}\n");
     let diagnostics = source_limit_diagnostics(Path::new("src/example.act"), &source, policy());
     assert!(diagnostics.iter().all(|diagnostic| !diagnostic.message().contains("exempt")));
     assert!(diagnostics.iter().any(|diagnostic| diagnostic.message().contains("sibling")));
@@ -208,7 +208,7 @@ fn verb_limitless_metadata_does_not_exempt_a_sibling_verb() {
 
 #[test]
 fn limitless_report_records_canonical_scope_target_span_and_origin() {
-    let source = "meta limitless(\"verb\") verb exempt() { return; }\n";
+    let source = "meta limitless(\"verb\") verb exempt() { }\n";
     let report = inspect_source_report(
         Path::new("src/example.act"),
         source,
@@ -227,7 +227,7 @@ fn limitless_report_records_canonical_scope_target_span_and_origin() {
 
 #[test]
 fn package_limitless_report_records_policy_approval() {
-    let source = "verb main() { return; }\n";
+    let source = "verb main() { }\n";
     let report =
         inspect_source_report_with_enforcement(Path::new("src/example.act"), source, false);
     assert!(report.diagnostics.is_empty());
@@ -264,20 +264,20 @@ fn actus_verbs_use_the_same_function_contract() {
 
 #[test]
 fn short_sources_have_no_limit_diagnostics() {
-    let source = "verb main() { return; }\n";
+    let source = "verb main() { }\n";
     assert!(source_limit_diagnostics(Path::new("main.act"), source, policy()).is_empty());
 }
 
 #[test]
 fn source_local_limit_suppression_is_rejected() {
-    let source = "// actus: allow(source-limit)\nverb main() { return; }\n";
+    let source = "// actus: allow(source-limit)\nverb main() { }\n";
     let diagnostics = source_limit_diagnostics(Path::new("main.act"), source, policy());
     assert!(diagnostics.iter().any(|diagnostic| diagnostic.code() == "E1856"));
 }
 
 #[test]
 fn actus_hash_comment_limit_suppression_is_rejected() {
-    let source = "# actus: allow(source-limit)\nverb main() { return; }\n";
+    let source = "# actus: allow(source-limit)\nverb main() { }\n";
     let diagnostics = source_limit_diagnostics(Path::new("main.act"), source, policy());
     assert!(diagnostics.iter().any(|diagnostic| diagnostic.code() == "E1856"));
 }

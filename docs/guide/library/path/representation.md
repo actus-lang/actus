@@ -2,7 +2,9 @@
 
 ## `Path`
 
-```actus
+```actus compiles
+import { std::path { PathPlatform } };
+
 open struct Path {
     erg storage: Buffer,
     erg platform: PathPlatform,
@@ -19,7 +21,7 @@ factory verbs rather than manufacturing this struct manually.
 
 ## Platform values
 
-```actus
+```actus compiles
 open enum PathPlatform {
     Posix,
     Windows,

@@ -1,6 +1,6 @@
 use super::super::{
     BackendBlock, BackendBlockId, BackendContractError, BackendEdgeArgument, BackendFailure,
-    BackendInstruction, BackendIntegerBinaryOp, BackendValueId, SymbolIdentity,
+    BackendInstruction, BackendIntegerBinaryOp, BackendValueId,
 };
 use super::contract::{statement_span, unsupported, unsupported_name};
 use super::provider::{BackendBodyProvider, BackendExpressionProvider};
@@ -17,6 +17,10 @@ pub fn lower_verb_body(
     let mut legacy = LegacyExpressionProvider { provider };
     lower_verb_body_with_expressions(verb, &mut legacy)
 }
+/// Lowers the body of `verb` to blocks. REQ-OWN-0106, REQ-OWN-0107: a verb that returns nothing
+/// has no `return` statement and ends a path that reaches the end of its body with a return
+/// instruction of no value; a verb that returns a value leaves only through a `return` that
+/// names the value (REQ-OWN-0108).
 pub fn lower_verb_body_with_expressions(
     verb: &VerbDecl,
     provider: &mut impl BackendExpressionProvider,
@@ -28,12 +32,11 @@ pub fn lower_verb_body_with_expressions(
         block_bindings: BTreeMap::new(),
         block_exit_bindings: BTreeMap::new(),
         loop_targets: Vec::new(),
-        carried_scopes: Vec::new(),
         open_scopes: Vec::new(),
-        implicit_unit_return: verb
-            .return_type
-            .as_ref()
-            .is_none_or(|return_type| return_type.ty.name == "Void"),
+        node_ids: verb.node_ids.clone(),
+        implicit_unit_return: !crate::ast::returns_value(
+            verb.return_type.as_ref().map(|result| &result.ty),
+        ),
     };
     let entry = BackendBlockId(0);
     let entry_block = lowering.lower_block(entry, &verb.body, None)?;
@@ -71,12 +74,16 @@ pub(in crate::codegen) struct BodyLowering<'a, P> {
     /// arguments its edge must carry for each name (if joins).
     pub(super) block_exit_bindings: BTreeMap<BackendBlockId, BTreeMap<String, BackendValueId>>,
     pub(super) loop_targets: Vec<LoopTargets>,
-    pub(super) carried_scopes: Vec<Vec<String>>,
     /// The open lexical scopes, innermost last, each with the block its
     /// fallthrough path jumps to (`None` for the verb body, which returns).
     /// Falling through to that block leaves the scope, so that is where its
     /// cleanup runs (ADR-0125).
     pub(super) open_scopes: Vec<(SourceSpan, Option<BackendBlockId>)>,
+    /// REQ-CG-0048: the identities that follow those of the verb being
+    /// lowered. The lowering works on its own copy of the body: a node that it
+    /// adds to the copy, or makes to lower a part of a statement, takes its
+    /// identity from here, so it is never the identity of a node of the verb.
+    pub(super) node_ids: crate::ast::NodeIds,
     implicit_unit_return: bool,
 }
 
@@ -108,12 +115,22 @@ impl<P: BackendBodyProvider> BackendExpressionProvider for LegacyExpressionProvi
         self.provider.failure_for(expression)
     }
 
-    fn callee_for(
+    fn lower_unit_call(
         &mut self,
-        callee: &str,
-        span: SourceSpan,
-    ) -> Result<SymbolIdentity, BackendContractError> {
-        self.provider.callee_for(callee, span)
+        call: &Expr,
+        instructions: &mut Vec<BackendInstruction>,
+    ) -> Result<(), BackendContractError> {
+        let Expr::Call { arguments, span, .. } = call else {
+            return Err(unsupported(call.span(), "call"));
+        };
+        let values = arguments.iter().map(|argument| self.provider.value_for(&argument.expression));
+        instructions.push(BackendInstruction::Call {
+            arguments: values.collect::<Result<Vec<_>, _>>()?,
+            callee: self.provider.callee_for(call)?,
+            result: None,
+            span: *span,
+        });
+        Ok(())
     }
 }
 
@@ -137,6 +154,8 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         }
     }
 
+    /// Lowers one statement. REQ-CG-0057: the `return` of an instance that gives `Void` to the
+    /// type parameter of its result evaluates the value and hands nothing over.
     pub(super) fn lower_statement(
         &mut self,
         statement: &Stmt,
@@ -147,19 +166,13 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                 let value = self.provider.lower_expression(initializer, instructions)?;
                 self.provider.bind_owner(name, value, ty.as_deref(), *span, instructions)?;
             }
-            Stmt::Assignment { target, value, span } => {
+            Stmt::Assignment { target, value, span, .. } => {
                 self.lower_assignment(target, value, *span, instructions)?;
             }
-            Stmt::CompoundAssignment { target, operator, value, span } => {
+            Stmt::CompoundAssignment { target, operator, value, span, .. } => {
                 self.lower_compound_assignment(target, *operator, value, *span, instructions)?;
             }
-            Stmt::Return { value, span } => {
-                let Some(expression) = value else {
-                    self.provider.emit_return_cleanup(*span, instructions)?;
-                    self.provider.append_parameter_writebacks(instructions);
-                    instructions.push(BackendInstruction::Return { value: None, span: *span });
-                    return Ok(());
-                };
+            Stmt::Return { value: expression, span, .. } => {
                 if let Some(failure) = self.provider.failure_for(expression)? {
                     self.provider.emit_return_cleanup(*span, instructions)?;
                     self.provider.append_parameter_writebacks(instructions);
@@ -169,17 +182,17 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                     let value = self.provider.coerce_return_value(value, *span, instructions)?;
                     self.provider.emit_return_cleanup(*span, instructions)?;
                     self.provider.append_parameter_writebacks(instructions);
-                    instructions
-                        .push(BackendInstruction::Return { value: Some(value), span: *span });
+                    let value = (!self.returns_unit()).then_some(value);
+                    instructions.push(BackendInstruction::Return { value, span: *span });
                 }
             }
-            Stmt::Expression { expression, span } => {
+            Stmt::Expression { expression, span, .. } => {
                 lower_expression_statement(self.provider, expression, *span, instructions)?;
             }
-            Stmt::Break { span } | Stmt::Continue { span } => {
+            Stmt::Break { span, .. } | Stmt::Continue { span, .. } => {
                 self.lower_loop_control(statement, *span, instructions)?;
             }
-            Stmt::Drop { name, span } => {
+            Stmt::Drop { name, span, .. } => {
                 self.provider.drop_binding(name, *span, instructions)?;
             }
             _ => return Err(unsupported(statement_span(statement), unsupported_name(statement))),
@@ -220,7 +233,8 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         names
             .iter()
             .map(|name| {
-                let expression = Expr::Identifier { name: name.clone(), span };
+                let id = self.node_ids.fresh();
+                let expression = Expr::Identifier { name: name.clone(), span, id };
                 let value = self.provider.lower_expression(&expression, &mut Vec::new())?;
                 let ty = self
                     .provider
@@ -231,6 +245,9 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             .collect()
     }
 
+    /// The value is evaluated before the place is taken, which is when an index outside it stops
+    /// the program. What the indexes of the place do was settled before the value.
+    /// REQ-CG-0038, REQ-CG-0039
     fn lower_assignment(
         &mut self,
         target: &Place,
@@ -241,12 +258,14 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         if self.provider.refill_arena(target, value, span, instructions)? {
             return Ok(());
         }
+        if let Place::Binding { name, .. } = target
+            && matches!(value, Expr::StructLit { .. })
+        {
+            return self.provider.assign_aggregate_owner(name, value, span, instructions);
+        }
+        let value = self.provider.lower_expression(value, instructions)?;
         match target {
             Place::Binding { name, .. } => {
-                if matches!(value, Expr::StructLit { .. }) {
-                    return self.provider.assign_aggregate_owner(name, value, span, instructions);
-                }
-                let value = self.provider.lower_expression(value, instructions)?;
                 self.provider.assign_owner(name, value, span, instructions)
             }
             Place::Field { object, field, .. } => {
@@ -266,7 +285,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         span: SourceSpan,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
-        let Place::Binding { name, span: target_span } = target else {
+        let Place::Binding { name, .. } = target else {
             let Place::Index { target, index, .. } = target else {
                 let Place::Field { object, field, .. } = target else {
                     return Err(unsupported(span, "compound assignment target"));
@@ -289,10 +308,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                 instructions,
             );
         };
-        let current = self.provider.lower_expression(
-            &Place::Binding { name: name.clone(), span: *target_span }.to_expr(),
-            instructions,
-        )?;
+        let current = self.provider.lower_expression(&target.to_expr(), instructions)?;
         let value = self.provider.lower_expression(value, instructions)?;
         let operation = BackendIntegerBinaryOp::from_compound(operator);
         let result =

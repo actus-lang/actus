@@ -5,7 +5,7 @@ raw runtime bridges are not importable API.
 
 ## Frame constants and `WireHeader`
 
-```actus
+```actus compiles
 const WIRE_HEADER_BYTES: u32 = 12u32;
 const WIRE_CRC_BYTES: u32 = 2u32;
 const WIRE_MAX_PAYLOAD_BYTES: u32 = 1024u32;
@@ -34,7 +34,7 @@ acknowledgement, urgency, and negotiated compression.
 
 ## Errors
 
-```actus
+```actus compiles
 enum WireError {
     InvalidMagic,
     UnsupportedVersion,
@@ -94,7 +94,7 @@ verb wire_parser_status(abs parser: WireParser) -> WireParserStatus;
 verb wire_parser_consumed(abs parser: WireParser) -> u32;
 verb wire_parser_header(abs parser: WireParser) -> WireHeader;
 verb wire_parser_feed(ins parser: WireParser, abs chunk: Buffer,
-    ins payload_output: Buffer) -> Result[Int, WireError>;
+    ins payload_output: Buffer) -> Result[u32, WireError];
 ```
 
 The parser accepts arbitrary chunks and reports bytes consumed from the latest
@@ -111,7 +111,7 @@ struct WireSequenceWindow {
 }
 verb wire_sequence_empty() -> WireSequenceWindow;
 verb wire_sequence_accept(ins window: WireSequenceWindow,
-    erg context_id: u32, erg sequence_num: u32) -> Result[Int, WireError>;
+    erg context_id: u32, erg sequence_num: u32) -> Result[Int, WireError];
 verb wire_sequence_reset(ins window: WireSequenceWindow) -> Void;
 verb wire_sequence_replace_context(ins window: WireSequenceWindow,
     erg context_id: u32) -> Void;

@@ -88,14 +88,15 @@ fn check_accepts_moves_that_leave_the_loop_or_belong_to_the_body() {
             "break-in-if",
             "erg x: Buffer = Buffer[4]; erg n: Int = 0; loop { n += 1; if n > 2 { eat(packet: dat x); break; } }",
         ),
-        ("return", "erg x: Buffer = Buffer[4]; loop { eat(packet: dat x); return; }"),
+        ("return", "erg x: Buffer = Buffer[4]; loop { eat(packet: dat x); return 1; }"),
         ("declared-inside", "for erg i in 0..3 { erg y: Buffer = Buffer[4]; eat(packet: dat y); }"),
         (
             "declared-inside-nested",
             "for erg i in 0..3 { erg y: Buffer = Buffer[4]; for erg j in 0..3 { append(ins y, 1u8); } drop(y); }",
         ),
     ] {
-        let output = actus(label, &["check"], &format!("{PRELUDE}verb main() {{ {body} }}"));
+        let source = format!("{PRELUDE}verb main() -> Int {{ {body} return 0; }}");
+        let output = actus(label, &["check"], &source);
         assert!(output.status.success(), "{label}: {}", String::from_utf8_lossy(&output.stderr));
     }
 }

@@ -1,6 +1,6 @@
 //! How the command line shows what a command found.
 //!
-//! A [`crate::project_check::Finding`] carries no terminal concern. This module
+//! A [`crate::project::check::Finding`] carries no terminal concern. This module
 //! prints it as the single line the command line has always printed, colored
 //! only when the stream is a terminal and the finding came from source text.
 

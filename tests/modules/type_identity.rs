@@ -4,20 +4,27 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use actus::ast::{DeclarationId, Expr, Pattern, Program, Stmt, TopLevelDecl};
+use actus::ast::{DeclarationId, Expr, Pattern, Program, RoleId, Stmt, TopLevelDecl};
 use actus::lexer::scan;
 use actus::modules::{ModuleResolver, build_compilation_plan};
 use actus::parser::parse;
 
 use super::type_positions::unresolved_positions;
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary directory.
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 struct Fixture(PathBuf);
 
 impl Fixture {
     fn new() -> Self {
-        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let stamp = unique_suffix();
         let root = std::env::temp_dir().join(format!("actus-type-identity-{stamp}"));
         fs::create_dir_all(&root).unwrap();
         Self(root)
@@ -147,13 +154,17 @@ fn a_perform_and_a_variant_pattern_name_the_declaration_they_answer() {
     for declaration in &plan.caller().declarations {
         match declaration {
             TopLevelDecl::Perform(perform) if perform.role_name != "Drop" => {
-                role = perform.role_type.as_ref().and_then(|ty| ty.resolved);
+                role = perform.role.and_then(RoleId::declaration);
             }
             TopLevelDecl::Perform(perform) => {
-                assert!(perform.role_type.is_none(), "the compiler's own role has no declaration");
+                assert_eq!(
+                    perform.role,
+                    Some(RoleId::Drop),
+                    "the role of the language is no declaration"
+                );
             }
             TopLevelDecl::Verb(verb) if verb.name == "read" => {
-                let Stmt::Return { value: Some(Expr::Case { branches, .. }), .. } =
+                let Stmt::Return { value: Expr::Case { branches, .. }, .. } =
                     &verb.body.statements[0]
                 else {
                     panic!("read returns a case");

@@ -1,42 +1,55 @@
 use super::*;
 use crate::ast::BinaryOp;
-
-pub(in crate::codegen::shared_lowering) fn lower_unit_call(
-    provider: &mut SharedExpressionProvider<'_>,
-    expression: &Expr,
-    instructions: &mut Vec<BackendInstruction>,
-) -> Result<(), BackendContractError> {
-    calls::lower_unit_call(provider, expression, instructions)
-}
+use crate::codegen::contract::LiteralNumber;
 
 impl SharedExpressionProvider<'_> {
-    pub(in crate::codegen::shared_lowering) fn return_type_for(
-        &self,
-        callee: &str,
-    ) -> Option<Option<BackendValueType>> {
-        self.return_types.get(callee).copied()
+    /// A participant of the type `type_name`, which is `Void`: a value without bytes. An instance
+    /// that gives `Void` to a type parameter has one wherever its verb has a participant of that
+    /// parameter, and binds it, hands it on and releases it like every other value.
+    /// REQ-CG-0057
+    pub(in crate::codegen::shared_lowering::expression) fn value_without_bytes(
+        &mut self,
+        type_name: &crate::ast::TypeName,
+        span: SourceSpan,
+        instructions: &mut Vec<BackendInstruction>,
+    ) -> BackendValueId {
+        let layout = crate::codegen::BackendLayout::EMPTY;
+        let result = self.allocate_value(BackendValueType::Aggregate { layout });
+        instructions.push(BackendInstruction::AggregateConstruct {
+            result,
+            layout,
+            fields: Vec::new(),
+            span,
+        });
+        self.remember_nominal_type(result, type_name.clone());
+        result
     }
 
-    pub(in crate::codegen::shared_lowering) fn call_returns_unit(&self, callee: &str) -> bool {
-        self.return_type_for(callee).is_some_and(|return_type| return_type.is_none())
-    }
-
+    /// Lowers a unary operation. REQ-CG-0048: the negation of an integer literal is lowered as
+    /// one constant, which is the negation itself and has its identity. REQ-CG-0066: a number of
+    /// an unsigned type, which only an instance has here, is negated by the run and its check.
     pub(in crate::codegen::shared_lowering::expression) fn lower_unary(
         &mut self,
         expression: &Expr,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<BackendValueId, BackendContractError> {
-        let Expr::Unary { operator, expression, span } = expression else {
+        let Expr::Unary { operator, expression, span, id } = expression else {
             return Err(unsupported(expression_span(expression), "unary expression expected"));
         };
-        if let (UnaryOp::Negate, Expr::Integer { value, suffix, span: literal_span }) =
+        if let (UnaryOp::Negate, Expr::Integer { value, suffix, span: literal_span, .. }) =
             (operator, expression.as_ref())
+            && let Some(number) = LiteralNumber::parse(&format!("-{value}"))
+            && matches!(
+                super::super::literals::integer_literal_type(suffix.as_deref(), number),
+                BackendValueType::Integer { signed: true, .. }
+            )
         {
             // `-N` is one constant, so the type minimum needs no runtime negation.
             let negated = Expr::Integer {
                 value: format!("-{value}"),
                 suffix: suffix.clone(),
                 span: *literal_span,
+                id: *id,
             };
             return self.lower_expression(&negated, instructions);
         }
@@ -91,7 +104,7 @@ impl SharedExpressionProvider<'_> {
         expression: &Expr,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<BackendValueId, BackendContractError> {
-        let Expr::Binary { left, operator, right, span } = expression else {
+        let Expr::Binary { left, operator, right, span, .. } = expression else {
             return Err(unsupported(expression_span(expression), "binary expression expected"));
         };
         let (left_literal, right_literal) =

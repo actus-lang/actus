@@ -61,8 +61,11 @@ pub(crate) fn suggest_semantic_fixes(
         SemanticErrorKind::DuplicatePattern { .. } => {
             arm_removal::remove_arm(error.span, source, &tokens, "remove the repeated arm")
         }
-        SemanticErrorKind::InvalidArgumentRole { callee, parameter } => {
-            argument_role::use_declared_role(error.span, callee, parameter, programs, &tokens)
+        SemanticErrorKind::InvalidArgumentRole { declared: Some(declared), .. } => {
+            argument_role::use_declared_role(error.span, declared, programs, &tokens)
+        }
+        SemanticErrorKind::InvalidArgumentRole { callee, parameter, declared: None } => {
+            argument_role::use_intrinsic_role(error.span, callee, parameter, &tokens)
         }
         SemanticErrorKind::InvalidBindingRole { name, .. } => {
             argument_role::declare_as_owner(error.span, name, programs, &tokens)
@@ -73,8 +76,8 @@ pub(crate) fn suggest_semantic_fixes(
         SemanticErrorKind::UnlabelledConsoleValue { rewrite, .. } => {
             console_calls::use_console_form(error.span, rewrite, &tokens)
         }
-        SemanticErrorKind::UnknownParameter { callee, name } => {
-            renames::rename_parameter(error.span, callee, name, programs, &tokens)
+        SemanticErrorKind::UnknownParameter { name, parameters, .. } => {
+            renames::rename_parameter(error.span, name, parameters, &tokens)
         }
         SemanticErrorKind::UnknownStructField { struct_name, field } => {
             renames::rename_field(error.span, struct_name, field, programs, &tokens)

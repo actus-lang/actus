@@ -9,12 +9,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ast::{ImportDecl, TopLevelDecl};
-use crate::semantic::SemanticModel;
+use crate::ast::{ImportDecl, OwnerBody, Program, TopLevelDecl};
+use crate::semantic::JudgedBodies;
 
 use super::super::types::{ModuleError, ModuleExports, OutOfScopeReference, ScopeViolation};
 use super::super::unit::{ModuleSource, ModuleUnit};
-use super::references::{Reference, program_references};
+use super::references::{Reference, WrittenCall, program_references};
 use super::tree::{ModuleTree, child_toward, is_ancestor};
 
 /// Exports of the other units of the plan, by module path.
@@ -33,6 +33,7 @@ type RoleMethodNames<'a> = BTreeSet<&'a str>;
 pub(crate) struct RoleDispatchCandidate {
     /// The module path of the unit whose program holds the call.
     unit: String,
+    call: WrittenCall,
     /// What is reported when the call resolves to the verb.
     violation: OutOfScopeReference,
 }
@@ -42,7 +43,7 @@ enum Decision {
     InScope,
     /// REQ-MOD-0004: in scope only as a role dispatch; the violation stands
     /// when the call resolves to a verb.
-    UnlessRoleDispatch(ScopeViolation),
+    UnlessRoleDispatch(ScopeViolation, WrittenCall),
 }
 
 /// Hierarchical module scope (ADR-0110) of every unit, checked once the
@@ -82,17 +83,23 @@ pub(crate) fn check_plan_scopes(
 /// `name(self: ROLE x, ...)` that the analysis of `unit` resolved to the plain
 /// verb `name` names the verb that only a plain import, or an import of
 /// another module, supplies, so its violation stands; a call that resolved to
-/// a role method is a role dispatch and stays in scope.
+/// a role method is a role dispatch and stays in scope. `bodies` says what the
+/// calls of `program`, the program of the unit, name (REQ-CG-0095).
 pub(crate) fn check_role_dispatches(
     candidates: &[RoleDispatchCandidate],
     unit: &str,
-    model: &SemanticModel,
+    (program, bodies): (&Program, &JudgedBodies),
 ) -> Result<(), ModuleError> {
     let names_verb = |candidate: &&RoleDispatchCandidate| {
-        candidate.unit == unit
-            && model.verb_receiver_calls.iter().any(|call| {
-                call.span == candidate.violation.span && call.callee == candidate.violation.symbol
-            })
+        let WrittenCall { body, node } = candidate.call;
+        let mut judged = program.owners().filter_map(|owner| match owner.body {
+            OwnerBody::Verb(verb) if verb.span == body => bodies.of_verb(verb),
+            OwnerBody::Method { perform, method } if method.span == body => {
+                bodies.of_method(perform, &method.name)
+            }
+            _ => None,
+        });
+        candidate.unit == unit && judged.any(|body| body.calls_verb(node))
     };
     candidates.iter().find(names_verb).map_or(Ok(()), |candidate| {
         Err(ModuleError::OutOfScopeReference(Box::new(candidate.violation.clone())))
@@ -120,9 +127,10 @@ fn validate_unit_scope(
             };
             match checker.check(&reference) {
                 Ok(Decision::InScope) => {}
-                Ok(Decision::UnlessRoleDispatch(reason)) => {
+                Ok(Decision::UnlessRoleDispatch(reason, call)) => {
                     candidates.push(RoleDispatchCandidate {
                         unit: unit.identity().module_path().to_owned(),
+                        call,
                         violation: out_of_scope(reason),
                     });
                 }
@@ -164,7 +172,11 @@ impl Checker<'_> {
 
     /// An unqualified name; one that only an import of another module
     /// supplies is `E1119` (REQ-MOD-0005).
-    fn check_name(&self, name: &str, receiver_call: bool) -> Result<Decision, ScopeViolation> {
+    fn check_name(
+        &self,
+        name: &str,
+        receiver_call: Option<WrittenCall>,
+    ) -> Result<Decision, ScopeViolation> {
         self.check_unambiguous(name)?;
         if let Some(owner) = self.tree.owner(name) {
             if self.sees_unqualified(owner, name) || self.opens_import_of(name) {
@@ -236,7 +248,7 @@ impl Checker<'_> {
     fn check_plain_import_not_inherited(
         &self,
         name: &str,
-        receiver_call: bool,
+        receiver_call: Option<WrittenCall>,
     ) -> Result<Decision, ScopeViolation> {
         let exporting = self.unit_imports().find(|(_, import)| {
             !self.tree.contains(&import.path)
@@ -247,8 +259,8 @@ impl Checker<'_> {
         });
         let Some((imported_by, import)) = exporting else { return Ok(Decision::InScope) };
         let violation = not_inherited(imported_by, import);
-        if receiver_call && self.role_methods.contains(name) {
-            return Ok(Decision::UnlessRoleDispatch(violation));
+        if let Some(call) = receiver_call.filter(|_| self.role_methods.contains(name)) {
+            return Ok(Decision::UnlessRoleDispatch(violation, call));
         }
         Err(violation)
     }
@@ -264,7 +276,7 @@ impl Checker<'_> {
     fn check_plain_import_opens_nothing(
         &self,
         name: &str,
-        receiver_call: bool,
+        receiver_call: Option<WrittenCall>,
     ) -> Result<Decision, ScopeViolation> {
         let exporting = self.own_imports().find(|import| {
             !self.tree.contains(&import.path)
@@ -278,8 +290,8 @@ impl Checker<'_> {
             binding: binding(import).to_owned(),
             module: import.path.clone(),
         };
-        if receiver_call && self.role_methods.contains(name) {
-            return Ok(Decision::UnlessRoleDispatch(violation));
+        if let Some(call) = receiver_call.filter(|_| self.role_methods.contains(name)) {
+            return Ok(Decision::UnlessRoleDispatch(violation, call));
         }
         Err(violation)
     }
@@ -303,7 +315,7 @@ impl Checker<'_> {
             };
         }
         if self.tree.owner(head).is_some() {
-            return self.check_name(head, false).map(|_| ());
+            return self.check_name(head, None).map(|_| ());
         }
         match self.unit_imports().find(|(_, import)| binding(import) == head) {
             Some((imported_by, import)) => Err(not_inherited(imported_by, import)),

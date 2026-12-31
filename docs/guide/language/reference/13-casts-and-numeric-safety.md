@@ -1,13 +1,16 @@
-# Complete reference details
+# Casts and numeric safety: complete rules
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## 13. Casts and numeric safety
 
 The explicit cast form is:
 
-```act
-erg byte: u8 = value as u8;
+```actus compiles
+verb low_byte(erg value: u32) -> u8 {
+    erg byte: u8 = value as u8;
+    return byte;
+}
 ```
 
 `as` is a checked primitive integer cast. It does not allocate and does not

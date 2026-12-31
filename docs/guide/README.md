@@ -75,6 +75,18 @@ test, format, and build a project.
 3. [`meta target(...)`](meta-attributes/target.md)
 4. [`meta fault(...)`](meta-attributes/fault.md)
 5. [`meta limitless(...)`](meta-attributes/limitless.md)
+6. [`meta must_use(...)`](meta-attributes/must-use.md)
+7. [`meta effect(...)`](meta-attributes/effect.md)
+8. [`meta capability(...)`](meta-attributes/capability.md)
+9. [`meta deterministic`](meta-attributes/deterministic.md)
+10. [`meta realtime`](meta-attributes/realtime.md)
+11. [`meta bounded(...)`](meta-attributes/bounded.md)
+12. [`meta stack_limit(...)`](meta-attributes/stack-limit.md)
+13. [`meta repr(...)`](meta-attributes/repr.md)
+14. [`meta copy`](meta-attributes/copy.md)
+15. [`meta volatile`](meta-attributes/volatile.md)
+16. [`meta zero_on_drop`](meta-attributes/zero-on-drop.md)
+17. [`meta intrinsic(...)`](meta-attributes/intrinsic.md)
 
 ### Using the standard library
 
@@ -87,7 +99,10 @@ test, format, and build a project.
 7. [Regions](library/region/README.md)
 8. [Boxes for large values](library/boxed/README.md)
 9. [Wire](library/wire/README.md)
-10. [Errors and results](library/errors/README.md)
+10. [Command-line arguments](library/process/README.md)
+11. [One-byte text](library/charmap/README.md)
+12. [Device registers](library/volatile/README.md)
+13. [Errors and results](library/errors/README.md)
 
 ### Coding-agent reference
 
@@ -126,10 +141,12 @@ contract.
 
 ### How the examples are checked
 
-Every code block of this handbook whose language is `actus` is checked by
-the compiler's own test suite (`tests/guide_examples.rs`, ADR-0123); a block
-whose language is `act` is read the same way. The words after the language
-on the opening line say how the block is checked:
+Every Actus code block of this handbook, the language documents, the manuscript,
+`README.md` and `MANIFESTO.md` is read by the compiler's own test suite
+(`tests/guide_examples.rs`,
+[ADR-0123](../decisions/ADR-0123-diagnostic-code-catalog.md)). Its language is
+written `actus`, and the word after it on the opening line says how the block is
+checked:
 
 - `compiles`: the block is a complete program and passes `actus check`.
 - `fails=E####`: the block is a complete program and `actus check` reports
@@ -137,20 +154,32 @@ on the opening line say how the block is checked:
 - `fragment`: the block is a piece of a program, such as a list of
   signatures, a use site with `...` in place of arguments, or one attribute
   shown on its own. It is shown, not checked.
-- no word: the block must parse, either as a source file or as the statements
-  of a verb body.
 
-The other markers of the diagnostic catalog apply unchanged: `file=` names
-the project file a block is written to, so several blocks under one heading
-form one project; `strict`, `llvm`, `,build` and `,test` select the command,
-as described in ADR-0123. Mark a block `fragment` only when it cannot be a
-whole program; prefer a block that parses.
+A block without a word fails the test suite. The other markers of the diagnostic
+catalog apply unchanged: `file=` names the project file a block is written to,
+so several blocks under one heading form one project; `strict`, `llvm`,
+`,build` and `,test` select the command, as described in ADR-0123. An example
+whose result depends on the target names its target in a
+`toml file=Actus.toml` block. Mark a block `fragment` only when it cannot be a
+whole program.
 
 ## Source and implementation references
 
 - [Guide migration map](source-map.md)
 - [Compiler pipeline](../architecture/compiler-pipeline.md)
-- [Language documents](../language/alpha-user-guide.md)
+- Language documents: [Alpha user guide](../language/alpha-user-guide.md),
+  [application workflow](../language/alpha-application-workflow.md),
+  [guarantees](../language/alpha-guarantees.md),
+  [lexical map](../language/lexical-map.md),
+  [operators](../language/operators.md),
+  [style and conventions](../language/style-and-conventions.md),
+  [diagnostics](../language/diagnostics.md) and
+  [LSP protocol](../language/lsp-protocol.md)
+- [Index of the standard library](../library/std-api-index.md)
+- [Monotonic time](../runtime/monotonic-time.md)
+- [Header to Actus bindings](../architecture/header-to-actus-bindings.md)
+- [Release and versioning policy](../release/versioning.md)
+- [The Actus Manuscript](../manuscript/README.md)
 - [Examples](../../examples/)
 - [Standard-library source](../../library/std/src/)
 - [Tests](../../tests/)

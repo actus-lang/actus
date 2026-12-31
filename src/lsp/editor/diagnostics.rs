@@ -11,14 +11,16 @@ use crate::diagnostics::{
 };
 use crate::lexer::{SourceSpan, TokenKind, scan};
 use crate::parser::{ParseError, ParseErrorKind, parse};
-use crate::project_check::OpenSources;
+use crate::project::check::OpenSources;
 use crate::semantic::{SemanticError, analyze, filter_program_for_target_checked};
-use crate::source_map::canonical_path;
+use crate::session::canonical_path;
 use crate::target::TargetSpec;
 
 use super::documents::DocumentStore;
-use super::package_analysis::{PackageAnalysis, analyze_package};
-use super::package_failure::{FailureContext, ForeignDiagnostics, PlacedFailure, place_findings};
+use super::package::{
+    FailureContext, ForeignDiagnostics, PackageAnalysis, PlacedFailure, analyze_package,
+    place_findings,
+};
 use super::position::{LineIndex, LspRange};
 use super::protocol::{LspDiagnostic, LspLocation, LspRelatedInformation};
 use super::uri::{file_uri_to_path, path_to_file_uri};
@@ -376,7 +378,7 @@ mod tests {
     use crate::diagnostics::{Diagnostic, DiagnosticSeverity};
     use crate::lexer::SourceSpan;
     use crate::lsp::workspace::position::LineIndex;
-    use crate::project_check::OpenSources;
+    use crate::project::check::OpenSources;
 
     #[test]
     fn maps_diagnostic_severity_to_lsp_values() {

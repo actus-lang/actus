@@ -56,8 +56,12 @@ jobs:
           ln -s "$static_cxx_archive" "$static_cxx/libstdc++.so"
           export RUSTFLAGS="-L native=$static_cxx"
           cargo build --release --locked --all-features --bin actus
-          ldd target/release/actus
-          ! ldd target/release/actus | grep -q libstdc++
+          libraries="$(ldd target/release/actus)"
+          echo "$libraries"
+          if grep -F libstdc++ <<< "$libraries"; then
+            echo "the released compiler needs the C++ library of the system" >&2
+            exit 1
+          fi
           version="$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')"
           python3 scripts/release/package_user_archive.py --repository-root "$GITHUB_WORKSPACE" --prefix "$GITHUB_WORKSPACE/.actus-toolchain/llvm-23.1.2" --build-root "$GITHUB_WORKSPACE/target/release/build" --target x86_64-unknown-linux-gnu --version "$version" --output-dir "$GITHUB_WORKSPACE/release"
           cp scripts/release/verify_user_archive.py release-support/verify_user_archive.py
@@ -240,7 +244,10 @@ jobs:
           test "${#assets[@]}" -eq 6
           (cd release-assets && sha256sum "${assets[@]}" > SHA256SUMS && sha256sum -c SHA256SUMS)
           test "$(wc -l < release-assets/SHA256SUMS)" -eq 6
-          ! grep -q 'release-assets/' release-assets/SHA256SUMS
+          if grep -F 'release-assets/' release-assets/SHA256SUMS; then
+            echo "a checksum names a directory of the workflow" >&2
+            exit 1
+          fi
           printf 'final assets:\n%s\n' "${assets[*]}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use actus::integrity::sha256_checksum;
-use actus::packaging::create_package_archive;
+use actus::packages::archive::create_package_archive;
+use actus::packages::integrity::sha256_checksum;
 
 /// A `file://` registry, a cache home and a project in one temporary
 /// directory that is removed when the test ends.
@@ -119,7 +119,7 @@ impl World {
             object.to_str().expect("path"),
         ]);
         assert!(build.status.success(), "{backend}: {}", stderr(&build));
-        let manifest = fs::read_to_string(Path::new(&object).with_extension("symbols"))
+        let manifest = fs::read_to_string(Path::new(&object).with_extension("obj.symbols"))
             .expect("symbol manifest");
         (manifest, fs::read(&object).expect("object bytes"))
     }

@@ -70,6 +70,25 @@ of that name. A binding, a parameter of the verb included, with the name of one
 of them is rejected with `E1002`. The binding was accepted, and every read of
 it gave the constant.
 
+[REQ-OWN-0119] A constant and a const generic parameter are values and no
+participants: they have no owner, no role and no state. An action that takes
+one is given its value: a `dat` argument moves nothing, `ref` observes the value
+and freezes nothing, and the guard of a `case` reads it. The same holds however
+a program is judged, by `actus check` as well as for the program of a test
+file. Before (2026-12-23), a test file judged the name as a binding: `take(v:
+LIMIT)` for a `dat` parameter, `abs view = ref LIMIT;` and `case n { 0 if n ==
+LIMIT => … }` passed `actus check` in a source file and were `E1003` in a test
+file.
+
+[REQ-TYPE-0078] The name of a constant has the type that the constant declares
+wherever an action of the language asks for the type of the value that it is
+given, as the name of an owner has the type of the owner. `Buffer[SIZE]` takes a
+`SIZE: Int`, and one of another integer type is `E1021`, as an owner of that type
+is; `println(bool: READY)` takes a `READY: Bool`. A constant is no participant,
+so nothing but its type and its value can matter to the action. Before
+(2026-12-24, GitHub issue #247), `Buffer[SIZE]` was `E1021` everywhere, and in a
+test file, where the name is judged, so was every other one of these actions.
+
 ## Semantic and native parity
 
 The same exported namespace must govern strict checking, test compilation,

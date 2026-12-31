@@ -264,13 +264,16 @@ fn unknown_type_resolves_to_diagnostic_identity() {
 #[test]
 fn annotates_type_constructor_callee_arguments() {
     let span = crate::lexer::SourceSpan::new(1, 10);
+    let mut node_ids = crate::ast::NodeIds::default();
     let call = crate::ast::Expr::Call {
         callee: "Array[u32,2]".to_owned(),
         resolved_type: None,
         generic_arguments: Vec::new(),
         arguments: Vec::new(),
         span,
+        id: node_ids.fresh(),
     };
+    let statement = crate::ast::Stmt::Expression { expression: call, span, id: node_ids.fresh() };
     let mut program = crate::ast::Program {
         file_metadata: Vec::new(),
         declarations: vec![crate::ast::TopLevelDecl::Verb(crate::ast::VerbDecl {
@@ -280,14 +283,13 @@ fn annotates_type_constructor_callee_arguments() {
             metadata: Vec::new(),
             name: "main".to_owned(),
             generic_parameters: Vec::new(),
+            instance: None,
             params: Vec::new(),
             return_type: None,
-            body: crate::ast::Block {
-                statements: vec![crate::ast::Stmt::Expression { expression: call, span }],
-                span,
-            },
+            body: crate::ast::Block { statements: vec![statement], span, id: node_ids.fresh() },
             span,
             identity: None,
+            node_ids,
         })],
     };
     DeclarationRegistry::resolve_standalone(&mut program);
@@ -331,9 +333,8 @@ fn first_parameter_identity(declaration: &crate::ast::TopLevelDecl) -> &Declarat
 
 #[test]
 fn generic_parameters_belong_to_their_own_declaration() {
-    let program = standalone_program(
-        "verb first[T](abs value: T) { return; } verb second[T](abs value: T) { return; }",
-    );
+    let program =
+        standalone_program("verb first[T](abs value: T) { } verb second[T](abs value: T) { }");
     let first = first_parameter_identity(&program.declarations[0]);
     let second = first_parameter_identity(&program.declarations[1]);
     let DeclarationIdentity::GenericParameter { owner: first_owner, name } = first else {
@@ -350,9 +351,8 @@ fn generic_parameters_belong_to_their_own_declaration() {
 
 #[test]
 fn generic_parameter_does_not_leak_into_other_declarations() {
-    let program = standalone_program(
-        "verb generic[T](abs value: T) { return; } verb plain(abs value: T) { return; }",
-    );
+    let program =
+        standalone_program("verb generic[T](abs value: T) { } verb plain(abs value: T) { }");
     assert!(matches!(
         first_parameter_identity(&program.declarations[0]),
         DeclarationIdentity::GenericParameter { .. }
@@ -417,7 +417,9 @@ fn resolved_shape(declarations: &str, body: &str) -> String {
         panic!("expected an owner declaration")
     };
     match initializer {
-        crate::ast::Expr::Constructor { enum_type, variant, arguments, .. } => {
+        crate::ast::Expr::Constructor {
+            enum_type: Some(enum_type), variant, arguments, ..
+        } => {
             format!("constructor {enum_type}.{variant}/{}", arguments.len())
         }
         crate::ast::Expr::FieldAccess { field, .. } => format!("field {field}"),
@@ -489,7 +491,8 @@ fn an_enum_that_a_namespace_qualifies_is_a_constructor() {
     let crate::ast::Stmt::OwnerDecl { initializer, .. } = &verb.body.statements[0] else {
         panic!("expected an owner declaration")
     };
-    let crate::ast::Expr::Constructor { enum_type, variant, .. } = initializer else {
+    let crate::ast::Expr::Constructor { enum_type: Some(enum_type), variant, .. } = initializer
+    else {
         panic!("a qualified enum is a constructor, got {initializer:?}")
     };
     assert_eq!((enum_type.name.as_str(), variant.as_str()), ("ParseError", "Bad"));

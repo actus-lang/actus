@@ -1,9 +1,9 @@
 //! Unit tests of the configuration module: when a project needs a lockfile and
 //! how the dependencies of a manifest are read.
 
-use super::dependency_source::{DependencySource, RegistryDependency, dependency_sources};
 use super::manifest::ActusManifest;
-use super::registries::DEFAULT_REGISTRY_URL;
+use super::manifest::DEFAULT_REGISTRY_URL;
+use super::manifest::{DependencySource, RegistryDependency, dependency_sources};
 use super::{ActusLock, LockedPackage, RuntimeProfile, SourceLimitMode};
 
 fn lock(runtime: RuntimeProfile, source_limits: SourceLimitMode) -> ActusLock {
@@ -110,7 +110,7 @@ fn a_lock_that_holds_only_registry_packages_is_needed() {
 #[test]
 fn a_package_relative_path_is_written_with_forward_slashes() {
     let relative: std::path::PathBuf = ["src", "ops", "lib.act"].iter().collect();
-    assert_eq!(super::path_dependency_checks::slash_separated(&relative), "src/ops/lib.act");
+    assert_eq!(super::dependencies::slash_separated(&relative), "src/ops/lib.act");
 }
 
 fn description_error(description: &str) -> Option<String> {

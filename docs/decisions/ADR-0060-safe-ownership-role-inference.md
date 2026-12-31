@@ -64,6 +64,25 @@ the resolved role for a scalar view. The rule "Scalar `abs` calls compile with
 the role omitted" of the acceptance evidence holds for every scalar argument,
 not only for an `abs` binding.
 
+### 2026-12-27: an inferred loan comes back changed (GitHub issue #385)
+
+`ins` is the instrument: it is lent for the action and comes back changed. In
+`verb go(ins k: Int) { bump(k: k); }` the analysis found that `k` takes part in
+`bump` as `ins`. Code generation read the word at the argument, found none and
+gave `bump` a copy, so the change was lost without a message.
+
+[REQ-OWN-0133] A participant whose role `ins` was inferred comes back from the call as one whose role was written: what the callee did to it is what the caller sees.
+
+The analysis writes the inferred `ins` into the program that it judged, marked as
+inferred, and every later phase reads that program. The source keeps the call as
+it was written, and the formatter and the editor read the source. An omitted
+`abs` of a scalar stays omitted in the judged program too: a scalar is a value.
+
+REQ-OWN-0061 speaks of the callee that a call reaches and not of its name. The
+call of a role method, on a performed type, on a bound or on a `dynamic`
+participant, never takes an inferred role, also where the unit declares a verb
+of the same name.
+
 ## Source and tooling contract
 
 - The formatter preserves explicit roles and preserves omitted roles as
@@ -84,7 +103,8 @@ not only for an `abs` binding.
   make the ownership result non-unique.
 - Performing inference during native lowering: semantic ownership must be
   complete before code generation.
-- Rewriting the source AST: source spans and explicit syntax would be lost.
+- Rewriting the source AST: source spans and explicit syntax would be lost. The
+  role is written into the judged program, which is no source (REQ-OWN-0133).
 
 ## Acceptance evidence
 

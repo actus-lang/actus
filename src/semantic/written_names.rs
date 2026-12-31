@@ -30,7 +30,7 @@ pub(super) fn statement_names(statement: &Stmt, names: &mut BTreeSet<String>) {
             collect_written_names(then_branch, names);
             if_branch_names(else_branch.as_ref(), names);
         }
-        Stmt::Return { value, .. } => value.iter().for_each(|value| expression_names(value, names)),
+        Stmt::Return { value, .. } => expression_names(value, names),
         Stmt::Loop(block) | Stmt::Block(block) => collect_written_names(block, names),
         Stmt::ForRange { binding, start, end, body, .. } => {
             names.insert(binding.name.clone());

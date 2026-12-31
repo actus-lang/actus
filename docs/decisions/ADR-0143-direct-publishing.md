@@ -12,8 +12,8 @@ Accepted. Takes effect in release 0.6.0. The owner took the decisions listed
 under "Decisions taken (2026-12-07)". Step 2 (the service) is built in
 `actus-lang/registry` (release v0.3.0); step 3 (the compiler) is implemented
 in release 0.6.0: [P1]
-to [P5] and [P16] have the identifiers below, in `src/registry/service/`,
-`src/cli/publish_service.rs` and `src/cli/login.rs`. The rules are labelled
+to [P5] and [P16] have the identifiers below, in `src/packages/registry/service/`,
+`src/cli/publish/service.rs` and `src/cli/login.rs`. The rules are labelled
 [P1] to [P16]. A rule that the compiler enforces gets its `REQ-` identifier in
 the step that implements it, as in ADR-0141 and ADR-0142. A rule that only the
 registry repositories enforce is traced there.
@@ -86,8 +86,11 @@ registry that has no service, and to look at a publication before sending it.
 
 [REQ-PKG-0080] [P3] The publication is sent with `POST <service>/v1/publications` as JSON,
 over the `curl` transport of REQ-PKG-0018 extended to a request with a body.
-The token is passed to `curl` through a header file or standard input, never
-on the command line, so it does not appear in the process list. The service
+The whole request, the token included, is passed to `curl` through standard
+input and the answer is read from its standard output: neither is on the command
+line, where the process list would show it, or in a file, which a stopped command
+would leave behind (ADR-0155). A header with a control character is refused
+before `curl` starts, because a line feed in it would write a second header. The service
 of a registry is named by an optional field `service` of its `config.json`
 (compilers that do not know it ignore it, REQ-PKG-0015); a registry without it
 cannot be published to directly, and `actus publish` says so and points to

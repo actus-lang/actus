@@ -4,7 +4,7 @@ use crate::configuration::CompilerConfiguration;
 use crate::diagnostics::{Diagnostic, STRICT_DOCUMENTATION_MISSING};
 use crate::lexer::SourceSpan;
 
-use crate::project_check::{Finding, FindingOrigin};
+use crate::project::check::{Finding, FindingOrigin};
 
 use super::render_finding;
 

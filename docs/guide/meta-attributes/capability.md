@@ -5,16 +5,44 @@ platform primitives. The registry is closed and target-aware. It is not a
 documentation string and it does not grant a verb permission to perform an
 operation.
 
-```actus fragment
-meta capability("posix.cloexec")
-open verb open_secure(...) -> Result[File, IoError] { ... }
+```actus compiles
+import { open std::fs, open std::io, open std::path };
+
+meta capability("filesystem.create_exclusive")
+meta effect("filesystem", "blocking")
+open verb create_once(abs path: Path) -> Result[File, IoError] {
+    erg base = options_new();
+    erg writable = options_write(dat base);
+    erg exclusive = options_create_new(dat writable);
+    return options_open(options: dat exclusive, path: abs path);
+}
 ```
 
-Distinct requirements may be grouped in one declaration:
+## Several requirements in one declaration
 
-```actus fragment
+Distinct requirements may be grouped in one declaration. These two exist only on
+Windows, so the package names a Windows target:
+
+```toml file=Actus.toml
+[package]
+name = "publisher"
+version = "0.1.0"
+edition = "alpha"
+entry = "main"
+
+[build]
+target = "x86_64-pc-windows-msvc"
+runtime = "std"
+```
+
+```actus compiles file=src/main.act
+import { open std::fs, open std::io, open std::path };
+
 meta capability("windows.file_identity", "windows.replace_file")
-open verb publish(...) -> Result[Int, IoError] { ... }
+meta effect("filesystem", "blocking")
+open verb publish(abs staging: Path, abs destination: Path) -> Result[Int, IoError] {
+    return rename(from: abs staging, to: abs destination);
+}
 ```
 
 ## Supported names
@@ -63,11 +91,11 @@ generic specialization, dynamic role dispatch, and performance implementations.
 Role implementations cannot silently add a capability that the role method did
 not declare.
 
-```actus
-meta capability("posix.cloexec")
+```actus compiles
+meta capability("filesystem.create_exclusive")
 verb primitive() -> Int { return 0; }
 
-meta capability("posix.cloexec")
+meta capability("filesystem.create_exclusive")
 verb caller() -> Int {
     primitive();
     return 0;

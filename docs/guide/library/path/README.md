@@ -5,7 +5,7 @@ that need filesystem names. It keeps platform representation, ownership,
 length, capacity, termination, and root rules explicit. It does not convert
 every path into a `String`.
 
-```actus
+```actus compiles
 import std::path;
 ```
 
@@ -17,7 +17,7 @@ access, or `import { open std::path };` for the unqualified examples below.
 - validated owned `Path` values;
 - POSIX raw-byte and Windows native UTF-16 representations;
 - typed `PathError` failures;
-- component views and a borrowed component iterator;
+- component views and an iterator over them;
 - root and separator classification for both platforms;
 - component-aware predicates;
 - lexical normalization;
@@ -32,7 +32,7 @@ access, or `import { open std::path };` for the unqualified examples below.
 5. [Ownership and errors](ownership.md)
 6. [Production contracts](contracts.md)
 7. [Filesystem integration](integration.md)
-8. [Examples](examples.md)
+8. [Usage](usage.md) and [examples](examples.md)
 9. [Public API reference](api.md)
 10. [Implementation source](../../../../library/std/src/path/)
 

@@ -1,12 +1,13 @@
-use crate::ast::{Argument, Expr, Role};
+use crate::ast::{Argument, Expr, Role, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::VerbSignature;
-use super::analyzer::Analyzer;
+use super::analyzer::{Analyzer, JudgedNode};
 use super::errors::{SemanticError, SemanticErrorKind};
-use super::model::{ArgumentRoleFact, ArgumentRoleSource, ReceiverCallTarget};
-use super::shapes::{argument_span, integer_literal_takes_type};
+use super::shapes::argument_span;
 use super::state::OwnershipState;
+use crate::semantic::expression_types::{Handed, NodeYield, handed_value};
+use crate::semantic::resolutions::{CallableId, Callee, LanguageAction, NamedCallee};
 
 use super::paths::{format_field_path, paths_overlap, root_binding};
 
@@ -40,184 +41,137 @@ impl Analyzer {
         }
     }
 
-    pub(super) fn visit_special_call(
+    /// Judges `Arena[Region]()`, which makes an arena of the type `made`.
+    pub(super) fn visit_arena_constructor(
         &mut self,
         callee: &str,
         arguments: &[Argument],
-        resolved_type: Option<&crate::ast::TypeName>,
-        generic_arguments: &[crate::ast::TypeName],
-        span: SourceSpan,
-    ) -> Result<Option<Result<(), SemanticError>>, SemanticError> {
-        if is_arena_constructor(callee) {
-            let type_name = resolved_type.expect(
-                "internal compiler error: arena constructor reached semantic analysis unresolved",
-            );
-            self.validate_type_reference(type_name)?;
-            if !arguments.is_empty() {
-                return Ok(Some(Err(SemanticError {
-                    kind: SemanticErrorKind::WrongArgumentCount { callee: callee.to_owned() },
-                    span,
-                })));
-            }
-            self.inferred_expression_types
-                .insert(self.expression_cache_key(span), type_name.clone());
-            return Ok(Some(Ok(())));
-        }
-        if is_array_constructor(callee) {
-            let mut normalized_type_name = resolved_type.cloned().expect(
-                "internal compiler error: array constructor reached semantic analysis unresolved",
-            );
-            self.normalize_array_capacities(&mut normalized_type_name)?;
-            self.validate_zeroed_elements(&normalized_type_name, span)?;
-            self.record_held_type(&normalized_type_name)?;
-            if !arguments.is_empty() {
-                return Ok(Some(Err(SemanticError {
-                    kind: SemanticErrorKind::WrongArgumentCount { callee: callee.to_owned() },
-                    span,
-                })));
-            }
-            self.inferred_expression_types
-                .insert(self.expression_cache_key(span), normalized_type_name);
-            return Ok(Some(Ok(())));
-        }
-        if matches!(callee, "Ok" | "Err") && !self.signatures.contains_key(callee) {
-            return Ok(Some(self.visit_result_constructor(callee, arguments, span)));
-        }
-        if !self.signatures.contains_key(callee)
-            && self.visit_intrinsic_call_with_types(callee, arguments, span, generic_arguments)?
-        {
-            return Ok(Some(Ok(())));
-        }
-        Ok(None)
+        made: &TypeName,
+        call: JudgedNode,
+    ) -> Result<Handed, SemanticError> {
+        self.validate_type_reference(made)?;
+        reject_constructor_arguments(callee, arguments, call.span)?;
+        self.record_action(call.id, LanguageAction::MakeArena, &[], arguments);
+        Ok(handed_value(made))
     }
 
-    fn visit_result_constructor(
+    /// Judges `Array[T, N]()`, which makes an array of zeroes of the type `made`.
+    pub(super) fn visit_array_constructor(
         &mut self,
-        constructor: &str,
+        callee: &str,
         arguments: &[Argument],
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let Some(result_type) = self
-            .expected_expression_type
-            .clone()
-            .filter(|type_name| type_name.name == "Result" && type_name.arguments.len() == 2)
-        else {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::UnresolvedResultConstructor {
-                    constructor: constructor.to_owned(),
-                },
-                span,
-            });
-        };
-        if arguments.len() != 1 || arguments[0].name.is_some() {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::WrongArgumentCount { callee: constructor.to_owned() },
-                span,
-            });
-        }
-        let payload_type = &result_type.arguments[usize::from(constructor == "Err")];
-        self.validate_result_payload(constructor, &arguments[0], payload_type)?;
-        self.inferred_expression_types.insert(self.expression_cache_key(span), result_type);
-        Ok(())
+        made: &TypeName,
+        call: JudgedNode,
+    ) -> Result<Handed, SemanticError> {
+        let mut made = made.clone();
+        self.normalize_array_capacities(&mut made)?;
+        self.validate_written_elements(&made)?;
+        self.validate_zeroed_elements(&made, call.span)?;
+        self.record_held_type(&made)?;
+        reject_constructor_arguments(callee, arguments, call.span)?;
+        self.record_action(call.id, LanguageAction::MakeArray, &[], arguments);
+        Ok(handed_value(&made))
     }
 
-    fn validate_result_payload(
-        &mut self,
-        constructor: &str,
-        argument: &Argument,
-        payload_type: &crate::ast::TypeName,
-    ) -> Result<(), SemanticError> {
-        self.visit_expression_with_expected(&argument.expression, Some(payload_type))?;
-        let found =
-            self.expression_type_name(&argument.expression).unwrap_or_else(|| "unknown".to_owned());
-        let expected = super::analyzer::canonical_type_name(payload_type);
-        // A view in a payload may observe the contents of a box.
-        let views_box = payload_type.reference_role == Some(crate::ast::Role::Abs)
-            && self.views_boxed_contents(payload_type, &argument.expression);
-        let takes_literal = integer_literal_takes_type(&expected, &argument.expression);
-        if found != expected && !takes_literal && !views_box {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::TypeMismatch {
-                    callee: constructor.to_owned(),
-                    parameter: "payload".to_owned(),
-                    expected,
-                    found,
-                },
-                span: argument_span(argument),
-            });
-        }
-        self.store_enum_payload(
-            constructor,
-            payload_type,
-            &argument.expression,
-            argument_span(argument),
-        )
-    }
-
-    /// Analyses every argument expression against its parameter type.
+    /// Analyses every argument expression against its parameter type, without the first `judged`
+    /// arguments, which are analysed already.
     fn visit_call_arguments(
         &mut self,
         arguments: &[Argument],
         parameter_indices: &[usize],
         signature: &VerbSignature,
+        judged: usize,
     ) -> Result<(), SemanticError> {
-        for (argument, parameter_index) in arguments.iter().zip(parameter_indices) {
-            let expected = Some(signature.params[*parameter_index].2.clone());
-            self.visit_expression_with_expected(&argument.expression, expected.as_ref())?;
+        for (argument, parameter_index) in arguments.iter().zip(parameter_indices).skip(judged) {
+            let (_, role, expected) = &signature.params[*parameter_index];
+            self.visit_expression_with_expected(&argument.expression, Some(expected))?;
+            // The owner that is handed over leaves the value it was a part of where it is read.
+            if matches!(role, Role::Dat | Role::Erg) && self.reads_fresh_value(&argument.expression)
+            {
+                self.end_views_left_behind(&argument.expression);
+            }
         }
         Ok(())
     }
 
-    /// Analyses a call whose signature is known. `role_method` is the role
-    /// method the call resolved to (REQ-TYPE-0012), `None` for a call of a
-    /// verb.
-    pub(in crate::semantic) fn visit_call_with_signature(
+    /// Analyses the call `call` of `named`, which its arguments and the name `callee` were resolved
+    /// to. REQ-CG-0090: what the call names is recorded when the arguments are bound to the
+    /// parameters, before one of them is judged.
+    /// REQ-VIEW-0119
+    pub(in crate::semantic) fn visit_call_of(
         &mut self,
         callee: &str,
         arguments: &[Argument],
-        span: SourceSpan,
-        signature: &VerbSignature,
-        role_method: Option<&ReceiverCallTarget>,
-    ) -> Result<(), SemanticError> {
-        self.call_signatures.insert(self.expression_cache_key(span), signature.clone());
+        call: JudgedNode,
+        named: &NamedCallee,
+    ) -> Result<Handed, SemanticError> {
+        let span = call.span;
+        let NamedCallee { callee: resolved, signature, receiver_judged } = named;
+        let is_method = !matches!(
+            resolved,
+            Some(Callee::Callable(CallableId::Verb { .. }) | Callee::Language(_))
+        );
         self.reject_void_call_value(callee, signature, span)?;
-        self.validate_effects(callee, signature, role_method, span)?;
+        self.validate_effects(callee, signature, resolved.as_ref(), span)?;
         let discarded = std::mem::replace(&mut self.discarded_expression, false);
-        let parameter_indices = self.bind_arguments(callee, signature, arguments, span)?;
-        let resolved_arguments =
-            self.resolve_argument_roles(callee, arguments, &parameter_indices, signature, span);
+        let of_callee = |error: SemanticError| error.declared_by(signature);
+        let parameter_indices =
+            self.bind_arguments(callee, signature, arguments, span).map_err(of_callee)?;
+        if let Some(resolved) = resolved {
+            self.record_callee(call.id, resolved.clone(), parameter_indices.clone());
+        }
+        let resolved_arguments = self.resolve_argument_roles(
+            callee,
+            arguments,
+            &parameter_indices,
+            (signature, is_method),
+            span,
+        );
         let enclosing =
-            self.begin_pending_call_loans(&resolved_arguments, &parameter_indices, signature)?;
-        let visited = self.visit_call_arguments(&resolved_arguments, &parameter_indices, signature);
+            self.begin_pending_call_loans(&resolved_arguments, &parameter_indices, signature);
+        let enclosing = enclosing.map_err(of_callee)?;
+        let judged = usize::from(*receiver_judged);
+        let visited =
+            self.visit_call_arguments(&resolved_arguments, &parameter_indices, signature, judged);
         self.end_pending_call_loans(enclosing);
         visited?;
-        for (argument, parameter_index) in resolved_arguments.iter().zip(&parameter_indices) {
+        // The call takes its participants when it acts, after its last argument.
+        for argument in &resolved_arguments {
+            self.ensure_participants_alive(&argument.expression)?;
+        }
+        self.act_on_participants(callee, &resolved_arguments, &parameter_indices, signature, span)
+            .map_err(of_callee)?;
+        let handed = match &signature.return_type_name {
+            Some(result) => handed_value(&signature.held_result(result.clone())),
+            None => Some(NodeYield::Nothing),
+        };
+        self.discarded_expression = discarded;
+        self.reject_discarded_result(callee, signature, span)?;
+        Ok(handed)
+    }
+
+    /// What the call of `callee`, whose arguments were judged, does to its participants once each
+    /// of them fits its parameter: it takes
+    /// the ones that it is given, observes the others and gives back the ones that it is lent.
+    fn act_on_participants(
+        &mut self,
+        callee: &str,
+        arguments: &[Argument],
+        parameter_indices: &[usize],
+        signature: &VerbSignature,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        for (argument, parameter_index) in arguments.iter().zip(parameter_indices) {
             self.validate_call_argument(callee, argument, *parameter_index, signature)?;
             self.record_lent_contents(argument, &signature.params[*parameter_index]);
         }
-        self.validate_argument_aliases(&resolved_arguments, &parameter_indices, signature)?;
-        self.validate_given_arenas(&resolved_arguments, &parameter_indices, signature)?;
-        self.move_transferred_arguments(
-            callee,
-            &resolved_arguments,
-            &parameter_indices,
-            signature,
-        )?;
-        self.release_observed_values(&resolved_arguments, &parameter_indices, signature, span);
-        self.register_call_result_views(&resolved_arguments, &parameter_indices, signature)?;
-        self.execute_exclusive_loans(
-            callee,
-            &resolved_arguments,
-            &parameter_indices,
-            signature,
-            span,
-        )?;
-        if let Some(return_type) = &signature.return_type_name {
-            self.inferred_expression_types
-                .insert(self.expression_cache_key(span), return_type.clone());
-        }
-        self.discarded_expression = discarded;
-        self.reject_discarded_result(callee, signature, span)
+        self.validate_argument_aliases(arguments, parameter_indices, signature)?;
+        self.validate_given_arenas(arguments, parameter_indices, signature)?;
+        self.move_transferred_arguments(callee, arguments, parameter_indices, signature)?;
+        self.release_observed_values(arguments, parameter_indices, signature, span);
+        self.register_call_result_views(arguments, parameter_indices, signature)?;
+        self.reject_bits_handed_on(arguments, parameter_indices, signature)?;
+        self.execute_exclusive_loans(callee, arguments, parameter_indices, signature, span)
     }
 
     /// A statement does not discard the result of a verb that says it must be used.
@@ -241,123 +195,6 @@ impl Analyzer {
         }
     }
 
-    /// REQ-OWN-0062: an explicit role is kept as written. REQ-OWN-0063: a role that cannot be proven is
-    /// left omitted, so the role validation rejects the call.
-    fn resolve_argument_roles(
-        &mut self,
-        callee: &str,
-        arguments: &[Argument],
-        parameter_indices: &[usize],
-        signature: &VerbSignature,
-        call_span: SourceSpan,
-    ) -> Vec<Argument> {
-        arguments
-            .iter()
-            .zip(parameter_indices)
-            .map(|(argument, parameter_index)| {
-                let expected_role = &signature.params[*parameter_index].1;
-                if let Some(role) = &argument.role {
-                    self.record_argument_role(
-                        callee,
-                        &signature.params[*parameter_index].0,
-                        role.clone(),
-                        ArgumentRoleSource::Explicit,
-                        call_span,
-                        argument,
-                    );
-                    return argument.clone();
-                }
-                let inferred = self.infer_argument_role(
-                    callee,
-                    argument,
-                    *parameter_index,
-                    expected_role,
-                    signature,
-                );
-                let Some(role) = inferred else { return argument.clone() };
-                let mut resolved = argument.clone();
-                resolved.role = Some(role.clone());
-                resolved.role_resolution = crate::ast::ArgumentRoleResolution::Inferred;
-                self.record_argument_role(
-                    callee,
-                    &signature.params[*parameter_index].0,
-                    role,
-                    ArgumentRoleSource::Inferred,
-                    call_span,
-                    &resolved,
-                );
-                resolved
-            })
-            .collect()
-    }
-
-    /// REQ-OWN-0059: only a static call of a local verb with an `abs` or `ins` parameter is inferred.
-    /// REQ-OWN-0060: `erg` and `dat` are never inferred. REQ-OWN-0061: nor through dynamic dispatch or an
-    /// external call.
-    fn infer_argument_role(
-        &self,
-        callee: &str,
-        argument: &Argument,
-        parameter_index: usize,
-        expected_role: &Role,
-        signature: &VerbSignature,
-    ) -> Option<Role> {
-        if !self.local_signatures.contains(callee)
-            || signature.external
-            || signature
-                .dynamic_params
-                .get(parameter_index)
-                .is_some_and(|mode| *mode != crate::ast::DispatchMode::Static)
-        {
-            return None;
-        }
-        match expected_role {
-            Role::Abs if self.infer_abs_argument(argument) => Some(Role::Abs),
-            Role::Ins if self.infer_ins_argument(argument) => Some(Role::Ins),
-            _ => None,
-        }
-    }
-
-    /// REQ-VIEW-0083: an omitted `abs` role is inferred for a readable `abs` binding of a scalar
-    /// type only. REQ-OWN-0061, REQ-OWN-0089: a view of a participant is never inferred; it
-    /// writes its role (ADR-0151).
-    fn infer_abs_argument(&self, argument: &Argument) -> bool {
-        matches!(argument.expression, crate::ast::Expr::Identifier { .. })
-            && self.is_borrow_argument(&argument.expression)
-            && self.is_scalar_argument(&argument.expression)
-    }
-
-    /// REQ-VIEW-0084: an omitted `ins` role is inferred for an active, mutable `ins` binding only.
-    /// REQ-OWN-0061: never for an aggregate or a buffer.
-    fn infer_ins_argument(&self, argument: &Argument) -> bool {
-        let Some(root) = self.root_binding_index(&argument.expression) else { return false };
-        self.model.bindings[root].role == Role::Ins
-            && matches!(argument.expression, crate::ast::Expr::Identifier { .. })
-            && self
-                .expression_type_name(&argument.expression)
-                .is_some_and(|name| self.names_value_type(&name))
-            && self.is_exclusive_owner(&argument.expression)
-    }
-
-    fn record_argument_role(
-        &mut self,
-        callee: &str,
-        parameter: &str,
-        role: Role,
-        source: ArgumentRoleSource,
-        call_span: SourceSpan,
-        argument: &Argument,
-    ) {
-        self.model.argument_roles.push(ArgumentRoleFact {
-            callee: callee.to_owned(),
-            parameter: parameter.to_owned(),
-            role,
-            source,
-            call_span,
-            argument_span: argument_span(argument),
-        });
-    }
-
     pub(super) fn validate_call_argument(
         &self,
         callee: &str,
@@ -373,7 +210,7 @@ impl Analyzer {
         self.validate_argument_type(
             callee,
             &signature.params[parameter_index].0,
-            &super::super::analyzer::canonical_type_name(ty),
+            ty,
             signature.dynamic_params[parameter_index],
             &argument.expression,
         )
@@ -397,19 +234,6 @@ impl Analyzer {
         }
         self.validate_explicit_owner_view(callee, argument, parameter_index, signature, role)
     }
-
-    pub(in crate::semantic) fn mark_reachable_performance(
-        &mut self,
-        target_type: &str,
-        method: &str,
-        role_name: &str,
-    ) {
-        self.reachable_performances.insert(super::model::ReachablePerformance {
-            role_name: role_name.to_owned(),
-            target_type: target_type.to_owned(),
-            method_name: method.to_owned(),
-        });
-    }
 }
 
 fn call_role_matches(role: &Role, argument: &Argument) -> bool {
@@ -424,18 +248,25 @@ fn invalid_call_role(
     signature: &VerbSignature,
 ) -> SemanticError {
     SemanticError {
-        kind: SemanticErrorKind::InvalidArgumentRole {
-            callee: callee.to_owned(),
-            parameter: signature.params[parameter_index].0.clone(),
-        },
+        kind: SemanticErrorKind::invalid_argument_role(
+            callee,
+            &signature.params[parameter_index].0,
+        ),
         span: argument_span(argument),
     }
 }
 
-fn is_arena_constructor(callee: &str) -> bool {
-    callee.starts_with("Arena[")
-}
-
-fn is_array_constructor(callee: &str) -> bool {
-    callee.starts_with("Array[")
+/// The constructors of the language take no arguments.
+fn reject_constructor_arguments(
+    callee: &str,
+    arguments: &[Argument],
+    span: SourceSpan,
+) -> Result<(), SemanticError> {
+    match arguments.is_empty() {
+        true => Ok(()),
+        false => Err(SemanticError {
+            kind: SemanticErrorKind::WrongArgumentCount { callee: callee.to_owned() },
+            span,
+        }),
+    }
 }

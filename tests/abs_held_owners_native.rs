@@ -278,3 +278,68 @@ fn a_buffer_that_a_try_arm_yields_is_released_once() {
          return 0; }\n";
     assert_clean_run("try-arm", source, "22\n33\n-1\n");
 }
+
+/// A part of an owner that every arm declares is a fresh owner that the binding holds, so it is
+/// released once where the scope of the binding ends, and the arm releases the rest of the owner;
+/// the part was never released before.
+/// REQ-CLEAN-0097, REQ-CLEAN-0082
+#[test]
+fn a_part_of_an_owner_that_an_arm_declares_is_released_once() {
+    let source = "struct Sheet { erg page: Buffer, erg note: Buffer, } \
+         verb sheet(erg n: Int) -> Sheet { return Sheet { page: Buffer[n], note: Buffer[1], }; } \
+         verb run(erg flag: Bool) -> Int { \
+         abs view = ref if flag { erg made = sheet(n: 3); made.page } else { \
+         erg other = sheet(n: 4); other.page }; \
+         abs read = ref (if flag { erg made = sheet(n: 5); made } else { \
+         erg made = sheet(n: 6); made }).page; \
+         return buffer_length(buffer: abs view) * 10 + buffer_length(buffer: abs read); } \
+         verb main() -> Int { println(int: run(flag: true)); println(int: run(flag: false)); \
+         return 0; }\n";
+    assert_clean_run("part-of-an-arm-owner", source, "35\n46\n");
+}
+
+/// GitHub issue #317: a placed value that only an `abs` binding or an `abs` argument observes was
+/// never released.
+/// REQ-CLEAN-0082, REQ-VIEW-0098
+#[test]
+fn a_placed_value_held_by_an_abs_binding_is_released_once() {
+    let types = "struct Node { erg bytes: Buffer, erg id: Int, } \
+        perform Drop for Node { verb drop(ins self: Node) { println(int: 0 - self.id); } } \
+        verb see(abs n: Node) -> Int { return n.id; } ";
+    let node = |id: &str| format!("Node {{ bytes: Buffer[3], id: {id}, }}");
+    for (label, body, expected) in [
+        (
+            "placed",
+            format!("abs v = ref place(arena: ins one, value: {}); println(int: v.id);", node("1")),
+            "1\n-1\n",
+        ),
+        (
+            "placed-in-turns",
+            format!(
+                "for erg k: Int in 1..3 {{ abs v = ref place(arena: ins one, value: {}); \
+                 println(int: v.id); }} println(int: 9);",
+                node("k")
+            ),
+            "1\n-1\n2\n-2\n9\n",
+        ),
+        (
+            "placed-argument",
+            format!("println(int: see(n: abs place(arena: ins one, value: {})));", node("4")),
+            "-4\n4\n",
+        ),
+        (
+            "placed-in-arms",
+            format!(
+                "erg k = 1; abs v = ref case k {{ 1 => place(arena: ins one, value: {}), _ => {}, }}; \
+                 println(int: v.id);",
+                node("5"),
+                node("6")
+            ),
+            "5\n-5\n",
+        ),
+    ] {
+        let source =
+            format!("{types}verb main() -> Int {{ erg one = Arena[256](); {body} return 0; }}\n");
+        assert_clean_run(label, &source, expected);
+    }
+}

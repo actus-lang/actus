@@ -16,7 +16,9 @@ qualified namespace, grouped import, alias, and unified `import { ... }`
 forms. The `open` examples in [Canonical facades](canonical-facades.md) are
 facade re-exports, not external consumer imports.
 
-## Complete reference details
+## Full reference
 
-The [modules reference directory](reference/) preserves the detailed source
-rules for package configuration, imports, and facades.
+These pages hold the full rules:
+
+- [Modules, imports, and facades](reference/17-modules-imports-and-facades.md)
+- [Build manifests and runtime profiles](reference/21-build-manifests-and-runtime-profiles.md)

@@ -1,19 +1,19 @@
 use target_lexicon::PointerWidth;
 
 use crate::ast::{Program, Role, TopLevelDecl, TypeName};
-use crate::semantic::ReceiverDecisions;
+use crate::semantic::{Analysis, JudgedBodies};
 use crate::target::{EntryContract, TargetSpec};
 
 use super::declarations::{SharedDeclarations, build_backend_externals, scalar_external_symbols};
 use super::errors::unsupported;
-use super::external_callees::external_callees;
+use super::functions::{UnitLowering, lower_shared_functions, verb_symbols};
 use super::layout::ProgramLayouts;
-use super::performance::lower_shared_functions;
-use super::runtime::{
+use super::lowered_callees::LoweredCallees;
+use super::runtime_externals;
+use super::runtime_externals::{
     append_boxed_allocate_external, append_buffer_allocate_external, append_buffer_drop_external,
     append_console_externals, append_performance_externals, referenced_runtime_symbols,
 };
-use super::runtime_externals;
 use super::{
     BackendContractError, BackendLayoutProvider, BackendModule, BackendSymbolBindings,
     BackendValueType,
@@ -74,7 +74,7 @@ pub(crate) fn lower_program_to_backend_module_for_target(
         bindings,
         target,
         target.entry_contract(),
-        &ReceiverDecisions::default(),
+        &JudgedBodies::default(),
         crate::modules::aggregation::registry::STANDALONE_PACKAGE_IDENTITY,
         crate::modules::aggregation::registry::standalone_module_path(),
     )
@@ -87,13 +87,14 @@ pub(crate) fn lower_program_to_backend_module_for_target_with_context(
     bindings: Option<&BackendSymbolBindings>,
     target: &TargetSpec,
     entry_contract: EntryContract,
-    decisions: &ReceiverDecisions,
+    bodies: &JudgedBodies,
     package: &str,
     module_path: &str,
 ) -> Result<BackendModule, BackendContractError> {
+    program.assert_node_identities("before lowering");
     let pointer_width = target.pointer_width;
     let layouts = ProgramLayouts::new(program, namespace, package, module_path, pointer_width);
-    let semantic = crate::semantic::analyze_accepted(program, decisions).map_err(|error| {
+    let analysis = crate::semantic::analyze_accepted(program, bodies).map_err(|error| {
         let diagnostic = crate::diagnostics::semantic_diagnostic(&error);
         unsupported(
             crate::lexer::SourceSpan::new(0, 0),
@@ -104,15 +105,16 @@ pub(crate) fn lower_program_to_backend_module_for_target_with_context(
             ),
         )
     })?;
-    reject_floating_point_on_freestanding(program, &semantic, target, entry_contract)?;
-    reject_implicit_large_aggregate_allocation(&semantic, &layouts, target, entry_contract)?;
+    let semantic = &analysis.model;
+    reject_floating_point_on_freestanding(program, semantic, target, entry_contract)?;
+    reject_implicit_large_aggregate_allocation(semantic, &layouts, target, entry_contract)?;
     let mut module = lower_program_to_backend_module_with_layouts_and_context(
         namespace,
         program,
         entry_name,
         bindings,
         &layouts,
-        decisions,
+        bodies,
         package,
         module_path,
         pointer_width,
@@ -247,7 +249,7 @@ pub(crate) fn lower_program_to_backend_module_with_layouts(
         entry_name,
         bindings,
         layouts,
-        &ReceiverDecisions::default(),
+        &JudgedBodies::default(),
         crate::modules::aggregation::registry::STANDALONE_PACKAGE_IDENTITY,
         crate::modules::aggregation::registry::standalone_module_path(),
         PointerWidth::U64,
@@ -260,40 +262,53 @@ pub(crate) fn lower_program_to_backend_module_with_layouts_and_context(
     entry_name: Option<&str>,
     bindings: Option<&BackendSymbolBindings>,
     layouts: &impl BackendLayoutProvider,
-    decisions: &ReceiverDecisions,
+    bodies: &JudgedBodies,
     package: &str,
     module_path: &str,
     pointer_width: PointerWidth,
 ) -> Result<BackendModule, BackendContractError> {
     let program_layouts =
         ProgramLayouts::new(program, namespace, package, module_path, pointer_width);
-    let semantic = analyze_after_validation(program, decisions)?;
-    // A call that resolved to a role method is lowered as the method of its
-    // receiver.
-    let program = &super::name_performed_callees(program, &semantic.receiver_calls);
-    let declarations = SharedDeclarations::new(namespace, program, &program_layouts)?;
+    let Analysis { model: semantic, program, resolutions, .. } =
+        analyze_after_validation(program, bodies)?;
+    let declarations = SharedDeclarations::new(namespace, &program, &program_layouts)?;
     let cleanup_plans = super::lower_semantic_cleanup_with_provider(&semantic, &program_layouts)?;
     let schedule = super::exits::CleanupSchedule::build(&semantic, &program_layouts)?;
-    let external_symbols = scalar_external_symbols(namespace, &declarations.externals, bindings)?;
-    let functions = lower_shared_functions(
-        namespace,
-        entry_name,
-        layouts,
+    let externals = declarations.externals.iter().map(|(external, _)| *external);
+    let external_symbols =
+        scalar_external_symbols(namespace, &externals.collect::<Vec<_>>(), bindings)?;
+    let verb_symbols = verb_symbols(namespace, &declarations, entry_name)?;
+    let callees = LoweredCallees::of_declarations(
         &declarations,
-        (&cleanup_plans, &schedule),
-        &external_callees(&external_symbols, &declarations.externals, &declarations.intrinsics),
-        bindings,
-    )?;
+        &verb_symbols,
+        &external_symbols,
+        &program_layouts,
+    );
+    let unit = UnitLowering {
+        layouts,
+        callees: &callees,
+        dispatch: &declarations.dynamic,
+        cleanup: (&cleanup_plans, &schedule),
+    };
+    let functions =
+        lower_shared_functions(&unit, (&program, &resolutions), &declarations, verb_symbols)?;
     let mut module = BackendModule {
-        externals: build_backend_externals(
-            &declarations.externals,
-            declarations.external_signatures,
-            &external_symbols,
-        )?,
+        externals: build_backend_externals(declarations.externals, external_symbols)?,
         functions,
         runtime_checks: crate::codegen::RuntimeCheckReporting::Trap,
     };
     append_performance_externals(&mut module.externals, &declarations.performance_externals)?;
+    append_runtime_externals(&mut module, &program_layouts)?;
+    remove_defined_function_externals(&mut module);
+    module.validate()?;
+    Ok(module)
+}
+
+/// Declares the functions of the runtime that the functions of `module` call.
+fn append_runtime_externals(
+    module: &mut BackendModule,
+    layouts: &ProgramLayouts<'_>,
+) -> Result<(), BackendContractError> {
     let mut runtime_symbols = referenced_runtime_symbols(&module.functions);
     if module
         .externals
@@ -304,19 +319,18 @@ pub(crate) fn lower_program_to_backend_module_with_layouts_and_context(
     }
     append_buffer_drop_external(&mut module.externals, &runtime_symbols)?;
     append_buffer_allocate_external(&mut module.externals, &runtime_symbols)?;
-    append_boxed_allocate_external(&mut module.externals, &runtime_symbols, &program_layouts)?;
+    append_boxed_allocate_external(&mut module.externals, &runtime_symbols, layouts)?;
     runtime_externals::append_buffer_runtime_externals(&mut module.externals, &runtime_symbols)?;
-    append_console_externals(&mut module.externals, &runtime_symbols)?;
-    remove_defined_function_externals(&mut module);
-    module.validate()?;
-    Ok(module)
+    append_console_externals(&mut module.externals, &runtime_symbols)
 }
 
+/// REQ-CG-0053, REQ-OWN-0112: the program that is lowered is the one the analysis judged, which
+/// holds the `drop` statements of the short form of a conditional (ADR-0153).
 fn analyze_after_validation(
     program: &Program,
-    decisions: &ReceiverDecisions,
-) -> Result<crate::semantic::SemanticModel, BackendContractError> {
-    crate::semantic::analyze_accepted(program, decisions).map_err(|error| {
+    bodies: &JudgedBodies,
+) -> Result<Analysis, BackendContractError> {
+    crate::semantic::analyze_accepted(program, bodies).map_err(|error| {
         let diagnostic = crate::diagnostics::semantic_diagnostic(&error);
         unsupported(
             crate::lexer::SourceSpan::new(0, 0),

@@ -152,9 +152,16 @@ found is reported, as today.
 program-stage diagnostics. They all reach analysis through
 `analyze_compilation_plan` (`build` through `validate_compilation_plan` in
 `src/cli/build/loading.rs`, `test` through `src/cli/test_runner/executable.rs`,
-the LSP through `project_check::analyze_document_package`, MCP through
+the LSP through `project::check::analyze_document_package`, MCP through
 `src/mcp/tools/check.rs`). The search is added there and nowhere else, so all
 five agree.
+
+[REQ-MOD-0032] `actus test` judges the program of every test directory that holds
+a selected test before it lists or runs a test. It judges that program as the
+plan that builds it does: with its constants written in and with the verbs of
+its serialization contracts. A fault in it is reported once, as `check` reports
+it for the file, and no test runs. The units that the program imports are judged
+when an executable is built (ADR-0121), so `--list` does not wait for them.
 
 [REQ-EFF-0006] The recursion contracts of `meta realtime` (REQ-EFF-0005,
 `E1129`), `meta bounded` (`E1130`) and `meta stack_limit` (`E1858`) are

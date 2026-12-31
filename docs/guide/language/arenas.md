@@ -1,10 +1,10 @@
 # Arenas and bounded placement
 
-An `Arena[N]` is a bounded storage region for values whose lifetime belongs to
+An `Arena[N]` is a bounded storage region for values that belong to
 one arena owner. It is useful when a program needs several related values to
-live together, such as nodes in a tree or a graph. The arena gives the program
-one explicit lifetime boundary instead of requiring a separate general-purpose
-heap for every placed value.
+live together, such as nodes in a tree or a graph. They all end when the arena
+ends, so the program needs no separate general-purpose heap for every placed
+value.
 
 `N` is a compile-time capacity for the arena storage. It is not the number of
 objects that may be placed. Each placement consumes space according to the
@@ -15,7 +15,7 @@ values do not.
 
 Create an arena with a fixed capacity and place a value into it:
 
-```actus
+```actus compiles
 struct Node {
     value: Int,
 }
@@ -31,13 +31,13 @@ verb main() -> Int {
 `arena` owns the bounded storage. `place` constructs the value inside that
 storage and returns an arena-backed value that can be used through normal
 field access. The value is handed over: a participant is written with `dat`,
-as in `place(arena: ins arena, value: dat node)`, and is moved by the call
-(REQ-OWN-0092). Placement does not make the arena an unbounded collection and
+as in `place(arena: ins arena, value: dat node)`, and is moved by the call.
+Placement does not make the arena an unbounded collection and
 does not turn the program into a garbage-collected runtime.
 
 A placement can also store a fixed aggregate:
 
-```actus
+```actus compiles
 verb array_example() -> Int {
     erg arena: Arena[256] = Arena[256]();
     erg values: Array[Int, 2] = place(arena: ins arena,
@@ -59,7 +59,7 @@ references to the same value type. The reference is represented in the type,
 so the compiler can check the relationship between the node and the arena that
 owns it:
 
-```actus
+```actus compiles
 struct ListNode {
     value: Int,
     next: Option[abs ListNode],
@@ -89,7 +89,7 @@ verb main() -> Int {
 ```
 
 `Option[abs ListNode]` means that a link may be absent or may refer to another
-node. `ref` creates a view for inspection. The view is tied to the lifetime of
+node. `ref` creates a view for inspection. The view cannot outlive
 the arena-backed value; it is not an independent owner. A link written
 `Option[ListNode]`, without `abs`, would hold a whole node inside each node,
 so its size would be infinite; the compiler rejects it with `E1044`.
@@ -97,7 +97,7 @@ so its size would be infinite; the compiler rejects it with `E1044`.
 The same pattern supports trees and graphs. For a tree, a node can contain two
 optional child references:
 
-```actus
+```actus compiles
 struct TreeNode {
     value: Int,
     abs left: Option[abs TreeNode],
@@ -106,7 +106,7 @@ struct TreeNode {
 ```
 
 Use the ownership rules for [shared views](../ownership/abs.md),
-[borrowing and loans](../ownership/borrowing-and-loans.md), and
+[views and loans](../ownership/borrowing-and-loans.md), and
 [cleanup](../ownership/cleanup-and-scope.md) when traversing these values.
 
 ## Arenas as parameters
@@ -114,7 +114,11 @@ Use the ownership rules for [shared views](../ownership/abs.md),
 A verb can place into an arena it receives. An `ins` parameter lends the
 caller's arena for the call:
 
-```actus
+```actus compiles
+struct Node {
+    value: Int,
+}
+
 verb fill(ins held: Arena[64]) -> Int {
     erg first = place(arena: ins held, value: Node { value: 20, });
     erg second = place(arena: ins held, value: Node { value: 22, });
@@ -139,7 +143,11 @@ Assigning a new arena to an arena binding (`arena = Arena[64]();`) releases the
 arena it replaces: it empties the arena, so a loop can use one arena in every
 turn. The values placed in it before have ended, and reading one is `E1079`.
 
-```actus
+```actus compiles
+struct Node {
+    value: Int,
+}
+
 verb main() -> Int {
     erg scratch = Arena[64]();
     erg total = 0;
@@ -182,7 +190,7 @@ Only an arena the verb received as an `erg` or `dat` parameter, or a holder
 received that way, can be handed back: it is the caller's storage, so the
 caller gets it whole.
 
-```actus
+```actus compiles
 struct Node {
     value: Int,
 }
@@ -210,14 +218,18 @@ so such an arena, alone or in a value, is not stored in a place outside the loop
 An array constructor makes no arenas (`E1166`): its elements hold an
 `Option` of them.
 
-## Lifetime and cleanup
+## When placed values end
 
-The arena owner controls the lifetime of every value placed into it. When the
+Every value placed into an arena ends with the arena at the latest. When the
 owner leaves scope, its storage is cleaned up as one bounded operation. A live
 view cannot outlive that owner:
 
-```actus
-verb invalid_lifetime() -> Int {
+```actus fails=E1079
+struct Node {
+    value: Int,
+}
+
+verb view_outlives_arena() -> Int {
     erg arena: Arena[128] = Arena[128]();
     erg node = place(arena: ins arena, value: Node { value: 1, });
     abs view = ref node;
@@ -232,8 +244,12 @@ explicitly dropped (E1079). The same rule applies to every move of the arena: a
 takes it. A view is live until the end of the block that holds it, so end the
 view in its own block before the arena is moved or dropped:
 
-```actus
-verb valid_lifetime() -> Int {
+```actus compiles
+struct Node {
+    value: Int,
+}
+
+verb view_in_scope() -> Int {
     erg arena: Arena[128] = Arena[128]();
     erg node = place(arena: ins arena, value: Node { value: 1, });
     erg seen: Int = 0;
@@ -258,14 +274,14 @@ was moved away, dropped or replaced. A placed value that is moved into a field,
 a payload, an element or a verb is copied there, and the copy does not depend on
 the arena; a name that it moves to, `erg y = x;`, is the same place and does.
 Do not copy a reference into a separate
-owner to bypass the lifetime check. A value that still has something to release,
+owner to bypass this check. A value that still has something to release,
 such as a `Buffer`, ends before its arena does: `drop` it, or hand it on, before
 the arena is dropped, replaced or given to a verb (`E1079`).
 
 Arena cleanup is deterministic and follows Actus scope cleanup. It does not
 scan the program for unreachable objects and does not reclaim individual nodes
-through a tracing collector. If an application needs independent lifetimes,
-use separate owners or an API whose contract provides that lifetime model.
+through a tracing collector. If values must end independently of each other, give
+each its own owner.
 
 ## Structs that hold an arena
 
@@ -273,7 +289,7 @@ A struct with an `erg` field of an arena type is an arena holder. It owns the
 arena as a struct that holds a `Buffer` owns the buffer, so it can be built,
 placed into, passed and released like any other owner:
 
-```actus
+```actus compiles
 struct Node {
     value: Int,
 }
@@ -311,10 +327,11 @@ rules of the arena apply to the holder:
   into `scene.nodes`, but a value placed there cannot be returned or stored
   into another `ins` parameter (`E1077`). An `abs` holder only reads, so placing
   into its arena is rejected as a mutation through a view (`E1051`).
-- A field of the holder cannot hold a value placed in the holder's own arena,
-  or a view of one: the holder would contain a reference into storage that it
-  releases itself (`E1149`). Place the value outside the holder, or keep a
-  result computed from it.
+- A field of the holder cannot hold a view of a value placed in the holder's own
+  arena: the holder would contain a reference into storage that it releases
+  itself (`E1149`). Hand the value over instead: `scene.first = node` copies it
+  into the field, and the copy stays when the arena is emptied. In a literal,
+  write the field that takes the copy before the one that takes the arena.
 
 Placement works through a field path, so a holder inside a holder places with
 `place(arena: ins outer.inner.nodes, ...)`. The release follows the usual order: the
@@ -348,7 +365,7 @@ An arena is not:
 - permission to use raw operating-system pointers in Actus values.
 
 It is a fixed, compiler-checked storage boundary with deterministic cleanup.
-Keep the arena size, placed value layout, and reference lifetime visible in the
+Keep the arena size, placed value layout, and the end of every view visible in the
 API that uses it.
 
 ## Related reference material

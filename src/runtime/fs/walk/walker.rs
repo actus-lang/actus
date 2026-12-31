@@ -7,7 +7,7 @@ use super::super::super::contract::{
     ABI_HANDLE_FAILURE, ABI_STATUS_END_OF_STREAM, ABI_STATUS_FAILURE,
 };
 use super::super::super::path::ActusPath;
-use super::super::path_bridge::{replace_output_path, with_host_path};
+use super::super::host_path::{replace_output_path, with_host_path};
 
 pub(super) const WALK_KIND_ENTER_DIRECTORY: i32 = 0;
 pub(super) const WALK_KIND_FILE: i32 = 1;

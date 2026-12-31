@@ -122,10 +122,6 @@ impl CompilerConfiguration {
         matches!(self.entry_contract, EntryContract::Hosted)
     }
 
-    pub fn run_artifact_prefix(&self) -> &str {
-        &self.run_artifact_prefix
-    }
-
     pub fn native_backend(&self) -> &super::NativeBackendConfiguration {
         &self.native_backend
     }

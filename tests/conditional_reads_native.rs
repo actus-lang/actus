@@ -68,6 +68,59 @@ fn a_scalar_read_only_observes_the_owner_of_the_arm() {
     }
 }
 
+/// The value that ends a block arm is read like an arm that is one expression: an owner of the
+/// verb is only observed and stays usable, and an owner that the arm declares ends there.
+///
+/// REQ-CG-0036, REQ-TYPE-0060
+#[test]
+fn a_block_arm_is_read_like_the_expression_that_ends_it() {
+    let read = "(case k { 1 => { p; }, _ => { q; }, }).count";
+    for (label, body, expected) in [
+        ("block-typed", format!("erg z: Int = {read}; println(int: z + p.count);"), "16"),
+        ("block-operand", format!("println(int: 1 + {read});"), "9"),
+        ("block-condition", format!("if {read} == 8 {{ println(int: 5); }}"), "5"),
+        (
+            "block-made",
+            "println(int: (case k { 1 => { erg s = row(n: 3); s; }, _ => { row(n: 4); }, }).count);"
+                .to_owned(),
+            "-3 3",
+        ),
+        (
+            "block-tail",
+            "println(int: (case k { 1 => { if p.count == 8 { q; } else { p; } }, _ => p, }).count);"
+                .to_owned(),
+            "9",
+        ),
+        (
+            "block-nested",
+            "println(int: (if k == 1 { case k { 2 => { q; }, _ => { case k { 1 => { p; }, _ => q, }; }, } } else { q }).count);"
+                .to_owned(),
+            "8",
+        ),
+        (
+            "block-taken",
+            "erg r = case k { 1 => { erg s = row(n: 3); s; }, _ => { row(n: 4); }, }; \
+             erg t = r.t; r.t = Buffer[1]; println(int: buffer_length(buffer: abs t));"
+                .to_owned(),
+            "3 -3",
+        ),
+        (
+            "block-held",
+            "erg r = case k { 1 => { erg s = row(n: 3); s; }, _ => { row(n: 4); }, }; \
+             abs t = ref r.t; println(int: buffer_length(buffer: abs t));"
+                .to_owned(),
+            "3 -3",
+        ),
+        (
+            "block-element",
+            "println(int: (case k { 1 => { array(n: 6); }, _ => { array(n: 7); }, })[1]);".to_owned(),
+            "6",
+        ),
+    ] {
+        assert_run(label, &body, expected);
+    }
+}
+
 /// REQ-CG-0036, REQ-CLEAN-0040
 #[test]
 fn a_value_that_an_arm_makes_ends_in_that_arm() {

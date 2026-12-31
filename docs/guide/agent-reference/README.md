@@ -10,7 +10,13 @@ links to the human handbook instead of repeating language explanations.
 - [Diagnostic decision tree](diagnostic-decision-tree.md)
 - [Using Actus with an agent (MCP)](../workflow/agent-protocol.md)
 
-## Complete reference details
+## Operating reference
 
-The [operating reference](operating-reference/) preserves the complete agent
-workflow and repository reference material.
+The operating reference has the agent workflow and the map of the repository:
+
+- [The most important rule for an agent](operating-reference/1-the-most-important-rule-for-an-agent.md)
+- [Language mental model](operating-reference/2-language-mental-model.md)
+- [Minimal valid program](operating-reference/3-minimal-valid-program.md)
+- [CLI workflow for an agent](operating-reference/22-cli-workflow-for-an-agent.md)
+- [Agent workflow checklist](operating-reference/29-agent-workflow-checklist.md)
+- [Reference map](operating-reference/30-reference-map.md)

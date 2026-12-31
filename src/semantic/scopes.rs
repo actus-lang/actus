@@ -1,7 +1,7 @@
-use crate::ast::{BindingOrigin, BuiltinType, Expr, Role};
+use crate::ast::{BindingOrigin, Role};
 use crate::lexer::SourceSpan;
 
-use super::analyzer::{Analyzer, BranchTail, ScopeFrame, expression_span};
+use super::analyzer::{Analyzer, ScopeFrame};
 use super::errors::{ConstantError, SemanticError, SemanticErrorKind};
 use super::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
 use super::model::Binding;
@@ -13,7 +13,6 @@ impl Analyzer {
         &mut self,
         role: Role,
         name: String,
-        ty: Option<BuiltinType>,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         if self.scopes.last().expect("binding requires a scope").bindings.contains_key(&name) {
@@ -32,7 +31,6 @@ impl Analyzer {
             origin: BindingOrigin::Written,
             name: name.clone(),
             role,
-            ty,
             span,
             ownership: OwnershipState::Active,
             access: AccessState::Mutable,
@@ -45,7 +43,7 @@ impl Analyzer {
 
     /// Whether the analysis declared the binding `index`, for a part of a statement.
     pub(super) fn binding_is_generated(&self, index: usize) -> bool {
-        self.model.bindings[index].origin == BindingOrigin::Analysis
+        self.model.bindings[index].origin.is_generated()
     }
 
     /// The binding `index` as a message names it: its name, or for a binding that the analysis
@@ -60,17 +58,36 @@ impl Analyzer {
 
     /// REQ-TYPE-0023: resolving a name is a mention of the binding, which counts as its use.
     pub(super) fn binding(&self, name: &str, span: SourceSpan) -> Result<usize, SemanticError> {
-        let index = self
-            .scopes
-            .iter()
-            .rev()
-            .find_map(|scope| scope.bindings.get(name).copied())
-            .ok_or_else(|| SemanticError {
-                kind: SemanticErrorKind::UndeclaredIdentifier { name: name.to_owned() },
-                span,
-            })?;
+        let index = self.declared_binding(name).ok_or_else(|| SemanticError {
+            kind: SemanticErrorKind::UndeclaredIdentifier { name: name.to_owned() },
+            span,
+        })?;
         self.used_bindings.borrow_mut().insert(index);
         Ok(index)
+    }
+
+    /// The participant that an expression names when it reads `name`: its binding, or none for a
+    /// constant and a const generic parameter. Those are values that the program computed before
+    /// it runs: no scope owns them, so nothing is moved, frozen or released, and every read gives
+    /// the value again. A name that is none of these is undeclared. An action that moves, observes
+    /// or judges what an expression names asks here, so a constant is a value for all of them.
+    /// REQ-OWN-0119
+    pub(super) fn participant(
+        &self,
+        name: &str,
+        span: SourceSpan,
+    ) -> Result<Option<usize>, SemanticError> {
+        if self.is_constant_name(name) || self.is_const_generic_parameter(name) {
+            return Ok(None);
+        }
+        self.binding(name, span).map(Some)
+    }
+
+    /// The binding that `name` names in the scopes that are open. Asking is
+    /// no use of the binding: [`Analyzer::binding`] is the read that counts
+    /// as one.
+    pub(super) fn declared_binding(&self, name: &str) -> Option<usize> {
+        self.scopes.iter().rev().find_map(|scope| scope.bindings.get(name).copied())
     }
 
     pub(super) fn enter_scope(&mut self, span: SourceSpan) {
@@ -82,35 +99,6 @@ impl Analyzer {
             payload_cleanup: Vec::new(),
             held_values: Vec::new(),
         });
-    }
-
-    /// Closes the scope of one branch block of an `if` (ADR-0125). The owners
-    /// declared in the branch are released where the branch ends, by its own
-    /// exit list, so a path that never runs the branch never releases them.
-    /// Like any scope, the branch's names may be declared again outside it, so the type of the
-    /// value `tail` that the branch yields is kept when it depends on one of them.
-    /// REQ-OWN-0085: a binding declared in the branch ends here, and so does every view it holds.
-    pub(super) fn leave_branch_scope(&mut self, tail: Option<&Expr>) {
-        if let Some(tail) = tail {
-            let mut names = std::collections::BTreeSet::new();
-            super::written_names::expression_names(tail, &mut names);
-            let frame = self.scopes.last().expect("branch scope cannot be empty");
-            if names.iter().any(|name| frame.bindings.contains_key(name)) {
-                let types = BranchTail {
-                    name: self.expression_type_name(tail),
-                    resolved: self.resolved_type_name(tail),
-                    builtin: self.expression_type(tail),
-                };
-                let key = self.expression_cache_key(expression_span(tail));
-                self.branch_tails.insert(key, types);
-            }
-        }
-        self.leave_scope();
-    }
-
-    /// The type of `value` when it is the value of a branch that has ended.
-    pub(super) fn branch_tail(&self, value: &Expr) -> Option<&BranchTail> {
-        self.branch_tails.get(&self.expression_cache_key(expression_span(value)))
     }
 
     pub(super) fn register_payload_cleanup(
@@ -129,7 +117,9 @@ impl Analyzer {
     }
 
     /// REQ-VIEW-0070: a view ends with its caller scope. REQ-VIEW-0071: its owner thaws once every view ends.
-    pub(super) fn leave_scope(&mut self) {
+    /// REQ-CLEAN-0107: an owner with a drop contract is whole where its scope ends. `is_reached` is
+    /// false when every path leaves the scope before its end, or stays in a `loop` for ever.
+    pub(super) fn leave_scope(&mut self, is_reached: bool) -> Result<(), SemanticError> {
         let frame = self.scopes.pop().expect("scope stack cannot be empty");
         // A view ends with its block: the owner it froze is released by its own
         // binding index, never by name, so an owner of the same name in another
@@ -143,7 +133,7 @@ impl Analyzer {
                 self.borrow_owner_indices.get(other).is_some_and(|index| *index == owner_index)
             });
             if !still_borrowed {
-                self.model.record_access(
+                self.record_access(
                     owner_index,
                     AccessState::Mutable,
                     Transition::new(
@@ -154,7 +144,10 @@ impl Analyzer {
                 );
             }
         }
-        let plan = self.plan_scope_cleanup(self.scopes.len(), &frame);
+        let end = SourceSpan::new(frame.span.end.saturating_sub(1), frame.span.end);
+        let plan =
+            self.plan_scope_cleanup((self.scopes.len(), is_reached.then_some(end)), &frame)?;
         self.model.cleanup_plans.push(plan);
+        Ok(())
     }
 }

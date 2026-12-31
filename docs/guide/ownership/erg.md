@@ -2,9 +2,12 @@
 
 `erg` declares the active owner of a value or resource.
 
-```actus
-erg counter: u32 = 0u32;
-counter += 1u32;
+```actus compiles
+verb main() -> Int {
+    erg counter: u32 = 0u32;
+    counter += 1u32;
+    return counter as Int;
+}
 ```
 
 An `erg` binding may be changed when its type and current ownership state allow
@@ -23,12 +26,14 @@ parameter moves like a resource.
 
 An expression that produces a fresh owned value is accepted as the argument
 without a binding (ADR-0129): a struct or pack literal, an enum constructor, an
-array constructor, a call whose declared result is owned (not `abs`),
-`copy(value: abs x)`. Nobody else holds the value, so the callee owns it and releases it at its
-own exits; the caller releases nothing. A view (`ref x`, an `abs` binding, a call
+array constructor, a buffer literal such as `Buffer[4]`, a call of a verb or a role method whose declared result is owned
+(not `abs`), `copy(value: abs x)`. Nobody else holds the value, so the callee owns it and releases it at its
+own exits; the caller releases nothing. Such a value needs no role word, also when a later
+argument can leave with `return`, `break`, `continue` or a `?` in an arm; the call then does not
+happen, and the value is released on the way out. A view (`ref x`, an `abs` binding, a call
 that returns `abs`) is not an owned value and is rejected.
 
-```actus
+```actus compiles
 struct Point {
     x: Int,
 }
@@ -50,4 +55,4 @@ An owner can create a read-only `abs` view for a nested call. It cannot be
 mutated while a conflicting view or loan remains active.
 
 Use `erg` for local state, parser state, output storage, and other values whose
-lifetime and mutation belong to the current scope.
+end and mutation belong to the current scope.

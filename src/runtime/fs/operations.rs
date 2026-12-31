@@ -1,9 +1,9 @@
 use super::super::contract::{ABI_STATUS_FAILURE, ABI_STATUS_SUCCESS};
 use super::super::path::ActusPath;
 use super::super::types::{ActusMetadata, BufferHandle};
+use super::host_path::{replace_output_path, with_host_path, with_host_paths};
 #[cfg(windows)]
 use super::identity::windows_file_identity;
-use super::path_bridge::{replace_output_path, with_host_path, with_host_paths};
 use super::{actus_handle, with_file};
 
 pub(crate) const METADATA_VALUE_AVAILABLE: i32 = 0;

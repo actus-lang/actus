@@ -2,9 +2,10 @@
 
 ## Measure a bounded operation
 
-```actus
+```actus compiles
 import { open std::time };
 
+meta effect("clock")
 open verb measure() -> Result[Duration, TimeError] {
     erg started: Instant = now();
     # perform the operation being measured
@@ -16,12 +17,16 @@ The result is a monotonic elapsed span. It has no calendar interpretation.
 
 ## Build an exact budget
 
-```actus
-erg budget_result = duration_milliseconds(milliseconds: 25u64);
-return case dat budget_result {
-    Result.Err(error) => Err(error),
-    Result.Ok(budget) => use_budget(budget: abs budget),
-};
+```actus compiles
+import { open std::time };
+
+verb budget_nanos() -> Result[u64, TimeError] {
+    erg budget_result = duration_milliseconds(milliseconds: 25u64);
+    return case dat budget_result {
+        Result.Err(error) => Err(error),
+        Result.Ok(budget) => Ok(duration_as_nanos(abs budget)),
+    };
+}
 ```
 
 Unit constructors check scaling overflow. Conversions back to larger units
@@ -29,7 +34,10 @@ require exact divisibility.
 
 ## Check a deadline without blocking
 
-```actus
+```actus compiles
+import { open std::time };
+
+meta effect("clock")
 open verb still_allowed(abs deadline: Deadline) -> Bool {
     return !expired(deadline: abs deadline);
 }
@@ -40,10 +48,16 @@ bounded wait decision.
 
 ## Use a one-shot timer
 
-```actus
-erg timer: Timer = timer_one_shot();
-timer_arm(timer: ins timer, delay: abs budget)?;
-erg poll = timer_poll(timer: ins timer)?;
+```actus compiles
+import { open std::time };
+
+meta effect("clock")
+verb poll_once(abs budget: Duration) -> Result[TimerPoll, TimeError] {
+    erg timer: Timer = timer_one_shot();
+    timer_arm(timer: ins timer, delay: abs budget)?;
+    erg poll = timer_poll(timer: ins timer)?;
+    return Ok(poll);
+}
 ```
 
 Handle `InvalidTimerState` if the surrounding lifecycle can poll or arm at an

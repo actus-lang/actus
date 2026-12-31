@@ -5,6 +5,8 @@ use actus::semantic::{
     ArgumentRoleSource, RoleMethodError, SemanticErrorKind, SemanticModel, analyze,
 };
 
+use super::receiver_calls::{analyze_source as analyze_recorded, called_methods};
+
 fn analyze_source(source: &str) -> Result<SemanticModel, actus::semantic::SemanticError> {
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
@@ -152,25 +154,25 @@ fn rejects_mismatched_and_implicit_performance_receivers() {
 }
 
 #[test]
-fn resolves_performance_calls_and_records_reachable_implementations() {
-    let model = analyze_source(
+fn resolves_performance_calls_and_records_the_performed_method() {
+    let analysis = analyze_recorded(
         "struct File { value: Int, } role Writer { verb write(abs self: Self) -> Int; } perform Writer for File { verb write(abs self: File) -> Int { return 1; } } verb main() -> Int { erg source = File { value: 1, }; abs file = ref source; return write(self: abs file); }",
     )
     .expect("performed method calls should resolve");
-    assert_eq!(model.reachable_performances.len(), 1);
-    assert_eq!(model.reachable_performances[0].role_name, "Writer");
-    assert_eq!(model.reachable_performances[0].target_type, "File");
-    assert_eq!(model.reachable_performances[0].method_name, "write");
+    assert_eq!(called_methods(&analysis), ["Writer.write of File"]);
 }
 
 #[test]
 fn resolves_dat_receivers_and_moves_the_receiver_owner() {
-    let model = analyze_source(
+    let analysis = analyze_recorded(
         "struct File { value: Int, } role Consumer { verb consume(dat self: Self); } perform Consumer for File { verb consume(dat self: File) { } } verb main() { erg file = File { value: 1, }; consume(self: dat file); }",
     )
     .expect("performed dat receiver should resolve");
-    assert_eq!(model.reachable_performances[0].role_name, "Consumer");
-    assert!(matches!(model.bindings[0].ownership, actus::semantic::OwnershipState::Moved));
+    assert_eq!(called_methods(&analysis), ["Consumer.consume of File"]);
+    assert!(matches!(
+        analysis.model().bindings[0].ownership,
+        actus::semantic::OwnershipState::Moved
+    ));
 }
 
 /// REQ-OWN-0059, REQ-VIEW-0083
@@ -245,6 +247,28 @@ fn rejects_inference_for_buffers_and_external_calls() {
     )
     .expect("a scalar is a value that `abs` reads without a role (REQ-COPY-0028)");
     assert!(dat.argument_roles.is_empty(), "dat bindings are not inferred as abs");
+}
+
+/// REQ-OWN-0059, REQ-OWN-0061, REQ-OWN-0063
+#[test]
+fn a_role_method_is_not_inferred_beside_a_verb_of_its_name() {
+    let types = "struct A { n: Int, } struct B { n: Int, } role Adder { verb add(abs self: Self, ins k: Int); } perform Adder for A { verb add(abs self: A, ins k: Int) { k = k + self.n; } }";
+    let calls = [
+        ("performed", "verb go(abs a: A, ins k: Int) { add(self: abs a, k: @k); }"),
+        ("bound", "verb go[T: Adder](abs a: T, ins k: Int) { add(self: abs a, k: @k); }"),
+        ("dynamic", "verb go(abs a: dynamic Adder, ins k: Int) { add(self: abs a, k: @k); }"),
+    ];
+    let verbs =
+        ["", "verb add(abs self: B, ins k: Int) { }", "verb add() -> Bool { return true; }"];
+    for (form, call) in calls {
+        for verb in verbs {
+            let written = format!("{types} {verb} {}", call.replace('@', "ins "));
+            analyze_source(&written).unwrap_or_else(|error| panic!("{form}: {error:?}"));
+            let omitted = format!("{types} {verb} {}", call.replace('@', ""));
+            let error = analyze_source(&omitted).expect_err(form);
+            assert_eq!(semantic_diagnostic(&error).code(), "E1016", "{form} beside `{verb}`");
+        }
+    }
 }
 
 /// REQ-VIEW-0083

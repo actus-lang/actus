@@ -1,5 +1,5 @@
 use crate::cli::terminal_output::{errln, outln};
-use crate::registry::{CatalogEntry, DEFAULT_REGISTRY_URL, read_catalog};
+use crate::packages::registry::{CatalogEntry, DEFAULT_REGISTRY_URL, read_catalog};
 
 /// The words and the registry of `actus search` or `actus info`.
 struct CatalogRequest {

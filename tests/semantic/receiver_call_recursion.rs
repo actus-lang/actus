@@ -171,6 +171,22 @@ fn a_realtime_role_method_that_calls_the_method_of_another_type_is_accepted() {
     assert_eq!(diagnostic(source), accepted());
 }
 
+/// The method `seek` of one role reaches itself through the `seek` of another role, which a
+/// `dynamic` receiver dispatches to.
+///
+/// REQ-EFF-0004, REQ-CG-0095
+#[test]
+fn a_realtime_method_that_reaches_itself_through_another_role_stays_recursive() {
+    let source = "struct A { v: Int, } struct D { v: Int, } \
+         role First { verb seek(abs self: Self, abs other: dynamic Second) -> Int; } \
+         role Second { verb seek(abs self: Self) -> Int; } \
+         perform Second for A { meta realtime verb seek(abs self: A) -> Int { \
+         erg d = D { v: 1, }; return seek(self: abs d, other: abs self); } } \
+         perform First for D { meta realtime verb seek(abs self: D, abs other: dynamic Second) \
+         -> Int { return seek(self: abs other); } } verb main() -> Int { return 0; }";
+    assert_eq!(diagnostic(source).0, "E1129");
+}
+
 /// Forty verbs, each of which calls the next one twice, have more paths of calls than can be
 /// walked one by one; each verb is followed once.
 ///

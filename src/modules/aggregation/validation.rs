@@ -142,18 +142,7 @@ pub(super) fn target_scopes_are_disjoint(first: Option<&str>, second: Option<&st
 }
 
 fn performance_identity(perform: &crate::ast::PerformDecl) -> String {
-    format!("{} for {}", perform.role_name, canonical_type_name(&perform.target))
-}
-
-fn canonical_type_name(type_name: &crate::ast::TypeName) -> String {
-    if type_name.arguments.is_empty() {
-        return type_name.name.clone();
-    }
-    format!(
-        "{}[{}]",
-        type_name.name,
-        type_name.arguments.iter().map(canonical_type_name).collect::<Vec<_>>().join(",")
-    )
+    format!("{} for {}", perform.role_name, perform.target.spelling())
 }
 
 fn declaration_identity(declaration: &TopLevelDecl) -> Option<(&'static str, &String, SourceSpan)> {

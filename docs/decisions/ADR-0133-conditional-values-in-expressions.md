@@ -279,10 +279,16 @@ conditional first, the same expression moved `p` and was rejected with
 belongs to the arms of the conditional: `(case k { 1 => p, _ => q(), }).count` is
 `case k { 1 => p.count, _ => q().count, }`, for an `if`, for a nested
 conditional and for an arm that is a block, whose last expression is read
-before the owners of the block end. Each arm then follows the rules of a read
+before the owners of the block end. The value of a block arm of a `case` is read
+alike whether it is written with a `;` or without (REQ-TYPE-0060 in ADR-0148),
+and so is the value of an `if` that ends the block (REQ-OWN-0111 in ADR-0153), so
+`(case k { 1 => { p; }, _ => { q(); }, }).count` is the same read. Until
+2026-12-24 the form with a `;` was no read of the arm: the read had the type of
+the whole value, or took the owner out of the arm. Each arm then follows the rules of a read
 of what the arm names or makes: the read of a scalar only observes an owner, a
 field that is taken moves out of its owner, and a value that the arm makes is a
-temporary of the arm (REQ-CLEAN-0040, REQ-CLEAN-0090).
+temporary of the arm (REQ-CLEAN-0040, REQ-CLEAN-0090). The arms choose one
+participant, so what they name or make has one type (REQ-TYPE-0059 in ADR-0148).
 
 The expression is written that way before the analysis, so no later phase sees
 a read of a conditional. Only the path is written once for each arm: a path
@@ -291,6 +297,18 @@ element whose index acts (`(if c { p } else { q })[next()]`) is read from the
 value that is chosen, once that is bound to a view of its own, on the path that
 reaches it: in the arm, in the right operand of `&&` or `||`, or in the condition
 of the `else if` that it stands in.
+
+[REQ-OWN-0139] A call that observes an element observes it where it lies, and the value
+around it stays whole and active until the action ends. A conditional chooses that value
+before the action, so in `look(o: abs (if c { arr() } else { arr() })[1])` a step of the
+statement holds what the arm made, the call observes the element in it, and the value ends
+once, after the call. Arms that name owners lend them to the step as
+`abs v = ref if c { p } else { q };` does: the owners stay readable, and they are frozen until
+the scope of the statement ends. The arms agree on who holds the value: when one names an owner and another makes a
+value, the value would end on one path only, and no element of it is observed (`E1010`). A
+number is no participant and is read in the arm (REQ-CG-0036). (Added 2026-12-28,
+GitHub issue #420: the element was read in the arm, which would have moved it out of its array, so the call was
+`E1010`, although it was accepted with an index that acts.)
 
 What the analysis finds at a place of a verb, the exits of a scope, a release, what
 a conditional observes, the instance that a call reaches, is found again by
@@ -343,17 +361,26 @@ written, whether the part beside it is a plain value, a conditional value, a
 of a literal, the payload of a constructor, the base and the index of an
 element, the indexes of an assigned place and the value that it takes, the
 bounds of a `for` and the subject of a `case`. A compound assignment reads its
-target before it evaluates its value. What is written before a part that runs
-in a step of its own is settled before that step: a value is held, and a place
-that the step does not change is read where it stands.
+target before it evaluates its value: an index outside the target stops the
+program before the value is evaluated. What is written before a part that runs
+in a step of its own is settled before that step: a value (a scalar, also one
+given to a parameter, an element, an `enum` without payloads) is read and held,
+whatever the step does, and what a field or a payload takes over is taken. Only
+a participant, named with its role or observed, waits for the action
+(REQ-CG-0039).
 
 [REQ-CG-0039] An action takes the participants that its arguments name when it
 acts, after every part of the statement was evaluated, and an assignment takes
-its place then: `look(p: abs p, n: poke(p: ins p))` observes what `poke` left,
+its place then, which is when an index outside that place stops the program: `look(p: abs p, n: poke(p: ins p))` observes what `poke` left,
 and `two(p: dat p, n: poke(p: ins p))` hands that value over. A part that
 borrows or replaces a participant that an earlier part names is therefore a
 step of its own. The place may be the contents of a box, whose block the
 earlier part must not keep.
+
+[REQ-CG-0071] Reading a place to compare it hands nothing over: the place keeps
+its value, also when a later part of the comparison may leave the verb. An
+operand of `==` or `!=` is no participant that takes part in an action, so what
+was read of it is a value, and nothing of it is released.
 
 [REQ-CG-0040] The right operand of `&&` and `||` is an alternative, like the
 arm of an `if`: it is evaluated only when the left operand does not decide, in
@@ -370,7 +397,8 @@ the analysis says about it today:
 | an argument `dat p` | any use of `p` | accepted before the action, `E1005` after it |
 | a field or a payload that takes `p` over | any use of `p` | `E1005`, with or without a `?` in a later field |
 | a field that observes `p` | `ins p` | `E1016` or `E1035` |
-| an `enum` without payloads, as `abs m` | `ins m` | read before the change, because it is passed as one word |
+| a scalar | its participant is handed over in any role and any form, or its arena ends | read before |
+| an `enum` without payloads, as `abs m` or as an operand of `==` | `ins m`, or any other change | read before the change, because it is passed as one word |
 
 No program changes its check result. The order of evaluation of the programs
 above changes to the one written.
@@ -417,7 +445,9 @@ part that uses the owner.
   not leave (REQ-OWN-0013). `if a { } else if b { return; } else { drop(p); }`
   was accepted because the whole `else` was taken to leave: `p` was released
   twice on its last path. The same chain with a move in its first branch leaked
-  on another. Both are `E1061`, as the same `if` in an `else` block is.
+  on another. Both are `E1061`, as the same `if` in an `else` block is. (Since
+  ADR-0153 both are accepted, with the release of `p` written at the end of
+  each path of the chain that still holds it.)
 - `erg x = if c { return 1; } else { return 2; };` hands `x` nothing, so
   nothing is released. It passed `check` and did not build.
 - The index of an assigned element is a part of the statement like any other
@@ -428,3 +458,71 @@ part that uses the owner.
 
 Newly accepted are all of them but the third; newly rejected are
 chains whose paths leave an owner in two states.
+
+## 2026-12-24: a returned `case` with an arm that ends with a `loop` or a block
+
+[REQ-CG-0063] In a returned `case` the arm that is taken hands its value to the
+caller, whatever the other arms end with. `return` takes one participant, the
+value of the arm that is taken, and an arm that leaves by itself hands nothing
+over and takes no part in what the other arms do (REQ-CG-0009). `return case c {
+0 => { loop { return 7; } }, _ => 2, };` passed `check`, and the program
+stopped with "a path that leaves goes on" for every `c` but 0: an arm that ends
+with a `loop` or with a block of its own made code generation lower the whole
+`case` as a statement, whose arms go on after it, so the value of the arm that
+was taken was lost. The same `case` received by an owner, and an `if`, were
+right. Every arm of a returned `case` that hands a value over is now lowered
+with a `return` of its own, as in a `case` without such an arm. No verdict
+changes.
+
+## 2026-12-24: a conditional that nothing receives, and the type of an `if` with an arm that leaves
+
+[REQ-CG-0065] A conditional whose value nothing receives is lowered as the
+statement it is: the arm that is taken runs, and no participant leaves it. An
+`if` written as an arm of a `case` statement is one: `case k { 1 => if q == 1 {
+a.n } else { b.n }, _ => a.n, };`. The action of such a `case` has no place that
+takes a value, so there is nothing for the arms of the `if` to meet at. Before,
+code generation looked for the place of the value, found none, and the program
+passed `check` and was not built (GitHub issue #237). What the arms hand over is
+released where they end (REQ-CLEAN-0098 in ADR-0125).
+
+An `&&` or an `||` written as a statement is such an `if` too (REQ-CG-0009):
+`ready && start(n: 1);` runs `start` only when `ready` holds, and
+`start(n: 1) || start(n: 2);` runs the second action only when the first one
+gives `false`, wherever the statement stands. It is made that `if` before the
+statement is lowered. Before, it was made one too late, inside a statement that
+takes a value, and the program was not built either (the same issue).
+
+The type of an `if` is the type of the arms that stay. An arm that has left
+hands nothing over (REQ-OWN-0097), whatever is written after the `return`, so
+`if a { return 0; Node { .. } } else { Twin { .. } }` is a `Twin`. Before, one
+reader of the type of a block did not ask whether the block leaves and took the
+value that is never reached: the `Twin` was released as a `Node`, which crashed
+(GitHub issue #277), or the `if` had a type that no arm hands over. An `else if`
+is the `if` that it continues, so its arms are values exactly when the arms of
+that `if` are, at every depth, and an `if` without an `else` that ends an arm of
+a value is `E1025` (REQ-TYPE-0054; it passed `check` and was not built, GitHub
+issue #278). Where every arm leaves, nothing after the `if` is reached, and the
+values written after the arms have left still type the uses that are written
+there.
+
+Newly accepted: an `if` whose arm that has left ends in a value of another type
+or in the call of a verb that returns nothing. Newly rejected: an `if` without
+an `else` as the value of an arm, and a use of the type of a value that is never
+reached.
+
+The condition of an `else if` of a returned `if` is a condition like the first
+one (REQ-CG-0009, REQ-CG-0011, REQ-CG-0040): it is evaluated when the earlier
+ones fail, and the right operand of an `&&` or an `||` in it only when the left
+one does not decide. Before, `return if i == 0 { 1 } else if i < n && cells[i]
+== 0 { 2 } else { 3 };` read `cells[i]` for every `i`, and a conditional in such
+a condition was not built (GitHub issue #274). No verdict changes.
+
+## 2026-12-24: when the place of an assignment is checked (GitHub issue #279)
+
+`a[i] = f()` with an `i` outside `a` stopped before `f` ran, and with a `Buffer`, a `?`
+or a conditional as the value it stopped after. The assignment takes its place when it
+acts (REQ-CG-0039), so what the indexes and the value do is done by then, in every form.
+A compound assignment reads its target first (REQ-CG-0038), so it stops before its
+value is evaluated, in every form. It also evaluated the index of a `Buffer` element,
+and the indexes before the last one of a nested element, twice:
+`bytes[next(i: ins i)] += 1` read one element and wrote another one.

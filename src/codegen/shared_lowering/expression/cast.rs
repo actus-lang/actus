@@ -2,16 +2,18 @@ use crate::ast::Expr;
 use crate::lexer::SourceSpan;
 
 use super::super::errors::unsupported;
-use super::super::scalar_types::{
-    integer_value_fits, parse_integer, scalar_backend_type, scalar_integer_type,
-};
+use super::super::scalar_types::scalar_backend_type;
 use super::SharedExpressionProvider;
+use crate::codegen::contract::LiteralNumber;
 use crate::codegen::{
     BackendContractError, BackendExpressionProvider, BackendInstruction, BackendValueId,
     BackendValueType,
 };
 
 impl SharedExpressionProvider<'_> {
+    /// A number that fits the target is the constant of that type. A number of an instance that
+    /// does not fit stops the program where the cast is reached, like every other value.
+    /// REQ-CG-0066
     pub(super) fn lower_constant_cast(
         &mut self,
         expression: &Expr,
@@ -22,20 +24,14 @@ impl SharedExpressionProvider<'_> {
         let Expr::Integer { value, .. } = expression else {
             return Err(unsupported(span, "constant integer casts require an integer literal"));
         };
-        let Some((signed, width)) = scalar_integer_type(target) else {
-            return Err(unsupported(span, "cast target is not a supported scalar integer"));
-        };
-        let Some(value) = parse_integer(value) else {
-            return Err(unsupported(span, "cast source is not a valid integer literal"));
-        };
-        if !integer_value_fits(value, signed, width) {
-            return Err(unsupported(span, "constant integer cast overflows its target type"));
+        let target_type = scalar_backend_type(target)
+            .ok_or_else(|| unsupported(span, "cast target is not a supported scalar integer"))?;
+        let number = LiteralNumber::parse(value)
+            .ok_or_else(|| unsupported(span, "cast source is not a valid integer literal"))?;
+        if !target_type.holds_number(number) {
+            return self.lower_runtime_cast(expression, target, span, instructions);
         }
-        let result = self.allocate();
-        let target_type = BackendValueType::Integer { signed, width };
-        self.remember_value(result, target_type);
-        instructions.push(BackendInstruction::Constant { result, ty: target_type, value, span });
-        Ok(result)
+        Ok(super::literals::integer_constant(self, target_type, number, span, instructions))
     }
 
     pub(super) fn lower_runtime_cast(
@@ -51,7 +47,7 @@ impl SharedExpressionProvider<'_> {
             .ok_or_else(|| unsupported(span, "cast source type is unavailable"))?;
         let target_type = scalar_backend_type(target)
             .ok_or_else(|| unsupported(span, "cast target is not a supported scalar integer"))?;
-        if !matches!(source_type, BackendValueType::Integer { width: ..=64, .. }) {
+        if !matches!(source_type, BackendValueType::Integer { .. }) {
             return Err(unsupported(span, "cast source is not a supported scalar integer"));
         }
         let result = self.allocate();

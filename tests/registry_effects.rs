@@ -14,9 +14,9 @@ use actus::ast::Effect;
 use actus::configuration::{
     PackageName, RootRequirement, RuntimeProfile, Version, VersionConstraint,
 };
-use actus::integrity::sha256_checksum;
-use actus::packaging::create_package_archive;
-use actus::registry::{
+use actus::packages::archive::create_package_archive;
+use actus::packages::integrity::sha256_checksum;
+use actus::packages::registry::{
     AllowedEffects, IndexEntry, IndexError, IndexSource, ResolveErrorKind,
     resolve_with_allowed_effects,
 };

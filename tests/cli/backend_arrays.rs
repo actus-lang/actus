@@ -1199,7 +1199,7 @@ fn both_native_backends_build_and_run_shared_discarded_option_constructors() {
 #[cfg(all(unix, feature = "cranelift", feature = "llvm"))]
 #[test]
 fn both_native_backends_share_aggregate_array_ins_caller_owned_storage() {
-    let source = "struct Point { x: Int, }\n\"\"\"Adds 1 to the x field of element 1 of an exclusively borrowed array of Point structs and returns early.\"\"\"\nverb mutate(ins values: Array[Point, 2]) { values[1u32].x += 1; return; }\n\"\"\"Entry point that stores a Point with x 41 in an array, increments it through mutate and returns the x of that element.\"\"\"\nverb main() -> Int { erg values: Array[Point, 2] = Array[Point, 2](); values[1u32] = Point { x: 41, }; mutate(values: ins values); return values[1u32].x; }\n";
+    let source = "struct Point { x: Int, }\n\"\"\"Adds 1 to the x field of element 1 of an exclusively borrowed array of Point structs.\"\"\"\nverb mutate(ins values: Array[Point, 2]) { values[1u32].x += 1; }\n\"\"\"Entry point that stores a Point with x 41 in an array, increments it through mutate and returns the x of that element.\"\"\"\nverb main() -> Int { erg values: Array[Point, 2] = Array[Point, 2](); values[1u32] = Point { x: 41, }; mutate(values: ins values); return values[1u32].x; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
             .join(format!("actus-cli-{backend}-aggregate-array-ins-{}", unique_suffix()));
@@ -1355,7 +1355,7 @@ fn both_native_backends_build_and_run_a_shared_generic_aggregate_option_view_fie
 #[cfg(all(unix, feature = "cranelift", feature = "llvm"))]
 #[test]
 fn both_native_backends_build_and_run_a_shared_generic_owned_buffer_field_transfer() {
-    let source = "struct Box[T] { erg item: T, }\n\"\"\"\ncontract:\npurpose:\n    Take ownership of a Buffer and release it with drop.\ninputs:\n    value: owned Buffer that is dropped.\noutputs:\n    No value.\nownership:\n    The buffer is moved into the verb and dropped, so the caller cannot use it afterwards.\nside_effects:\n    Releases the buffer storage.\n\"\"\"\nverb consume(dat value: Buffer) { drop(value); return; }\n\"\"\"Entry point that builds a Box holding a one-byte Buffer, moves the buffer out of the box into consume and returns 42.\"\"\"\nverb main() -> Int { erg boxed: Box[Buffer] = Box[Buffer] { item: Buffer[1], }; consume(value: dat boxed.item); return 42; }\n";
+    let source = "struct Box[T] { erg item: T, }\n\"\"\"\ncontract:\npurpose:\n    Take ownership of a Buffer and release it with drop.\ninputs:\n    value: owned Buffer that is dropped.\noutputs:\n    No value.\nownership:\n    The buffer is moved into the verb and dropped, so the caller cannot use it afterwards.\nside_effects:\n    Releases the buffer storage.\n\"\"\"\nverb consume(dat value: Buffer) { drop(value); }\n\"\"\"Entry point that builds a Box holding a one-byte Buffer, moves the buffer out of the box into consume and returns 42.\"\"\"\nverb main() -> Int { erg boxed: Box[Buffer] = Box[Buffer] { item: Buffer[1], }; consume(value: dat boxed.item); return 42; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
             .join(format!("actus-cli-{backend}-generic-owned-buffer-transfer-{}", unique_suffix()));
@@ -1393,7 +1393,7 @@ fn both_native_backends_build_and_run_a_shared_generic_owned_buffer_field_transf
 #[cfg(all(unix, feature = "cranelift", feature = "llvm"))]
 #[test]
 fn both_native_backends_build_and_run_a_shared_nested_generic_owned_buffer_field_transfer() {
-    let source = "struct Box[T] { erg item: T, } struct Pair[T] { erg item: T, }\n\"\"\"\ncontract:\npurpose:\n    Take ownership of a Buffer and release it with drop.\ninputs:\n    value: owned Buffer that is dropped.\noutputs:\n    No value.\nownership:\n    The buffer is moved into the verb and dropped, so the caller cannot use it afterwards.\nside_effects:\n    Releases the buffer storage.\n\"\"\"\nverb consume(dat value: Buffer) { drop(value); return; }\n\"\"\"Entry point that builds a Pair of Box holding a one-byte Buffer, moves the buffer out of the nested item into consume and returns 42.\"\"\"\nverb main() -> Int { erg pair: Pair[Box[Buffer]] = Pair[Box[Buffer]] { item: Box[Buffer] { item: Buffer[1], }, }; consume(value: dat pair.item.item); return 42; }\n";
+    let source = "struct Box[T] { erg item: T, } struct Pair[T] { erg item: T, }\n\"\"\"\ncontract:\npurpose:\n    Take ownership of a Buffer and release it with drop.\ninputs:\n    value: owned Buffer that is dropped.\noutputs:\n    No value.\nownership:\n    The buffer is moved into the verb and dropped, so the caller cannot use it afterwards.\nside_effects:\n    Releases the buffer storage.\n\"\"\"\nverb consume(dat value: Buffer) { drop(value); }\n\"\"\"Entry point that builds a Pair of Box holding a one-byte Buffer, moves the buffer out of the nested item into consume and returns 42.\"\"\"\nverb main() -> Int { erg pair: Pair[Box[Buffer]] = Pair[Box[Buffer]] { item: Box[Buffer] { item: Buffer[1], }, }; consume(value: dat pair.item.item); return 42; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir().join(format!(
             "actus-cli-{backend}-nested-generic-owned-buffer-transfer-{}",

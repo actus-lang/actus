@@ -167,3 +167,68 @@ fn moving_out_of_an_element_is_reported_as_e1010_with_the_path() {
     assert!(rendered.message().contains("`xs[..]`"), "{}", rendered.message());
     assert!(rendered.message().contains("borrow it with `abs`"), "{}", rendered.message());
 }
+
+/// Verbs that take a part of an owner and give a number.
+const EATS: &str = "verb eat(dat x: Buffer) -> Int { return 1; } \
+verb eat_byte(dat x: Buffer) -> u8 { return 1u8; } \
+verb eat_inner(dat x: Inner) -> Buffer { return Buffer[1]; } \
+verb eat_outer(dat x: Outer) -> Buffer { return Buffer[1]; } \
+verb eat_holder(dat x: Holder) -> Int { return x.n; } \
+verb give(dat x: Holder) -> Holder { return x; } ";
+
+const HOLDER: &str = "erg h: Holder = Holder { buf: Buffer[4], n: 1, }; ";
+
+fn analyze_eating(body: &str) -> Result<SemanticModel, SemanticErrorKind> {
+    let source = format!(
+        "{PRELUDE}{EATS}verb go(erg k: Int) -> Int {{ {body} return 0; }} verb main() {{}}"
+    );
+    let (tokens, errors) = scan(&source);
+    assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+    analyze(&parse(tokens).expect("source should parse")).map_err(|error| error.kind)
+}
+
+/// GitHub issue #309, GitHub issue #310: the value or the index handed over the value that
+/// contains the place.
+/// REQ-OWN-0123
+#[test]
+fn a_place_needs_its_container_when_the_action_acts() {
+    let bytes = "erg b = Buffer[4]; ";
+    for body in [
+        format!("{bytes}b[1] = eat_byte(x: dat b);"),
+        format!("{bytes}b[1] += eat_byte(x: dat b);"),
+        format!("{bytes}b[eat(x: dat b)] = 1u8;"),
+        format!("{bytes}erg x = b[eat(x: dat b)];"),
+        format!("{HOLDER}h.n = eat_holder(x: dat h);"),
+        format!("{HOLDER}h.n += eat_holder(x: dat h);"),
+        format!("{HOLDER}erg x = h.buf[eat_holder(x: dat h)];"),
+        format!("{HOLDER}erg x = h.buf[eat(x: dat h.buf)];"),
+        format!("{OUTER}c.z = eat_outer(x: dat c);"),
+        format!("{OUTER}c.inner.a = eat_inner(x: dat c.inner);"),
+        format!(
+            "{HOLDER}h.n = case k {{ 1 => {{ erg other = h; 1; }}, _ => {{ erg other = h; 2; }}, }};"
+        ),
+    ] {
+        let error = analyze_eating(&body).expect_err(&body);
+        assert!(matches!(error, SemanticErrorKind::UseAfterMove { .. }), "{body}: {error:?}");
+    }
+    let dropped = "b[1] = if k == 1 { drop(b); 2 } else { drop(b); 3 };";
+    let error = analyze_eating(&format!("{bytes}{dropped}")).expect_err(dropped);
+    assert!(matches!(error, SemanticErrorKind::UseAfterDrop { .. }), "{error:?}");
+}
+
+/// REQ-OWN-0123
+#[test]
+fn another_part_of_the_container_may_leave_before_the_action_acts() {
+    for body in [
+        format!("{HOLDER}h.n = eat(x: dat h.buf);"),
+        format!("{HOLDER}h = give(x: dat h);"),
+        format!("{OUTER}c.z = eat_inner(x: dat c.inner);"),
+        format!("{OUTER}c.inner.a = grow(x: dat c.inner.a);"),
+        format!("{OUTER}c.inner.b = grow(x: dat c.z);"),
+        format!("{OUTER}erg x = c.inner.a[eat(x: dat c.z)];"),
+        "erg b = Buffer[4]; b[1] = if k == 1 { drop(b); b = Buffer[9]; 2 } else { 3 };".to_owned(),
+        format!("{HOLDER}h.n = case k {{ 1 => {{ drop(h); return 1; }}, _ => 4, }};"),
+    ] {
+        analyze_eating(&body).unwrap_or_else(|error| panic!("{body}: {error:?}"));
+    }
+}

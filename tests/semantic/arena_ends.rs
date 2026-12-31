@@ -119,6 +119,52 @@ fn a_value_copied_out_of_its_arena_outlives_it() {
     assert_eq!(error_of(&format!("{PRELUDE}{returned} verb main() {{}}")), None);
 }
 
+/// GitHub issue #356: an element that is given a placed value holds a copy, also when the array
+/// outlives the arena or the arms of the value lie in two arenas. An element that is a view, or
+/// that holds one, observes the value where it lies and does not outlive its arena.
+///
+/// REQ-OWN-0103
+#[test]
+fn an_element_takes_the_copy_of_a_placed_value() {
+    accepts(&[
+        "erg y = Array[Node, 2](); if c == 1 { erg a = Arena[64](); \
+         erg x = place(arena: ins a, value: dat node(n: 1)); y[1] = x; } println(int: y[1].value);",
+        "erg y = Array[Array[Node, 2], 2](); for erg i in 0..2 { erg a = Arena[64](); \
+         y[i][1] = place(arena: ins a, value: dat node(n: i)); } println(int: y[1][1].value);",
+        "erg y = Array[Node, 2](); erg a = Arena[64](); erg b = Arena[64](); \
+         erg x = place(arena: ins a, value: dat node(n: 1)); erg z = place(arena: ins b, value: dat node(n: 2)); \
+         y[1] = if c == 1 { x } else { z }; drop(a); drop(b); println(int: y[1].value);",
+    ]);
+    let lent = "verb f(ins y: Array[Node, 2]) { erg a = Arena[64](); \
+        erg x = place(arena: ins a, value: dat node(n: 1)); y[1] = x; }";
+    assert_eq!(error_of(&format!("{PRELUDE}{lent} verb main() {{}}")), None);
+    rejects(&[
+        (
+            "erg y = Array[Node, 2](); if c == 1 { erg a = Arena[64](); \
+             erg x = place(arena: ins a, value: dat node(n: 1)); y[1] = x; println(int: x.value); }",
+            "E1005",
+        ),
+        (
+            "erg y = Array[Option[Seen], 2](); if c == 1 { erg a = Arena[64](); \
+             erg x = place(arena: ins a, value: dat node(n: 1)); \
+             y[1] = Option[Seen].Some(Seen { node: x, }); }",
+            "E1018",
+        ),
+    ]);
+    rejects_verbs(&[
+        (
+            "verb f(ins y: Array[abs Node, 2]) { erg a = Arena[64](); \
+             erg x = place(arena: ins a, value: dat node(n: 1)); y[1] = x; }",
+            "E1077",
+        ),
+        (
+            "verb f(ins y: Array[Seen, 2]) { erg a = Arena[64](); \
+             erg x = place(arena: ins a, value: dat node(n: 1)); y[1] = Seen { node: x, }; }",
+            "E1018",
+        ),
+    ]);
+}
+
 /// REQ-CLEAN-0068, REQ-OWN-0015
 #[test]
 fn a_turn_of_a_loop_ends_the_arena_for_the_next_one() {
@@ -150,6 +196,116 @@ fn a_turn_of_a_loop_ends_the_arena_for_the_next_one() {
             "{PLACED}for erg i: Int in 0..3 {{ if i == 1 {{ a = Arena[64](); break; }} println(int: x.value); }}"
         ),
         &format!("{PLACED}for erg i: Int in 0..3 {{ a = Arena[64](); }}"),
+    ]);
+}
+
+/// REQ-CLEAN-0099
+#[test]
+fn an_arena_lives_after_a_branch_when_every_path_keeps_an_owner() {
+    let two = |body: &str| {
+        format!(
+            "erg k = 1; erg one = Arena[64](); erg x = place(arena: ins one, value: dat node(n: 1)); \
+             erg a = Arena[64](); {body}"
+        )
+    };
+    let read = "println(int: x.value);";
+    for body in [
+        "if k == 2 { a = one; } else { one = Arena[64](); }",
+        "if k == 2 { a = one; } else { drop(one); }",
+        "if k == 2 { a = one; } else { take(a: dat one); }",
+        "if k == 2 { a = one; }",
+        "case k { 2 => { a = one; }, _ => { drop(one); }, };",
+        "erg b = case k { 2 => one, _ => { drop(one); Arena[64](); }, };",
+        "if k == 2 { erg t = a; a = one; one = t; } drop(one);",
+        "if k == 2 { erg t = a; a = one; one = t; } drop(a);",
+        "if k == 2 { x = place(arena: ins a, value: dat node(n: 2)); } drop(a);",
+        "if k == 1 { } else { x = place(arena: ins a, value: dat node(n: 2)); } drop(one);",
+    ] {
+        rejects(&[(&two(&format!("{body} {read}")), "E1079 `x`")]);
+    }
+    for body in [
+        "if k == 2 { a = one; } else { a = one; }",
+        "if k == 2 { erg t = a; a = one; one = t; }",
+        "if k == 2 { x = place(arena: ins a, value: dat node(n: 2)); }",
+        "erg b = case k { 2 => one, _ => one, };",
+        "loop { x = place(arena: ins a, value: dat node(n: 2)); break; } drop(one);",
+    ] {
+        accepts(&[&two(&format!("{body} {read}"))]);
+    }
+    accepts(&[&two("if k == 2 { a = one; } else { drop(one); } \
+         erg y = place(arena: ins a, value: dat node(n: 2)); println(int: y.value);")]);
+    let leaves = format!(
+        "{PRELUDE}verb main() -> Int {{ {} }}",
+        two("if k == 2 { a = one; return 3; } println(int: x.value); return 0;")
+    );
+    assert_eq!(error_of(&leaves), None);
+}
+
+/// A value lives after the join where the arena that it lies in on each path has an owner, also
+/// when that is another arena on every path: one that is emptied and filled again.
+///
+/// REQ-CLEAN-0099
+#[test]
+fn a_value_that_a_path_places_again_lives_with_its_new_arena() {
+    let refill = "a = Arena[64](); x = place(arena: ins a, value: dat node(n: 2));";
+    for branch in [
+        format!("if c == 2 {{ {refill} }}"),
+        format!("if c == 2 {{ }} else {{ {refill} }}"),
+        format!("case c {{ 2 => {{ {refill} }}, _ => {{ }}, }};"),
+        format!("for erg i: Int in 0..3 {{ if i == c {{ {refill} }} }}"),
+        format!("for erg i: Int in 0..3 {{ if i == c {{ {refill} break; }} }}"),
+        format!(
+            "for erg i: Int in 0..3 {{ if i == c {{ {refill} continue; }} println(int: x.value); }}"
+        ),
+        format!("loop {{ {refill} if c == 1 {{ break; }} }}"),
+    ] {
+        accepts(&[
+            &format!("{PLACED}{branch} println(int: x.value);"),
+            &format!("{PLACED}{branch} abs v = ref x; println(int: v.value);"),
+        ]);
+        rejects(&[
+            (&format!("{PLACED}{branch} a = Arena[64](); println(int: x.value);"), "E1079 `x`"),
+            (&format!("{PLACED}{branch} drop(a); println(int: x.value);"), "E1079 `x`"),
+        ]);
+    }
+}
+
+/// What a turn finds is what the turns before it left: a value lies in an arena that this turn or
+/// an earlier one ended, although the first turn finds it in another.
+///
+/// REQ-CLEAN-0099, REQ-CLEAN-0068
+#[test]
+fn a_later_turn_finds_a_value_where_an_earlier_one_placed_it() {
+    let two = |body: &str| format!("{PLACED}erg b = Arena[64](); {body}");
+    let place = "x = place(arena: ins b, value: dat node(n: 2));";
+    rejects(&[
+        (
+            &two(&format!(
+                "for erg i: Int in 0..3 {{ b = Arena[64](); println(int: x.value); {place} }}"
+            )),
+            "E1079 `x`",
+        ),
+        (
+            &two(&format!(
+                "for erg i: Int in 0..3 {{ b = Arena[64](); if c == 2 {{ {place} }} }} println(int: x.value);"
+            )),
+            "E1079 `x`",
+        ),
+        (
+            &two(&format!(
+                "loop {{ b = Arena[64](); if c == 2 {{ break; }} {place} }} println(int: x.value);"
+            )),
+            "E1079 `x`",
+        ),
+    ]);
+    accepts(&[
+        &two(&format!(
+            "for erg i: Int in 0..3 {{ println(int: x.value); b = Arena[64](); {place} }} println(int: x.value);"
+        )),
+        &two(&format!(
+            "for erg i: Int in 0..3 {{ b = Arena[64](); {place} for erg j: Int in 0..2 {{ continue; }} println(int: x.value); }}"
+        )),
+        &two(&format!("loop {{ {place} break; }} drop(a); println(int: x.value);")),
     ]);
 }
 
@@ -301,4 +457,216 @@ fn an_arena_is_not_placed_in_another() {
         "erg a = Arena[256](); erg x = place(arena: ins a, value: dat Hv { a: Arena[64](), });",
         "E1078",
     )]);
+}
+
+/// What an action does after its first participant was named: it ends the arena `a`, or `b`.
+const ENDS: &str = "case c { 1 => { a = Arena[64](); 0; }, _ => 1, }";
+const ENDS_OTHER: &str = "case c { 1 => { b = Arena[64](); 0; }, _ => 1, }";
+
+/// The error of `action` with a value `x` placed in `a`, where `END` stands for a part that ends
+/// an arena.
+fn after_ending(end: &str, action: &str) -> Option<String> {
+    let declared = "struct Pair { abs node: Node, n: Int, } enum Both { Two(abs Node, Int), Nil, } \
+        struct Text { abs bytes: Buffer, erg n: Int, } \
+        verb seen(abs n: Node, erg k: Int) -> Int { return n.value + k; } \
+        verb lent(ins n: Node, erg k: Int) -> Int { return n.value + k; } \
+        verb given(dat n: Node, erg k: Int) -> Int { return n.value + k; } \
+        verb owned(erg n: Node, erg k: Int) -> Int { return n.value + k; } \
+        verb added(erg n: Int, erg k: Int) -> Int { return n + k; } \
+        verb read(abs p: Pair, erg k: Int) -> Int { return p.node.value + k; } ";
+    let main = "erg b = Arena[64](); erg bytes = Buffer[2]; \
+        erg t = place(arena: ins a, value: Text { bytes: bytes, n: 1, });";
+    let body = format!("{PLACED}{main} {}", action.replace("END", end));
+    error_of(&format!(
+        "{PRELUDE}{declared}verb go(erg c: Int) -> Int {{ {body} return 0; }} verb main() {{}}"
+    ))
+}
+
+/// GitHub issue #314: a later argument ended the arena of an earlier participant.
+/// REQ-VIEW-0119, REQ-OWN-0123
+#[test]
+fn a_participant_lies_in_a_living_arena_when_the_action_acts() {
+    for (action, name) in [
+        ("println(int: seen(n: abs x, k: END));", "x"),
+        ("println(int: lent(n: ins x, k: END));", "x"),
+        ("println(int: given(n: dat x, k: END));", "x"),
+        ("println(int: owned(n: erg x, k: END));", "x"),
+        ("println(int: read(p: abs Pair { node: x, n: 1, }, k: END));", "x"),
+        (
+            "abs v = ref raw_slice(buffer: abs t.bytes, start: 0, length: END); println(int: v[0] as Int);",
+            "t",
+        ),
+        ("println(int: t.bytes[END] as Int);", "t"),
+        ("x.value = END;", "x"),
+        ("x.value += END;", "x"),
+    ] {
+        let expected = format!("E1079 `{name}` is used after arena `a`");
+        let found = after_ending(ENDS, action).unwrap_or_else(|| panic!("accepted: {action}"));
+        assert!(found.contains(&expected), "{action}: {found}");
+        assert_eq!(after_ending(ENDS_OTHER, action), None, "{action}");
+    }
+    for action in [
+        "println(int: added(n: x.value, k: END));",
+        "println(int: x.value + END);",
+        "x = node(n: END); println(int: x.value);",
+        "a = Arena[64](); x = node(n: END); println(int: x.value);",
+    ] {
+        assert_eq!(after_ending(ENDS, action), None, "{action}");
+    }
+}
+
+/// GitHub issue #313: no binding holds the views of a value that is still under construction.
+/// REQ-VIEW-0119
+#[test]
+fn a_value_under_construction_keeps_the_arenas_that_its_parts_observe() {
+    let live = |name: &str| format!("E1079 cannot move or drop arena `a` while reference `{name}`");
+    for (action, name) in [
+        ("erg p = Pair { node: x, n: END, };", "x"),
+        ("erg p = Pair { node: look(n: abs x), n: END, };", "x"),
+        ("erg p = Both.Two(x, END);", "x"),
+        ("erg h = Text { bytes: t.bytes, n: END, };", "t"),
+    ] {
+        let found = after_ending(ENDS, action).unwrap_or_else(|| panic!("accepted: {action}"));
+        assert!(found.contains(&live(name)), "{action}: {found}");
+        assert_eq!(after_ending(ENDS_OTHER, action), None, "{action}");
+    }
+    let leaves = "case c { 1 => { a = Arena[64](); return 1; }, _ => 1, }";
+    assert_eq!(after_ending(leaves, "erg p = Pair { node: x, n: END, };"), None);
+    assert_eq!(after_ending(leaves, "println(int: seen(n: abs x, k: END));"), None);
+    let plain = "erg p = Box1 { n: x, k: END, }; println(int: p.n.value);";
+    assert_eq!(after_ending(ENDS, plain), None, "a copy lies in no arena");
+}
+
+/// GitHub issue #308: the arena ended in a later turn than the one that left a view in a place
+/// outside the loop.
+/// REQ-VIEW-0075
+#[test]
+fn a_view_of_an_earlier_turn_keeps_its_arena() {
+    let turns = |stored: &str, action: &str| {
+        let body = format!(
+            "erg b = Arena[64](); erg h = Hv {{ a: Arena[64](), }}; \
+             erg y = place(arena: ins h.a, value: dat node(n: 2)); \
+             {PLACED}erg kept = Option[abs Node].None; \
+             loop {{ if c == 2 {{ {action} println(int: case abs kept {{ Option.Some(n) => n.value, \
+             Option.None => 0, }}); break; }} kept = Option[abs Node].Some({stored}); c += 1; }}"
+        );
+        in_main(&body)
+    };
+    for (stored, action, arena) in [
+        ("x", "a = Arena[64]();", "a"),
+        ("x", "drop(a);", "a"),
+        ("x", "take(a: dat a);", "a"),
+        ("x", "erg other = a;", "a"),
+        ("look(n: abs x)", "drop(a);", "a"),
+        ("x", "loop { a = Arena[64](); break; }", "a"),
+        ("y", "h.a = Arena[64]();", "h"),
+        ("y", "erg other = h.a;", "h"),
+        ("y", "drop(h);", "h"),
+    ] {
+        let found = turns(stored, action).unwrap_or_else(|| panic!("accepted: {action}"));
+        let expected = format!("E1079 cannot move or drop arena `{arena}` while reference `kept`");
+        assert!(found.contains(&expected), "{action}: {found}");
+        let forgets = format!("kept = Option[abs Node].None; {action}");
+        assert_eq!(turns(stored, &forgets), None, "{forgets}");
+    }
+    for action in
+        ["b = Arena[64]();", "drop(h);", "erg z = place(arena: ins a, value: dat node(n: 3));"]
+    {
+        assert_eq!(turns("x", action), None, "{action}");
+    }
+}
+
+/// GitHub issue #312: the value of a placement ended the arena that it is placed in.
+/// REQ-OWN-0125
+#[test]
+fn a_placement_finds_the_arena_that_it_was_lent() {
+    let placing = |place: &str, end: &str| {
+        in_main(&format!(
+            "erg a = Arena[64](); erg b = Arena[64](); erg h = Hv {{ a: Arena[64](), }}; \
+             erg x = place(arena: ins {place}, value: node(n: case c {{ 1 => {{ {end} 1; }}, _ => 2, }})); \
+             println(int: x.value);"
+        ))
+    };
+    for (place, end, code) in [
+        ("a", "a = Arena[64]();", "E1065"),
+        ("a", "if c == 1 { a = Arena[64](); }", "E1065"),
+        ("a", "drop(a); a = Arena[64]();", "E1065"),
+        ("h.a", "h.a = Arena[64]();", "E1065"),
+        ("h.a", "h = Hv { a: Arena[64](), };", "E1065"),
+        ("a", "drop(a);", "E1016"),
+        ("a", "take(a: dat a);", "E1016"),
+        ("a", "erg other = a;", "E1016"),
+        ("h.a", "drop(h);", "E1016"),
+    ] {
+        let found = placing(place, end).unwrap_or_else(|| panic!("accepted: {place} {end}"));
+        assert!(found.starts_with(code), "{place} {end}: {found}");
+    }
+    for end in [
+        "b = Arena[64]();",
+        "drop(h);",
+        "lend(a: ins a);",
+        "erg y = place(arena: ins a, value: node(n: 3)); println(int: y.value);",
+        "erg t = Arena[64](); erg y = place(arena: ins t, value: node(n: 3)); println(int: y.value);",
+    ] {
+        assert_eq!(placing("a", end), None, "{end}");
+    }
+    accepts(&["erg a = Arena[64](); loop { erg x = place(arena: ins a, value: node(n: case c { \
+         1 => { a = Arena[64](); break; }, _ => 2, })); println(int: x.value); break; }"]);
+}
+
+/// GitHub issue #318: an owner whose resource has left still kept the arena of its value alive.
+/// REQ-OWN-0100
+#[test]
+fn an_owner_keeps_an_arena_for_what_it_still_holds() {
+    let ends = |left: &str| {
+        let declared = "struct Two { erg p: Owner, erg q: Owner, n: Int, } \
+            struct Pair[T] { erg one: T, n: Int, } \
+            verb both() -> Two { return Two { p: owner(n: 1), q: owner(n: 2), n: 3, }; }";
+        error_of(&format!(
+            "{PRELUDE}{declared} verb main() {{ erg a = Arena[64](); \
+             erg o = place(arena: ins a, value: dat owner(n: 1)); \
+             erg t = place(arena: ins a, value: dat both()); \
+             erg g = place(arena: ins a, value: dat Pair[Buffer] {{ one: Buffer[1], n: 1, }}); \
+             {left} a = Arena[64](); }}"
+        ))
+    };
+    let given = "erg b1 = o.bytes; erg b2 = g.one;";
+    for left in [
+        format!("{given} erg p = t.p; erg q = t.q;"),
+        format!("{given} erg p = t.p.bytes; erg q = t.q.bytes;"),
+        format!("{given} drop(t);"),
+    ] {
+        assert_eq!(ends(&left), None, "{left}");
+    }
+    for (left, name) in [
+        ("erg b2 = g.one; drop(t);".to_owned(), "o"),
+        ("erg b1 = o.bytes; drop(t);".to_owned(), "g"),
+        (format!("{given} erg p = t.p;"), "t"),
+        (format!("{given} erg p = t.p; erg q = t.q.n;"), "t"),
+    ] {
+        let found = ends(&left).unwrap_or_else(|| panic!("accepted: {left}"));
+        assert!(found.contains(&format!("while reference `{name}`")), "{left}: {found}");
+    }
+}
+
+/// An arena that comes back is ended by what ends it afterwards, and one that was replaced before it
+/// came back has ended.
+///
+/// REQ-CLEAN-0099
+#[test]
+fn an_arena_that_came_back_ends_like_any_other() {
+    let after =
+        |end: &str| in_main(&format!("{PLACED} erg b = Arena[64](); {end} println(int: x.value);"));
+    for end in ["b = a; a = b;", "if c == 1 { b = a; a = b; }", "b = a; a = Arena[64](); a = b;"] {
+        assert_eq!(after(end), None, "{end}");
+    }
+    for end in [
+        "b = a; a = b; a = Arena[64]();",
+        "b = a; a = b; drop(a);",
+        "b = a; b = Arena[64](); a = b;",
+        "b = a; if c == 1 { a = b; }",
+    ] {
+        let found = after(end).unwrap_or_else(|| panic!("accepted: {end}"));
+        assert!(found.starts_with("E1079"), "{end}: {found}");
+    }
 }

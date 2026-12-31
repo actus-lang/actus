@@ -42,32 +42,32 @@ Actus syntax.
   execution with Actus.
 - [ ] [Chapter 03: Lexicon and Syntax Fundamentals](en/03-lexicon-and-syntax-fundamentals.md)
   — Keywords, bindings, verbs, parameters, roles, and types.
-- [ ] [Chapter 04: Types, Structs, Enums, Option, and Result](en/04-types-structs-enums-option-result.md)
+- [ ] Chapter 04: Types, Structs, Enums, Option, and Result
   — Primitive types, `Buffer`, data modeling, tagged unions, and null-free
   results.
-- [ ] [Chapter 05: The Ergative Core](en/05-ergative-core.md)
+- [ ] Chapter 05: The Ergative Core
   — `erg`, `abs`, `dat`, ownership states, linear transfer, and deterministic
   cleanup.
-- [ ] [Chapter 06: Pattern Matching and Resource Cleanup](en/06-pattern-matching-and-resource-cleanup.md)
+- [ ] Chapter 06: Pattern Matching and Resource Cleanup
   — `case abs`, `case dat`, partial moves, branch joins, and cleanup.
-- [ ] [Chapter 07: Roles, Generics, and Perform](en/07-roles-generics-and-perform.md)
+- [ ] Chapter 07: Roles, Generics, and Perform
   — Role contracts, generic bounds, static performance, and dispatch.
-- [ ] [Chapter 08: Modules, Facades, and Imports](en/08-modules-facades-and-imports.md)
+- [ ] Chapter 08: Modules, Facades, and Imports
   — Directory modules, facade boundaries, sibling scope, and `import`.
-- [ ] [Chapter 09: The Actus Ecosystem and Workflows](en/09-actus-ecosystem-and-workflows.md)
+- [ ] Chapter 09: The Actus Ecosystem and Workflows
   — `Actus.toml`, dependencies, profiles, lockfiles, and testing.
-- [ ] [Chapter 10: Unsafe, `extern "C"`, and FFI](en/10-unsafe-extern-c-and-ffi.md)
+- [ ] Chapter 10: Unsafe, `extern "C"`, and FFI
   — C ABI declarations, unsafe boundaries, ABI compatibility, and linking.
-- [ ] [Chapter 11: Tooling, LSP, and Editors](en/11-tooling-lsp-and-editors.md)
+- [ ] Chapter 11: Tooling, LSP, and Editors
   — Tree-sitter, `actus lsp`, diagnostics, navigation, and the VS Code
   extension.
-- [ ] [Chapter 12: Runtime and Core Primitives](en/12-runtime-and-core-primitives.md)
+- [ ] Chapter 12: Runtime and Core Primitives
   — Allocation, stack and heap behavior, intrinsics, and the `no_std`
   boundary.
-- [ ] [Chapter 13: Compiler Architecture and Codegen](en/13-compiler-architecture-and-codegen.md)
+- [ ] Chapter 13: Compiler Architecture and Codegen
   — Lexer-to-AST-to-semantic flow, SSA-oriented lowering, Cranelift, and
   self-hosting.
-- [ ] [Chapter 14: Embedded Systems and Edge AI in Practice](en/14-embedded-and-edge-ai-in-practice.md)
+- [ ] Chapter 14: Embedded Systems and Edge AI in Practice
   — Bare-metal targets, bounded memory, robotics, and edge inference.
 
 The first implementation target is Chapter 01. Later chapters are written and

@@ -1,17 +1,19 @@
-# Complete reference details
+# Standard library: complete rules
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## 20. Standard library
 
 The standard library is selected through the package build/runtime setting.
-New projects default to the dependency-free `core` runtime. A project that
-needs hosted standard-library modules opts into `std`:
+New projects use the hosted `std` runtime, which is this line of `Actus.toml`:
 
 ```toml
 [build]
 runtime = "std"
 ```
+
+For a package without the standard library, pass `--runtime core` to
+`actus new`, or leave the line out.
 
 The compiler resolves canonical `std::io`, `std::fs`, `std::path`, and
 `std::string` imports
@@ -19,7 +21,7 @@ from the packaged library. Applications must use public typed facade APIs,
 not the internal C bridge symbols.
 
 For a package that requires an integer-only generated native boundary, enable
-the compiler-owned Cranelift IR audit in `Actus.toml`:
+the compiler's audit of the generated IR in `Actus.toml`:
 
 ```toml
 [build]
@@ -65,7 +67,7 @@ success flag. EOF is a typed result condition where the API defines it.
 
 `std::string` is hosted-only until a freestanding target supplies the same
 checked provider contract. It contains `StringError` for null, invalid UTF-8,
-bounds, invalid-storage, and provider failures; borrowed byte inspection for
+bounds, invalid-storage, and provider failures; byte inspection for
 the existing `String` ABI; and `Utf8Buffer`, an owned length-delimited UTF-8
 value backed by a caller-supplied `Buffer`.
 
@@ -82,9 +84,10 @@ representations must not be confused.
 
 Use `std::time` for elapsed-time measurement and explicit monotonic deadlines:
 
-```act
+```actus compiles
 import { open std::time };
 
+meta effect("clock")
 verb measure() -> u64 {
     erg started: Instant = now();
     erg finished: Instant = now();

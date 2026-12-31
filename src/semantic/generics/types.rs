@@ -1,14 +1,12 @@
-use crate::ast::{
-    DeclarationIdentity, GenericParam, GenericParamKind, PrimitiveType, TypeIdentity, TypeName,
-    primitive_type,
-};
+use crate::ast::{DeclarationIdentity, GenericParam, GenericParamKind, TypeIdentity, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
 use super::arity_error;
 use super::substitution::TypeSubstitution;
-use crate::semantic::errors::{SemanticError, SemanticErrorKind};
-use crate::semantic::program_facts::is_unsized_language_type;
+use crate::semantic::errors::{DeclaredPlace, SemanticError, SemanticErrorKind};
+use crate::semantic::program_facts::{is_capacity, is_unsized_language_type};
+use crate::semantic::types::canonical_type_name;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::semantic) enum ResolvedType {
@@ -17,87 +15,28 @@ pub(in crate::semantic) enum ResolvedType {
     Applied { name: String, arguments: Vec<ResolvedType> },
 }
 
+/// Whether resolving a written type asks the element of each region in it for a fixed size
+/// (REQ-TYPE-0052).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::semantic) enum ElementSizes {
+    Unasked,
+    Asked,
+}
+
 impl Analyzer {
-    pub(in crate::semantic) fn with_generic_scope<T>(
-        &mut self,
-        parameters: &[GenericParam],
-        validate: impl FnOnce(&mut Analyzer) -> Result<T, SemanticError>,
-    ) -> Result<T, SemanticError> {
-        let previous = parameters
-            .iter()
-            .map(|parameter| {
-                (parameter.name.clone(), self.generic_bounds.get(&parameter.name).cloned())
-            })
-            .collect::<Vec<_>>();
-        for parameter in parameters {
-            let bounds = parameter_bounds(parameter)
-                .into_iter()
-                .map(canonical_type_name)
-                .collect::<Vec<_>>();
-            self.generic_bounds.insert(parameter.name.clone(), bounds);
-        }
-        self.generic_scopes
-            .push(parameters.iter().map(|parameter| parameter.name.clone()).collect());
-        self.const_generic_scopes.push(
-            parameters
-                .iter()
-                .filter(|parameter| matches!(parameter.kind, GenericParamKind::Const { .. }))
-                .map(|parameter| parameter.name.clone())
-                .collect(),
-        );
-        let result = self.validate_generic_bounds(parameters).and_then(|()| validate(self));
-        self.generic_scopes.pop();
-        self.const_generic_scopes.pop();
-        for (name, bound) in previous {
-            match bound {
-                Some(bound) => {
-                    self.generic_bounds.insert(name, bound);
-                }
-                None => {
-                    self.generic_bounds.remove(&name);
-                }
-            }
-        }
-        result
-    }
-
-    fn validate_generic_bounds(&self, parameters: &[GenericParam]) -> Result<(), SemanticError> {
-        for parameter in parameters {
-            if let GenericParamKind::Const { domain } = &parameter.kind {
-                if domain.name != "Usize" || !domain.arguments.is_empty() {
-                    return Err(SemanticError {
-                        kind: SemanticErrorKind::GenericConstraintMismatch {
-                            parameter: parameter.name.clone(),
-                            constraint: "Usize".to_owned(),
-                            argument: domain.name.clone(),
-                        },
-                        span: domain.span,
-                    });
-                }
-                continue;
-            }
-            for bound in parameter_bounds(parameter) {
-                if !bound.arguments.is_empty() {
-                    return Err(arity_error(&bound.name, 0, bound.arguments.len(), bound.span));
-                }
-                if self.is_generic_parameter(&bound.name) {
-                    return Err(SemanticError {
-                        kind: SemanticErrorKind::UnknownTypeParameter { name: bound.name.clone() },
-                        span: bound.span,
-                    });
-                }
-                if bound.name != "Numeric" && !self.role_types.contains_key(&bound.name) {
-                    return Err(SemanticError {
-                        kind: SemanticErrorKind::UnknownRole { name: bound.name.clone() },
-                        span: bound.span,
-                    });
-                }
-            }
-        }
-        Ok(())
-    }
-
     pub(in crate::semantic) fn validate_type_reference(
+        &mut self,
+        type_name: &TypeName,
+    ) -> Result<(), SemanticError> {
+        self.validate_derived_type(type_name)?;
+        self.validate_written_elements(type_name)
+    }
+
+    /// Checks a type that the analysis makes from the types that a program writes: the type of
+    /// a parameter or of a result in one call of a generic verb, or of a payload that a pattern
+    /// binds. What such a type gives an array is asked of the whole program, which knows the
+    /// place that gives it (REQ-TYPE-0083).
+    pub(in crate::semantic) fn validate_derived_type(
         &mut self,
         type_name: &TypeName,
     ) -> Result<(), SemanticError> {
@@ -106,9 +45,42 @@ impl Analyzer {
         self.record_held_type(type_name)
     }
 
+    /// REQ-OWN-0122, REQ-TYPE-0083: an array that a program writes, at any depth of the written
+    /// type, has a capacity that an array can have, and each element is a place, so its type is not
+    /// `Void`.
+    pub(in crate::semantic) fn validate_written_elements(
+        &self,
+        written: &TypeName,
+    ) -> Result<(), SemanticError> {
+        if written.is_language_type("Array")
+            && let [element, capacity] = written.arguments.as_slice()
+        {
+            if self.capacity_value(capacity).is_some_and(|number| !is_capacity(number)) {
+                return Err(array_capacity_error(capacity));
+            }
+            self.reject_void_declaration(element, || DeclaredPlace::Elements)?;
+        }
+        written.arguments.iter().try_for_each(|argument| self.validate_written_elements(argument))
+    }
+
+    /// REQ-TYPE-0052: a written type is checked as a type, whole, before the size of any
+    /// element in it is asked: a fault in how any part of it is written is the one reported, and
+    /// only a type that is well formed throughout is asked for the fixed sizes that its regions
+    /// need (REQ-TYPE-0048).
     pub(crate) fn resolve_type_reference(
         &self,
         type_name: &TypeName,
+    ) -> Result<ResolvedType, SemanticError> {
+        self.resolve_written_type(type_name, ElementSizes::Unasked)?;
+        self.resolve_written_type(type_name, ElementSizes::Asked)
+    }
+
+    /// Resolves `type_name` and every type written inside it. `sizes` says whether the element
+    /// of a region is asked for a fixed size on the way (REQ-TYPE-0052).
+    pub(in crate::semantic) fn resolve_written_type(
+        &self,
+        type_name: &TypeName,
+        sizes: ElementSizes,
     ) -> Result<ResolvedType, SemanticError> {
         assert!(
             type_name.resolved.is_some(),
@@ -119,14 +91,14 @@ impl Analyzer {
         let name = type_name.name.as_str();
         match name {
             "Arena" => return self.resolve_arena_type(type_name),
-            "Array" => return self.resolve_array_type(type_name),
-            "Region" => return self.resolve_region_type(type_name),
+            "Array" => return self.resolve_array_type(type_name, sizes),
+            "Region" => return self.resolve_region_type(type_name, sizes),
             "VolatileAddress" | "VolatileWriteAddress" => {
                 return self.resolve_volatile_address_type(type_name);
             }
             _ => {}
         }
-        if let Some(boxed) = self.resolve_boxed_type(type_name) {
+        if let Some(boxed) = self.resolve_boxed_type(type_name, sizes) {
             return boxed;
         }
         if let Some(generic) = self.resolve_generic_parameter(type_name)? {
@@ -147,17 +119,28 @@ impl Analyzer {
             .arguments
             .iter()
             .enumerate()
-            .map(|(index, argument)| {
-                if parameters.as_ref().and_then(|parameters| parameters.get(index)).is_some_and(
-                    |parameter| matches!(parameter.kind, GenericParamKind::Const { .. }),
-                ) {
+            .map(|(place, argument)| {
+                if self.takes_a_number(type_name, place) {
                     Ok(ResolvedType::Concrete(argument.name.clone()))
                 } else {
-                    self.resolve_type_reference(argument)
+                    self.resolve_written_type(argument, sizes)
                 }
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(ResolvedType::Applied { name: name.to_owned(), arguments })
+    }
+
+    /// Whether the argument at `place` of `type_name` is a number and no type: the one of a const
+    /// parameter of a declared type, or the capacity of an array or an arena.
+    pub(in crate::semantic) fn takes_a_number(&self, type_name: &TypeName, place: usize) -> bool {
+        if type_name.is_language_type("Array") {
+            return place == 1;
+        }
+        type_name.is_language_type("Arena")
+            || self
+                .named_type_parameters(&type_name.name)
+                .and_then(|parameters| parameters.into_iter().nth(place))
+                .is_some_and(|parameter| matches!(parameter.kind, GenericParamKind::Const { .. }))
     }
 
     fn resolve_arena_type(&self, type_name: &TypeName) -> Result<ResolvedType, SemanticError> {
@@ -168,62 +151,71 @@ impl Analyzer {
         })
     }
 
-    fn resolve_array_type(&self, type_name: &TypeName) -> Result<ResolvedType, SemanticError> {
+    fn resolve_array_type(
+        &self,
+        type_name: &TypeName,
+        sizes: ElementSizes,
+    ) -> Result<ResolvedType, SemanticError> {
         if type_name.arguments.len() != 2 {
             return Err(arity_error("Array", 2, type_name.arguments.len(), type_name.span));
         }
         let element = &type_name.arguments[0];
         let capacity = &type_name.arguments[1];
-        let parsed_capacity = capacity.name.parse::<u32>().ok();
+        let value = self.capacity_value(capacity);
         let const_parameter = self.is_const_generic_parameter(&capacity.name);
-        let named_const_capacity = if parsed_capacity.is_none() && !const_parameter {
-            self.constant_type(&capacity.name)
-                .filter(|ty| canonical_type_name(ty) == "Usize")
-                .and_then(|_| {
-                    super::packs::evaluate_constant_name(
-                        &capacity.name,
-                        &self.constant_initializers,
-                        &mut Vec::new(),
-                    )
-                })
-                .and_then(|value| u32::try_from(value).ok())
-        } else {
-            None
-        };
         if capacity.reference_role.is_some()
             || !capacity.arguments.is_empty()
-            || (!const_parameter && parsed_capacity.is_none() && named_const_capacity.is_none())
-            || parsed_capacity == Some(0)
-            || named_const_capacity == Some(0)
+            || (!const_parameter && value.is_none())
         {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::InvalidArrayCapacity { capacity: capacity.name.clone() },
-                span: capacity.span,
-            });
+            return Err(array_capacity_error(capacity));
         }
-        let resolved_element = self.resolve_type_reference(element)?;
-        let resolved_capacity = named_const_capacity
-            .map(|value| value.to_string())
-            .unwrap_or_else(|| capacity.name.clone());
+        let resolved_element = self.resolve_written_type(element, sizes)?;
+        let resolved_capacity =
+            value.map_or_else(|| capacity.name.clone(), |value| value.to_string());
         Ok(ResolvedType::Applied {
             name: "Array".to_owned(),
             arguments: vec![resolved_element, ResolvedType::Concrete(resolved_capacity)],
         })
     }
 
-    fn resolve_region_type(&self, type_name: &TypeName) -> Result<ResolvedType, SemanticError> {
+    /// The number that is written as the capacity of an array: a literal or a constant of the type
+    /// `Usize`. `None` for a const parameter, and for what is no number.
+    fn capacity_value(&self, capacity: &TypeName) -> Option<u64> {
+        if let Ok(value) = capacity.name.parse() {
+            return Some(value);
+        }
+        if self.is_const_generic_parameter(&capacity.name) {
+            return None;
+        }
+        self.constant_type(&capacity.name).filter(|ty| canonical_type_name(ty) == "Usize")?;
+        let value = super::packs::evaluate_constant_name(
+            &capacity.name,
+            &self.constant_initializers,
+            &mut Vec::new(),
+        )?;
+        u64::try_from(value).ok()
+    }
+
+    /// REQ-TYPE-0052: the element is checked as a type first, and it is asked whether its size
+    /// is fixed (REQ-TYPE-0048) only when `sizes` asks, which is after the whole written type
+    /// was found well formed.
+    fn resolve_region_type(
+        &self,
+        type_name: &TypeName,
+        sizes: ElementSizes,
+    ) -> Result<ResolvedType, SemanticError> {
         if type_name.arguments.len() != 1 {
             return Err(arity_error("Region", 1, type_name.arguments.len(), type_name.span));
         }
         let element = &type_name.arguments[0];
-        if is_unsized_language_type(element) {
+        let resolved_element = self.resolve_written_type(element, sizes)?;
+        if sizes == ElementSizes::Asked && is_unsized_language_type(element) {
             let name = canonical_type_name(element);
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidRegionElementType { element: name },
                 span: element.span,
             });
         }
-        let resolved_element = self.resolve_type_reference(element)?;
         Ok(ResolvedType::Applied { name: "Region".to_owned(), arguments: vec![resolved_element] })
     }
 
@@ -331,110 +323,16 @@ impl Analyzer {
             arguments: type_name.arguments.clone(),
             identity: TypeIdentity::from_type_name(type_name),
             canonical_key,
-            caller: None,
-            call_span: type_name.span,
-            verb: None,
-            caller_verb: None,
+            span: type_name.span,
         });
     }
-
-    pub(in crate::semantic) fn validate_type_arguments(
-        &self,
-        parameters: &[GenericParam],
-        arguments: &[TypeName],
-    ) -> Result<(), SemanticError> {
-        for (parameter, argument) in parameters.iter().zip(arguments) {
-            if matches!(parameter.kind, GenericParamKind::Const { .. }) {
-                let valid = argument.reference_role.is_none()
-                    && argument.arguments.is_empty()
-                    && (argument.name.parse::<usize>().is_ok_and(|value| value > 0)
-                        || self.is_const_generic_parameter(&argument.name));
-                if !valid {
-                    return Err(SemanticError {
-                        kind: SemanticErrorKind::GenericConstraintMismatch {
-                            parameter: parameter.name.clone(),
-                            constraint: "Usize".to_owned(),
-                            argument: canonical_type_name(argument),
-                        },
-                        span: argument.span,
-                    });
-                }
-                continue;
-            }
-            for bound in parameter_bounds(parameter) {
-                if !self.meets_bound(bound, argument) {
-                    return Err(SemanticError {
-                        kind: SemanticErrorKind::GenericConstraintMismatch {
-                            parameter: parameter.name.clone(),
-                            constraint: bound.name.clone(),
-                            argument: self.participant_name(argument),
-                        },
-                        span: argument.span,
-                    });
-                }
-            }
-        }
-        Ok(())
-    }
 }
 
-impl Analyzer {
-    /// REQ-TYPE-0042: whether `argument` performs the role `bound`. A type parameter performs the
-    /// roles that bound it in the signature that declares it. In which role a participant takes
-    /// part is not a property of its type, so a view performs what its type performs.
-    fn meets_bound(&self, bound: &TypeName, argument: &TypeName) -> bool {
-        if self.is_generic_parameter(&argument.name) {
-            let declared = self.generic_bounds.get(&argument.name);
-            return declared.is_some_and(|names| names.contains(&bound.name));
-        }
-        match bound.name.as_str() {
-            "Numeric" => is_numeric_type(argument),
-            role => self.performs_role(role, argument),
-        }
+fn array_capacity_error(capacity: &TypeName) -> SemanticError {
+    SemanticError {
+        kind: SemanticErrorKind::InvalidArrayCapacity { capacity: capacity.name.clone() },
+        span: capacity.span,
     }
-
-    pub(in crate::semantic) fn has_performance(&self, role: &str, target: &TypeName) -> bool {
-        let target = TypeName { reference_role: None, ..target.clone() };
-        self.performances.contains(&(role.to_owned(), canonical_type_name(&target)))
-    }
-}
-
-fn parameter_bounds(parameter: &GenericParam) -> Vec<&TypeName> {
-    if parameter.bounds.is_empty() {
-        parameter.bound.iter().collect()
-    } else {
-        parameter.bounds.iter().collect()
-    }
-}
-
-fn is_numeric_type(type_name: &TypeName) -> bool {
-    type_name.arguments.is_empty()
-        && (type_name.name == "Int"
-            || matches!(
-                primitive_type(&type_name.name),
-                Some(PrimitiveType::Integer { .. } | PrimitiveType::Float { .. })
-            ))
-}
-
-fn canonical_type_name(type_name: &TypeName) -> String {
-    let role = type_name
-        .reference_role
-        .as_ref()
-        .map(|role| match role {
-            crate::ast::Role::Abs => "abs ",
-            crate::ast::Role::Ins => "ins ",
-            crate::ast::Role::Erg => "erg ",
-            crate::ast::Role::Dat => "dat ",
-        })
-        .unwrap_or("");
-    if type_name.arguments.is_empty() {
-        return format!("{role}{}", type_name.name);
-    }
-    format!(
-        "{role}{}[{}]",
-        type_name.name,
-        type_name.arguments.iter().map(canonical_type_name).collect::<Vec<_>>().join(",")
-    )
 }
 
 fn arena_capacity_error(span: SourceSpan, capacity: &str) -> SemanticError {

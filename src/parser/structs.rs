@@ -124,6 +124,7 @@ impl Parser {
             resolved_type: None,
             fields,
             span: SourceSpan::new(start, end),
+            id: self.node_id(),
         })
     }
 }

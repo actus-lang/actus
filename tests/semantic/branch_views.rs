@@ -47,6 +47,33 @@ fn an_erg_binding_of_a_branch_view_is_rejected() {
     ]);
 }
 
+/// A `String` that a verb observes stays with its owner, whichever branch names it, while a branch
+/// that names an owner of the verb hands it over.
+///
+/// GitHub issue #295.
+/// REQ-VIEW-0094
+#[test]
+fn a_branch_that_observes_a_string_makes_no_owner() {
+    for (body, expected) in [
+        ("erg x = if on { p } else { q }; drop(x);", "E1019"),
+        ("erg x = if on { \"a\" } else { q }; drop(x);", "E1019"),
+        ("erg x = if on { ref p } else { ref q }; drop(x);", "E1019"),
+        ("erg x = case on { true => ref n.name, _ => \"a\", }; drop(x);", "E1019"),
+        ("erg x = Named { name: if on { p } else { \"a\" }, }; drop(x);", "E1019"),
+        ("return if on { p } else { \"a\" };", "E1018"),
+        ("return case on { true => p, _ => q, };", "E1018"),
+        ("abs x: String = ref if on { p } else { \"a\" }; println(string: abs x);", "accepted"),
+        ("println(string: if on { p } else { \"a\" });", "accepted"),
+        ("erg k = \"k\"; erg x = if on { k } else { \"a\" }; return x;", "accepted"),
+    ] {
+        let source = format!(
+            "struct Named {{ erg name: String, }} verb f(abs p: String, abs q: String, \
+             abs n: Named, erg on: Bool) -> String {{ {body} return \"end\"; }} verb main() {{ }}"
+        );
+        assert_outcome(body, &source, expected);
+    }
+}
+
 /// REQ-VIEW-0094, BUG-0201
 #[test]
 fn a_branch_view_is_not_stored_as_an_owner() {

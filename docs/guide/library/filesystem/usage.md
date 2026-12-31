@@ -5,12 +5,14 @@
 Filesystem verbs receive `Path`, not arbitrary text. Construct the path with
 `std::path` first:
 
-```actus
+```actus compiles
 import {
     open std::fs,
+    open std::io,
     open std::path,
 };
 
+meta effect("filesystem", "blocking")
 open verb load_path(dat raw: Buffer) -> Result[Buffer, IoError] {
     erg path_result = path_from_ascii(storage: dat raw);
     return case dat path_result {
@@ -28,7 +30,10 @@ result branch explicit and do not pass unchecked text directly to `std::fs`.
 Use `read_to_bytes` when the file is bounded and the application wants one
 owned result buffer:
 
-```actus
+```actus compiles
+import { open std::fs, open std::io, open std::path };
+
+meta effect("filesystem", "blocking")
 open verb load(abs path: Path) -> Result[Buffer, IoError] {
     return read_to_bytes(path: abs path);
 }
@@ -39,9 +44,12 @@ Use `read_to_string` only when the file must be valid UTF-8. It returns
 
 ## Stream through a file handle
 
-Use a handle when the caller controls storage and cursor lifetime:
+Use a handle when the caller controls the storage and how long the cursor lives:
 
-```actus
+```actus compiles
+import { open std::fs, open std::io };
+
+meta effect("filesystem", "blocking")
 open verb read_chunk(ins file: File, ins bytes: Buffer)
     -> Result[Int, IoError] {
     return file_read(self: ins file, buffer: ins bytes);
@@ -53,7 +61,10 @@ how many bytes were written into it.
 
 ## Write and flush
 
-```actus
+```actus compiles
+import { open std::fs, open std::io, open std::path };
+
+meta effect("filesystem", "blocking")
 open verb save(abs path: Path, abs bytes: Buffer) -> Result[Int, IoError] {
     return write_file(path: abs path, contents: abs bytes);
 }
@@ -65,7 +76,10 @@ before writing.
 
 ## Explicit handle lifecycle
 
-```actus
+```actus compiles
+import { open std::fs, open std::io, open std::path };
+
+meta effect("filesystem", "blocking")
 open verb append_record(abs path: Path, abs record: Buffer)
     -> Result[Int, IoError] {
     erg options = options_new();
@@ -95,7 +109,10 @@ needs to distinguish a failed close from a successful write.
 
 ## Seek before reading
 
-```actus
+```actus compiles
+import { open std::fs, open std::io };
+
+meta effect("filesystem", "blocking")
 open verb seek_to_start(ins file: File) -> Result[Int, IoError] {
     return file_seek_start(self: ins file, offset: 0);
 }
@@ -106,7 +123,10 @@ before a subsequent read that depends on the new cursor position.
 
 ## Inspect metadata
 
-```actus
+```actus compiles
+import { open std::fs, open std::io, open std::path };
+
+meta effect("filesystem", "blocking")
 open verb file_size(abs path: Path) -> Result[Int, IoError] {
     erg result = metadata(path: abs path);
     return case dat result {

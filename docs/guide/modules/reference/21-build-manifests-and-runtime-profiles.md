@@ -1,6 +1,6 @@
-# Complete reference details
+# Build manifests and runtime profiles: complete rules
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## 21. Build manifests and runtime profiles
 
@@ -45,7 +45,7 @@ edition = "alpha"
 kind = "library"
 ```
 
-```actus
+```actus compiles
 """Root of the library: it opens the modules the library exports."""
 
 """Re-export the shapes module."""

@@ -54,7 +54,10 @@ fn a_view_of_what_the_verb_owns_does_not_leave_it() {
     assert_outcomes(&[
         ("verb f() -> H { erg t = mk(n: 1); return hold(self: abs t); }", "E1018"),
         ("verb f() -> H { abs w = ref mk(n: 1); return H { t: w, n: 1, }; }", "E1018"),
-        ("verb f() -> H { abs w = ref two().one; return H { t: w, n: 1, }; }", "E1018"),
+        (
+            "verb f() -> H { erg both = two(); abs w = ref both.one; return H { t: w, n: 1, }; }",
+            "E1018",
+        ),
         ("verb f() -> E { erg t = mk(n: 1); return held(t: abs t); }", "E1018"),
         ("verb f(dat h: H) -> Option[abs T] { return some(t: abs h.t); }", "accepted"),
         ("verb f(abs t: T) -> H { return hold(self: abs t); }", "accepted"),
@@ -272,6 +275,57 @@ fn a_field_is_lent_when_another_one_has_left() {
             "accepted",
         ),
     ]);
+}
+
+/// An action of the language is given the places that a verb with the same roles is, whatever
+/// another part of the owner has become.
+///
+/// REQ-OWN-0130, REQ-OWN-0096
+/// GitHub issue #378
+#[test]
+fn an_action_of_the_language_takes_a_place_as_a_verb_does() {
+    let declared = "struct Line { erg note: Buffer, erg text: Buffer, erg parts: Array[Buffer, 2], } \
+        struct Sheet { erg line: Line, abs seen: Buffer, } \
+        verb line() -> Line { return Line { note: Buffer[2], text: Buffer[3], \
+        parts: Array[Buffer, 2](), }; } \
+        verb eat(dat b: Buffer) -> Int { return 1; } \
+        verb lent(ins b: Buffer) -> Int { return 1; } verb seen(abs b: Buffer) -> Int { return 1; } ";
+    let start = "erg b = Buffer[1]; erg o = Sheet { line: line(), seen: b, };";
+    let places = [
+        ("o.line.text", ["accepted", "accepted"]),
+        ("(o.line.text)", ["accepted", "accepted"]),
+        ("o.line.parts[1]", ["accepted", "accepted"]),
+        ("o.line.note", ["E1005", "E1005"]),
+        ("o.seen", ["E1095", "accepted"]),
+        ("b", ["E1016", "accepted"]),
+    ];
+    let lends = ["lent(b: ins PLACE)", "append(handle: ins PLACE, byte: 7u8)"];
+    let reads = [
+        "seen(b: abs PLACE)",
+        "buffer_length(buffer: abs PLACE)",
+        "crc32(buffer: abs PLACE, start: 0, end: 1)",
+        "crc32_matches(buffer: abs PLACE, start: 0, end: 1, expected: 2)",
+        "0); abs part = ref raw_slice(buffer: abs PLACE, start: 0, length: 1); \
+         println(int: buffer_length(buffer: abs part)",
+    ];
+    for (place, [lent, read]) in places {
+        for (action, expected) in lends
+            .iter()
+            .map(|action| (action, lent))
+            .chain(reads.iter().map(|action| (action, read)))
+        {
+            let action = action.replace("PLACE", place);
+            let body = format!(
+                "{start} println(int: eat(b: dat o.line.note)); println(int: {action}); \
+                 println(int: seen(b: abs o.seen));"
+            );
+            assert_eq!(
+                outcome(&format!("{declared} verb main() {{ {body} }}")),
+                expected,
+                "{action}"
+            );
+        }
+    }
 }
 
 /// REQ-VIEW-0115

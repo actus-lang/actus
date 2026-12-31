@@ -1,6 +1,7 @@
 use super::result_slot::llvm_ir_for;
 use super::*;
-use actus::ast::TopLevelDecl;
+use actus::ast::{TopLevelDecl, VerbInstance, decode_type_key};
+use actus::lexer::SourceSpan;
 
 /// A struct of 60 008 bytes, which a frame can hold, the declarations of
 /// `std::boxed`, and a verb that builds the struct in a block.
@@ -25,14 +26,23 @@ verb main() -> Int {
 
 const HOST: &str = "x86_64-unknown-linux-gnu";
 
-/// The LLVM IR of [`BOXED_PAGE`] for `target`; its verb `box` is imported.
+/// The LLVM IR of [`BOXED_PAGE`] for `target`; its verb `box` is imported, as the instance of
+/// `std::boxed::box` for `Page` that the specialization makes.
 fn boxed_page_ir(target: &str) -> String {
     let (tokens, errors) = scan(BOXED_PAGE);
     assert!(errors.is_empty(), "boxed fixture should lex: {errors:?}");
     let mut program = parse(tokens).expect("boxed fixture should parse");
+    let declared = |key| decode_type_key(key, SourceSpan::new(0, 0)).expect("a key of a type");
+    let page = declared("T-D12:<standalone>6:<root>4:Page4:PageA0:");
+    let boxing = declared("T-D3:std10:std::boxed3:box3:boxA0:").resolved;
     for declaration in &mut program.declarations {
         if let TopLevelDecl::ExternalVerb(verb) = declaration {
             verb.module_import = true;
+            verb.identity = boxing;
+            verb.instance = Some(VerbInstance {
+                type_arguments: vec![page.clone()],
+                void_values: Default::default(),
+            });
         }
     }
     llvm_ir_for(target, &program, "main")

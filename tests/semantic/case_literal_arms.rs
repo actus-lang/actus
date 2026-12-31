@@ -72,3 +72,183 @@ fn a_case_arm_of_another_integer_type_is_still_a_mismatch() {
         assert_eq!(error_code(&source).as_deref(), Some("E1025"), "{label}: {source}");
     }
 }
+
+fn literal_error(body: &str) -> Option<(String, String)> {
+    let source = main_with(body);
+    let (tokens, errors) = scan(&source);
+    assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+    let program = parse(tokens).unwrap_or_else(|error| panic!("{source}: {error:?}"));
+    analyze(&program).err().map(|error| {
+        let rendered = actus::diagnostics::semantic_diagnostic(&error);
+        (rendered.code().to_owned(), rendered.message().to_owned())
+    })
+}
+
+/// REQ-TYPE-0056, REQ-CG-0055
+#[test]
+fn a_literal_arm_outside_the_range_of_the_receiving_type_is_rejected() {
+    for (label, body, literal, receiver) in [
+        ("arm", "erg x: u8 = case c { 0 => 300, _ => 3, };", "300", "u8"),
+        ("block arm", "erg x: u8 = case c { 0 => { 300; }, _ => 3, };", "300", "u8"),
+        ("last arm", "erg x: u8 = case c { 0 => 3, _ => { 256; }, };", "256", "u8"),
+        ("negative", "erg x: u8 = case c { 0 => -1, _ => 3, };", "-1", "u8"),
+        (
+            "if tail",
+            "erg x: u8 = case c { 0 => { if c == 1 { 300; } else { 2; } }, _ => 3, };",
+            "300",
+            "u8",
+        ),
+        (
+            "else branch",
+            "erg x: u8 = case c { 0 => { if c == 1 { 2; } else { 300; } }, _ => 3, };",
+            "300",
+            "u8",
+        ),
+        (
+            "else if",
+            "erg x: u8 = case c { 0 => { if c == 1 { 1; } else if c == 4 { 300; } else { 2; } }, _ => 3, };",
+            "300",
+            "u8",
+        ),
+        (
+            "if in if tail",
+            "erg x: u8 = case c { 0 => { if c == 1 { if c == 2 { 300; } else { 5; } } else { 2; } }, _ => 3, };",
+            "300",
+            "u8",
+        ),
+        (
+            "signed if tail",
+            "erg x: i8 = case c { 0 => { if c == 1 { -129; } else { 2; } }, _ => 3, };",
+            "-129",
+            "i8",
+        ),
+        (
+            "case in case",
+            "erg x: u8 = case c { 0 => { case c { 1 => 300, _ => 4, }; }, _ => 3, };",
+            "300",
+            "u8",
+        ),
+        ("assignment", "erg x: u8 = 1; x = case c { 0 => { 300; }, _ => 3, };", "300", "u8"),
+    ] {
+        let expected = format!("literal `{literal}` is outside the range of `{receiver}`");
+        let found = literal_error(body);
+        let found = found.as_ref().map(|(code, message)| (code.as_str(), message.as_str()));
+        assert_eq!(found, Some(("E1068", expected.as_str())), "{label}: {body}");
+    }
+}
+
+/// REQ-TYPE-0056, REQ-CG-0055
+#[test]
+fn a_literal_arm_inside_the_range_of_the_receiving_type_is_accepted() {
+    for (label, body) in [
+        ("block arm", "erg x: u8 = case c { 0 => { 255; }, _ => 3, };"),
+        ("if tail", "erg x: u8 = case c { 0 => { if c == 1 { 255; } else { 2; } }, _ => 3, };"),
+        (
+            "signed if tail",
+            "erg x: i8 = case c { 0 => { if c == 1 { -128; } else { 2; } }, _ => 3, };",
+        ),
+        ("literal that is not the tail", "erg x: u8 = case c { 0 => { 300; 7; }, _ => 3, };"),
+        (
+            "statement case in an arm",
+            "erg x: u8 = case c { 0 => { case c { 1 => { 300; }, _ => { 4; }, }; 7; }, _ => 3, };",
+        ),
+        ("statement case", "case c { 0 => { 300; }, _ => { 3; }, };"),
+    ] {
+        assert_eq!(literal_error(body), None, "{label}: {body}");
+    }
+}
+
+/// The places that receive a value of the floating type `T`, with `VALUE` for the value.
+const FLOAT_PLACES: [&str; 8] = [
+    "erg f: T = VALUE; return 0;",
+    "erg f: T = 0.5T; f = VALUE; return 0;",
+    "return take(v: VALUE);",
+    "erg f: T = give(k: k, w: w); return 0;",
+    "erg h = Held { v: VALUE, }; return 0;",
+    "erg h = Held { v: 0.5T, }; h.v = VALUE; return 0;",
+    "erg o = Option[T].Some(VALUE); drop(o); return 0;",
+    "erg a = Array[T, 2](); a[0] = VALUE; return 0;",
+];
+
+/// Every form of a conditional whose arms hand over `A` and `B`.
+const FLOAT_CHOICES: [&str; 5] = [
+    "if k == 0 { A } else { B }",
+    "case k { 0 => A, _ => B, }",
+    "case k { 0 => { A; }, _ => { B; }, }",
+    "case k { 0 => { if k == 1 { A; } else { B; } }, _ => A, }",
+    "case k { 0 => if k == 1 { A } else { B }, _ => { case k { 1 => A, _ => B, }; }, }",
+];
+
+/// The code for `choice` of `first` and `second` at `place`, all of the floating type `ty`.
+fn float_code(
+    ty: &str,
+    place: &str,
+    choice: &str,
+    (first, second): (&str, &str),
+) -> Option<String> {
+    let value = choice.replace('A', first).replace('B', second);
+    let statements = place.replace("VALUE", &value).replace('T', ty);
+    let source = format!(
+        "struct Held {{ v: {ty}, }} verb take(erg v: {ty}) -> Int {{ return 0; }} \
+verb give(erg k: Int, erg w: {ty}) -> {ty} {{ return {value}; }} \
+verb run(erg k: Int, erg w: {ty}) -> Int {{ {statements} }} \
+verb main() -> Int {{ return run(k: 0, w: 1.5{ty}); }}"
+    );
+    error_code(&source)
+}
+
+/// REQ-TYPE-0064
+#[test]
+fn a_float_literal_of_an_arm_takes_the_type_of_the_place() {
+    for ty in ["f32", "f64"] {
+        for place in FLOAT_PLACES {
+            for choice in FLOAT_CHOICES {
+                for arms in [("1.5", "2.5"), ("1.5", "w"), ("w", "2.5")] {
+                    let code = float_code(ty, place, choice, arms);
+                    assert_eq!(code, None, "{ty}: {place}: {choice}: {arms:?}");
+                }
+            }
+        }
+    }
+}
+
+/// A suffixed literal keeps its own type, and so does a value of another floating type.
+///
+/// REQ-TYPE-0064
+#[test]
+fn a_float_literal_of_another_type_is_no_value_of_the_arm() {
+    for (ty, other) in [("f32", "1.5f64"), ("f64", "1.5f32")] {
+        for choice in FLOAT_CHOICES {
+            for arms in [("2.5", other), (other, "w")] {
+                let place = "erg f: T = VALUE; return 0;";
+                let code = float_code(ty, place, choice, arms);
+                assert_eq!(code.as_deref(), Some("E1025"), "{ty}: {choice}: {arms:?}");
+            }
+        }
+    }
+}
+
+/// The program that the analysis returns says the type that a place gave a literal.
+///
+/// REQ-CG-0058
+#[test]
+fn the_judged_program_holds_the_type_of_every_float_literal() {
+    let source = "verb take(erg v: f32) -> f32 { return 1.25; } \
+verb main() -> Int { erg a: f32 = 2.5; a = 3.5; a = take(v: 4.5); \
+a = if a < a { 5.5 } else { 6.5 }; erg w: f64 = 7.5; erg free = 8.5; return 0; }";
+    let (tokens, _) = scan(source);
+    let program = parse(tokens).expect("the source parses");
+    let analysis = actus::semantic::analyze_program(&program).expect("the source is accepted");
+    let held = format!("{:?}", analysis.program());
+    let suffix_of = |value: &str| {
+        let literal = format!("FloatLiteral {{ value: \"{value}\", suffix: ");
+        let start = held.find(&literal).unwrap_or_else(|| panic!("no literal {value}"));
+        held[start + literal.len()..].starts_with("Some(\"f32\")")
+    };
+    for value in ["1.25", "2.5", "3.5", "4.5", "5.5", "6.5"] {
+        assert!(suffix_of(value), "{value} is an f32");
+    }
+    for value in ["7.5", "8.5"] {
+        assert!(!suffix_of(value), "{value} is an f64");
+    }
+}

@@ -87,7 +87,8 @@ is valid only when all reachable paths have compatible ownership and access
 states.
 
 [REQ-CLEAN-0001] Unmoved owned payloads are cleaned up in deterministic
-reverse declaration order. Nested struct cleanup preserves the hierarchy and
+reverse declaration order. An enum with a drop contract ends whole in the arm
+(REQ-CLEAN-0107 in ADR-0027). Nested struct cleanup preserves the hierarchy and
 skips exactly the paths already transferred, preventing leaks and double
 drops.
 
@@ -100,8 +101,66 @@ drops.
 [REQ-VIEW-0008] The condition may inspect bindings only through temporary
 read-only access.
 
-[REQ-OWN-0011] Calls or expressions that could transfer ownership are
-rejected.
+[REQ-OWN-0011] A guard only observes. A guard in which a participant held
+outside it is handed over, released, assigned to or lent with `ins` is
+rejected (`E1062`), wherever in the guard that is written. An owner that the
+guard makes itself may be handed over, wherever in the guard that is written:
+nobody outside the guard loses a participant, so it does not matter whether the
+arm is taken. A participant is held outside the guard when its
+binding was declared before the guard; the names that the pattern of the arm
+binds are among them. The rule holds for the whole expression of the guard, at
+any depth and in every position: an operand of an operator, the object of a
+field read, an index, a cast, a length, an argument of a call or of a
+constructor, and every statement of a block of a conditional value. It covers
+every way in which the participant stops being held or is changed there:
+
+- a `dat` or an `erg` argument;
+- an owner placed into an owning field or into a payload of a value that the
+  guard constructs, a part of an owner included;
+- an owner that an arm of a conditional value (`if`, `case`) yields, which the
+  value built from the conditional takes, also when the short form of the
+  conditional (ADR-0153) would release it in the other arms;
+- a `drop`, an owner bound to a new name, an owner that is the subject of a
+  `case dat`, and a `return` that hands an owner over;
+- an assignment to the binding, to a field or to an element of it, a compound
+  assignment and a binding of a scalar included, and also when the guard gives
+  the participant back before it ends. A scalar is a value and not a
+  participant (ADR-0126), yet a binding held outside the guard keeps its
+  value: the guard is the question whether the arm applies, and it leaves
+  everything held outside it as it was;
+- an `ins` loan of the binding, of a field or of an element of it, a binding
+  of a scalar and a binding that the verb itself holds as `ins` included,
+  whatever takes the loan: a verb, a role method, a method of a `perform`, a
+  verb of a type parameter, or an intrinsic that takes its participant with
+  `ins` (`append`, `place`). The loan ends with its call, but the verb that
+  borrows the participant may change it.
+
+The error says what the guard does to which participant: it hands it over,
+releases it, assigns to it or lends it with `ins`.
+
+What the guard makes itself is the guard's own: a fresh value, a value that it
+constructs from fresh values and scalars, and a binding declared in a block of
+a conditional value of the guard may be handed over, released, assigned to and
+lent with `ins` inside the guard. Everything the guard made and still holds is released when
+the guard has been evaluated, before an arm is chosen, whether the guard holds
+or not.
+
+The forms that REQ-VIEW-0008 rejects where they are written as the guard or
+as an operand of its operators stay rejected there whatever they do: a call of
+a verb that takes a participant with `ins`, or with `erg` or `dat` one that the
+guard does not make, a struct literal, a constructor with a payload, an index, an
+`if` and a `case`. The guard makes what a call that hands over an owner gives, a
+struct literal, a constructor, and a part of one of these. What such a literal or
+constructor takes is judged as everywhere below the forms of REQ-VIEW-0008. A number and a
+`Bool` are values and no participants (ADR-0126): a call may hand them over by
+value, wherever in the guard it is written. A parameter whose type is a type
+parameter is judged by the type of its argument. A number that is lent with
+`ins` may be changed by the call, so that stays rejected.
+
+[REQ-OWN-0126] A guard answers with a `Bool`. A guard with a part that leaves
+the verb or the loop on every path gives no answer and is `E1062` at that part.
+A guard whose conditional leaves in one arm and yields in another answers on
+the path that yields.
 
 [REQ-OWN-0012] Guard evaluation is isolated from branch body state; a failed
 guard rolls back its temporary access and continues with the next pattern
@@ -109,13 +168,21 @@ without consuming a resource.
 
 Pattern guards do not silently create ambiguous ownership. They cannot move or
 mutate resources while deciding whether a branch is applicable. REQ-VIEW-0008
-covers this, with REQ-OWN-0011 for moves.
+covers this, with REQ-OWN-0011 for every hand-over, release, assignment and
+`ins` loan.
 
 ### Exit and failure behavior
 
 [REQ-OWN-0013] Every return, break, continue, branch join, and
 error-propagation path must resolve its ownership state before leaving a
 scope.
+
+ADR-0153 says when the arms of an `if` or a `case` agree at their join: an
+owner that some arms hand over and the others release is in one state
+(REQ-OWN-0109), and an arm that still holds an owner that another arm ended
+releases it where the arm ends (REQ-OWN-0111). Every other disagreement of the
+arms, and every disagreement of the paths that leave a loop, is `E1061`
+(REQ-OWN-0115).
 
 [REQ-OWN-0097] A block leaves the verb or the loop that it stands in when one of
 its statements does on every path: a `return`, a `break` or a `continue`, a
@@ -125,6 +192,12 @@ branch join and hands no value to a conditional. An arm that does not leave
 hands one to a conditional whose value is used; one that hands none, and an `if`
 without an `else`, is `E1025`. The body of a verb that returns a value leaves; a
 path that ends without a `return` is `E1028`.
+
+Decided with the owner on 2026-12-22 (ADR-0152): a `return` hands a value to
+the caller and names it, and a bare `return;` is not a statement of the
+language. When a verb returns a value (REQ-OWN-0106), that a `return` names its
+value (REQ-OWN-0108), and that a verb that returns nothing has no `return` and
+ends at the end of its body (REQ-OWN-0107) are stated in ADR-0152.
 
 [REQ-CLEAN-0002] Cleanup is emitted exactly once for each remaining owned
 resource.
@@ -191,6 +264,19 @@ not run the branch never releases it.
 
 [REQ-OWN-0017] The value of a branch or a `case` arm leaves it, so an owner
 named as that value is moved out before the branch's own release.
+When that value is itself an `if` or a `case`, each of its arms yields the
+value by the same rule, at any depth and whichever place takes the value: an
+arm is judged as the expression it yields is judged when it is written there
+alone. A `case` that ended a branch of a bound `if` left the owner named in
+its arm with the branch as well, and both released it (BUG-0287).
+A conditional that stands as an operand yields its value to the place that
+takes it, whatever statement holds that place: the condition of an `if` or of
+an `else if`, the subject of a `case`, an index, an operand of an operator, an
+argument, and a field or a payload of a value that an expression statement
+builds. The discard of a statement (REQ-TYPE-0019) reaches only the arms of the
+conditional that the statement itself is. A `case` in the condition of an `if`
+statement did not move the owner that its arm named into the value built from
+it, and the value and the verb both released it (BUG-0287).
 
 [REQ-OWN-0018] The right operand of `&&` and `||` runs on one path only and is
 checked like a branch: if it moves or drops an owner of a resource, the path
@@ -239,6 +325,102 @@ The guide now writes `_ if value > 0 => value`, where the guard reads the
 subject itself, and `Option.Some(number) if number > 0 => number`, where it
 reads the name the variant binds. Only the guide changes; the grammar and
 every diagnostic are unchanged.
+
+## 2026-12-22: a guard that hands a participant over (BUG-0287, issue #228)
+
+REQ-OWN-0011 said that calls or expressions that could transfer ownership are
+rejected in a guard, and the analysis enforced it with a list of the forms
+written as the guard and as the operands of its operators. The list did not
+look into the object of a field read, so
+`1 if (Box2 { h: p, n: 1, }).n == 1 => ...` was accepted: the guard placed the
+owner `p` into a value of its own, the value was released when the guard had
+been evaluated, and because the states of the bindings are restored after a
+guard (REQ-OWN-0012) the verb still held `p` and released it a second time.
+The same hole took a `dat` argument (`same(h: dat p).id == 41`), an owner that
+an arm of a conditional value yields, and every statement of a block of a
+conditional value inside such a value: a `drop`, an assignment, a new binding
+of the owner.
+
+The argument from the model. A guard is not an action of the arm; it is the
+question whether the arm applies, asked before any arm is chosen. Every
+participant that the verb holds takes part in that question as `abs`: it is
+observed for the moment of the test, it is active before the guard and active
+after it, and it is the same value for the next guard and for the code behind
+the `case`, because the guard may fail. A hand-over (`dat`), a new owner
+(`erg`), a release or an assignment leaves the participant moved, dropped or
+changed, which is no state a failed guard can leave behind. Restoring the
+state after the guard, as REQ-OWN-0012 does for what the guard observed,
+cannot undo such a step, because the program performs it when it runs. So the
+step is rejected instead of being restored, and it is rejected where the
+analysis makes it, not by the kind of expression that surrounds it: while a
+guard is analysed, every change of the ownership of a binding declared before
+the guard, and every assignment to one, is the fault of the guard. A value
+that the guard makes itself has no holder outside the guard, so the guard is
+its only owner and may end it.
+
+Newly rejected, all with `E1062`: a guard that hands over, releases or
+reassigns a participant held outside it inside the object of a field read or
+inside any value or block below it. Before, such a guard was accepted and the
+owner was released twice, or, when the hand-over stood in the right operand of
+`&&` or `||` or in a conditional value that is a `dat` or an `abs` argument,
+it was rejected with `E1061`, `E1010` or `E1016`. No program changes from
+rejected to accepted, and a guard that only observes is judged as before.
+
+### An `ins` loan in a guard
+
+Decided with the owner on 2026-12-22. A call of a verb with an `ins` parameter
+written as the guard or as an operand of its operators was rejected already
+(REQ-VIEW-0008); the same call inside a value that the guard constructs, such
+as `(Box2 { h: mk(n: touch(h: ins q)), n: 1, }).n == 1`, was accepted, and the
+guard changed `q`.
+
+The argument from the model. `ins` makes the participant the instrument of the
+action: it is suspended in the caller for the call, the verb that borrows it
+may change it in place, and it is given back active. Its ownership is the same
+before and after, which is why the restore after the guard had nothing to
+undo, but its value is not: the instrument that comes back is the changed one.
+In a guard every participant held outside it takes part as `abs`, observed and
+unchanged, because the guard may fail and the next guard, the arm and the code
+behind the `case` must find what was there before. So a guard that lends such
+a participant with `ins` is rejected, at any depth, whatever takes the loan,
+for the whole participant, a field or an element of it. The rule is judged
+where the analysis records the loan, as the hand-over is judged where the
+ownership changes. A binding that a block of the guard declares is the guard's
+own and may be lent there.
+
+A number follows the same reason from the other side. A scalar is a value and
+carries no role (ADR-0126), so an assignment to a number is no change of a
+participant. The binding that holds the number is still held outside the
+guard, and the guard leaves everything held outside it as it was: a guard that
+assigns to such a binding, or lends it with `ins`, is rejected like one that
+assigns to an owner.
+
+The message. The forms that the list of REQ-VIEW-0008 rejects keep the general
+text, which names the verb or the construct. A guard that the watch rejects
+says what it does to which participant: ``this guard hands over `p`, which is
+held outside it; a guard only observes: do it before the `case` or in the
+arm``, with `releases`, `assigns to` or ``lends `p` with `ins` `` for the other
+three.
+
+Newly rejected, with `E1062`: a guard that lends a participant held outside it
+with `ins` below the object of a field read, in an argument, an index, a
+payload or a block of a conditional value, the intrinsics `append` and `place`
+included. Before, such a guard was accepted and changed the participant, or,
+when the loan stood in a conditional value that is a `dat` or an `abs`
+argument, it was rejected with `E1010` or `E1016`. No other program changes.
+
+### A guard that never answers
+
+A guard is the question whether the arm applies. `3 if copy(value: abs (if b {
+return true; } else { return false; })) => ...` never asks it: the verb has
+ended before an arm is chosen, on every path. The bare `if` was rejected as a
+guard already (REQ-VIEW-0008); the same `if` below a copy or in the object of a
+field read was accepted and could not be built, because there is no value to
+test. The participants of the `case` are left as the `return` leaves them, and
+no arm behind the guard can be reached. This is now `E1062` at the conditional
+that leaves (REQ-OWN-0126). A guard that leaves on some paths only, such as
+`(P { value: if b { return false; } else { true }, }).value`, answers on the
+others and stays accepted.
 
 ## Consequences
 
@@ -313,3 +495,26 @@ Newly rejected:
   parameter or a field of one (`E1082`), and of an array element (`E1010`).
 
 No program of the repository used one of these forms.
+
+## 2026-12-25: a guard that hands over a number (GitHub issue #360)
+
+`K.V(x) if s(b: x) > 0`, with `verb s(erg b: Int) -> Int`, was rejected with
+`E1062`, and the same call one level deeper, `(P { a: s(b: x), }).a > 0`, was
+accepted. The call that is written as an operand of the guard was judged by the
+roles in the signature of the verb and nothing else, so a number counted as a
+participant there.
+
+The argument from the model. A guard observes the participants that the verb
+holds. A number or a `Bool` takes no part in an action: it is a value, the call
+receives it and nobody holds less afterwards (ADR-0126). So the call asks
+nothing of the guard that REQ-OWN-0011 forbids, and both places have one
+answer. A participant that owns something is handed over by `erg` and `dat`
+and stays rejected, and so does `ins`, which lends a place that the call may
+change, a place of a number included.
+
+Newly accepted: a call written as the guard or as an operand of it that hands
+over numbers and `Bool` values by value, alone or beside participants that it
+takes with `abs`. A call that writes its type arguments, `gen[Int](v: x)`, is
+judged by the same rule; its roles were not read before, so `actus check`
+accepted `gen[Own](v: make())` as a guard and the build rejected it with
+`E1062`.

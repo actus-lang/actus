@@ -68,7 +68,7 @@ take part in an action through the role of the box:
 | `finish(page: dat page)`, for a parameter `dat page: Boxed[Page]` | the box, one pointer | moved |
 | `page.count`, `page.bytes[i]` | a place in the contents | active |
 
-The same rule holds wherever an action observes or borrows the contents:
+The same rule holds wherever an action observes the contents or is lent them:
 
 - `weigh(self: abs page)` calls the method that `Page` performs, and
   `abs page` is a `dynamic Weigh` object of it;

@@ -240,12 +240,16 @@ fn the_message_of_an_unlabelled_println_names_the_labelled_form() {
     assert_eq!(message, "`println` names the kind of its value: write `println(int: x)`");
 }
 
-/// REQ-STD-0017
+/// REQ-STD-0017, REQ-TYPE-0086
 #[test]
-fn an_unlabelled_byte_is_rejected_as_a_type_error_before_it_could_be_a_label() {
+fn an_unlabelled_byte_is_a_number_and_gets_the_label_of_one() {
     assert_eq!(code_of("verb main() { erg b: u8 = 7u8; println(b); }"), "E1021");
     let (error, _) = error_with_span("verb main() { erg b: u8 = 7u8; eprintln(b); }");
-    assert!(matches!(error.kind, SemanticErrorKind::InvalidIntrinsicArgument { .. }), "{error:?}");
+    let SemanticErrorKind::UnlabelledConsoleValue { rewrite, .. } = &error.kind else {
+        panic!("{error:?}");
+    };
+    let expected = ConsoleFormRewrite { callee: "eprintln", label: Some("int"), safe: true };
+    assert_eq!(*rewrite, expected);
 }
 
 /// REQ-STD-0017
@@ -253,4 +257,23 @@ fn an_unlabelled_byte_is_rejected_as_a_type_error_before_it_could_be_a_label() {
 fn a_labelled_println_is_not_rejected() {
     analyze_source("verb main() { println(int: 5); eprintln(bool: true); }")
         .expect("the labelled form is the one form");
+}
+
+/// REQ-STD-0026
+/// GitHub issue #366
+#[test]
+fn the_value_label_takes_the_types_that_have_a_label_of_their_own() {
+    let program = |value: &str| {
+        format!(
+            "struct Page {{ erg number: Int, }} enum Side {{ Left, Right, }} \
+             verb main() {{ erg text: String = \"s\"; erg bytes = Buffer[4]; \
+             erg page = Page {{ number: 1 }}; erg side = Side.Left; println(value: {value}); }}"
+        )
+    };
+    for accepted in ["true", "3 > 2", "7u8", "abs text", "abs bytes"] {
+        analyze_source(&program(accepted)).unwrap_or_else(|error| panic!("{accepted}: {error:?}"));
+    }
+    for refused in ["abs page", "page", "side", "Option[Int].Some(1)"] {
+        assert_eq!(code_of(&program(refused)), "E1021", "{refused}");
+    }
 }

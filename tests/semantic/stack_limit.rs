@@ -140,11 +140,13 @@ fn stack_limit_target_check(
     validate_stack_limit_backend_target(&program, &target, backend)
 }
 
+/// REQ-EFF-0012
 #[test]
-fn accepts_stack_limit_for_the_llvm_cortex_m_targets_of_adr_0103() {
+fn rejects_stack_limit_for_every_target_until_its_frames_are_compared() {
     for target in ["thumbv7em-none-eabihf", "thumbv7em-none-eabi", "x86_64-unknown-linux-gnu"] {
-        stack_limit_target_check(target, "llvm")
-            .unwrap_or_else(|error| panic!("{target} must be accepted: {error:?}"));
+        let error = stack_limit_target_check(target, "llvm")
+            .expect_err("no frame is compared with the limit");
+        assert_eq!(semantic_diagnostic(&error).code(), "E1863", "{target}");
     }
 }
 

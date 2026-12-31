@@ -130,7 +130,7 @@ fn lsp_reports_bounded_contract_diagnostics() {
 #[test]
 fn lsp_accepts_statement_conditionals_and_type_directed_integer_indexing() {
     let uri = "file:///tmp/actus-lsp-ergonomics.act";
-    let source = "verb main() -> Int { erg values: Array[u8, 2] = Array[u8, 2](); erg index: u32 = 0; loop { if index >= 1 { break; } values[index] = 41; index += 1; } return values[0] + 1; }";
+    let source = "verb main() -> Int { erg values: Array[u8, 2] = Array[u8, 2](); erg index: u32 = 0; loop { if index >= 1 { break; } values[index] = 41; index += 1; } return (values[0] + 1) as Int; }";
     let messages = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
         json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"text":source}}}),
@@ -243,15 +243,17 @@ fn lsp_reports_an_unsupported_stack_limit_target() {
     let _ = fs::remove_dir_all(root);
 }
 
-/// Only LLVM proves a frame size for a Cortex-M target (ADR-0103), and the
-/// backend of the package decides, so this is the LLVM build's expectation.
+/// No target has the machine proof of ADR-0103 yet, so the editor reports a Cortex-M target as
+/// `check` does. The backend of the package is named, so this is the LLVM build's expectation.
+///
+/// REQ-EFF-0012
 #[cfg(feature = "llvm")]
 #[test]
-fn lsp_accepts_stack_limit_for_a_supported_target() {
+fn lsp_reports_a_cortex_m_stack_limit_as_unproved_for_llvm() {
     let root = temp_root();
     let stdout = stack_limit_document(&root, "thumbv7em-none-eabihf");
-    assert!(!stdout.contains("E1863"), "supported target was rejected: {stdout}");
-    assert!(stdout.contains("\"diagnostics\":[]"), "unexpected diagnostics: {stdout}");
+    assert!(stdout.contains("\"code\":\"E1863\""), "stack_limit target error missing: {stdout}");
+    assert!(stdout.contains("thumbv7em-none-eabihf"), "target not named: {stdout}");
     let _ = fs::remove_dir_all(root);
 }
 

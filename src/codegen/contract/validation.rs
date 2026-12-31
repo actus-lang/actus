@@ -61,8 +61,8 @@ fn validate_instruction_kind(instruction: &BackendInstruction) -> Result<(), Bac
         BackendInstruction::CleanupWhen { action, operand, .. } => {
             validate_cleanup_operand(action, Some(operand.clone()))
         }
-        BackendInstruction::ReleaseElements { count, release, .. } => {
-            validate_element_release(*count, release)
+        BackendInstruction::EachElement { count, steps, .. } => {
+            validate_element_steps(*count, steps)
         }
         BackendInstruction::MemoryCopy { size, alignment, .. }
             if *size == 0
@@ -90,14 +90,14 @@ fn validate_instruction_kind(instruction: &BackendInstruction) -> Result<(), Bac
     }
 }
 
-fn validate_element_release(
+fn validate_element_steps(
     count: u32,
-    release: &[BackendInstruction],
+    steps: &[BackendInstruction],
 ) -> Result<(), BackendContractError> {
-    if count == 0 || release.is_empty() {
-        return Err(BackendContractError::InvalidLayout("a release of no elements"));
+    if count == 0 || steps.is_empty() {
+        return Err(BackendContractError::InvalidLayout("a repetition for no elements"));
     }
-    release.iter().try_for_each(validate_instruction_kind)
+    steps.iter().try_for_each(validate_instruction_kind)
 }
 
 fn validate_enum_instruction(instruction: &BackendInstruction) -> Result<(), BackendContractError> {
@@ -140,6 +140,7 @@ fn validate_scalar_loan_type(ty: super::BackendValueType) -> Result<(), BackendC
             | super::BackendValueType::Integer { .. }
             | super::BackendValueType::Float { .. }
             | super::BackendValueType::Pointer
+            | super::BackendValueType::Region { .. }
             | super::BackendValueType::NichePointerOption { .. }
     ) {
         validate_value_type(ty)
@@ -241,6 +242,7 @@ fn validate_edge(
     super::validate_edge_arguments(&block.parameters, arguments)
 }
 
+/// REQ-CG-0064: a value without bytes is copied like every other value.
 fn validate_aggregate_instruction(
     instruction: &BackendInstruction,
 ) -> Result<(), BackendContractError> {
@@ -249,13 +251,7 @@ fn validate_aggregate_instruction(
         | BackendInstruction::AggregateInitializeWhen { layout, fields, .. } => {
             validate_aggregate_construct(*layout, fields)
         }
-        BackendInstruction::AggregateCopy { layout, .. } => {
-            if layout.size == 0 || layout.alignment == 0 || !layout.alignment.is_power_of_two() {
-                Err(BackendContractError::InvalidAggregateInstruction)
-            } else {
-                Ok(())
-            }
-        }
+        BackendInstruction::AggregateCopy { layout, .. } => layout.validate(),
         BackendInstruction::AggregateFieldLoad {
             aggregate_layout,
             offset,

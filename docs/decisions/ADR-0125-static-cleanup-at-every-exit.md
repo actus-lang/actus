@@ -118,10 +118,20 @@ the ownership state after the assigned expression, like the other lists:
 - [REQ-CLEAN-0038] a field that was moved out before
   (`sink(b: dat c.b); c.b = Buffer[4];`, or `c.b = grow(b: dat c.b)`) holds
   nothing, so nothing is released, and the assignment makes the field owned
-  again; the owner is whole again once no moved path is left;
-- [REQ-CLEAN-0039] a field of which a part was moved out releases the rest
-  without running its own drop contract, as a partially moved owner does, and
-  is whole again;
+  again; the owner is whole again once no moved path is left. An owner with a drop
+  contract gets back every part that left before it ends (REQ-CLEAN-0107 in
+  ADR-0027);
+- [REQ-OWN-0123] an assignment to a field or an element, and the read of an
+  element, take part with the value that contains the place when they act, after
+  the index and the assigned value were evaluated. A container that was handed
+  over or released by then holds no place to store into or to read
+  (`b[1] = eat(b: dat b)`, `E1005`; `E1006` for one that was dropped), and so
+  does one whose arena ended (`E1079`). Another part of the owner may have left,
+  and the assigned field itself may have;
+- [REQ-CLEAN-0039] a field of which a part was moved out releases the rest,
+  as a partially moved owner does, and is whole again. A field whose type has a
+  drop contract ends whole, so the assignment is `E1175` until the part is put
+  back (REQ-CLEAN-0107 in ADR-0027; until 2026-12-28 the contract did not run);
 - [REQ-OWN-0034] an assignment into a value that was moved out
   (`c.inner.b = ...` after `c.inner` moved) is a use after move;
 - an array element is always owned, at a constant and at a run-time index
@@ -140,16 +150,50 @@ that last reads it has been evaluated:
 - the result of a call, a literal or a constructor that a statement discards
   (`make();`, `Page { body: bytes, };`, also in a branch, and as the value of an
   arm of a `case` that is a statement) is released at the end of that statement;
-- a call that a field or an element is read from (`pair().a.id`,
-  `filled()[0u32]`) is released after the outermost read of the path;
+- a call or a literal that a field or an element is read from (`pair().a.id`,
+  `filled()[0u32]`, `Page { body: bytes, }.body`, `Buffer[3][0u32]`) is released
+  after the outermost read of the path;
 - [REQ-CLEAN-0083] the `Ok` payload of a `?` that a statement discards
-  (`load()?;`, also in a loop, a nested block or the arm of a conditional
-  value) is released at the end of that statement, on the `Ok` path only: the
-  `Err` path hands the error on and has no payload to release.
+  (`load()?;`, also in a loop, a nested block, the arm of a conditional value
+  or as an arm of a `case` that is a statement) is released at the end of that statement, on the `Ok` path only: the
+  `Err` path hands the error on and has no payload to release;
+- [REQ-CLEAN-0098] the value that an arm of an `if` hands over is released where
+  the arm ends when nothing receives the value of the `if`, as in an arm of a
+  `case` that is a statement: `case k { 0 => if c { page } else { make() }, _ =>
+  other(), };`. The arm hands its participant over, as every arm of an `if` value
+  does (REQ-OWN-0017), so `page` has left its binding, and no place takes it: it
+  is released once on every path. The same holds for the arms of a conditional
+  that ends such an arm, at every depth.
+
+- [REQ-CLEAN-0101] a value that an action only reads or observes ends after the
+  action: the operand of a comparison (`m == made(k: 1)`, `m == C.Red`, also
+  behind a `ref` and as the value of a conditional), and the value whose field
+  or element an operand or an `abs` argument is (`see(c: abs parts()[1u32])`).
+  Such an action takes nothing out, so the part stays in its value and the whole
+  value ends, once, the one that was made last first. A loop over an array reads
+  only how many elements there are, so an array that nothing holds ends before
+  the first turn (`for erg i: u32 in parts()`).
+
+  A comparison is an action whose two participants stay as they are. The value
+  that a call hands over into it is Active until the comparison has read it, and
+  the verb that writes the comparison is the only one that knows it. (GitHub
+  issue #347: the value of an operand and the array of a loop never ended, and
+  an array ended before the call that observed one of its elements, which then
+  ended a second time.)
 
 [REQ-CLEAN-0041] The analyzer records each temporary with the expression after
 which it is released; code generation keeps the temporary's value until then
 and runs the release there.
+
+[REQ-CG-0073] A call that is a statement is lowered as the expression that it
+is, whatever performs the action: a verb of the program, a constructor or an
+action of the language (`size_of[T]();`, `Arena[64]();`, `copy(value: abs x);`).
+Only a verb that gives nothing back is lowered without a value. Who performs an
+action does not change what becomes of the participant that it hands over: here
+nobody receives it, so a number is forgotten and an owner ends with the
+statement, an arena at once. (GitHub issue #335: only the verbs of the program
+and a list of names were known to give a value, so every other action passed the
+check and no back end built it.)
 
 [REQ-VIEW-0040] A `case` on a call (`case dat make()`) is rejected (`E1050`), so
 it produces no temporary. (2026-12-11: so was the view of a call,
@@ -194,6 +238,17 @@ statement.
 expression becomes a block, an arm whose value is a `?` binds it to a
 generated local (`{ erg v = load()?; v }`), and the block is rewritten like any
 other, so every `?` is a statement of the arm.
+
+[REQ-CLEAN-0096] The `if` statement that ends a block arm of a `case` is the
+value of the arm (REQ-OWN-0111), so with a `?` on one of its paths it is
+written as the value `if` that it is: each of its arms ends in the value that
+it hands over, with or without its `;`, and REQ-CLEAN-0048 holds for it. The
+participant that such an arm makes is handed to the same receiver as the one of
+an arm that is no `if`, and a `?` that fails there ends what the arm and every
+scope around it holds. An arm that leaves on every path hands over nothing and
+stays a statement. Before, the program passed `check` and ended the build in an
+internal error, and behind a `ref` a fresh owner made there was taken for a
+view (`E1061`).
 
 [REQ-CLEAN-0049] An `else if` whose condition or arms hold a `?` becomes an
 `else` block holding the inner `if`, so its condition is evaluated, and its `?`
@@ -681,18 +736,20 @@ Only a read that yields a scalar (`pair().count`) released the value it read.
 - [REQ-CLEAN-0090] A field read of a value that nothing holds, such as the
   result of a call or a struct literal, that yields an owner takes it out of
   that value. The rest of the value is
-  released as a partly moved owner (REQ-CLEAN-0019) when the read is evaluated.
+  released as a partly moved owner (REQ-CLEAN-0019) when the read is evaluated. A
+  value with a drop contract gives no part away, because it ends there and nothing
+  can put the part back (`E1175`, REQ-CLEAN-0107 in ADR-0027).
   What the read yields is an owner like the result of a call: a binding, an
-  assignment, a field, a payload or an `erg` or `dat` argument receives it, an
-  `abs` binding holds it, and a statement that discards it releases it with the
-  rest. What may be read is decided as for a value that a binding holds: an
+  assignment, a field, a payload or an `erg` or `dat` argument receives it, and
+  a statement that discards it releases it with the rest. What may be read is decided as for a value that a binding holds: an
   `erg` field leaves (REQ-OWN-0084), an element stays in its array
   (REQ-OWN-0056), and a view gives nothing away (REQ-VIEW-0100). An `abs`
-  binding holds what could leave, because its scope releases it.
+  binding only observes, so it takes nothing out: until 2026-12-28 it held what
+  could leave, and the value ended without its contract. It is `E1010` now
+  (REQ-VIEW-0127 in ADR-0046).
 
 A branch of an `if` or a `case` that takes an owner out of such a value yields
-a fresh owner, so an `abs` binding whose other branches yield none is rejected
-like any other mix (REQ-CLEAN-0082). No other program changes its check result.
+a fresh owner. No other program changes its check result.
 
 ### 2026-12-10: an arm that leaves in the middle of a statement
 
@@ -750,3 +807,28 @@ it.
 
 - [REQ-CLEAN-0095] The block of a large value that a C function takes over is
   released after the call, by the verb that calls it.
+
+## 2026-12-24: a field without bytes
+
+A struct without fields may have a drop contract, for example a mark that
+reports the end of an action. A local of such a type was released, but a field
+of it passed the check and no back end built the release, because a field of
+size zero was refused as the place of one (GitHub issue #343).
+
+- [REQ-CLEAN-0100] A field, a payload or an element of a type without bytes is
+  released like every other one: its drop contract runs once, in the place that
+  the order of the release gives it. The contract belongs to the participant,
+  not to the bytes that it takes in its owner.
+
+## 2026-12-26: what a value of a type holds
+
+- [REQ-CLEAN-0103] A type holds a resource when a value of it holds one: in a
+  field or a payload of its declaration, read with the arguments of the type, or
+  as an element of a type of the language. An argument that no field and no
+  payload has is a name in the type and no participant, so a value of
+  `struct Row[T] { n: Int, }` holds nothing to release as a `Row[Buffer]` either,
+  and the paths of a conditional may end one apart. The question ends for every
+  type that the check accepts, because a type whose value holds a value of the
+  same declaration is `E1044`. A type may name a larger one of its own
+  declaration as an argument, `struct N[T] { v: T, erg w: Row[N[P[T]]], }`; the
+  search does not enter it. (GitHub issue #376)

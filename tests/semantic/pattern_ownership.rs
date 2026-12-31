@@ -44,7 +44,7 @@ fn nested_abs_cases_restore_the_outer_owner_after_branch_join() {
 #[test]
 fn dat_case_return_unwinds_remaining_payload_once() {
     let model = analyze_source(
-        "enum Message { Data(Buffer), Empty, } verb consume(erg message: Message) { case dat message { Message.Data(payload) => { return; }, Message.Empty => { return; }, }; }",
+        "enum Message { Data(Buffer), Empty, } verb consume(erg message: Message) -> Int { case dat message { Message.Data(payload) => { return 1; }, Message.Empty => { return 0; }, }; }",
     )
     .expect("case return should produce a valid cleanup plan");
 
@@ -117,11 +117,33 @@ fn joins_identical_ownership_transitions_after_abs_case() {
     assert_eq!(payload.ownership, OwnershipState::Moved);
 }
 
-/// REQ-OWN-0010, REQ-OWN-0013
+/// REQ-OWN-0010, REQ-OWN-0111
+#[test]
+fn releases_an_owner_in_the_arm_that_does_not_hand_it_over() {
+    let model = analyze_source(
+        "enum Color { Red, Green, } verb inspect(erg color: Color, erg payload: Buffer) { case abs color { Color.Red => { erg first = payload; }, Color.Green => 0, }; }",
+    )
+    .expect("the arm that still holds the owner releases it");
+
+    let released = model
+        .implied_releases
+        .iter()
+        .map(|release| (release.arm, release.name.as_str()))
+        .collect::<Vec<_>>();
+    assert_eq!(released, [(1, "payload")]);
+    let payload = model
+        .bindings
+        .iter()
+        .find(|binding| binding.name == "payload")
+        .expect("payload binding should exist");
+    assert_eq!(payload.ownership, OwnershipState::Moved);
+}
+
+/// REQ-OWN-0010, REQ-OWN-0013, REQ-OWN-0115
 #[test]
 fn rejects_incompatible_ownership_states_at_case_join() {
     let error = analyze_source(
-        "enum Color { Red, Green, } verb inspect(erg color: Color, erg payload: Buffer) { case abs color { Color.Red => { erg first = payload; }, Color.Green => 0, }; }",
+        "struct Pack { erg b: Buffer, n: Int, } enum Color { Red, Green, } verb inspect(erg color: Color, erg payload: Pack) { case abs color { Color.Red => { erg first = payload.b; }, Color.Green => 0, }; }",
     )
     .expect_err("branches with different ownership states should be rejected");
 

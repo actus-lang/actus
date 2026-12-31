@@ -10,11 +10,13 @@ use std::collections::BTreeMap;
 
 use crate::ast::{Role, TypeName};
 use crate::lexer::SourceSpan;
-use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 
-use super::program::{Entered, Frame, ProgramFacts, Seen, Step, search, substitution_of};
+use super::program::{
+    BodyPlace, Entered, Frame, ProgramFacts, Seen, Step, search, substitution_of,
+};
 use super::unit_facts::{DropContract, Release, declaration_key, identity_key};
+use crate::semantic::types::canonical_type_name;
 
 impl ProgramFacts<'_> {
     /// REQ-CLEAN-0052, REQ-CLEAN-0086, REQ-DIAG-0026, BUG-0208: rejects, with
@@ -35,7 +37,7 @@ impl ProgramFacts<'_> {
             kind: SemanticErrorKind::ReenteredDropContract(contract.spelling.clone(), place),
             span,
         };
-        let start = Frame::plain(self.bodies[&contract.body]);
+        let start = Frame::plain(self.contracts[target]);
         let mut entered = Entered::from([start.key()]);
         for release in &self.body(start.place).releases {
             let walked = self.walk(&release.type_name);
@@ -103,12 +105,7 @@ impl ProgramFacts<'_> {
 
     /// The drop contracts that the release of the `walked` types runs.
     fn contract_steps(&self, walked: &BTreeMap<String, String>, span: SourceSpan) -> Vec<Step> {
-        let mut contracts = walked
-            .iter()
-            .filter_map(|(key, spelling)| Some((spelling, *self.contracts.get(key.as_str())?)))
-            .collect::<Vec<_>>();
-        contracts.sort_unstable_by_key(|(spelling, place)| (*spelling, place.unit, place.body));
-        contracts
+        self.contracts_of(walked)
             .into_iter()
             .map(|(spelling, place)| Step {
                 frame: Frame::plain(place),
@@ -116,6 +113,28 @@ impl ProgramFacts<'_> {
                 span,
             })
             .collect()
+    }
+
+    /// The drop contracts among the types `walked`, each with the type as a message shows it.
+    fn contracts_of(&self, walked: &BTreeMap<String, String>) -> Vec<(String, BodyPlace)> {
+        let mut contracts = walked
+            .iter()
+            .filter_map(|(key, name)| Some((name.clone(), *self.contracts.get(key.as_str())?)))
+            .collect::<Vec<_>>();
+        contracts.sort_unstable();
+        contracts
+    }
+
+    /// The drop contracts that the end of the values `ended` runs, each with the type that it is
+    /// performed for, in the order of the names of the types.
+    /// REQ-EFF-0013
+    pub(super) fn contracts_run_by(
+        &self,
+        ended: impl IntoIterator<Item = TypeName>,
+    ) -> Vec<(String, BodyPlace)> {
+        let mut walked = BTreeMap::new();
+        ended.into_iter().for_each(|ended| self.release_walk(&ended, &mut walked));
+        self.contracts_of(&walked)
     }
 
     fn walk(&self, type_name: &TypeName) -> BTreeMap<String, String> {

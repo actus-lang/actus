@@ -6,12 +6,17 @@ integer switches; it does not own a file handle and does not perform I/O until
 
 ## Builder sequence
 
-```actus
-erg options = options_new();
-erg readable = options_read(dat options);
-erg writable = options_write(dat readable);
-erg creatable = options_create(dat writable);
-erg opened = options_open(options: dat creatable, path: abs path)?;
+```actus compiles
+import { open std::fs, open std::io, open std::path };
+
+meta effect("filesystem", "blocking")
+verb open_for_update(abs path: Path) -> Result[File, IoError] {
+    erg options = options_new();
+    erg readable = options_read(dat options);
+    erg writable = options_write(dat readable);
+    erg creatable = options_create(dat writable);
+    return options_open(options: dat creatable, path: abs path);
+}
 ```
 
 Every builder consumes the previous binding and returns a new complete value.
@@ -35,10 +40,16 @@ operations.
 
 Use `options_create_new` when overwriting an existing path would be unsafe:
 
-```actus
-erg base = options_new();
-erg exclusive = options_create_new(dat base);
-erg opened = options_open(options: dat exclusive, path: abs path)?;
+```actus compiles
+import { open std::fs, open std::io, open std::path };
+
+meta effect("filesystem", "blocking")
+verb create_once(abs path: Path) -> Result[File, IoError] {
+    erg base = options_new();
+    erg writable = options_write(dat base);
+    erg exclusive = options_create_new(dat writable);
+    return options_open(options: dat exclusive, path: abs path);
+}
 ```
 
 The result is `Err(IoError.Failed)` when the provider rejects the exclusive

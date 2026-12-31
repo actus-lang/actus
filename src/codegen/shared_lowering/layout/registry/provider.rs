@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use super::*;
 
 impl BackendLayoutProvider for ProgramLayouts<'_> {
@@ -5,8 +7,16 @@ impl BackendLayoutProvider for ProgramLayouts<'_> {
         self.type_layout(type_name, &mut Vec::new())
     }
 
+    fn element_layout_for(&self, type_name: &TypeName) -> Option<BackendLayout> {
+        self.payload_storage_layout(type_name, &mut Vec::new())
+    }
+
     fn is_pack(&self, type_name: &TypeName) -> bool {
         self.packs.contains_key(self.normalize_type_name(type_name).name.as_str())
+    }
+
+    fn holds_view(&self, type_name: &TypeName) -> bool {
+        self.part_is_view(type_name)
     }
 
     fn type_key(&self, type_name: &TypeName) -> String {
@@ -73,6 +83,9 @@ impl BackendLayoutProvider for ProgramLayouts<'_> {
             })
     }
 
+    /// The bits of a field, or of each element of an array field, as a number of the type and the
+    /// width that the pack declares for it.
+    /// REQ-CG-0070, REQ-CG-0075
     fn packed_field_for(
         &self,
         type_name: &TypeName,
@@ -85,20 +98,9 @@ impl BackendLayoutProvider for ProgramLayouts<'_> {
         } else {
             &field.ty
         };
-        let width = match primitive_type(&primitive.name)? {
-            crate::ast::PrimitiveType::Integer { width, .. } => width,
-            _ => return None,
-        };
-        let scalar_ty = match primitive_type(&primitive.name)? {
-            crate::ast::PrimitiveType::Integer { signed, width } => {
-                let width = match width {
-                    1..=8 => 8,
-                    9..=16 => 16,
-                    17..=32 => 32,
-                    33..=64 => 64,
-                    _ => return None,
-                };
-                super::super::super::super::BackendValueType::Integer { signed, width }
+        let (scalar_ty, width) = match primitive_type(&primitive.name)? {
+            crate::ast::PrimitiveType::Integer { signed, width: width @ 1..=128 } => {
+                (super::super::super::super::BackendValueType::Integer { signed, width }, width)
             }
             _ => return None,
         };
@@ -142,11 +144,12 @@ impl BackendLayoutProvider for ProgramLayouts<'_> {
             let field_alignment = if packed { 1 } else { layout.alignment };
             offset = Self::align_up(offset, field_alignment)?;
             if field.name == field_name {
+                let declared = matches!(field.role, StructFieldRole::Abs | StructFieldRole::Ins);
                 return Some(BackendFieldLayout {
                     offset,
                     layout,
-                    ty: field_type,
-                    indirect: matches!(field.role, StructFieldRole::Abs | StructFieldRole::Ins),
+                    indirect: declared || field_type.reference_role.is_some(),
+                    ty: TypeName { reference_role: None, ..field_type },
                 });
             }
             offset = offset.checked_add(layout.size)?;
@@ -231,20 +234,44 @@ impl ProgramLayouts<'_> {
             let layout = self.type_layout(&storage, &mut Vec::new())?;
             return Some(BackendFieldLayout { offset: 0, layout, ty: storage, indirect: false });
         }
-        let field = pack.fields.iter().find(|field| field.name == field_name)?;
-        if field.ty.name != "Array"
-            || field.ty.arguments.len() != 2
-            || !field.offset.is_multiple_of(8)
-        {
-            return None;
+        let packed = self.packed_field_for(type_name, field_name)?;
+        let offset = pack.array_place(field_name)?;
+        let layout = self.type_layout(&packed.ty, &mut Vec::new())?;
+        Some(BackendFieldLayout { offset, layout, ty: packed.ty, indirect: false })
+    }
+
+    /// Whether a value of the type holds a view: it is one, or a part of it at any depth is.
+    fn part_is_view(&self, type_name: &TypeName) -> bool {
+        let (mut parts, mut seen) = (vec![type_name.clone()], BTreeSet::new());
+        while let Some(part) = parts.pop() {
+            if part.reference_role.is_some() {
+                return true;
+            }
+            if !seen.insert(part.name.clone()) {
+                parts.extend(part.arguments);
+                continue;
+            }
+            if let Some(definition) = self.structs.get(part.name.as_str()) {
+                for field in &definition.fields {
+                    if matches!(field.role, StructFieldRole::Abs | StructFieldRole::Ins) {
+                        return true;
+                    }
+                    parts.push(field.ty.clone());
+                }
+            } else if let Some(definition) = self.enums.get(part.name.as_str()) {
+                for variant in &definition.variants {
+                    match &variant.payload {
+                        EnumPayload::Unit => {}
+                        EnumPayload::Tuple(types) => parts.extend(types.iter().cloned()),
+                        EnumPayload::Struct(fields) => {
+                            parts.extend(fields.iter().map(|field| field.ty.clone()));
+                        }
+                    }
+                }
+            }
+            parts.extend(part.arguments);
         }
-        let layout = self.type_layout(&field.ty, &mut Vec::new())?;
-        Some(BackendFieldLayout {
-            offset: u32::from(field.offset / 8),
-            layout,
-            ty: field.ty.clone(),
-            indirect: false,
-        })
+        false
     }
 
     /// REQ-CG-0022, BUG-0228: the layout of `Result[T, E]`, a 4-byte
@@ -256,12 +283,10 @@ impl ProgramLayouts<'_> {
         type_name: &TypeName,
         visiting: &mut Vec<String>,
     ) -> Option<super::super::super::super::abi::BackendEnumLayout> {
-        let payload = type_name
-            .arguments
-            .iter()
-            .filter(|argument| argument.name != "Void")
-            .filter_map(|argument| self.payload_storage_layout(argument, visiting))
-            .max_by_key(|layout| (layout.size, layout.alignment));
+        let payloads = type_name.arguments.iter().filter(|argument| !argument.holds_nothing());
+        let payload = Self::payload_area(
+            payloads.filter_map(|argument| self.payload_storage_layout(argument, visiting)),
+        );
         let payload_offset = match payload.as_ref() {
             Some(layout) => Self::align_up(4, layout.alignment)?,
             None => 4,

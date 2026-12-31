@@ -1,22 +1,25 @@
-use crate::ast::{VerbDecl, lookup_builtin_type};
+use crate::ast::VerbDecl;
 
 use super::super::analyzer::Analyzer;
-use super::super::errors::{RealtimeError, SemanticError, SemanticErrorKind};
+use super::super::errors::{RealtimeError, ReturnFault, SemanticError, SemanticErrorKind};
 use super::type_contains_float;
 
 impl Analyzer {
     pub(super) fn analyze_verb_body(&mut self, verb: &VerbDecl) -> Result<(), SemanticError> {
-        self.next_expression_scope += 1;
-        self.current_expression_scope = self.next_expression_scope;
         self.configure_return_state(verb);
+        self.operand_node_ids = verb.node_ids.clone();
         self.validate_restricted_float_signature(verb)?;
         self.view_sources.clear();
         self.binding_origins.clear();
         self.binding_held_views.clear();
         self.ended_arenas.clear();
-        self.conditional_origins.clear();
-        self.arm_values.clear();
-        self.branch_tails.clear();
+        self.arena_parts.clear();
+        self.field_arena_provenance.clear();
+        self.keep_arena_provenance();
+        self.ended_apart.clear();
+        self.temporary_view_borrows.clear();
+        self.holder_borrow_ids.clear();
+        self.first_binding = self.model.bindings.len();
         self.begin_verb_cleanup(&verb.name, verb.span);
         self.unhandled_candidates.clear();
         self.used_bindings.get_mut().clear();
@@ -26,7 +29,8 @@ impl Analyzer {
         self.validate_bounded_contract(verb)?;
         self.validate_missing_return(verb)?;
         self.reject_unused_unhandled()?;
-        self.leave_scope();
+        self.ensure_unheld_values_end_whole()?;
+        self.leave_scope(!verb.body.always_leaves())?;
         self.end_verb_cleanup();
         Ok(())
     }
@@ -60,19 +64,10 @@ impl Analyzer {
             crate::ast::MetaAttribute::Bounded(contract) => Some(contract.clone()),
             _ => None,
         });
-        self.current_verb_name = Some(verb.name.clone());
         self.current_return_access =
             verb.return_type.as_ref().map(|return_type| return_type.access);
         self.current_return_type_name =
             verb.return_type.as_ref().map(|return_type| return_type.ty.clone());
-        self.current_return_type = self.current_return_type_name.as_ref().and_then(|type_name| {
-            matches!(
-                type_name.resolved.as_ref(),
-                Some(identity) if matches!(identity.identity(), crate::ast::DeclarationIdentity::Builtin { .. })
-            )
-            .then(|| lookup_builtin_type(&type_name.name))
-            .flatten()
-        });
     }
 
     pub(super) fn validate_restricted_float_signature(
@@ -108,8 +103,7 @@ impl Analyzer {
 
     fn bind_parameters(&mut self, parameters: &[crate::ast::Param]) -> Result<(), SemanticError> {
         for parameter in parameters {
-            let ty = lookup_builtin_type(&parameter.ty.name);
-            self.bind(parameter.role.clone(), parameter.name.clone(), ty, parameter.span)?;
+            self.bind(parameter.role.clone(), parameter.name.clone(), parameter.span)?;
             let index = self.binding(&parameter.name, parameter.span)?;
             self.binding_type_names.insert(index, parameter.ty.clone());
             self.parameter_bindings.insert(index);
@@ -125,8 +119,6 @@ impl Analyzer {
                 self.binding_dynamic_roles.insert(index, parameter.ty.name.clone());
             }
             self.record_parameter_origin(index, parameter, &parameter.ty);
-            self.record_struct_binding(&parameter.name, &parameter.ty, parameter.span)?;
-            self.record_enum_binding(&parameter.name, &parameter.ty, parameter.span)?;
         }
         Ok(())
     }
@@ -135,7 +127,7 @@ impl Analyzer {
     fn validate_missing_return(&self, verb: &VerbDecl) -> Result<(), SemanticError> {
         if self.returns_value() && !verb.body.always_leaves() {
             return Err(SemanticError {
-                kind: SemanticErrorKind::MissingReturnValue,
+                kind: SemanticErrorKind::Return(ReturnFault::MissingValue),
                 span: verb.body.span,
             });
         }

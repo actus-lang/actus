@@ -62,6 +62,10 @@ fn map_type_in_program_with_visiting(
     Err(CAbiError::UnsupportedType { name: type_name.name.clone() })
 }
 
+/// The tagged union that C has for an enum: the tag, and behind it the bytes of any one payload,
+/// as many as the largest takes, at an alignment that suits every one.
+/// GitHub issue #276.
+/// REQ-CG-0032
 fn map_enum(
     target: CAbiTarget,
     program: &Program,
@@ -84,9 +88,10 @@ fn map_enum(
         let payload = map_enum_payload(target, program, definition, variant, visiting)?;
         if let Some(payload) = &payload {
             let layout = payload.layout;
-            payload_layout = Some(match payload_layout {
-                Some(current) if current.size >= layout.size => current,
-                _ => layout,
+            let area = payload_layout.unwrap_or(layout);
+            payload_layout = Some(CAbiLayout {
+                size: area.size.max(layout.size),
+                alignment: area.alignment.max(layout.alignment),
             });
         }
         variants.push(CAbiTaggedUnionVariant {

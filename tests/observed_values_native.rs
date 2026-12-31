@@ -7,7 +7,7 @@ mod checked_runs;
 #[path = "codegen/cli_objects.rs"]
 mod cli_objects;
 
-use checked_runs::assert_prints;
+use checked_runs::{assert_prints, assert_project_prints, check_error};
 
 /// REQ-OWN-0105, REQ-CLEAN-0040
 #[test]
@@ -113,4 +113,226 @@ verb main() -> Int {
 }
 "#;
     assert_prints("observed-large", source, "6 -4 -5 9 -6 3 0 2 3 -9 9 -10 -12 22");
+}
+
+/// A comparison reads its operands: a value that has no name ends after it, once, the last one
+/// first, in a condition, on the path of `&&` and `||` that is taken, beside a `?` and in an arm.
+///
+/// GitHub issue #347: such a value never ended.
+/// REQ-CLEAN-0101
+#[test]
+fn a_value_without_a_name_ends_after_the_comparison_that_reads_it() {
+    let source = r#"
+enum C { Red, Green, }
+struct W { erg c: C, erg n: Int, }
+perform Drop for C { verb drop(ins self: C) { println(int: 7); } }
+verb g(erg k: Int) -> C { println(int: 100 + k); if k == 1 { return C.Red; } return C.Green; }
+verb w(erg k: Int) -> W { return W { c: g(k: k), n: k, }; }
+verb q(erg k: Int) -> Result[Int, Int] { if k == 0 { return Result[Int, Int].Err(5); } return Result[Int, Int].Ok(k); }
+verb beside(erg k: Int) -> Result[Int, Int] {
+    erg m = C.Red;
+    erg b = (m == g(k: 1)) == (q(k: k)? == 1);
+    println(bool: b);
+    return Result[Int, Int].Ok(1);
+}
+verb got(erg k: Int) -> Int { erg r = beside(k: k); return case dat r { Result.Ok(v) => v, Result.Err(e) => e, }; }
+verb operands(abs m: C) {
+    println(bool: m == g(k: 1));
+    println(bool: g(k: 1) != g(k: 2));
+    println(bool: m == C.Red);
+    println(bool: m == ref g(k: 3));
+    println(bool: w(k: 1).c == m);
+    println(bool: m == if g(k: 4) == m { g(k: 5) } else { g(k: 1) });
+}
+verb main() -> Int {
+    erg m = C.Red;
+    operands(m: abs m);
+    println(int: 200);
+    if m == g(k: 2) && g(k: 1) == m { println(int: 0); } else if g(k: 2) == m || m == g(k: 1) { println(int: 1); }
+    loop { if g(k: 1) == m { break; } }
+    println(int: 300);
+    println(int: got(k: 1)); println(int: got(k: 0));
+    println(int: 400);
+    return 0;
+}
+"#;
+    let operands = "101 7 true 101 102 7 7 true 7 true 103 7 false 101 7 true 104 7 101 7 true";
+    let conditions = "200 102 7 102 7 101 7 1 101 7";
+    let beside = "300 101 7 true 7 1 101 7 7 5 400 7";
+    assert_prints("compared", source, &format!("{operands} {conditions} {beside}"));
+}
+
+/// An element or a field that a call observes stays in its value, and the value ends after the
+/// call. An array whose elements a loop counts ends before the first turn.
+///
+/// REQ-CLEAN-0101, REQ-OWN-0105
+#[test]
+fn a_value_that_a_part_is_observed_in_ends_after_the_action() {
+    let source = r#"
+struct T { erg n: Int, erg b: Buffer, }
+struct P { erg x: T, erg y: T, }
+struct Q { erg v: Array[T, 2], erg z: T, }
+perform Drop for T { verb drop(ins self: T) { if self.n > 0 { println(int: self.n); } } }
+verb t(erg n: Int) -> T { erg b = Buffer[8]; b[1] = 65u8; return T { n: n, b: b, }; }
+verb arr() -> Array[T, 2] { erg a = Array[T, 2](); a[0u32] = t(n: 11); a[1u32] = t(n: 12); return a; }
+verb p() -> P { return P { x: t(n: 21), y: t(n: 22), }; }
+verb q() -> Q { return Q { v: arr(), z: t(n: 31), }; }
+verb see(abs c: T) -> Int { println(int: 0 - c.n); return c.b[1] as Int; }
+verb both(abs c: T, abs d: T) -> Int { return c.n * 100 + d.n; }
+verb bytes(abs b: Buffer) -> Int { return b[1] as Int; }
+verb main() -> Int {
+    println(int: see(c: abs arr()[1u32]));
+    println(int: see(c: abs p().x));
+    println(int: see(c: abs q().v[0u32]));
+    println(int: both(c: abs p().y, d: abs arr()[0u32]));
+    println(int: bytes(b: abs p().x.b));
+    println(int: 200);
+    for erg i: u32 in arr() { println(int: i as Int); }
+    for erg i: u32 in q().v { break; }
+    return 0;
+}
+"#;
+    let parts = "-12 12 11 65 -21 22 21 65 -11 31 12 11 65 12 11 22 21 2211 22 21 65";
+    assert_prints("parts", source, &format!("{parts} 200 12 11 0 1 31 12 11"));
+}
+
+/// A page is handed to the parameter `dat v: T` of the instance that owns it and observed by the
+/// one that is of the type `abs Page`, and it is released once in every form.
+///
+/// GitHub issue #361.
+/// REQ-OWN-0128, REQ-CLEAN-0040
+#[test]
+fn a_page_is_released_by_the_parameter_that_owns_it() {
+    let source = r#"
+struct Page { b: Buffer, n: Int, }
+struct Hold[T] { erg v: T, }
+perform Drop for Page { verb drop(ins self: Page) { println(int: 0 - self.n); } }
+verb mk(erg n: Int) -> Page { return Page { b: Buffer[4], n: n, }; }
+verb take[T](dat v: T) -> Int { return 1; }
+verb own[T](erg v: T) -> Int { return 2; }
+verb look[T](abs v: T) -> Int { return 3; }
+verb beside[T](abs a: Option[T], abs v: T) -> Int { return 4; }
+verb main() -> Int {
+    erg p = mk(n: 1);
+    println(int: look[abs Page](v: abs p));
+    println(int: look[abs Page](v: abs mk(n: 2)));
+    println(int: beside(a: abs Option[abs Page].Some(p), v: abs p));
+    println(int: take[Page](v: dat p));
+    println(int: own[Page](v: erg mk(n: 3)));
+    erg k = Hold[Page] { v: mk(n: 4), };
+    println(int: take[Page](v: dat k.v));
+    return 0;
+}
+"#;
+    assert_prints("owners", source, "3 -2 3 4 -1 1 -3 2 -4 1");
+}
+
+/// The same verb takes a page and a view of one, when all that it does with either is to observe it
+/// or to hand on the option around it. Each page is released once.
+///
+/// GitHub issue #371.
+/// REQ-OWN-0129, REQ-CLEAN-0040
+#[test]
+fn a_verb_that_hands_nothing_on_takes_a_page_and_a_view() {
+    let source = r#"
+struct Page { b: Buffer, n: Int, }
+perform Drop for Page { verb drop(ins self: Page) { println(int: 0 - self.n); } }
+verb mk(erg n: Int) -> Page { return Page { b: Buffer[4], n: n, }; }
+verb look[T](abs v: T) -> Int { return 1; }
+verb whole[T](dat g: Option[T]) -> Int { return 2; }
+verb seen[T](dat g: Option[T]) -> Int {
+    return case dat g { Option.Some(v) => look(v: abs v), Option.None => 0, };
+}
+verb packed[T](dat g: Option[T]) -> Int {
+    return case dat g { Option.Some(v) => whole(g: dat Option[T].Some(v)), Option.None => 0, };
+}
+verb main() -> Int {
+    erg p = mk(n: 1);
+    println(int: seen(g: dat Option[abs Page].Some(p)));
+    println(int: packed[abs Page](g: dat Option[abs Page].Some(p)));
+    println(int: seen(g: dat Option[Page].Some(mk(n: 3))));
+    println(int: packed[Page](g: dat Option[Page].Some(mk(n: 4))));
+    println(int: p.n);
+    return 0;
+}
+"#;
+    assert_prints("unhanded", source, "1 2 -3 1 -4 2 1 -1");
+}
+
+/// GitHub issue #371: the verb that hands its participant on is one of another module, and the
+/// error is at the call that gives the view.
+/// REQ-OWN-0129
+#[test]
+fn a_view_is_not_given_to_a_verb_of_another_module_that_hands_it_on() {
+    let library = r#""""Verbs that take what an option holds."""
+"""Takes `v`."""
+open verb take[T](dat v: T) -> Int { return 1; }
+"""Hands what `g` holds to `take`."""
+open verb first[T](dat g: Option[T]) -> Int {
+    return case dat g { Option.Some(v) => take(v: dat v), Option.None => 0, };
+}
+"""Hands `g` to `first`."""
+open verb second[U](dat g: Option[U]) -> Int { return first(g: dat g); }
+"#;
+    for (verb, call, parameter) in [
+        ("first", "first[abs Page](g: dat Option[abs Page].Some(p))", "T"),
+        ("first", "first(g: dat Option[abs Page].Some(p))", "T"),
+        ("second", "second[abs Page](g: dat Option[abs Page].Some(p))", "U"),
+    ] {
+        let main = format!(
+            "import {{ open library }};\nstruct Page {{ b: Buffer, n: Int, }}\n\
+             verb act(abs p: Page) -> Int {{\n return {call}; }}\n\
+             verb main() -> Int {{ return 0; }}\n"
+        );
+        let error = check_error(&[("src/main.act", &main), ("src/library.act", library)]);
+        let expected = format!("`{parameter}` in `{verb}`: expected `Page`, found `abs Page`");
+        assert!(error.contains("src/main.act: error[E1025] at 4:"), "{main}{error}");
+        assert!(error.contains(&expected), "{main}{error}");
+    }
+}
+
+/// GitHub issue #377: the verb that binds, drops, lends, returns or stores its participant is one
+/// of another module.
+/// REQ-OWN-0129
+#[test]
+fn a_view_is_not_given_to_a_verb_of_another_module_that_owns_or_lends_it() {
+    for used in [
+        "erg h = v; look(v: abs h);",
+        "drop(v); 1;",
+        "lend(v: ins v);",
+        "erg h = Own[T] { v: v, }; 1;",
+    ] {
+        let library = format!(
+            r#""""Verbs that take what an option holds."""
+"""An owner of a `T`."""
+open struct Own[T] {{ erg v: T, }}
+"""Observes `v`."""
+open verb look[T](abs v: T) -> Int {{ return 1; }}
+"""Is lent `v`."""
+open verb lend[T](ins v: T) -> Int {{ return 1; }}
+"""Takes what `g` holds."""
+open verb first[T](dat g: Option[T]) -> Int {{
+    return case dat g {{ Option.Some(v) => {{ {used} }}, Option.None => 0, }};
+}}
+"""Hands `g` to `first`."""
+open verb second[U](dat g: Option[U]) -> Int {{ return first(g: dat g); }}
+"#
+        );
+        let project = |call: &str, statement: &str| {
+            format!(
+                "import {{ open library }};\nstruct Page {{ b: Buffer, n: Int, }}\n\
+                 verb act(dat p: Page) -> Int {{\n return {call}; }}\n\
+                 verb main() -> Int {{ {statement} return 0; }}\n"
+            )
+        };
+        for verb in ["first", "second"] {
+            let main = project(&format!("{verb}(g: dat Option[abs Page].Some(p))"), "");
+            let error = check_error(&[("src/main.act", &main), ("src/library.act", &library)]);
+            assert!(error.contains("src/main.act: error[E1025] at 4:"), "{main}{error}");
+        }
+        let calls = "first(g: dat Option[Page].Some(p)) + second(g: dat Option[Page].None)";
+        let main = project(calls, "println(int: act(p: dat Page { b: Buffer[4], n: 1, }));");
+        let files = [("src/main.act", main.as_str()), ("src/library.act", library.as_str())];
+        assert_project_prints("owned-elsewhere", &files, "1");
+    }
 }

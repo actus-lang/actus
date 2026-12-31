@@ -33,9 +33,10 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E0010`–`E0023` | Parser target, metadata scope, contract, effect, capability, representation, and limit errors |
 | `E0029` | Unknown name in `meta intrinsic("<name>")`; the language performs no action of that name (REQ-TYPE-0043) |
 | `E0030` | Body on a verb marked `meta intrinsic`; the language performs it, so its declaration ends with `;` (REQ-TYPE-0044) |
+| `E0031` | Type parameter with the name of a type of the language (REQ-TYPE-0066) |
 | `E1001`–`E1028` | Bindings, ownership, calls, types, and returns |
-| `E1029`–`E1033` | Struct declarations and initialization |
-| `E1034`–`E1035` | Struct mutation and field borrow conflicts |
+| `E1029`–`E1033` | Struct declarations and initialization; `E1029` also a struct, an enum and a pack of which two have one name |
+| `E1034`–`E1035` | A struct field changed through a view, or changed or moved while its struct is frozen |
 | `E1094`–`E1096` | Struct field-role, frozen-field, and self-assignment rules |
 | `E1037` | Invalid receiver: a `self` parameter whose type is not a declared struct |
 | `E1040`–`E1079` | Enum patterns, roles, generics, packs, and arenas |
@@ -46,9 +47,9 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1119` | Reference outside the hierarchical scope of its directory module |
 | `E1137` | Facade opens one name both publicly and for its unit |
 | `E1139` | `print(int:)`, `eprint(int:)`, or a `format:` print with `int:`, given an integer wider than 64 bits |
-| `E1138` | Trapping `+`, `-`, `*` or `/` on integer literals overflows its type (`/` only for the minimum value divided by `-1`) |
+| `E1138` | Trapping `+`, `-`, `*`, `/` or a sign on integer literals overflows its type (`/` only for the minimum value divided by `-1`) |
 | `E1140` | Arithmetic, bitwise or comparison operator given operands of different integer types |
-| `E1141` | Call to a verb that returns nothing used where a value is needed (binding, assignment, argument, operand, condition, `return`, conditional value or field initializer); such a call is only valid as a statement of its own |
+| `E1141` | Call to a verb that returns nothing used where a value is needed (binding, assignment, argument, operand, condition, `return`, conditional value or field initializer); such a call is only valid as a statement of its own. Also an argument or a sub-pattern written for a payload slot of the type `Void`, which holds nothing, a place declared with the type `Void` (parameter, binding, struct field, constant or the elements of an array), and a place of that type read as a value (ADR-0154) |
 | `E1142` | Assignment to a constant (`const`); constants are fixed at compile time, use an `erg` binding for a value that changes |
 | `E1143` | Test layout violation (ADR-0121): a `tests` directory with a facade, a `src/tests` directory, a subdirectory inside a `tests` directory, or an `.act` file in a subdirectory of the project `tests/` |
 | `E1144` | `meta test` verb in a production source file; move it to a file of the module's `tests` directory |
@@ -56,7 +57,7 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1146` | `meta copy` on a struct or enum with a field or payload that is not a copy type (ADR-0124) |
 | `E1147` | `abs` struct field of a scalar type (`Int`, `Bool`, `Usize`, a fixed-width integer or a float); a scalar has no view, declare a plain field (ADR-0046) |
 | `E1148` | Struct field of an arena type that is not `erg`; a struct that holds an arena owns it (ADR-0130) |
-| `E1149` | Field of an arena holder that holds a value placed in the holder's own arena, or a view of one (ADR-0130) |
+| `E1149` | Field of an arena holder that holds a view of a value placed in the holder's own arena (ADR-0130) |
 | `E1151` | Local binding declared with the `ins` role; `ins` is a loan for one call and is valid only on a parameter and at a call site, declare the binding `erg` (REQ-VIEW-0090) |
 | `E1152` | Call written `receiver.verb(...)`, which does not call a verb; write `verb(self: ROLE receiver, ...)` with the role the signature declares (REQ-DIAG-0013) |
 | `E1153` | Call `name(self: ROLE x, ...)` that more than one verb or role method takes: a verb and a role method, two roles that one type performs, or two roles that bound a generic receiver, each with that name; the message lists every candidate (REQ-TYPE-0012) |
@@ -65,7 +66,7 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1157` | Drop contract of a type whose releases end an owner of the same type, directly, inside a holder, through a verb it calls or through another drop contract; the message names the type and the place (REQ-CLEAN-0052) |
 | `E1158` | Import path segment that names a declaration or a file of the module before it, not a child module; the message names the kind and gives the selecting import or the qualified spelling (REQ-MOD-0015) |
 | `E1159` | Import selection that names a declaration the module does not export, with a close exported name when there is one, or one declaration twice (REQ-MOD-0018, REQ-MOD-0019) |
-| `E1160` | Value that makes a fresh owner (a buffer literal, an owned call result, a literal that owns a resource, or an `if` or `case` with a branch that makes one) written as an `abs` field of a struct literal or an `abs` enum payload; the holder only observes, so no participant would own it. Bind it to an `erg` binding first (REQ-VIEW-0098) |
+| `E1160` | Value that makes a fresh owner (a buffer literal, an owned call result, a literal that owns a resource, or an `if` or `case` with a branch that makes one) written as an `abs` field of a struct literal, an `abs` enum payload or an element whose slot is written with `abs`; the holder only observes, so no participant would own it. So is a part of a new value whose end acts, `make().note`, because the whole value ends with the statement (REQ-VIEW-0127). Bind it to an `erg` binding first (REQ-VIEW-0098) |
 | `E1163` | Receiver of a role declaration written with a type (`abs self: File`) instead of `self: Self`; the receiver of a role is any type that performs it, and a `perform` writes the type (REQ-TYPE-0032) |
 | `E1164` | Argument of `box` that is not a struct literal or an array constructor; the value is written directly into the block, so it cannot be held anywhere first (REQ-STD-0019) |
 | `E1165` | View as the type argument of `Boxed` (`Boxed[abs T]`); a box owns its contents (REQ-STD-0021) |
@@ -75,6 +76,10 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1169` | Drop contract performed for a type of the language, such as `Buffer`, `Array[T, N]`, `Option[T]` or `Boxed[T]`: the language says how its value ends, so the contract belongs to a struct that owns the value, or to the contents of the box (REQ-CLEAN-0094, REQ-STD-0025) |
 | `E1170` | Type whose values would take more than 2147483647 bytes, the most that a value can take; the message names the type and its size (REQ-TYPE-0038) |
 | `E1171` | Call in a generic verb that calls the verb again for ever larger types, so the program would need verbs without end (REQ-TYPE-0037) |
+| `E1172` | `return` in a verb that declares no result, or `Void`: the verb hands nothing to its caller and ends at the end of its body; remove the `return` and choose what runs with `if` and `else` (REQ-OWN-0107) |
+| `E1173` | Use of an owner after an `if` or a `case` that handed it over on one path and released it on another, in the explicit form or the short form: no path holds it there (REQ-OWN-0116) |
+| `E1174` | View that is kept of an array field of a pack whose elements are bits of the storage and no array in memory: in an `abs` binding, field or payload, as a `-> abs` result, by a `case` of the field, or by a call whose result can hold it; the message names the field and the pack (REQ-VIEW-0120) |
+| `E1175` | Owner with a drop contract that ends without one of its parts: at the end of a scope, `return`, `?`, `break`, `continue`, `drop` or an assignment, in a value that nothing holds, or in the arm of a `case dat` that binds an owned payload; the message names the owner, the part and the type of the contract (REQ-CLEAN-0107) |
 | `E1090` | Cast between types that are not both integer types |
 | `E1091` | Integer literal in a cast is outside the range of the target type |
 | `E1116`–`E1118` | Dynamic role dispatch and constant declaration validation |
@@ -99,6 +104,7 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1882` | Strict mode rejects a manually selected freestanding linker |
 | `E1883` | A hosted Windows link found neither `LIB` nor the MSVC toolset and Windows SDK libraries |
 | `E1801` | Package manifest name is not a valid or unique identity namespace |
+| `E1820` | Strict mode: the short form of a conditional, in which an owner is handed over or released on one path and still held where another path ends; write `drop(name);` on that path (REQ-OWN-0117) |
 
 Diagnostics are represented independently from terminal rendering. Every
 diagnostic carries a source span, and the CLI renderer converts it to a
@@ -155,7 +161,9 @@ Several existing codes name their problem precisely rather than generically:
 - `E1025` names `integer` as the expected operand type when an arithmetic,
   bitwise or shift operator is given a floating-point or `Bool` left operand
   (Actus arithmetic is integer-only), and never reports the same type as both
-  expected and found.
+  expected and found. For the binding of a `for` over a range it also expects
+  `integer`, and names a declared type or a type parameter that has the name
+  of an integer type by its identity, such as `demo::Usize`.
 - `E0009` is also reported for `while`, which is not an Actus keyword; the
   message names `loop`, `for` and `repeat`.
 
@@ -176,8 +184,15 @@ reliable yet, so they are not reported by the CLI; they come with phase 56.
 `E1843` is not
 assigned and is not reported. Without `--strict` documentation is never checked.
 
-The source-limit validator measures code-bearing lines. Blank lines, Rust-style
-`//` and `/* ... */` comments, and Actus `#` comments do not count; inline
+The strict semantic check `E1820` (ADR-0153) is reported by `actus check` and
+`actus build` with `--strict`, for every production source file of the package
+and the entry file: a conditional that hands an owner over or releases it on one
+path and leaves it held where another path ends is accepted without `--strict`,
+where the owner is released at the end of that path, and in strict mode the
+release must be written as `drop(name);`.
+
+The source-limit validator measures code-bearing lines. Blank lines, Actus
+`#` comments, and the `//` and `/* ... */` comments of Rust files do not count; inline
 comments are ignored after the code on their line has been counted. Actus
 triple-quoted `""" ... """` documentation blocks, single-line or multi-line, are
 documentation and do not count either; code on the line of a closing `"""`
@@ -203,7 +218,7 @@ has no catalog entry. The table names the code that reports the case now.
 | `E1038` | Receiver of a method call whose type is not the type of `self` | `E1152` for the spelling itself; `E1025`, type mismatch for `self`, for `name(self: ROLE x, ...)` |
 | `E1039` | Duplicate enum declaration found by semantic analysis | `E0005` for one file, `E1106` for two files of one module, `E1110` for two modules |
 | `E1049` | Type of a pattern binding differs from the expected type | `E1048`; a binding takes the type of its payload, so only the pattern as a whole can differ from the subject |
-| `E1064` | Binding used while an exclusive loan suspends it | `E1065` for a second use of the owner in the call that borrows it |
+| `E1064` | Binding used while an exclusive loan suspends it | `E1065` for a second use of the owner in the call that observes or lends it |
 | `E1075` | Pack field with an access role other than `erg` or `abs` | `E0003`, from the parser |
 | `E1080` | Malformed internal type name of a `for` range binding | `E1025`, the binding is not an integer type |
 | `E1107` | Lexical failure with no error at a module boundary | The lexical error itself (`E0001`, `E0002`, `E0024`–`E0028`), with the path of the module file |

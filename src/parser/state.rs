@@ -1,4 +1,5 @@
 use super::contracts;
+use super::roles::VerbPlace;
 use crate::ast::{DispatchMode, LimitlessScope, MetaAttribute, Param, Program, Role, VerbDecl};
 use crate::lexer::{SourceSpan, Token, TokenKind};
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,11 +26,23 @@ pub enum ParseErrorKind {
     UnsupportedRepresentation { name: String },
     UnknownIntrinsic { name: String },
     IntrinsicVerbBody { name: String },
+    LanguageTypeParameter { name: String },
     InvalidBoundedLimit { reason: String },
     InvalidStackLimit { reason: String },
     MalformedVerbContract { reason: String },
     OpenImportRequiresBlock,
+    Return(ReturnSyntaxFault),
+}
+
+/// A fault in the way a verb is written to hand its value to its caller (ADR-0152).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReturnSyntaxFault {
+    /// An expression ends the body of a verb that returns a value, without `return`.
     ValueWithoutReturn,
+    /// REQ-OWN-0108 (`E1028`): a `return` without a value in a verb that returns a value.
+    ReturnWithoutValue,
+    /// REQ-OWN-0107 (`E1172`): a `return` in a verb that returns nothing.
+    ReturnWithoutResult,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -53,10 +66,13 @@ pub enum ParseErrorCode {
     UnsupportedRepresentation,
     UnknownIntrinsic,
     IntrinsicVerbBody,
+    LanguageTypeParameter,
     InvalidBoundedLimit,
     InvalidStackLimit,
     MalformedVerbContract,
     OpenImportRequiresBlock,
+    ReturnWithoutValue,
+    ReturnWithoutResult,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -103,6 +119,10 @@ pub struct Parser {
     /// Whether the `if` at a token is written as an expression, for each one
     /// in a block that has a value that was looked at.
     pub(super) value_ifs: BTreeMap<usize, bool>,
+    /// REQ-CG-0048: the identities given so far to the nodes of the
+    /// declaration being parsed. The declaration takes them when it is
+    /// complete, so the next declaration numbers its nodes from the start.
+    pub(super) node_ids: crate::ast::NodeIds,
 }
 
 struct VerbSignature {
@@ -113,6 +133,12 @@ struct VerbSignature {
 }
 
 impl Parser {
+    /// REQ-CG-0048: the identity of the node being built, inside the
+    /// declaration being parsed.
+    pub(super) fn node_id(&mut self) -> crate::ast::NodeId {
+        self.node_ids.fresh()
+    }
+
     pub fn new(tokens: Vec<Token>) -> Self {
         Self {
             tokens,
@@ -122,6 +148,7 @@ impl Parser {
             verb_returns_value: false,
             metadata_spans: Vec::new(),
             value_ifs: BTreeMap::new(),
+            node_ids: crate::ast::NodeIds::default(),
         }
     }
 
@@ -137,10 +164,14 @@ impl Parser {
         })
     }
 
-    fn parse_verb_signature(&mut self) -> Result<VerbSignature, ParseError> {
+    /// REQ-PARSE-0008: a verb of a `perform` block has no type parameters.
+    fn parse_verb_signature(&mut self, place: VerbPlace) -> Result<VerbSignature, ParseError> {
         let name_token = self.take_callable_name("verb name")?;
         let name = identifier_text(&name_token.kind);
-        let generic_parameters = self.parse_generic_parameters()?;
+        let generic_parameters = match place {
+            VerbPlace::Module { .. } => self.parse_generic_parameters()?,
+            VerbPlace::Performance => Vec::new(),
+        };
         self.expect_simple(TokenKind::LeftParen, "`(`")?;
         let params = self.parse_params()?;
         self.expect_simple(TokenKind::RightParen, "`)`")?;
@@ -344,16 +375,20 @@ impl Parser {
         }
     }
 
+    /// Parses a verb after its metadata. REQ-OWN-0106: whether the verb returns a value is read
+    /// from its signature, and the body is parsed knowing it: in a verb that returns a value an
+    /// expression that ends a block without a `return` is reported, and in a verb that returns
+    /// nothing every `return` is (REQ-OWN-0107).
     pub(super) fn parse_verb_with_metadata(
         &mut self,
-        is_open: bool,
+        place: VerbPlace,
         metadata: Vec<MetaAttribute>,
         doc: Option<String>,
     ) -> Result<VerbDecl, ParseError> {
         let start = self.expect_keyword(TokenKind::Verb, "`verb`")?.span.start;
-        let signature = self.parse_verb_signature()?;
+        let signature = self.parse_verb_signature(place)?;
         let returns_value =
-            signature.return_type.as_ref().is_some_and(|return_type| return_type.ty.name != "Void");
+            crate::ast::returns_value(signature.return_type.as_ref().map(|result| &result.ty));
         let outer_returns_value = std::mem::replace(&mut self.verb_returns_value, returns_value);
         let body = self.parse_block();
         self.verb_returns_value = outer_returns_value;
@@ -362,17 +397,19 @@ impl Parser {
         let contract = self.parse_contract(doc.as_deref(), span)?;
 
         Ok(VerbDecl {
-            is_open,
+            is_open: matches!(place, VerbPlace::Module { is_open: true }),
             doc,
             contract,
             metadata,
             name: signature.name,
             generic_parameters: signature.generic_parameters,
+            instance: None,
             params: signature.params,
             return_type: signature.return_type,
             body,
             span,
             identity: None,
+            node_ids: std::mem::take(&mut self.node_ids),
         })
     }
 

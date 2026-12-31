@@ -53,6 +53,25 @@ fn assert_bodies(returns: &str, bodies: &[(&str, &str)]) {
     }
 }
 
+/// The end of an owner acts on the views in it only where its own type has a drop contract: a
+/// `Row[Int]` has one and a `Row[Bool]` has none.
+///
+/// REQ-VIEW-0105, REQ-CLEAN-0102
+/// GitHub issue #375
+#[test]
+fn the_contract_of_another_instance_is_no_action_on_a_view() {
+    let of = |argument: &str| {
+        let row = format!("Row[{argument}]");
+        format!(
+            "struct Row[V] {{ abs of: T, }} \
+             perform Drop for Row[Int] {{ verb drop(ins self: Row[Int]) {{ see(t: abs self.of); }} }} \
+             verb f() {{ erg kept = Option[{row}].None; erg late = mk(n: 1); \
+             kept = Option[{row}].Some({row} {{ of: late, }}); }}"
+        )
+    };
+    assert_outcomes(&[(&of("Int"), "E1018"), (&of("Bool"), "accepted")]);
+}
+
 /// REQ-VIEW-0110
 #[test]
 fn a_holder_holds_what_any_branch_left_in_it() {
@@ -183,7 +202,7 @@ fn a_holder_holds_what_a_turn_before_left_in_it() {
     );
     assert_outcomes(&[
         (
-            "verb f(ins p: P, abs a: T, erg c: Int) { erg o = Option[abs T].None; loop { if c == 1 { p.seen = o; return; } o = some(t: abs a); c = 1; } }",
+            "verb f(ins p: P, abs a: T, erg c: Int) { erg o = Option[abs T].None; loop { if c == 1 { p.seen = o; break; } o = some(t: abs a); c = 1; } }",
             "E1018",
         ),
         (
@@ -274,6 +293,60 @@ fn the_payload_that_is_a_view_is_no_owner() {
         ),
         (
             "verb f(abs o: Option[abs T]) -> Int { case abs o { Option.Some(x) => { erg h = H { t: x, n: 2, }; return h.t.n; }, _ => { return 0; }, }; }",
+            "accepted",
+        ),
+    ]);
+}
+
+/// GitHub issue #374: a `?` that hands over a view is judged in every place that owns as the view
+/// that a verb hands over without it.
+/// REQ-VIEW-0112, REQ-VIEW-0059
+#[test]
+fn a_view_that_a_try_hands_over_is_assigned_to_no_owner() {
+    let rejected = |statements: &str| {
+        let verb = format!(
+            "struct W {{ t: T, n: Int, }}
+            verb lend[X](abs x: X) -> Result[abs X, Int] {{ return Result[abs X, Int].Ok(x); }}
+            verb f(abs a: T, abs c: W, ins l: T, ins w: W, erg q: Bool) -> Result[Int, Int] {{ \
+             erg o = mk(n: 2); erg p = W {{ t: mk(n: 3), n: 1, }}; {statements} return Ok(1); }}"
+        );
+        assert_eq!(outcome(&verb), "E1019", "{statements}");
+    };
+    for value in [
+        "find(t: abs a)?",
+        "(find(t: abs a)?)",
+        "lend[T](x: abs a)?",
+        "if q { find(t: abs a)? } else { mk(n: 4) }",
+        "if q { mk(n: 4) } else { if q { find(t: abs a)? } else { mk(n: 5) } }",
+    ] {
+        for place in ["o", "p.t", "l", "w.t"] {
+            rejected(&format!("{place} = {value};"));
+        }
+        rejected(&format!("erg k = o; o = {value};"));
+        rejected(&format!("drop(o); o = {value};"));
+        rejected(&format!("loop {{ o = {value}; break; }}"));
+        rejected(&format!("erg s = Array[W, 2](); s[0].t = {value};"));
+        rejected(&format!("erg s = Option[T].Some({value});"));
+    }
+    rejected("p = lend[W](x: abs c)?;");
+    let generic =
+        "verb lend[X](abs x: X) -> Result[abs X, Int] { return Result[abs X, Int].Ok(x); }
+        verb f[X](abs a: X, erg o: X) -> Result[X, Int] { o = lend[X](x: abs a)?; return Ok(o); }";
+    assert_eq!(outcome(generic), "E1019");
+}
+
+/// A `?` that hands over an owner or a number gives it to the place.
+/// REQ-VIEW-0112
+#[test]
+fn an_owner_that_a_try_hands_over_is_assigned() {
+    assert_outcomes(&[
+        (
+            "verb own(erg n: Int) -> Result[T, Int] { return Ok(mk(n: n)); }
+            verb f(ins l: T) -> Result[Int, Int] { erg o = mk(n: 2); o = own(n: 3)?; l = own(n: 4)?; return Ok(o.n); }",
+            "accepted",
+        ),
+        (
+            "verb f(abs a: T) -> Result[Int, Int] { erg n = 1; n = find(t: abs a)?.n; return Ok(n); }",
             "accepted",
         ),
     ]);

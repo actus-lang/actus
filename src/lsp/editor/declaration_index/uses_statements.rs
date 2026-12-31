@@ -1,11 +1,13 @@
 //! The uses inside the bodies of verbs: statements and expressions.
 
-use crate::ast::{Argument, Block, CaseBody, Expr, IfBranch, Place, Stmt};
+use crate::ast::{Argument, Block, CaseBody, Expr, IfBranch, NodeId, Place, Stmt};
 use crate::lexer::SourceSpan;
+use crate::semantic::Callee;
 
+use super::index::NamedDeclaration;
 use super::use_sites::UseCollector;
 
-impl UseCollector {
+impl UseCollector<'_> {
     pub(super) fn block(&mut self, block: &Block) {
         for statement in &block.statements {
             self.statement(statement);
@@ -29,11 +31,7 @@ impl UseCollector {
                 self.block(then_branch);
                 self.if_branch(else_branch.as_ref());
             }
-            Stmt::Return { value, .. } => {
-                if let Some(value) = value {
-                    self.expression(value);
-                }
-            }
+            Stmt::Return { value, .. } => self.expression(value),
             Stmt::Loop(block) | Stmt::Block(block) => self.block(block),
             Stmt::ForRange { start, end, body, .. } => {
                 self.expression(start);
@@ -75,17 +73,19 @@ impl UseCollector {
 
     fn expression(&mut self, expression: &Expr) {
         match expression {
-            Expr::Call { callee, resolved_type, generic_arguments, arguments, span } => {
-                self.callee(callee, *span);
+            Expr::Call {
+                id, callee, resolved_type, generic_arguments, arguments, span, ..
+            } => {
+                self.callee(*id, callee, *span);
                 self.optional_type(resolved_type.as_ref());
                 generic_arguments.iter().for_each(|ty| self.type_name(ty));
                 self.arguments(arguments);
             }
             Expr::Constructor { enum_type, arguments, .. } => {
-                self.type_name(enum_type);
+                self.optional_type(enum_type.as_ref());
                 self.arguments(arguments);
             }
-            Expr::StructLit { name, type_arguments, resolved_type, fields, span } => {
+            Expr::StructLit { name, type_arguments, resolved_type, fields, span, .. } => {
                 self.struct_literal(name, resolved_type.as_ref(), *span);
                 type_arguments.iter().for_each(|ty| self.type_name(ty));
                 fields.iter().for_each(|field| self.expression(&field.value));
@@ -139,13 +139,20 @@ impl UseCollector {
         }
     }
 
-    /// A call names the verb it writes: the callee text starts the call.
-    fn callee(&mut self, callee: &str, call: SourceSpan) {
-        let written = callee.split('[').next().unwrap_or(callee);
-        if let Some(id) = self.callees.get(written).copied() {
-            let end = (call.start + written.len()).min(call.end);
-            self.uses.push((SourceSpan::new(call.start, end), id));
-        }
+    /// The call `id` at `call`, which starts with the text `written` of its callee, names what the
+    /// analysis recorded for it.
+    /// REQ-CG-0095, REQ-DIAG-0036
+    fn callee(&mut self, id: NodeId, written: &str, call: SourceSpan) {
+        let Some(callee) = self.body.and_then(|body| body.callee_of(id)) else { return };
+        let written = written.split('[').next().unwrap_or(written);
+        let named = match callee {
+            Callee::Language(_) => {
+                self.actions.get(written).copied().map(NamedDeclaration::Declaration)
+            }
+            _ => NamedDeclaration::of_callee(callee),
+        };
+        let end = (call.start + written.len()).min(call.end);
+        self.uses.extend(named.map(|named| (SourceSpan::new(call.start, end), named)));
     }
 
     /// A struct literal names its type at its start.
@@ -157,6 +164,7 @@ impl UseCollector {
     ) {
         let Some(id) = resolved.and_then(|ty| ty.resolved) else { return };
         let end = (span.start + name.len()).min(span.end);
-        self.uses.push((SourceSpan::new(span.start, end), id));
+        let named = NamedDeclaration::Declaration(id);
+        self.uses.push((SourceSpan::new(span.start, end), named));
     }
 }

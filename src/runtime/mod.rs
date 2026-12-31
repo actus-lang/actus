@@ -3,7 +3,6 @@ mod archive;
 mod boxed;
 mod capabilities;
 mod console;
-mod console_write;
 mod contract;
 mod fs;
 mod input;
@@ -40,7 +39,7 @@ pub use console::{
     actus_string_byte_at, actus_string_copy_to_buffer, actus_string_length,
     actus_write_string_stdout,
 };
-pub use console_write::{
+pub use console::{
     actus_write_bool, actus_write_bool_stderr, actus_write_format_bool,
     actus_write_format_bool_stderr, actus_write_format_i64, actus_write_format_i64_stderr,
     actus_write_format_u64, actus_write_format_u64_stderr, actus_write_i64, actus_write_i64_stderr,

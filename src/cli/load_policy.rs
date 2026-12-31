@@ -3,7 +3,7 @@
 //! `LOCALAPPDATA`), through `RegistryContext::from_environment`.
 
 use crate::configuration::LoadPolicy;
-use crate::registry::RegistryContext;
+use crate::packages::registry::RegistryContext;
 
 /// The policy of a command that builds, checks or tests the project: a needed
 /// lockfile must exist, and the registry packages it names are downloaded when

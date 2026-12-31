@@ -14,7 +14,7 @@ use super::protocol::{
 use super::tools::{Confinement, ToolContext, call_tool, tool_descriptors};
 use super::transport::{read_line, write_message};
 use crate::configuration::LoadPolicy;
-use crate::registry::DEFAULT_REGISTRY_URL;
+use crate::packages::registry::DEFAULT_REGISTRY_URL;
 
 /// Serves one MCP session: reads messages from `reader` until it ends and
 /// writes every response to `writer`, one per line. `root` is the directory

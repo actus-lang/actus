@@ -292,7 +292,7 @@ fn rejects_borrowed_returns() {
 
 #[test]
 fn rejects_borrows_hidden_by_expression_grouping() {
-    let error = analyze_source("verb main() { erg value = make(); return (ref value); }")
+    let error = analyze_source("verb main() -> Buffer { erg value = make(); return (ref value); }")
         .expect_err("grouped borrow must not escape");
 
     assert!(matches!(error.kind, SemanticErrorKind::BorrowedReturn { .. }));
@@ -376,9 +376,10 @@ fn plans_borrow_end_before_outer_owner_drop() {
 /// REQ-CLEAN-0015
 #[test]
 fn plans_return_unwinding_without_dropping_the_returned_owner() {
-    let model =
-        analyze_source("verb early(erg first: Buffer, erg second: Buffer) { return first; }")
-            .expect("return unwind plan should be generated");
+    let model = analyze_source(
+        "verb early(erg first: Buffer, erg second: Buffer) -> Buffer { return first; }",
+    )
+    .expect("return unwind plan should be generated");
     assert_eq!(model.return_unwind_plans.len(), 1);
     assert_eq!(
         model.return_unwind_plans[0].scopes[0].actions,
@@ -408,9 +409,10 @@ fn plans_return_unwinding_for_call_returns() {
 /// REQ-CLEAN-0022
 #[test]
 fn unwinds_nested_scopes_on_return() {
-    let model =
-        analyze_source("verb early(erg outer: Buffer) { { erg inner = make(); return outer; } }")
-            .expect("nested return unwind plan should be generated");
+    let model = analyze_source(
+        "verb early(erg outer: Buffer) -> Buffer { { erg inner = make(); return outer; } }",
+    )
+    .expect("nested return unwind plan should be generated");
     let scopes = &model.return_unwind_plans[0].scopes;
     assert_eq!(scopes[0].actions, vec![CleanupAction::DropBinding { binding_index: 1 }]);
     assert!(scopes[1].actions.is_empty());
@@ -472,7 +474,7 @@ fn infers_short_result_constructors_from_return_and_binding_contexts() {
 
 #[test]
 fn rejects_ambiguous_and_mismatched_short_result_constructors() {
-    let ambiguous = analyze_source("verb broken() { return Ok(1); }")
+    let ambiguous = analyze_source("verb broken() -> Int { return Ok(1); }")
         .expect_err("Ok without a Result context must be rejected");
     assert!(matches!(
         ambiguous.kind,
@@ -483,7 +485,8 @@ fn rejects_ambiguous_and_mismatched_short_result_constructors() {
         "enum IoError { Failed, } verb broken() -> Result[Int, IoError] { return Ok(\"bad\"); }",
     )
     .expect_err("the Ok payload must match Result's success type");
-    assert!(
-        matches!(mismatched.kind, SemanticErrorKind::TypeMismatch { callee, .. } if callee == "Ok")
-    );
+    assert!(matches!(
+        mismatched.kind,
+        SemanticErrorKind::EnumVariantArgumentTypeMismatch { variant, .. } if variant == "Ok"
+    ));
 }

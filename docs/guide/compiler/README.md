@@ -17,8 +17,13 @@ project configuration controls checking, native output, and runtime boundaries.
 - [Compiler boundaries](compiler-boundaries.md)
 - [Compiler and toolchain identity](toolchain-identity.md)
 
-## Complete reference details
+## Full reference
 
-The [FFI reference](ffi-and-dispatch-reference/) and [tooling reference](tooling-reference/)
-preserve the detailed compiler-boundary material. The [capability reference](capability-reference.md)
-contains the detailed language capability record.
+These pages hold the full detail. The [capability reference](capability-reference.md)
+has the detailed record of what the language can do.
+
+- [Foreign functions and unsafe boundaries](ffi-and-dispatch-reference/16-foreign-functions-and-unsafe-boundaries.md)
+- [Formatter](tooling-reference/24-formatter-rules.md)
+- [Diagnostics and error design](tooling-reference/25-diagnostics-and-error-design.md)
+- [Native and embedded-oriented design rules](tooling-reference/26-native-and-embedded-oriented-design-rules.md)
+- [LSP and editor behavior](tooling-reference/lsp-and-editor-behavior.md)

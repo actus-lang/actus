@@ -1,14 +1,16 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{
-    DeclarationIdentity, Effect, Param, PerformDecl, RoleDecl, RoleMethod, TopLevelDecl, TypeName,
-    primitive_type,
+    DeclarationId, DeclarationIdentity, Effect, Param, PerformDecl, RoleDecl, RoleMethod,
+    TopLevelDecl, TypeName, primitive_type,
 };
 use crate::lexer::SourceSpan;
 
 use super::analyzer::{Analyzer, type_contains_float};
 use super::dynamic::role_method_signature;
-use super::errors::{BoxedFormError, RoleMethodError, SemanticError, SemanticErrorKind};
+use super::errors::{
+    BoxedFormError, DeclaredPlace, ReservedName, RoleMethodError, SemanticError, SemanticErrorKind,
+};
 
 impl Analyzer {
     pub(super) fn register_roles(
@@ -17,6 +19,12 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         for declaration in &program.declarations {
             let TopLevelDecl::Role(role) = declaration else { continue };
+            if let Some(name) = name_of_a_language_role(role) {
+                let name = ReservedName::Role(name.to_owned());
+                return Err(role_error(SemanticErrorKind::ReservedName(name), role.span));
+            }
+            self.declared_types.declare(role.identity, &role.name);
+            self.callees.declare_role(role);
             if self.role_types.insert(role.name.clone(), role.clone()).is_some() {
                 return Err(role_error(
                     SemanticErrorKind::DuplicateRoleName { name: role.name.clone() },
@@ -121,6 +129,9 @@ impl Analyzer {
             ));
         }
         if parameter.ty.name != "Self" {
+            self.reject_void_declaration(&parameter.ty, || {
+                DeclaredPlace::Parameter(parameter.name.clone())
+            })?;
             self.validate_type_reference(&parameter.ty)?;
         }
         Ok(())
@@ -149,46 +160,33 @@ impl Analyzer {
             ));
         };
         self.validate_type_reference(&perform.target)?;
-        self.reject_second_performance(perform, role_name)?;
+        self.register_performance(perform, role_name)?;
         self.validate_performance_methods(&role, perform)?;
-        self.register_performance_methods(perform, role_name);
+        self.validate_further_types(perform, |name| {
+            role.methods.iter().any(|declared| declared.name == name)
+        })?;
+        self.register_performed_methods(perform, role_name);
         Ok(())
     }
 
-    /// REQ-TYPE-0028: a role is performed for a type once. A second performance of the same role
-    /// (by identity) for the same type (by identity), in this file or in another module, would
-    /// define the one action of that participant twice, so the dispatch would be ambiguous.
-    fn reject_second_performance(
+    /// Judges the types that a verb of `perform` writes which its role does not declare: `self` is
+    /// the performer there too. A verb that the role declares has the types of the role. The verbs
+    /// of an imported `perform` are judged in the module that writes them.
+    /// REQ-TYPE-0098, REQ-TYPE-0101
+    fn validate_further_types(
         &mut self,
         perform: &PerformDecl,
-        role_name: &str,
+        is_declared: impl Fn(&str) -> bool,
     ) -> Result<(), SemanticError> {
-        let key = (role_name.to_owned(), canonical_type_name(&perform.target));
-        let place = (perform.provider_module.clone(), perform.span);
-        let Some(first) = self.performance_places.get(&key).cloned() else {
-            self.performance_places.insert(key, place);
-            return Ok(());
-        };
-        if first.1 == place.1 {
-            // The same declaration, reached twice.
+        if perform.module_import {
             return Ok(());
         }
-        // The program's own performance is the one reported when the other is a module's.
-        let (first, second) =
-            if first.0.is_none() && place.0.is_some() { (place, first) } else { (first, place) };
-        let reported = if second.0.is_none() { second.1 } else { first.1 };
-        Err(role_error(
-            SemanticErrorKind::DuplicatePerformance(Box::new(
-                crate::semantic::DuplicatePerformance {
-                    role: key.0,
-                    target: key.1,
-                    first_module: first.0,
-                    second_module: second.0,
-                    first_span: first.1,
-                },
-            )),
-            reported,
-        ))
+        let mut further = perform.methods.iter().filter(|method| !is_declared(&method.name));
+        further.try_for_each(|method| {
+            let types = (method.params.as_slice(), method.return_type.as_ref());
+            self.validate_signature_types(&method.name, types, &[])?;
+            self.validate_performed_receiver(perform, method)
+        })
     }
 
     fn validate_performance_methods(
@@ -241,24 +239,24 @@ impl Analyzer {
         Ok(())
     }
 
-    /// REQ-TYPE-0032: the receiver of a performed method is written with the type that the
-    /// `perform` is for.
+    /// REQ-TYPE-0032, REQ-TYPE-0089, REQ-TYPE-0101: the receiver of a verb of a `perform` is
+    /// written with the type that the `perform` is for, and holds what that type holds.
     fn validate_performed_receiver(
         &self,
         perform: &PerformDecl,
         method: &crate::ast::VerbDecl,
     ) -> Result<(), SemanticError> {
-        let receiver = method.params.first().filter(|parameter| parameter.name == "self");
+        let receiver = method.params.iter().find(|parameter| parameter.name == "self");
         let Some(receiver) = receiver else { return Ok(()) };
-        if names_one_type(&receiver.ty, &perform.target) {
+        if self.performer(&receiver.ty) == self.performer(&perform.target) {
             return Ok(());
         }
         Err(role_error(
             SemanticErrorKind::RoleMethod(RoleMethodError::PerformedReceiver {
                 role: perform.role_name.clone(),
                 method: method.name.clone(),
-                target: perform.target.to_string(),
-                found: receiver.ty.to_string(),
+                target: perform.target.spelling(),
+                found: receiver.ty.spelling(),
             }),
             receiver.span,
         ))
@@ -365,17 +363,10 @@ impl Analyzer {
         Ok(())
     }
 
-    fn register_performance_methods(&mut self, perform: &PerformDecl, role_name: &str) {
-        let target_key = canonical_type_name(&perform.target);
-        self.performances.insert((role_name.to_owned(), target_key.clone()));
-        for method in &perform.methods {
-            self.register_performed_method(&target_key, role_name, method);
-        }
-    }
-
     /// REQ-CLEAN-0007: registers the cleanup contract of a type. REQ-CLEAN-0008: the contract is
     /// `verb drop(ins self: T)` and nothing else. REQ-CLEAN-0094, REQ-STD-0025: the language says
-    /// how a value of one of its types ends.
+    /// how a value of one of its types ends. REQ-CLEAN-0104: a type has one contract.
+    /// REQ-CLEAN-0105: its target and its methods are judged as those of any performance.
     fn validate_drop_performance(&mut self, perform: &PerformDecl) -> Result<(), SemanticError> {
         if let Some(contents) = perform.target.boxed_contents() {
             let contents = contents.to_string();
@@ -390,6 +381,8 @@ impl Analyzer {
                 SemanticErrorKind::RoleMethod(RoleMethodError::LanguageDropContract { type_name });
             return Err(role_error(kind, perform.target.span));
         }
+        self.validate_type_reference(&perform.target)?;
+        self.validate_unique_performance_methods(perform, &mut BTreeSet::new())?;
         let Some(method) = perform.methods.iter().find(|method| method.name == "drop") else {
             return Err(role_error(
                 SemanticErrorKind::MissingRoleMethod {
@@ -413,23 +406,16 @@ impl Analyzer {
             ));
         }
         self.validate_performed_receiver(perform, method)?;
-        let target_key = canonical_type_name(&perform.target);
-        self.drop_types.insert(target_key.clone());
-        self.register_performed_method(&target_key, "Drop", method);
+        self.validate_further_types(perform, |name| name == "drop")?;
+        self.register_drop_contract(perform)?;
+        self.register_performed_methods(perform, "Drop");
         Ok(())
     }
 
-    fn register_performed_method(
-        &mut self,
-        target: &str,
-        role: &str,
-        method: &crate::ast::VerbDecl,
-    ) {
-        let key = (target.to_owned(), method.name.clone());
-        let roles = self.performance_methods.entry(key).or_default();
-        roles.insert(role.to_owned(), method.signature());
-    }
-
+    /// Whether the performed method `implementation` has the parameters and the result of `required`,
+    /// the method that the role declares: a caller that knows the role alone hands over and
+    /// receives what the role says.
+    /// REQ-TYPE-0090
     fn method_matches(&self, required: &RoleMethod, implementation: &crate::ast::VerbDecl) -> bool {
         required.name == implementation.name
             && required.params.len() == implementation.params.len()
@@ -438,27 +424,35 @@ impl Analyzer {
                     left.role == right.role
                         && left.dispatch == right.dispatch
                         && left.name == right.name
-                        && (index == 0 || names_one_type(&left.ty, &right.ty))
+                        && (index == 0 || self.holds_the_same(&left.ty, &right.ty))
                 },
             )
             && required.return_type.as_ref().zip(implementation.return_type.as_ref()).map_or(
                 required.return_type.is_none() && implementation.return_type.is_none(),
-                |(left, right)| left.access == right.access && names_one_type(&left.ty, &right.ty),
+                |(left, right)| {
+                    left.access == right.access && self.holds_the_same(&left.ty, &right.ty)
+                },
             )
             && implementation.params.first().is_some_and(|parameter| parameter.name == "self")
     }
+
+    /// Whether a performed method writes the type `performed` where its role writes `declared`: one
+    /// declaration, whose type arguments hold the same at every depth.
+    /// REQ-TYPE-0090
+    fn holds_the_same(&self, declared: &TypeName, performed: &TypeName) -> bool {
+        self.compared_type(declared)
+            .is_some_and(|declared| self.compared_type(performed) == Some(declared))
+    }
 }
 
-/// Whether two declarations name the same type: the program spells each type in one way
-/// (REQ-TYPE-0026).
-fn names_one_type(left: &TypeName, right: &TypeName) -> bool {
-    left.name == right.name
-        && left.arguments.len() == right.arguments.len()
-        && left
-            .arguments
-            .iter()
-            .zip(&right.arguments)
-            .all(|(left, right)| names_one_type(left, right))
+/// The name of `role` when the language declares a role of this name. `Drop` is the one: how an owner
+/// ends is part of the language, so no unit gives the name another contract. The name is the one
+/// that the module of the role declares, however another module writes it.
+/// REQ-CLEAN-0106
+fn name_of_a_language_role(role: &RoleDecl) -> Option<&str> {
+    let declared = role.identity.and_then(DeclarationId::declaration_parts);
+    let name = declared.map_or(role.name.as_str(), |(_, _, name)| name);
+    (name == "Drop").then_some(name)
 }
 
 fn effects_within_role_contract(contract: &[Effect], implementation: &[Effect]) -> bool {
@@ -470,17 +464,6 @@ fn capabilities_within_role_contract(
     implementation: &[crate::ast::Capability],
 ) -> bool {
     implementation.iter().all(|capability| contract.contains(capability))
-}
-
-fn canonical_type_name(type_name: &TypeName) -> String {
-    if type_name.arguments.is_empty() {
-        return type_name.name.clone();
-    }
-    format!(
-        "{}[{}]",
-        type_name.name,
-        type_name.arguments.iter().map(canonical_type_name).collect::<Vec<_>>().join(",")
-    )
 }
 
 fn role_error(kind: SemanticErrorKind, span: SourceSpan) -> SemanticError {

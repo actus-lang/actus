@@ -1,7 +1,7 @@
 mod case;
 mod contract;
 mod control_flow;
-mod if_flow;
+mod if_branches;
 mod loops;
 mod lowering;
 mod provider;
@@ -10,8 +10,6 @@ mod statement_blocks;
 mod statements;
 mod try_exits;
 mod try_value;
-mod value;
-mod value_state;
 
 use super::{
     BackendBlock, BackendBlockId, BackendBlockParameter, BackendContractError, BackendEdgeArgument,

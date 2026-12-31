@@ -6,9 +6,10 @@
 resident window start, and a resident window count. `T` must have a fixed
 native layout supported by the selected compiler/runtime.
 
-```actus
+```actus compiles
 import { open std::region };
 
+meta effect("allocation")
 open verb open_bytes(dat storage: Buffer)
     -> Result[Region[u8], RegionError] {
     return region_open[u8](

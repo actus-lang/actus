@@ -1,4 +1,4 @@
-use crate::ast::{BuiltinType, Expr, TypeName};
+use crate::ast::{Expr, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::super::errors::{RealtimeError, SemanticError, SemanticErrorKind};
@@ -21,8 +21,10 @@ impl Analyzer {
         Ok(())
     }
 
+    /// The length of a buffer is what `buffer_length` gives back, an `Int`.
+    /// REQ-TYPE-0086, REQ-CG-0079
     pub(super) fn require_buffer_length(&self, expression: &Expr) -> Result<(), SemanticError> {
-        if self.expression_type(expression) == Some(BuiltinType::Int) {
+        if self.type_of(expression).is_some_and(|held| held.is_language_type("Int")) {
             return self.validate_default_integer_literal(expression);
         }
         Err(SemanticError {
@@ -37,48 +39,22 @@ impl Analyzer {
 
 pub(crate) fn try_type_mismatch(
     span: SourceSpan,
-    expected: &TypeName,
-    found: &str,
+    (expected, found): (String, String),
 ) -> SemanticError {
     SemanticError {
         kind: SemanticErrorKind::TypeMismatch {
             callee: "?".to_owned(),
             parameter: "Result".to_owned(),
-            expected: canonical_type_name(expected),
-            found: found.to_owned(),
+            expected,
+            found,
         },
         span,
     }
 }
 
-pub(crate) fn canonical_type_name(type_name: &TypeName) -> String {
-    let role = type_name
-        .reference_role
-        .as_ref()
-        .map(|role| match role {
-            crate::ast::Role::Abs => "abs ",
-            crate::ast::Role::Ins => "ins ",
-            crate::ast::Role::Erg => "erg ",
-            crate::ast::Role::Dat => "dat ",
-        })
-        .unwrap_or("");
-    if type_name.arguments.is_empty() {
-        return format!("{role}{}", type_name.name);
-    }
-    format!(
-        "{role}{}[{}]",
-        type_name.name,
-        type_name.arguments.iter().map(canonical_type_name).collect::<Vec<_>>().join(",")
-    )
-}
-
 pub(crate) fn type_contains_float(type_name: &TypeName) -> bool {
     matches!(type_name.name.as_str(), "f32" | "f64")
         || type_name.arguments.iter().any(type_contains_float)
-}
-
-pub(crate) fn type_name_text_contains_float(type_name: &str) -> bool {
-    type_name.split([' ', '[', ']', ',']).any(|part| matches!(part, "f32" | "f64"))
 }
 
 pub(crate) fn expression_span(expression: &Expr) -> SourceSpan {

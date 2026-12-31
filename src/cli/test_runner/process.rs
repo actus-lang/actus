@@ -4,6 +4,8 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::scratch::AttendedProcess;
+
 use super::dispatcher::{TEST_ENTRY_ERROR_PREFIX, TEST_ENTRY_ERROR_STATUS, TEST_INDEX_ENVIRONMENT};
 
 const DEFAULT_TEST_PROCESS_TIMEOUT_SECONDS: u64 = 30;
@@ -30,16 +32,14 @@ pub(super) fn run_test_process(
         Some(index) => command.env(TEST_INDEX_ENVIRONMENT, index.to_string()),
         None => command.env_remove(TEST_INDEX_ENVIRONMENT),
     };
-    let mut child = command
+    command
         .current_dir(working_directory)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| error.to_string())?;
+        .stderr(Stdio::piped());
+    let mut child = AttendedProcess::start(&mut command).map_err(|error| error.to_string())?;
     let mut stderr = child
-        .stderr
-        .take()
+        .take_stderr()
         .ok_or_else(|| "test process stderr pipe was not available".to_owned())?;
     let stderr_reader = thread::spawn(move || read_bounded_stderr(&mut stderr));
     let deadline = Instant::now() + timeout;
@@ -51,8 +51,7 @@ pub(super) fn run_test_process(
             return reject_entry_failure(process_result(status, stderr));
         }
         if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
+            let _ = child.end();
             let stderr = stderr_reader
                 .join()
                 .map_err(|_| "test process stderr reader panicked".to_owned())??;

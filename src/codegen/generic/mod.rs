@@ -9,5 +9,5 @@ mod verbs;
 mod tests;
 
 pub(crate) use identity::specialized_symbol_bindings;
-pub(crate) use instances::expand_generic_instances;
+pub(crate) use instances::Instances;
 pub(crate) use verbs::specialize_program;

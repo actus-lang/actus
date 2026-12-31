@@ -1,12 +1,14 @@
-use crate::ast::{Argument, DispatchMode, Expr, Role};
+use crate::ast::{Argument, DispatchMode, Expr, Holding, Role, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::VerbSignature;
 use super::paths::paths_overlap;
-use super::shapes::{argument_span, argument_type_matches, expression_span};
+use super::shapes::{argument_span, expression_span, literal_takes_type};
+use crate::semantic::NodeYield;
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 use crate::semantic::state::{AccessState, OwnershipState};
+use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
     /// REQ-VIEW-0068: an `abs` binding cannot be lent as `ins`; it is read-only.
@@ -18,32 +20,30 @@ impl Analyzer {
         signature: &VerbSignature,
         role: &Role,
     ) -> Result<(), SemanticError> {
-        if *role == Role::Abs
-            && argument.role == Some(Role::Abs)
+        let parameter = &signature.params[parameter_index].0;
+        let observed = *role == Role::Abs && argument.role == Some(Role::Abs);
+        if observed && self.gives_view(signature) {
+            self.ensure_outlived(callee, parameter, &argument.expression)?;
+        }
+        if observed
             && (self.is_readable_owner(&argument.expression)
-                || self.is_readonly_scalar_expression(&argument.expression)
                 || self.observes_fresh_value(&argument.expression, signature))
         {
             return Ok(());
         }
-        self.validate_argument_role(
-            callee,
-            &signature.params[parameter_index].0,
-            role,
-            &argument.expression,
-        )
+        self.validate_argument_role(callee, parameter, role, &argument.expression)
     }
 
     pub(in crate::semantic) fn validate_argument_type(
         &self,
         callee: &str,
         parameter: &str,
-        expected: &str,
+        expected: &TypeName,
         dispatch: DispatchMode,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
         if dispatch == DispatchMode::Dynamic {
-            return self.validate_dynamic_argument(expected, expression);
+            return self.validate_dynamic_argument(&canonical_type_name(expected), expression);
         }
         self.validate_static_argument(callee, parameter, expected, expression)
     }
@@ -58,38 +58,43 @@ impl Analyzer {
         if self.dynamic_role_for_expression(expression).is_some_and(|role| role == expected) {
             return Ok(());
         }
-        let found = self.expression_type_name(expression).unwrap_or_else(|| "unknown".to_owned());
-        let Some(type_name) = self.resolved_type_name(expression) else {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::DynamicRoleMismatch { role: expected.to_owned(), found },
-                span: expression_span(expression),
-            });
-        };
-        if self.performs_role(expected, &type_name) {
-            return self.validate_dynamic_object(expected, type_name, expression_span(expression));
+        let span = expression_span(expression);
+        let given = self.type_of(expression).map(|held| self.spelled(held, span));
+        match given {
+            Some(given) if self.performs_role(expected, &given) => {
+                self.validate_dynamic_object(expected, given, span)
+            }
+            _ => Err(SemanticError {
+                kind: SemanticErrorKind::DynamicRoleMismatch {
+                    role: expected.to_owned(),
+                    found: self.found_name(expression),
+                },
+                span,
+            }),
         }
-        Err(SemanticError {
-            kind: SemanticErrorKind::DynamicRoleMismatch { role: expected.to_owned(), found },
-            span: expression_span(expression),
-        })
     }
 
+    /// The argument has the type of the parameter, or is a literal that takes it. How the argument
+    /// itself is held, its role decides.
+    /// REQ-TYPE-0081, REQ-CG-0079
     fn validate_static_argument(
         &self,
         callee: &str,
         parameter: &str,
-        expected: &str,
+        expected: &TypeName,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
-        let found = self.expression_type_name(expression).unwrap_or_else(|| "unknown".to_owned());
-        if argument_type_matches(expected, &found, expression) {
+        if self.value_has_type(expected, expression)
+            || literal_takes_type(&expected.name, expression)
+        {
             return Ok(());
         }
+        let (expected, found) = self.mismatched_type_names(expected, expression);
         Err(SemanticError {
             kind: SemanticErrorKind::TypeMismatch {
                 callee: callee.to_owned(),
                 parameter: parameter.to_owned(),
-                expected: expected.to_owned(),
+                expected,
                 found,
             },
             span: expression_span(expression),
@@ -136,10 +141,7 @@ impl Analyzer {
             let Some(index) = signature.params.iter().position(|parameter| parameter.0 == *name)
             else {
                 return Err(SemanticError {
-                    kind: SemanticErrorKind::UnknownParameter {
-                        callee: callee.to_owned(),
-                        name: name.clone(),
-                    },
+                    kind: SemanticErrorKind::unknown_parameter(callee, name),
                     span: argument_span(argument),
                 });
             };
@@ -190,16 +192,7 @@ impl Analyzer {
             Role::Abs => self.is_borrow_argument(expression),
             Role::Ins => self.is_exclusive_owner(expression),
         };
-        if valid {
-            return Ok(());
-        }
-        Err(SemanticError {
-            kind: SemanticErrorKind::InvalidArgumentRole {
-                callee: callee.to_owned(),
-                parameter: parameter.to_owned(),
-            },
-            span: expression_span(expression),
-        })
+        if valid { Ok(()) } else { Err(unfit_role(callee, parameter, expression)) }
     }
 
     /// REQ-OWN-0078: an argument to an `erg` or `dat` parameter that is a
@@ -221,78 +214,65 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         if argument.role.is_some()
             || argument.role_resolution != crate::ast::ArgumentRoleResolution::Unspecified
-            || !self.names_non_scalar_participant(&argument.expression)
+            || matches!(argument.expression.ungrouped(), Expr::Index { .. })
+            || !self.names_participant(&argument.expression)
         {
             return Ok(());
         }
         Err(SemanticError {
-            kind: SemanticErrorKind::InvalidArgumentRole {
-                callee: callee.to_owned(),
-                parameter: parameter.to_owned(),
-            },
+            kind: SemanticErrorKind::invalid_argument_role(callee, parameter),
             span: argument_span(argument),
         })
     }
 
-    /// Whether the expression is a binding, or a field path of one, whose type
-    /// is not a scalar and which is not a fresh owned value.
-    fn names_non_scalar_participant(&self, expression: &Expr) -> bool {
-        match expression {
-            Expr::Grouping { expression, .. } => self.names_non_scalar_participant(expression),
-            Expr::Identifier { .. } | Expr::FieldAccess { .. } => {
-                self.root_binding_index(expression).is_some()
-                    && !self.is_fresh_owned_value(expression)
-                    && self
-                        .expression_type_name(expression)
-                        .is_some_and(|name| !self.type_name_is_scalar(&name))
-            }
-            _ => false,
+    /// An owner is not handed over to a parameter whose type is written with `abs`, such as the
+    /// `dat v: T` of `id[abs Page]`: the callee only observes what the parameter holds, so no
+    /// participant would release the owner. An argument that observes is judged by its move, and a
+    /// scalar is a value, which no participant observes (`E1147`).
+    /// REQ-OWN-0128
+    pub(super) fn reject_owner_for_observing_parameter(
+        &self,
+        callee: &str,
+        (parameter, _, observed): &(String, Role, TypeName),
+        argument: &Argument,
+    ) -> Result<(), SemanticError> {
+        if observed.reference_role != Some(Role::Abs) || self.type_is_scalar(observed) {
+            return Ok(());
         }
-    }
-
-    pub(in crate::semantic) fn is_owner_argument(&self, expression: &Expr) -> bool {
-        let index = match expression {
-            Expr::Identifier { name, span } => self.binding(name, *span).ok(),
-            Expr::FieldAccess { .. } => self.root_binding_index(expression),
-            _ => None,
-        };
-        let Some(index) = index else { return false };
-        let owner = matches!(self.model.bindings[index].role, Role::Erg | Role::Dat | Role::Ins)
-            && matches!(self.model.bindings[index].ownership, OwnershipState::Active)
-            && matches!(self.model.bindings[index].access, AccessState::Mutable);
-        owner
-            && (!matches!(expression, Expr::FieldAccess { .. })
-                || self.expression_type(expression).is_some())
+        let given = argument.expression.ungrouped();
+        match self.recorded(given.id()) {
+            Some(NodeYield::Value(held)) if held.holding == Holding::Owned => {
+                let found = self.spelled(held, expression_span(given));
+                Err(SemanticError {
+                    kind: SemanticErrorKind::TypeMismatch {
+                        callee: callee.to_owned(),
+                        parameter: parameter.clone(),
+                        expected: canonical_type_name(observed),
+                        found: canonical_type_name(&found),
+                    },
+                    span: argument_span(argument),
+                })
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Whether the expression is not a plain binding and has a scalar type: a
     /// literal, an operator expression, a call result, a field or an element.
     /// Reading it copies a machine word, so there is nothing to move.
     pub(in crate::semantic) fn is_scalar_value_expression(&self, expression: &Expr) -> bool {
-        !matches!(expression, Expr::Identifier { .. })
-            && self
-                .expression_type_name(expression)
-                .is_some_and(|name| self.type_name_is_scalar(&name))
+        !matches!(expression, Expr::Identifier { .. }) && self.has_scalar_type(expression)
     }
 
     /// Whether the argument is an owner that an `erg` parameter can take over.
     /// REQ-OWN-0095: a field of an owner is one.
     fn is_active_owner_argument(&self, expression: &Expr) -> bool {
-        // The result of a written copy is a new owned value (ADR-0126).
-        if let Expr::Call { callee, arguments, .. } = expression
-            && self.should_use_scalar_copy_intrinsic(callee, arguments)
-        {
-            return true;
-        }
         // Any other expression of scalar type is a value (ADR-0126), and a
         // fresh owned value belongs to nobody else (ADR-0129), and neither does
         // a field of a value that nothing holds (ADR-0125), whose move is
         // checked where it is made; a binding keeps the checks of its ownership
         // state below.
-        if self.is_scalar_value_expression(expression)
-            || self.is_fresh_owned_value(expression)
-            || Self::reads_temporary(expression)
-        {
+        if self.is_scalar_value_expression(expression) || self.belongs_to_nobody(expression) {
             return true;
         }
         // A view is not an owner, so an `erg` parameter cannot take it over.
@@ -315,7 +295,7 @@ impl Analyzer {
 
     pub(in crate::semantic) fn is_borrow_argument(&self, expression: &Expr) -> bool {
         match expression {
-            Expr::Identifier { name, span } => {
+            Expr::Identifier { name, span, .. } => {
                 let Ok(index) = self.binding(name, *span) else { return false };
                 self.model.bindings[index].role == Role::Abs
                     && !matches!(
@@ -331,35 +311,13 @@ impl Analyzer {
         }
     }
 
+    /// Whether a participant holds the place `expression`, so that an action can observe it. The
+    /// action asks when it acts: a place that an argument of the same call handed over is gone.
+    /// REQ-OWN-0131
     pub(in crate::semantic) fn is_readable_owner(&self, expression: &Expr) -> bool {
-        let Some(index) = self.root_binding_index(expression) else { return false };
-        matches!(self.model.bindings[index].role, Role::Erg | Role::Abs | Role::Dat | Role::Ins)
-            && matches!(
-                self.model.bindings[index].ownership,
-                OwnershipState::Active | OwnershipState::PartiallyMoved { .. }
-            )
-            && !self.model.bindings[index].access.is_suspended()
-    }
-
-    pub(in crate::semantic) fn is_readonly_scalar_expression(&self, expression: &Expr) -> bool {
-        if !self.expression_type_name(expression).is_some_and(|name| self.names_value_type(&name)) {
-            return false;
-        }
-        match expression {
-            Expr::Integer { .. } | Expr::BoolLiteral { .. } => true,
-            Expr::Binary { left, right, .. } => {
-                self.is_readonly_scalar_expression(left)
-                    && self.is_readonly_scalar_expression(right)
-            }
-            Expr::Cast { expression, .. } | Expr::Unary { expression, .. } => {
-                self.is_readonly_scalar_expression(expression)
-            }
-            Expr::Grouping { expression, .. } => self.is_readonly_scalar_expression(expression),
-            Expr::Identifier { .. } | Expr::FieldAccess { .. } | Expr::Index { .. } => {
-                self.is_readable_owner(expression)
-            }
-            _ => false,
-        }
+        self.root_binding_index(expression).is_some_and(|index| {
+            self.holds_place(expression, index) && !self.model.bindings[index].access.is_suspended()
+        })
     }
 
     pub(in crate::semantic) fn is_exclusive_owner(&self, expression: &Expr) -> bool {
@@ -373,25 +331,37 @@ impl Analyzer {
     /// lent when another one has left (REQ-OWN-0096).
     /// REQ-VIEW-0054, REQ-VIEW-0047
     pub(in crate::semantic) fn can_be_lent(&self, expression: &Expr, index: usize) -> bool {
-        let binding = &self.model.bindings[index];
-        let held = match &binding.ownership {
+        self.holds_place(expression, index) && !self.model.bindings[index].access.is_frozen()
+    }
+
+    /// Whether the binding `index` holds the place `expression` of it: neither the binding nor a
+    /// part of the place has left.
+    pub(in crate::semantic) fn holds_place(&self, expression: &Expr, index: usize) -> bool {
+        match &self.model.bindings[index].ownership {
             OwnershipState::Active => true,
             OwnershipState::PartiallyMoved { fields } => lent_path(expression)
                 .is_some_and(|path| fields.iter().all(|moved| !paths_overlap(moved, &path))),
             OwnershipState::Moved | OwnershipState::Dropped => false,
-        };
-        held && !binding.access.is_frozen()
+        }
     }
 
     pub(in crate::semantic) fn root_binding_index(&self, expression: &Expr) -> Option<usize> {
         let (name, span) = match expression {
-            Expr::Identifier { name, span } => (name, span),
+            Expr::Identifier { name, span, .. } => (name, span),
             Expr::FieldAccess { object, .. } => return self.root_binding_index(object),
             Expr::Index { target, .. } => return self.root_binding_index(target),
             Expr::Borrow { expression, .. } => return self.root_binding_index(expression),
             _ => return None,
         };
         self.binding(name, *span).ok()
+    }
+}
+
+/// The fault of the argument `expression`, which cannot take part as `parameter` of `callee` does.
+pub(super) fn unfit_role(callee: &str, parameter: &str, expression: &Expr) -> SemanticError {
+    SemanticError {
+        kind: SemanticErrorKind::invalid_argument_role(callee, parameter),
+        span: expression_span(expression),
     }
 }
 
@@ -405,7 +375,9 @@ fn lent_path(expression: &Expr) -> Option<String> {
             object if passes_through_element(object) => lent_path(object),
             object => lent_path(object).map(|path| format!("{path}.{field}")),
         },
-        Expr::Index { target, .. } => lent_path(target),
+        Expr::Index { target: place, .. } | Expr::Borrow { expression: place, .. } => {
+            lent_path(place)
+        }
         _ => None,
     }
 }

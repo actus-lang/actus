@@ -331,6 +331,6 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                 arms.push((&mut block.instructions, &mut branches.swap_remove(index).value));
             }
         }
-        super::super::super::value::hand_over_arm_blocks(self.provider, arms, span);
+        super::super::super::if_branches::hand_over_arm_blocks(self.provider, arms, span);
     }
 }

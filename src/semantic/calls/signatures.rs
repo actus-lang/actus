@@ -1,13 +1,12 @@
 use crate::ast::{
-    Argument, BuiltinType, Capability, DispatchMode, Effect, ExternalVerbDecl, GenericParam,
-    IntrinsicVerb, ReturnAccess, Role, VerbDecl, lookup_builtin_type,
+    Argument, Capability, DispatchMode, Effect, ExternalVerbDecl, GenericParam, IntrinsicVerb,
+    ReturnAccess, Role, TypeName, VerbDecl, VerbInstance,
 };
 
-#[derive(Clone, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct VerbSignature {
     pub(crate) params: Vec<(String, Role, crate::ast::TypeName)>,
     pub(crate) dynamic_params: Vec<DispatchMode>,
-    pub(crate) return_type: Option<BuiltinType>,
     pub(crate) return_type_name: Option<crate::ast::TypeName>,
     pub(crate) return_access: Option<ReturnAccess>,
     pub(crate) generic_parameters: Vec<GenericParam>,
@@ -20,11 +19,30 @@ pub(crate) struct VerbSignature {
     pub(crate) bounded: Option<crate::ast::BoundedContract>,
     /// The verb this signature belongs to (ADR-0108), when annotated.
     pub(crate) identity: Option<crate::ast::DeclarationId>,
+    /// REQ-CG-0089: the types that an instance gives the type parameters of the verb it is made
+    /// from; none for a verb as a program writes it.
+    pub(crate) type_arguments: Vec<TypeName>,
     /// REQ-TYPE-0043: the action of the language that the verb declares.
     pub(crate) intrinsic: Option<IntrinsicVerb>,
 }
 
 impl VerbSignature {
+    /// Whether the declared result is a value that the caller owns, without `abs`.
+    /// REQ-OWN-0038
+    pub(in crate::semantic) fn returns_owned(&self) -> bool {
+        self.return_access == Some(ReturnAccess::Owned)
+    }
+
+    /// The type `result`, which a call of this signature gives, with the role that the caller holds
+    /// it in: a result declared `abs` is observed.
+    /// REQ-CG-0085
+    pub(in crate::semantic) fn held_result(&self, result: TypeName) -> TypeName {
+        match self.return_access {
+            Some(ReturnAccess::Abs) => result.observed(),
+            _ => result,
+        }
+    }
+
     /// The parameter that `argument`, at `position` of a call, is given to: the one that its
     /// label names.
     /// REQ-CG-0037
@@ -62,7 +80,6 @@ impl VerbSignature {
         Self {
             dynamic_params: vec![DispatchMode::Static; params.len()],
             params,
-            return_type: None,
             return_type_name: None,
             return_access: None,
             generic_parameters: Vec::new(),
@@ -74,6 +91,7 @@ impl VerbSignature {
             realtime: false,
             bounded: None,
             identity: None,
+            type_arguments: Vec::new(),
             intrinsic: None,
         }
     }
@@ -103,10 +121,6 @@ impl VerbDecl {
                 })
                 .collect(),
             dynamic_params: self.params.iter().map(|parameter| parameter.dispatch).collect(),
-            return_type: self
-                .return_type
-                .as_ref()
-                .and_then(|return_type| lookup_builtin_type(&return_type.ty.name)),
             return_type_name: self.return_type.as_ref().map(|return_type| return_type.ty.clone()),
             return_access: self.return_type.as_ref().map(|return_type| return_type.access),
             generic_parameters: self.generic_parameters.clone(),
@@ -121,6 +135,7 @@ impl VerbDecl {
             realtime: metadata_is_realtime(&self.metadata),
             bounded: metadata_bounded(&self.metadata),
             identity: self.identity,
+            type_arguments: given_types(self.instance.as_ref()),
             intrinsic: None,
         }
     }
@@ -137,10 +152,6 @@ impl ExternalVerbDecl {
                 })
                 .collect(),
             dynamic_params: self.params.iter().map(|parameter| parameter.dispatch).collect(),
-            return_type: self
-                .return_type
-                .as_ref()
-                .and_then(|return_type| lookup_builtin_type(&return_type.ty.name)),
             return_type_name: self.return_type.as_ref().map(|return_type| return_type.ty.clone()),
             return_access: self.return_type.as_ref().map(|return_type| return_type.access),
             generic_parameters: self.generic_parameters.clone(),
@@ -155,9 +166,14 @@ impl ExternalVerbDecl {
             realtime: metadata_is_realtime(&self.metadata),
             bounded: metadata_bounded(&self.metadata),
             identity: self.identity,
+            type_arguments: given_types(self.instance.as_ref()),
             intrinsic: self.intrinsic(),
         }
     }
+}
+
+fn given_types(instance: Option<&VerbInstance>) -> Vec<TypeName> {
+    instance.map_or_else(Vec::new, |instance| instance.type_arguments.clone())
 }
 
 fn metadata_effects(metadata: &[crate::ast::MetaAttribute]) -> Vec<Effect> {

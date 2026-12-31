@@ -151,7 +151,7 @@ The target determines the object format and linker flavor:
 | --- | --- | --- |
 | GNU/Linux and freestanding ELF | ELF | GNU-style `cc`/linker arguments |
 | Apple targets | Mach-O | Apple `cc`/linker arguments |
-| MSVC targets | COFF | `lld-link.exe` and `.lib` arguments |
+| MSVC targets | COFF | bundled LLD (`ld.lld -flavor link`) and `.lib` arguments |
 
 For freestanding Cortex-M, the target contract requires an explicit entry
 symbol, a linker script, an explicit provider, and the declared stack
@@ -206,7 +206,7 @@ separate target directory and disable default features:
 CARGO_TARGET_DIR=target-cranelift \
   cargo build --no-default-features --features cranelift --bin actus
 CARGO_TARGET_DIR=target-cranelift \
-  cargo test --no-default-features --features cranelift --all-targets -- --test-threads=1
+  cargo test --no-default-features --features cranelift --all-targets
 ```
 
 Do not copy objects between these target directories. The compiler records the

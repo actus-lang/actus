@@ -1,11 +1,11 @@
 //! Structs that own an arena (ADR-0130): which types and bindings are
 //! holders, the role of an arena field (E1148), and the rule that a holder
-//! cannot hold a value placed in its own arena (E1149).
+//! cannot hold a view of a value placed in its own arena (E1149).
 
 use std::collections::BTreeSet;
 
 use crate::ast::{
-    Argument, Expr, Role, StructDef, StructField, StructFieldInit, StructFieldRole, TypeName,
+    Argument, Expr, NodeId, StructDef, StructField, StructFieldInit, StructFieldRole, TypeName,
 };
 use crate::lexer::SourceSpan;
 
@@ -34,6 +34,27 @@ pub(super) fn validate_arena_field_role(
     })
 }
 
+/// What a literal of a struct that holds an arena was given so far.
+pub(super) struct HolderFields {
+    /// The arenas that it takes.
+    own: BTreeSet<usize>,
+    /// The fields that it stores beside them.
+    stored: Vec<StoredField>,
+}
+
+struct StoredField {
+    field: String,
+    span: SourceSpan,
+    /// The arenas that the views in the value reach into.
+    arenas: BTreeSet<usize>,
+}
+
+fn self_reference(holder: &str, field: &str, span: SourceSpan) -> SemanticError {
+    let (holder, field) = (holder.to_owned(), field.to_owned());
+    let error = ArenaHolderError::SelfReference { holder, field };
+    SemanticError { kind: SemanticErrorKind::ArenaHolder(error), span }
+}
+
 impl Analyzer {
     /// Whether a struct owns an arena: a field that is no view holds one.
     /// REQ-OWN-0042: a struct that holds an arena is the arena's owner.
@@ -55,6 +76,12 @@ impl Analyzer {
         })
     }
 
+    /// Whether `value`, which the analysis has judged, is an arena or owns one.
+    /// REQ-OWN-0042, REQ-CG-0079
+    pub(in crate::semantic) fn holds_arena(&self, value: &Expr) -> bool {
+        self.spelled_type(value).is_some_and(|ty| self.type_holds_arena(&ty))
+    }
+
     /// The arenas that the payload `arguments` of the constructor `variant` bring into its value:
     /// those of a holder, so the new owner holds it (ADR-0130 3). A placed value is copied into
     /// the payload (REQ-OWN-0103). A bare arena in a payload keeps its established rule: a placed
@@ -64,14 +91,13 @@ impl Analyzer {
         &self,
         enum_type: &TypeName,
         variant: &str,
-        arguments: &[Argument],
+        (constructor, arguments): (NodeId, &[Argument]),
     ) -> BTreeSet<usize> {
-        let is_arena = |value: &Expr| {
-            self.resolved_type_name(value).is_some_and(|ty| ty.is_language_type("Arena"))
-        };
+        let is_arena =
+            |value: &Expr| self.type_of(value).is_some_and(|held| held.is_language_type("Arena"));
         let values = arguments.iter().enumerate().filter(|(position, argument)| {
             !is_arena(&argument.expression)
-                && !self.payload_is_view(enum_type, variant, *position, argument)
+                && !self.payload_is_view(enum_type, variant, (constructor, *position))
         });
         values.flat_map(|(_, argument)| self.held_arena_provenances(&argument.expression)).collect()
     }
@@ -90,8 +116,8 @@ impl Analyzer {
         object: &Expr,
         field: &str,
     ) -> Option<&TypeName> {
-        let struct_name = self.place_struct_type(object)?;
-        let field = self.struct_field(&struct_name, field)?;
+        let holder = self.place_struct_type(object)?;
+        let field = self.struct_field(&holder.name, field)?;
         self.type_holds_arena(&field.ty).then_some(&field.ty)
     }
 
@@ -108,79 +134,76 @@ impl Analyzer {
         self.binding_arena_provenance.get(&index).copied()
     }
 
-    /// Rejects `place` through the arena field of a view: an `abs` holder only
-    /// reads, so placing is a mutation through a view (E1051).
-    /// REQ-VIEW-0044: placing through an `abs` holder is a mutation through a view.
-    pub(in crate::semantic) fn reject_place_through_view(
-        &self,
-        receiver: &Expr,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let Expr::FieldAccess { object, field, .. } = receiver else { return Ok(()) };
-        let Some(index) = self.root_binding_index(object) else { return Ok(()) };
-        if self.arena_field_type(object, field).is_none()
-            || self.model.bindings[index].role != Role::Abs
-        {
-            return Ok(());
-        }
-        Err(SemanticError {
-            kind: SemanticErrorKind::InvalidMutation {
-                name: self.model.bindings[index].name.clone(),
-            },
-            span,
-        })
+    /// The arenas that the values lie in that a place of a holder observes once it is given
+    /// `value`: those that the views in `value` observe, and for a place that `observes`, `value`
+    /// itself. A placed value that is handed over is copied, and lies in no arena then.
+    /// REQ-OWN-0048, REQ-OWN-0103
+    fn arenas_observed(&self, value: &Expr, observes: bool) -> BTreeSet<usize> {
+        let observed = self.held_by_part(value, observes).bindings().into_iter();
+        let placed = observed.filter(|index| !self.is_arena_owner(*index));
+        placed.filter_map(|index| self.binding_arena_provenance.get(&index).copied()).collect()
     }
 
-    /// Rejects a holder literal whose fields hold a value of the arena that
-    /// the literal itself takes, or a value of another arena (ADR-0130 5).
-    /// REQ-OWN-0048: a holder field cannot hold a value of the holder's own arena. REQ-DIAG-0006:
-    /// `E1149` at the field initializer.
-    pub(in crate::semantic) fn reject_holder_literal_self_reference(
+    /// The arenas that a literal of the struct `struct_name` takes from places, read before any of
+    /// them is taken. `None` for a struct that holds no arena.
+    /// REQ-OWN-0048, REQ-OWN-0124
+    pub(super) fn holder_fields(
         &self,
         struct_name: &str,
         fields: &[StructFieldInit],
-    ) -> Result<(), SemanticError> {
+    ) -> Option<HolderFields> {
         if !self.struct_holds_arena(struct_name) {
-            return Ok(());
+            return None;
         }
-        let mut own_arenas = BTreeSet::new();
-        let mut stored = Vec::new();
-        for initializer in fields {
-            let holds_arena = self
-                .struct_field(struct_name, &initializer.name)
-                .is_some_and(|field| self.type_holds_arena(&field.ty));
-            if holds_arena {
-                own_arenas.extend(self.arena_provenances(&initializer.value));
-            } else {
-                stored.push(initializer);
-            }
+        let held = fields.iter().filter(|field| {
+            self.is_named_place(&field.value) && self.field_holds_arena(struct_name, &field.name)
+        });
+        let own = held.flat_map(|field| self.arena_provenances(&field.value)).collect();
+        Some(HolderFields { own, stored: Vec::new() })
+    }
+
+    /// Judges the initializer `field` of a holder literal after its analysis: no view that the
+    /// literal stores observes a value in an arena that the literal takes, before it or after it.
+    /// REQ-OWN-0048, REQ-OWN-0124. REQ-DIAG-0006: `E1149` at the field initializer.
+    pub(super) fn judge_holder_field(
+        &self,
+        struct_name: &str,
+        field: &StructFieldInit,
+        observes: bool,
+        holder: &mut HolderFields,
+    ) -> Result<(), SemanticError> {
+        if !self.field_holds_arena(struct_name, &field.name) {
+            let arenas = self.arenas_observed(&field.value, observes);
+            holder.stored.push(StoredField { field: field.name.clone(), span: field.span, arenas });
+        } else if !self.is_named_place(&field.value) {
+            holder.own.extend(self.arena_provenances(&field.value));
         }
-        for initializer in stored {
-            let arenas = self.arena_provenances(&initializer.value);
-            if arenas.is_empty() {
-                continue;
-            }
-            let kind = if arenas.iter().any(|arena| own_arenas.contains(arena)) {
-                SemanticErrorKind::ArenaHolder(ArenaHolderError::SelfReference {
-                    holder: struct_name.to_owned(),
-                    field: initializer.name.clone(),
-                })
-            } else {
-                SemanticErrorKind::CrossArenaReference { name: initializer.name.clone() }
-            };
-            return Err(SemanticError { kind, span: initializer.span });
+        match holder.stored.iter().find(|stored| !stored.arenas.is_disjoint(&holder.own)) {
+            Some(stored) => Err(self_reference(struct_name, &stored.field, stored.span)),
+            None => Ok(()),
         }
-        Ok(())
+    }
+
+    fn field_holds_arena(&self, struct_name: &str, field: &str) -> bool {
+        self.struct_field(struct_name, field).is_some_and(|field| self.type_holds_arena(&field.ty))
+    }
+
+    /// Whether `value` names a place of a binding whose type is known before its analysis.
+    fn is_named_place(&self, value: &Expr) -> bool {
+        let place = match value.ungrouped() {
+            Expr::Try { expression, .. } => expression.ungrouped(),
+            place => place,
+        };
+        self.root_binding_index(place).is_some() && self.offered(place).is_some()
     }
 
     /// Checks an assignment to a field of a holder. A field that holds an
     /// arena replaces the arena, which a live view forbids (E1079) and which
     /// cannot take a value of another arena; any other field cannot take a
-    /// value of the holder's own arena (E1149).
-    /// REQ-OWN-0048: a holder field cannot be assigned a value of the holder's own arena.
-    /// REQ-DIAG-0006: `E1149` at the assignment.
+    /// view of a value of the holder's own arena (E1149).
+    /// REQ-OWN-0048. REQ-DIAG-0006: `E1149` at the assignment.
     pub(in crate::semantic) fn validate_holder_field_assignment(
-        &self,
+        &mut self,
         object: &Expr,
         field: &str,
         value: &Expr,
@@ -193,10 +216,10 @@ impl Analyzer {
         if !self.binding_holds_arena(index) {
             return Ok(());
         }
-        let name = &self.model.bindings[index].name;
-        let arenas = self.arena_provenances(value);
+        let name = self.model.bindings[index].name.clone();
         if self.arena_field_type(object, field).is_some() {
-            self.ensure_arena_references_inactive(index, name, span)?;
+            let arenas = self.arena_provenances(value);
+            self.ensure_arena_references_inactive(index, &name, span)?;
             self.ensure_placed_owners_ended(index, span)?;
             if arenas.iter().any(|arena| *arena != holder_arena) {
                 return Err(SemanticError {
@@ -206,16 +229,28 @@ impl Analyzer {
             }
             return Ok(());
         }
-        if !arenas.contains(&holder_arena) {
+        let observes = self.view_field_role(object, field).is_some();
+        self.reject_own_arena((index, holder_arena), field, (value, observes), span)
+    }
+
+    /// Rejects `value`, which the part `part` of the binding `index` is given, when a view in it
+    /// observes a value in `arena`, which the binding holds.
+    /// REQ-OWN-0048
+    pub(in crate::semantic) fn reject_own_arena(
+        &self,
+        (index, arena): (usize, usize),
+        part: &str,
+        (value, observes): (&Expr, bool),
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        if !self.binding_still_holds(index, &|ty| self.type_holds_arena(ty)) {
             return Ok(());
         }
-        Err(SemanticError {
-            kind: SemanticErrorKind::ArenaHolder(ArenaHolderError::SelfReference {
-                holder: name.clone(),
-                field: field.to_owned(),
-            }),
-            span,
-        })
+        let reached = self.arenas_observed(value, observes);
+        match reached.into_iter().any(|reached| self.lies_in_arena(reached, arena)) {
+            true => Err(self_reference(&self.model.bindings[index].name, part, span)),
+            false => Ok(()),
+        }
     }
 
     /// Rejects moving the arena that a field holds out of its holder while a
@@ -223,7 +258,7 @@ impl Analyzer {
     /// REQ-VIEW-0041: the arena field of a holder cannot be moved out while a view of its values is
     /// live.
     pub(in crate::semantic) fn ensure_holder_field_movable(
-        &self,
+        &mut self,
         object: &Expr,
         field: &str,
         span: SourceSpan,
@@ -232,6 +267,7 @@ impl Analyzer {
             return Ok(());
         }
         let Some(index) = self.root_binding_index(object) else { return Ok(()) };
-        self.ensure_arena_references_inactive(index, &self.model.bindings[index].name, span)
+        let name = self.model.bindings[index].name.clone();
+        self.ensure_arena_references_inactive(index, &name, span)
     }
 }

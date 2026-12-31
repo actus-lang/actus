@@ -1,27 +1,31 @@
 use std::collections::BTreeSet;
 
-use crate::ast::{Argument, Expr, Role, TypeName};
-use crate::lexer::SourceSpan;
+use crate::ast::{Argument, Expr, NodeId, Role, TypeName};
 
-use super::super::analyzer::Analyzer;
+use super::super::analyzer::{Analyzer, JudgedNode};
 use super::super::calls::VerbSignature;
 use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::expression_types::{Handed, handed_value};
 use super::dispatch::expression_span;
+use crate::semantic::resolutions::LanguageAction;
+use crate::semantic::types::canonical_type_name;
 
 impl Analyzer {
     /// REQ-OWN-0081: `place(arena: ins a, value: dat v)` places `v` in the arena `a`. The arena is
     /// lent with `ins` because placing changes it, and the role is written like that of every
     /// argument (`E1016` for another role or none).
+    /// REQ-VIEW-0044: an `abs` holder is no owner, so its arena cannot be lent (`E1016`).
     /// REQ-OWN-0092, BUG-0280: the value is handed over to the arena.
     pub(in crate::semantic) fn visit_explicit_arena_place(
         &mut self,
         arguments: &[Argument],
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let bound = self.bind_explicit_arguments("place", &["arena", "value"], arguments, span)?;
+        call: JudgedNode,
+    ) -> Result<Handed, SemanticError> {
+        let labels = ["arena", "value"];
+        let bound = self.bind_explicit_arguments("place", &labels, arguments, call.span)?;
+        self.record_action(call.id, LanguageAction::Place, &labels, arguments);
         let (arena, value) = (bound[0], bound[1]);
         self.require_written_role("place", "arena", arena, Role::Ins)?;
-        self.reject_place_through_view(&arena.expression, span)?;
         let Some(arena_id) = self.arena_provenance(&arena.expression) else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidIntrinsicArgument {
@@ -31,13 +35,14 @@ impl Analyzer {
                 span: expression_span(&arena.expression),
             });
         };
-        let placed = self.visit_arena_place(&arena.expression, arena_id, value, span)?;
+        let placed = self.visit_arena_place(&arena.expression, arena_id, value, call.id)?;
         let parameter = |name: &str, role| (name.to_owned(), role, placed.clone());
         let signature = VerbSignature::of_action(vec![
             parameter("arena", Role::Ins),
             parameter("value", Role::Dat),
         ]);
-        self.hand_over_argument("place", &[arena.clone(), value.clone()], 1, &signature)
+        self.hand_over_argument("place", &[arena.clone(), value.clone()], 1, &signature)?;
+        Ok(handed_value(&placed))
     }
 
     /// Analyses the arena and the value of a placement and returns the type of the value.
@@ -47,30 +52,48 @@ impl Analyzer {
         receiver: &Expr,
         arena_id: usize,
         value: &Argument,
-        span: SourceSpan,
+        call: NodeId,
     ) -> Result<TypeName, SemanticError> {
         self.visit_consumed_expression(receiver)?;
         let argument = &value.expression;
         self.visit_consumed_expression(argument)?;
+        self.ensure_place_arena_kept(receiver, arena_id)?;
         self.validate_default_integer_literal(argument)?;
         let source_arenas = self.arena_provenances(argument);
-        let holds_arena =
-            self.resolved_type_name(argument).is_some_and(|ty| self.type_holds_arena(&ty));
+        let placed = self.type_of(argument).map(|held| self.spelled(held, argument.span()));
+        let holds_arena = placed.as_ref().is_some_and(|ty| self.type_holds_arena(ty));
         if holds_arena || source_arenas.iter().any(|source_arena| *source_arena != arena_id) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::CrossArenaReference { name: written_label(argument) },
                 span: expression_span(argument),
             });
         }
-        let Some(type_name) = self.resolved_type_name(argument) else {
+        let Some(type_name) = placed else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidReceiver { method: "place".to_owned() },
                 span: expression_span(argument),
             });
         };
-        self.inferred_expression_types.insert(self.expression_cache_key(span), type_name.clone());
-        self.expression_arena_provenance.insert(self.expression_cache_key(span), arena_id);
+        self.nodes.placed_arenas.insert(call, arena_id);
         Ok(type_name)
+    }
+
+    /// Rejects a placement whose value took the arena away before the placement acts: the arena
+    /// was handed over or dropped (`E1016`), or `arena`, which `receiver` had when it was named,
+    /// was replaced by another one (`E1065`).
+    /// REQ-OWN-0125
+    fn ensure_place_arena_kept(&self, receiver: &Expr, arena: usize) -> Result<(), SemanticError> {
+        let Some(index) = self.root_binding_index(receiver) else { return Ok(()) };
+        let kind = if !self.holds_place(receiver, index) {
+            SemanticErrorKind::invalid_argument_role("place", "arena")
+        } else if self.arena_provenance(receiver) != Some(arena)
+            || self.ended_arenas.contains_key(&arena)
+        {
+            SemanticErrorKind::ExclusiveLoanAlias { name: self.model.bindings[index].name.clone() }
+        } else {
+            return Ok(());
+        };
+        Err(SemanticError { kind, span: expression_span(receiver) })
     }
 
     pub(super) fn arena_provenance(&self, expression: &Expr) -> Option<usize> {
@@ -91,6 +114,7 @@ impl Analyzer {
     /// `arenas`.
     fn record_arenas_of_binding(&mut self, binding_index: usize, arenas: &BTreeSet<usize>) {
         self.binding_arena_provenance.remove(&binding_index);
+        self.turn_places.retain(|value, _| !value.is_kept_by(binding_index));
         if let Some(arena) = arenas.first().filter(|_| arenas.len() == 1)
             && !self.binding_is_scalar(binding_index)
         {
@@ -111,7 +135,8 @@ impl Analyzer {
     /// along; a placed value is copied out of its arena.
     /// REQ-OWN-0103
     pub(crate) fn held_arena_provenances(&self, value: &Expr) -> BTreeSet<usize> {
-        match self.resolved_type_name(value).is_some_and(|ty| self.type_holds_arena(&ty)) {
+        let held = self.type_of(value).map(|held| self.spelled(held, value.span()));
+        match held.is_some_and(|ty| self.type_holds_arena(&ty)) {
             true => self.arena_provenances(value),
             false => BTreeSet::new(),
         }
@@ -131,24 +156,17 @@ impl Analyzer {
             | Expr::Binary { .. }
             | Expr::Unary { .. }
             | Expr::Cast { .. } => BTreeSet::new(),
-            Expr::Identifier { name, span } => self
+            Expr::Identifier { name, span, .. } => self
                 .named_binding(name, *span)
                 .and_then(|index| self.binding_arena_provenance.get(&index).copied())
                 .into_iter()
                 .collect(),
-            Expr::Call { callee, arguments, span, .. } => {
-                match self.expression_arena_provenance.get(&self.expression_cache_key(*span)) {
-                    Some(arena) => BTreeSet::from([*arena]),
-                    None => match (callee.as_str(), self.resolved_type_name(expression)) {
-                        ("Ok" | "Err", Some(result)) => {
-                            self.payload_arena_provenances(&result, callee, arguments)
-                        }
-                        _ => BTreeSet::new(),
-                    },
-                }
+            Expr::Call { id, .. } => {
+                self.nodes.placed_arenas.get(id).copied().into_iter().collect()
             }
-            Expr::Constructor { enum_type, variant, arguments, .. } => {
-                self.payload_arena_provenances(enum_type, variant, arguments)
+            Expr::Constructor { variant, arguments, id, .. } => {
+                let built = self.judged_type_of(expression);
+                self.payload_arena_provenances(built, variant, (*id, arguments))
             }
             Expr::Grouping { expression, .. }
             | Expr::Borrow { expression, .. }
@@ -164,9 +182,7 @@ impl Analyzer {
                 .collect(),
             Expr::Index { .. } if self.is_scalar_value(expression) => BTreeSet::new(),
             Expr::Index { target, .. } => self.arena_provenances(target),
-            Expr::If { span, .. } | Expr::Case { span, .. } => {
-                self.conditional_origin(*span).arenas
-            }
+            Expr::If { id, .. } | Expr::Case { id, .. } => self.conditional_origin(*id).arenas,
             Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
         }
     }
@@ -182,12 +198,11 @@ pub(in crate::semantic) fn written_label(expression: &Expr) -> String {
             format!("{}.{field}", written_label(object))
         }
         Expr::Constructor { enum_type, variant, arguments, .. } => {
-            let enum_type = crate::semantic::analyzer::canonical_type_name(enum_type);
-            if arguments.is_empty() {
-                format!("{enum_type}.{variant}")
-            } else {
-                format!("{enum_type}.{variant}(..)")
-            }
+            let named = enum_type.as_ref();
+            let named =
+                named.map_or_else(String::new, |ty| format!("{}.", canonical_type_name(ty)));
+            let payload = if arguments.is_empty() { "" } else { "(..)" };
+            format!("{named}{variant}{payload}")
         }
         Expr::Call { callee, .. } => format!("{callee}(..)"),
         Expr::StructLit { name, .. } => format!("{name} {{ .. }}"),

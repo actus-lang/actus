@@ -56,7 +56,7 @@ impl Formatter<'_> {
                 self.if_expression(condition, then_branch, else_branch.as_ref());
             }
             Stmt::Return { value, .. } => {
-                self.return_statement(value.as_ref());
+                self.return_statement(value);
             }
             Stmt::Loop(block) => {
                 self.output.push_str("loop ");
@@ -160,12 +160,9 @@ impl Formatter<'_> {
         }
     }
 
-    fn return_statement(&mut self, value: Option<&crate::ast::Expr>) {
-        self.output.push_str("return");
-        if let Some(value) = value {
-            self.output.push(' ');
-            self.wrapped_expression(value, 1);
-        }
+    fn return_statement(&mut self, value: &crate::ast::Expr) {
+        self.output.push_str("return ");
+        self.wrapped_expression(value, 1);
         self.output.push(';');
     }
 }
@@ -178,8 +175,8 @@ fn statement_span(statement: &Stmt) -> crate::lexer::SourceSpan {
         | Stmt::Expression { span, .. }
         | Stmt::If { span, .. }
         | Stmt::Return { span, .. }
-        | Stmt::Break { span }
-        | Stmt::Continue { span }
+        | Stmt::Break { span, .. }
+        | Stmt::Continue { span, .. }
         | Stmt::Drop { span, .. } => *span,
         Stmt::Loop(block) | Stmt::Block(block) => block.span,
         Stmt::ForRange { span, .. } => *span,
@@ -212,7 +209,7 @@ fn compound_operator_text(operator: CompoundAssignmentOp) -> &'static str {
 /// last statement it is the block's value.
 fn block_value(statement: &Stmt) -> Option<&crate::ast::Expr> {
     match statement {
-        Stmt::Expression { expression, span }
+        Stmt::Expression { expression, span, .. }
             if span.end == crate::parser::expression_span(expression).end =>
         {
             Some(expression)

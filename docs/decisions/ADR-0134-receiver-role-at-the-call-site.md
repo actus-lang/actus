@@ -59,7 +59,10 @@ method named `name` whose `self` parameter takes the type of `x`: a verb with
 that first parameter, the method of a `perform` for the type of `x`, the
 method of the role that bounds a generic `x`, or the method of the role of a
 `dynamic` `x`. When more than one candidate takes that type, the call is
-rejected as ambiguous; when none does, it is an unknown verb (E1069).
+rejected as ambiguous; when none does, it is an unknown verb (E1069). How `x`
+is held takes no part in the search: inside `show[T: See](abs v: T)`, called as
+`show[abs Page](v: abs p)`, `v` is a `Page` that is observed, and it performs
+what `Page` performs (GitHub issue #372; the build refused this program).
 
 ### What the dot still means
 
@@ -78,8 +81,9 @@ buffer is only read, and the result is a view of it.
 are reserved like the other intrinsic names. A top-level verb named `place`,
 `raw_slice` or `copy` is rejected with E1022, with or without a `self`
 parameter. A method declared inside a `perform` or `role` block may carry the
-name, because it is called with `self:` and is chosen by the role. This retires
-REQ-TYPE-0007 of ADR-0059.
+name, because it is called with `self:` and is chosen by the role. The same holds
+for a method with the name of a console action, `print(self: abs c, value: 5)`.
+This retires REQ-TYPE-0007 of ADR-0059.
 
 An intrinsic is an action the language itself defines. If a top-level verb of
 the same name could be declared, the call `place(arena: ins a, value: dat v)` would
@@ -97,6 +101,18 @@ were unreserved while `std::io` declared verbs of those names; the verbs are
 removed, so a program verb with one of the names could only change what a
 console call does. The intrinsic `flush` is the call `flush()` without an
 argument, so `flush(self: ins writer)` stays a call of the method.
+
+[REQ-TYPE-0092] (2026-12-27, GitHub issue #334) `Ok`, `Err`, `Array` and `Arena`
+name constructors of the language, and no verb may have one of these names
+(E1022). A role method may; its call names the participant that acts.
+
+A constructor makes a participant, and a verb acts on one. `Ok(3)` and
+`Array[Int, 2]()` have the form of a call, so a verb of such a name would give one
+sentence two meanings: with one verb `Ok`, `Ok(1)` was the call in one place and
+the constructor in another. `Some`, `None`, `Buffer`, `Option` and `Result` stay
+free, because no call of them alone constructs anything: a variant is written
+with its enum, `Option[Int].Some(3)`, and a buffer as `Buffer[4]`. This narrows
+REQ-MOD-0031 of ADR-0141 for these two types.
 
 ### The old form
 
@@ -159,7 +175,10 @@ learns a wrong state of the participant after the action.
   intrinsic to update the caller's binding, which no intrinsic does, and is
   rejected. An argument written without a role keeps the checks of each
   intrinsic, and `flush`, `size_of`, `align_of` and the statement `drop` take
-  no argument with a role.
+  no argument with a role. `erg` or `dat` written for a parameter that
+  observes is judged after the argument, because only its type says whether it
+  is a value, which it may be (REQ-COPY-0028), or a participant; a fault of the
+  argument itself is reported first. Every other role is judged before it.
 
 ## Migration
 

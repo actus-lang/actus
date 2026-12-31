@@ -1,32 +1,33 @@
 mod analysis;
+pub(in crate::semantic) mod arm_joins;
+pub(in crate::semantic) mod binding_states;
 mod bounded;
 mod constants;
 mod declarations;
 mod expressions;
-mod for_loops;
+mod judged_nodes;
 mod lifecycle;
-mod loop_moves;
-mod loop_views;
+mod loops;
 mod operator_validation;
+mod shift_counts;
 mod state;
 mod statements;
 mod validation;
 mod verb;
 
-use crate::semantic::{calls, cleanup, errors, model};
-pub use analysis::analyze;
-pub(crate) use analysis::{analyze_accepted, analyze_decided, analyze_resolved};
-pub(crate) use analysis::{
-    validate_bounded_recursion, validate_stack_limit_dynamic_dispatch,
-    validate_stack_limit_native_claims, validate_stack_limit_recursion,
+use crate::semantic::{cleanup, errors, model};
+pub use analysis::{Analysis, analyze, analyze_program};
+pub(crate) use analysis::{analyze_accepted, analyze_again, analyze_resolved};
+pub(in crate::semantic) use arm_joins::BlockValue;
+pub(in crate::semantic) use expressions::rules::is_unsigned_integer_type_name;
+pub(crate) use expressions::rules::{
+    cast_literal_fits, is_integer_type_name, parse_integer_magnitude,
 };
-pub(crate) use expressions::{
-    analysis::case_branch_type,
-    rules::{cast_literal_fits, is_integer_type_name},
-};
-pub(in crate::semantic) use loop_views::WaitingCheck;
-pub(crate) use state::{Analyzer, BranchTail, ScopeFrame};
-pub(crate) use validation::{
-    canonical_type_name, expression_span, try_type_mismatch, type_contains_float,
-    type_name_text_contains_float,
-};
+pub(in crate::semantic) use judged_nodes::{JudgedNode, JudgedNodes};
+pub(in crate::semantic) use loops::{Ended, WaitingCheck};
+pub(in crate::semantic) use operator_validation::constant_sign_error;
+pub(crate) use state::{Analyzer, ScopeFrame};
+pub(crate) use validation::{expression_span, try_type_mismatch, type_contains_float};
+
+#[cfg(test)]
+mod tests;

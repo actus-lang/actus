@@ -1,7 +1,7 @@
 use std::io::{self, IsTerminal};
 
 use crate::cli::terminal_output::errln;
-use crate::project_check::Finding;
+use crate::project::check::Finding;
 
 use super::{ExplainHint, render_finding};
 

@@ -9,8 +9,8 @@ mod publish_world;
 use std::fs;
 use std::process::Command;
 
-use actus::integrity::sha256_checksum;
-use actus::packaging::create_package_archive;
+use actus::packages::archive::create_package_archive;
+use actus::packages::integrity::sha256_checksum;
 use publish_world::{FRAME, REPOSITORY, World, git, stderr};
 
 fn check_manifest(world: &World, repository: &str) -> std::process::Output {

@@ -15,9 +15,10 @@ mod validation;
 mod visibility;
 
 pub use analysis::{
-    analyze_module, analyze_module_unit, analyze_module_with_overlays,
-    analyze_module_with_overlays_for_target, analyze_with_imports, analyze_with_imports_for_target,
-    analyze_with_imports_with_overlays_for_target, resolve_imports,
+    analyze_module, analyze_module_program, analyze_module_unit, analyze_module_with_overlays,
+    analyze_module_with_overlays_for_target, analyze_program_with_imports, analyze_with_imports,
+    analyze_with_imports_for_target, analyze_with_imports_with_overlays_for_target,
+    resolve_imports,
 };
 pub(crate) use exports::exported_annotated_declarations;
 pub use exports::{
@@ -29,6 +30,7 @@ pub use objects::{ModuleObjectOwner, ModuleObjectPlan, ModuleObjectUnit};
 pub use parsing::parse_module;
 pub(crate) use plan::{
     AnalyzedPlan, AnalyzedProgram, analyze_compilation_plan, validate_compilation_plan,
+    validate_plan_caller,
 };
 pub use plan::{
     ModuleCompilationPlan, build_compilation_plan, build_compilation_plan_with_overlays,

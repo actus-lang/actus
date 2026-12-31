@@ -1,12 +1,12 @@
-# Complete reference details
+# Structs and aggregates: complete rules
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## 9. Structs and aggregates
 
 ### 9.1 Struct declaration
 
-```act
+```actus compiles
 struct Point {
     x: Int,
     y: Int,
@@ -15,7 +15,7 @@ struct Point {
 
 Fields may be value fields or ownership-role fields:
 
-```act
+```actus compiles
 struct PacketState {
     erg payload: Buffer,
     abs header: Buffer,
@@ -28,10 +28,18 @@ allowed. `dat` is used at operation boundaries, not as persistent field state.
 
 ### 9.2 Struct construction and access
 
-```act
-erg point = Point { x: 10, y: 20 };
-erg x = point.x;
-point.x = x + 1;
+```actus compiles
+struct Point {
+    x: Int,
+    y: Int,
+}
+
+verb main() -> Int {
+    erg point = Point { x: 10, y: 20, };
+    erg x = point.x;
+    point.x = x + 1;
+    return point.x;
+}
 ```
 
 A move-only source in a struct literal field, whether the field is `erg` or a
@@ -43,14 +51,19 @@ implicitly copying a resource-bearing aggregate.
 
 ### 9.3 Struct methods through `perform`
 
-```act
+```actus compiles
 role Writer {
-    verb write(ins self: Self, abs bytes: Buffer) -> Result[Int, IoError];
+    verb write(ins self: Self, abs bytes: Buffer) -> Int;
+}
+
+struct DeviceWriter {
+    written: Int,
 }
 
 perform Writer for DeviceWriter {
-    verb write(ins self: DeviceWriter, abs bytes: Buffer) -> Result[Int, IoError] {
-        return Result[Int, IoError].Ok(buffer_length(abs bytes));
+    verb write(ins self: DeviceWriter, abs bytes: Buffer) -> Int {
+        self.written += buffer_length(buffer: abs bytes);
+        return self.written;
     }
 }
 ```

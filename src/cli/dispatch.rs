@@ -16,10 +16,17 @@ mod run {
 }
 
 /// The entry of the `actus` binary. Unlike `run_with_args`, it stops quietly when
-/// the reader of stdout or stderr closes the pipe (`terminal_output`).
+/// the reader of stdout or stderr closes the pipe (`terminal_output`), and it takes what the
+/// command made for itself with it, also when a signal ends it.
+///
+/// REQ-CLI-0035
 pub fn run() -> i32 {
     super::terminal_output::enable_closed_stream_policy();
-    run_with_args(env::args().skip(1))
+    if let Err(error) = crate::scratch::listen() {
+        errln!("error: {error}");
+        return 1;
+    }
+    crate::scratch::leave(run_with_args(env::args().skip(1)))
 }
 
 pub fn run_with_args(mut arguments: impl Iterator<Item = String>) -> i32 {

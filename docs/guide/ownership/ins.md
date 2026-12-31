@@ -4,12 +4,30 @@
 call. The owner is restored when the call returns, including a typed failure
 path where the contract permits restoration.
 
-```actus
-verb fill(ins output: Buffer) -> Result[Int, BufferError] {
+```actus compiles
+verb fill(ins output: Buffer) -> Int {
     append(handle: ins output, byte: 0x2Au8);
-    return Result[Int, BufferError].Ok(1);
+    return 1;
 }
 ```
+
+The owner holds what the verb leaves, also when the verb gives the participant a new
+value as a whole. What the participant held before ends there.
+
+```actus compiles
+verb label(ins text: String, abs count: Int) {
+    text = if count == 1 { "one line" } else { "more lines" };
+}
+
+verb main() -> Int {
+    erg text: String = "none";
+    label(text: ins text, count: 1);
+    println(string: abs text);
+    return 0;
+}
+```
+
+The program prints `one line`.
 
 Only one conflicting `ins` loan may be active for a place. An `ins` loan cannot
 be created from an `abs` view, stored in a longer-lived value, returned, or

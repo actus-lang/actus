@@ -194,11 +194,19 @@ fn documentation_before(source: &str, offset: usize) -> String {
 }
 
 fn verb_signature(verb: &crate::ast::VerbDecl) -> String {
-    format!("{}{}", parameters(&verb.params), return_type(verb.return_type.as_ref()))
+    verb_form(&verb.params, verb.return_type.as_ref())
+}
+
+/// What a verb takes and gives back, as its declaration writes it after the name.
+pub(in crate::lsp::editor) fn verb_form(
+    params: &[Param],
+    returned: Option<&crate::ast::ReturnType>,
+) -> String {
+    format!("{}{}", parameters(params), return_type(returned))
 }
 
 fn external_signature(verb: &crate::ast::ExternalVerbDecl) -> String {
-    format!("{}{}", parameters(&verb.params), return_type(verb.return_type.as_ref()))
+    verb_form(&verb.params, verb.return_type.as_ref())
 }
 
 fn parameters(params: &[Param]) -> String {
@@ -327,7 +335,7 @@ fn contract_section_name(kind: crate::ast::VerbContractSectionKind) -> &'static 
     }
 }
 
-pub(super) fn type_name(ty: &TypeName) -> String {
+pub(in crate::lsp::editor) fn type_name(ty: &TypeName) -> String {
     if ty.arguments.is_empty() {
         ty.name.clone()
     } else {

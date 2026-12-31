@@ -12,16 +12,17 @@ use crate::cli::terminal_output::{OutputStopped, try_outln};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Condvar, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::ast::{MetaAttribute, TopLevelDecl};
+use crate::ast::{MetaAttribute, ReturnAccess, TopLevelDecl, VerbDecl, returns_value};
 use crate::configuration::{CompilerConfiguration, EntryContract};
+use crate::diagnostics::{Diagnostic, DiagnosticCode};
 
 use super::super::reporting::ExplainHint;
 use super::TestOptions;
-use super::collection::{DiscoveredTest, TestCollection};
-use super::executable::{TestExecutable, build_executable, remove_artifacts};
+use super::collection::{DiscoveredTest, TestCollection, TestGroup};
+use super::executable::{TestExecutable, build_executable};
 use super::failure::TestFailure;
 use super::output::TestOutputStyle;
 use super::process::{TestProcessResult, run_test_process};
@@ -83,10 +84,10 @@ fn execute_tests(
     let schedule = Schedule::new(collection, configuration);
     let (sender, receiver) = mpsc::channel();
     for (flat, defect) in &schedule.defects {
-        let _ = sender.send((*flat, Err(defect.clone().into()), Duration::ZERO));
+        let _ = sender.send((*flat, Err(defect.clone()), Duration::ZERO));
     }
     let context = Context::new(collection, configuration, schedule);
-    let reported = std::thread::scope(|scope| {
+    std::thread::scope(|scope| {
         let handles = (0..test_threads.min(total))
             .map(|_| {
                 let sender = sender.clone();
@@ -103,14 +104,7 @@ fn execute_tests(
             handle.join().expect("test execution worker panicked");
         }
         reported
-    });
-    if reported.is_err() {
-        // Tests that never ran leave their executables behind otherwise.
-        for executable in context.executables.iter().filter_map(OnceLock::get) {
-            let _ = remove_artifacts(&executable.directory);
-        }
-    }
-    reported
+    })
 }
 
 /// Reports results as they arrive, in canonical test order: a result waits
@@ -150,7 +144,7 @@ struct Schedule {
     /// Canonical index of every test, by group and position.
     flat: Vec<Vec<usize>>,
     /// Tests that cannot run at all, by canonical index, with the reason.
-    defects: Vec<(usize, String)>,
+    defects: Vec<(usize, TestFailure)>,
 }
 
 impl Schedule {
@@ -167,7 +161,7 @@ impl Schedule {
         // Units follow the canonical order so early results arrive early.
         for (index, (group, position)) in collection.order.iter().enumerate() {
             let test = collection.test((*group, *position));
-            if let Some(defect) = test_defect(&collection.groups[*group].program, test) {
+            if let Some(defect) = test_defect(&collection.groups[*group], test) {
                 defects.push((index, defect));
             } else if let (true, Some(unit)) = (hosted, group_unit[*group]) {
                 units[unit].positions.push(*position);
@@ -189,8 +183,9 @@ impl Schedule {
 
 /// Why a test cannot be run, if it cannot. Such a test is left out of its
 /// executable and fails alone.
-fn test_defect(program: &crate::ast::Program, test: &DiscoveredTest) -> Option<String> {
-    let verb = program.declarations.iter().find_map(|declaration| match declaration {
+/// REQ-CLI-0034
+fn test_defect(group: &TestGroup, test: &DiscoveredTest) -> Option<TestFailure> {
+    let verb = group.program.declarations.iter().find_map(|declaration| match declaration {
         TopLevelDecl::Verb(verb)
             if verb.name == test.name && verb.metadata.contains(&MetaAttribute::Test) =>
         {
@@ -199,10 +194,13 @@ fn test_defect(program: &crate::ast::Program, test: &DiscoveredTest) -> Option<S
         _ => None,
     });
     let Some(verb) = verb else {
-        return Some("test verb disappeared during collection".to_owned());
+        return Some("test verb disappeared during collection".to_owned().into());
     };
     if !verb.params.is_empty() {
-        return Some("meta test verbs must not have parameters".to_owned());
+        return Some("meta test verbs must not have parameters".to_owned().into());
+    }
+    if let Some(diagnostic) = result_defect(verb) {
+        return Some(group.failure(test, &diagnostic));
     }
     #[cfg(not(feature = "test-fault-injection"))]
     if let Some(fault) = test.fault {
@@ -210,9 +208,29 @@ fn test_defect(program: &crate::ast::Program, test: &DiscoveredTest) -> Option<S
             "test `{}` declares fault `{}`; rebuild Actus with `--features test-fault-injection`",
             test.name,
             fault.name()
-        ));
+        )
+        .into());
     }
     None
+}
+
+/// Why the result of the test `verb` tells the runner nothing: the runner is the caller of a
+/// test and receives one value from it, the exit status, which is an `Int`.
+/// REQ-CLI-0034
+fn result_defect(verb: &VerbDecl) -> Option<Diagnostic> {
+    let declared = match &verb.return_type {
+        Some(result) if returns_value(Some(&result.ty)) => match result.access {
+            ReturnAccess::Owned if result.ty.to_string() == "Int" => return None,
+            ReturnAccess::Owned => format!("returns `{}`", result.ty),
+            ReturnAccess::Abs => format!("returns `abs {}`", result.ty),
+        },
+        _ => "returns nothing".to_owned(),
+    };
+    let message = format!(
+        "a `meta test` verb returns `Int`, the exit status that `actus test` reads; `{}` {declared}",
+        verb.name
+    );
+    Some(Diagnostic::error(DiagnosticCode::RETURN_TYPE_MISMATCH.as_str(), verb.span, message))
 }
 
 enum Job {
@@ -235,7 +253,8 @@ struct Context<'a> {
     changed: Condvar,
     /// Set when the report cannot be written; workers take no further job.
     cancelled: AtomicBool,
-    executables: Vec<OnceLock<TestExecutable>>,
+    /// The executable of each unit, from its build until its last test has ended.
+    executables: Vec<Mutex<Option<Arc<TestExecutable>>>>,
     /// Tests of each unit that have not finished yet.
     remaining: Vec<AtomicUsize>,
 }
@@ -257,7 +276,7 @@ impl<'a> Context<'a> {
             }),
             changed: Condvar::new(),
             cancelled: AtomicBool::new(false),
-            executables: (0..units).map(|_| OnceLock::new()).collect(),
+            executables: (0..units).map(|_| Mutex::new(None)).collect(),
             remaining: (0..units).map(|_| AtomicUsize::new(0)).collect(),
             schedule,
         }
@@ -324,7 +343,7 @@ impl<'a> Context<'a> {
         // A panic while building must not leave the other workers waiting for
         // a build that never finishes.
         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            build_executable(group, &tests, build_unit.dispatch, unit, self.configuration)
+            build_executable(group, &tests, build_unit.dispatch, self.configuration)
         }))
         .unwrap_or_else(|_| {
             Err("internal error: building the test executable panicked".to_owned().into())
@@ -334,7 +353,8 @@ impl<'a> Context<'a> {
         match built {
             Ok(executable) => {
                 self.remaining[unit].store(tests.len(), Ordering::SeqCst);
-                let _ = self.executables[unit].set(executable);
+                *self.executables[unit].lock().expect("executable poisoned") =
+                    Some(Arc::new(executable));
                 let mut ordered = build_unit.positions.clone();
                 ordered.sort_by_key(|position| self.schedule.flat[build_unit.group][*position]);
                 queue.runs.extend(ordered.into_iter().map(|position| (unit, position)));
@@ -365,18 +385,26 @@ impl<'a> Context<'a> {
     /// Runs one test of a built executable in its own process, working
     /// directory and timeout. The last test of a unit removes the executable.
     fn run(&self, unit: usize, position: usize) -> TestResult {
-        let executable =
-            self.executables[unit].get().expect("executable built before its tests run");
-        let selection = self.schedule.units[unit].dispatch.then_some(position);
-        let process = executable.working_directory(position).map_err(TestFailure::from).and_then(
-            |directory| {
-                let result = run_test_process(&executable.executable, &directory, selection)
-                    .map_err(TestFailure::from);
-                combine(result, remove_artifacts(&directory))
-            },
-        );
+        let executable = self.executables[unit].lock().expect("executable poisoned").clone();
+        let process = executable
+            .ok_or_else(|| "the test executable was removed before its test".to_owned().into())
+            .and_then(|executable| self.run_in(&executable, unit, position));
         let finished = self.remaining[unit].fetch_sub(1, Ordering::SeqCst) == 1;
-        combine(process, if finished { remove_artifacts(&executable.directory) } else { Ok(()) })
+        combine(process, if finished { self.remove_executable(unit) } else { Ok(()) })
+    }
+
+    fn run_in(&self, executable: &TestExecutable, unit: usize, position: usize) -> TestResult {
+        let selection = self.schedule.units[unit].dispatch.then_some(position);
+        let directory = executable.working_directory(position).map_err(TestFailure::from)?;
+        let result = run_test_process(&executable.executable, &directory, selection)
+            .map_err(TestFailure::from);
+        combine(result, executable.remove_working_directory(&directory))
+    }
+
+    /// Removes the executable of a unit whose tests have all ended, so nobody else holds it.
+    fn remove_executable(&self, unit: usize) -> Result<(), String> {
+        let executable = self.executables[unit].lock().expect("executable poisoned").take();
+        executable.and_then(Arc::into_inner).map_or(Ok(()), TestExecutable::remove)
     }
 }
 

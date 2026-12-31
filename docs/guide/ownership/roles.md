@@ -5,7 +5,7 @@ writes its role and a value does not (ADR-0151): a binding of a buffer, a
 string, a struct or any other non-scalar type writes the role the parameter
 declares, and a scalar needs none for `abs`, `erg` or `dat`.
 
-```actus
+```actus compiles
 verb inspect(abs value: u32) -> Bool {
     return value == 0u32;
 }
@@ -19,10 +19,21 @@ verb update(erg value: u32) -> u32 {
 The callee's role describes what it may do. The caller's argument role states
 how the value crosses that call boundary.
 
-```actus
-erg count: u32 = 0u32;
-count = update(value: erg count);
-inspect(value: abs count);
+```actus compiles
+verb inspect(abs value: u32) -> Bool {
+    return value == 0u32;
+}
+
+verb update(erg value: u32) -> u32 {
+    value += 1u32;
+    return value;
+}
+
+verb main() -> Int {
+    erg count: u32 = 0u32;
+    count = update(value: erg count);
+    return if inspect(value: abs count) { 1 } else { 0 };
+}
 ```
 
 A scalar is a value, so `inspect(value: count)` and `update(value: count)`
@@ -30,7 +41,8 @@ mean the same as the calls above: each reads the number and leaves `count` as
 it was. The roles written above are accepted and only read it too. `ins` is
 different: it lends the caller's binding for an update in place, so it is
 written for a scalar as well, except that an `ins` binding passed on to an
-`ins` parameter is inferred. A participant always writes its role, also a view
+`ins` parameter of a verb of the same module is inferred. Written or inferred, the
+binding comes back changed. A role method always takes the word `ins`. A participant always writes its role, also a view
 passed on and a value of a type parameter.
 
 Roles do not mean mutability alone. `erg` owns and may mutate; `ins` lends

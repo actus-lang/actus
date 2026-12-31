@@ -1,6 +1,7 @@
-use crate::ast::{EnumPayload, Expr, Pattern, VariantPayload};
+use crate::ast::{EnumPayload, Expr, NodeId, Pattern, VariantPayload};
 
 use crate::semantic::analyzer::Analyzer;
+use crate::semantic::enums::payload_slots;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 
 impl Analyzer {
@@ -11,22 +12,25 @@ impl Analyzer {
         subject: &Expr,
         pattern: &Pattern,
     ) -> Result<(), SemanticError> {
-        let Expr::Identifier { name, span } = subject else { return Ok(()) };
+        let Expr::Identifier { name, span, .. } = subject else { return Ok(()) };
         let binding_index = self.binding(name, *span)?;
-        let Pattern::Variant { enum_name, variant, payload, span, .. } = pattern else {
-            // A wildcard branch consumes the subject without naming a variant:
-            // the branch releases it by its active variant (ADR-0125).
-            if matches!(pattern, Pattern::Wildcard { .. })
-                && let Some(type_name) = self.binding_type_names.get(&binding_index).cloned()
-                && self.type_owns_released_resource(&type_name)
-            {
-                self.register_payload_cleanup(
-                    binding_index,
-                    type_name.name,
-                    "_".to_owned(),
-                    String::new(),
-                );
-            }
+        let type_name = self.binding_type_names.get(&binding_index).cloned();
+        let ends_by_contract = type_name.as_ref().is_some_and(|ty| self.has_drop_contract(ty));
+        if ends_by_contract && let Some(type_name) = &type_name {
+            self.ensure_arm_keeps_whole(name, type_name, pattern)?;
+        }
+        // A wildcard branch consumes the subject without naming a variant: the branch releases it
+        // by its active variant (ADR-0125). So does a branch that leaves an owner with a drop
+        // contract whole, since the contract takes the whole owner.
+        if (ends_by_contract || matches!(pattern, Pattern::Wildcard { .. }))
+            && let Some(type_name) = type_name
+            && self.type_owns_released_resource(&type_name)
+        {
+            let whole = ("_".to_owned(), String::new());
+            self.register_payload_cleanup(binding_index, type_name.name, whole.0, whole.1);
+            return Ok(());
+        }
+        let Pattern::Variant { enum_name, variant, payload, span, id, .. } = pattern else {
             return Ok(());
         };
 
@@ -46,41 +50,43 @@ impl Analyzer {
             enum_name,
             variant,
             candidate.payload.clone(),
-            payload,
+            (*id, payload),
             substitution.as_ref(),
         );
         Ok(())
     }
 
+    /// REQ-TYPE-0058, REQ-CG-0092: a sub-pattern stands for the payload slot that the record of
+    /// the pattern gives it, and a released payload is named by its slot: the name of a field, or
+    /// the place of a positional slot.
     fn register_variant_cleanup(
         &mut self,
         binding_index: usize,
         enum_name: &str,
         variant: &str,
         candidate_payload: EnumPayload,
-        payload: &VariantPayload,
+        (pattern, payload): (NodeId, &VariantPayload),
         substitution: Option<&crate::semantic::TypeSubstitution>,
     ) {
-        match (candidate_payload, payload) {
-            (EnumPayload::Tuple(types), VariantPayload::Positional(bindings)) => self
-                .register_tuple_cleanup(
+        let apply = |ty: &crate::ast::TypeName| match substitution {
+            Some(substitution) => substitution.apply(ty),
+            None => ty.clone(),
+        };
+        let declared = payload_slots::declared_slots(&candidate_payload);
+        let slots = declared.into_iter().map(|(name, slot)| (name, apply(slot)));
+        let slots = slots.collect::<Vec<_>>();
+        let written = payload_slots::sub_patterns(payload);
+        let stood_for = self.resolved_slots(pattern).unwrap_or_default().to_vec();
+        for (item, place) in written.iter().zip(stood_for) {
+            let (slot, ty) = &slots[place];
+            if item.binding.name == "_" && self.type_owns_released_resource(ty) {
+                self.register_payload_cleanup(
                     binding_index,
-                    enum_name,
-                    variant,
-                    types,
-                    bindings,
-                    substitution,
-                ),
-            (EnumPayload::Struct(fields), VariantPayload::Named(patterns)) => self
-                .register_named_cleanup(
-                    binding_index,
-                    enum_name,
-                    variant,
-                    fields,
-                    patterns,
-                    substitution,
-                ),
-            _ => {}
+                    enum_name.to_owned(),
+                    variant.to_owned(),
+                    slot.clone(),
+                );
+            }
         }
     }
 
@@ -89,19 +95,10 @@ impl Analyzer {
         binding_index: usize,
         definition: &crate::ast::EnumDef,
     ) -> Result<Option<crate::semantic::TypeSubstitution>, SemanticError> {
-        let Some(type_name) = self.binding_enum_type_applications.get(&binding_index) else {
-            if definition.generic_parameters.is_empty() {
-                return Ok(None);
-            }
-            return Err(SemanticError {
-                kind: SemanticErrorKind::GenericArityMismatch {
-                    name: definition.name.clone(),
-                    expected: definition.generic_parameters.len(),
-                    found: 0,
-                },
-                span: definition.span,
-            });
-        };
+        if definition.generic_parameters.is_empty() {
+            return Ok(None);
+        }
+        let type_name = &self.binding_type_names[&binding_index];
         crate::semantic::TypeSubstitution::for_type(
             &definition.name,
             &definition.generic_parameters,
@@ -109,54 +106,5 @@ impl Analyzer {
             type_name.span,
         )
         .map(Some)
-    }
-
-    fn register_tuple_cleanup(
-        &mut self,
-        binding_index: usize,
-        enum_name: &str,
-        variant: &str,
-        types: Vec<crate::ast::TypeName>,
-        bindings: &[crate::ast::PatternBinding],
-        substitution: Option<&crate::semantic::TypeSubstitution>,
-    ) {
-        for (index, (binding, ty)) in bindings.iter().zip(types).enumerate() {
-            let ty = substitution.map(|substitution| substitution.apply(&ty)).unwrap_or(ty);
-            if binding.name == "_" && self.type_owns_released_resource(&ty) {
-                self.register_payload_cleanup(
-                    binding_index,
-                    enum_name.to_owned(),
-                    variant.to_owned(),
-                    index.to_string(),
-                );
-            }
-        }
-    }
-
-    fn register_named_cleanup(
-        &mut self,
-        binding_index: usize,
-        enum_name: &str,
-        variant: &str,
-        fields: Vec<crate::ast::EnumField>,
-        patterns: &[crate::ast::NamedPattern],
-        substitution: Option<&crate::semantic::TypeSubstitution>,
-    ) {
-        for pattern in patterns {
-            let Some(field) = fields.iter().find(|field| field.name == pattern.name) else {
-                continue;
-            };
-            let field_type = substitution
-                .map(|substitution| substitution.apply(&field.ty))
-                .unwrap_or_else(|| field.ty.clone());
-            if pattern.binding.name == "_" && self.type_owns_released_resource(&field_type) {
-                self.register_payload_cleanup(
-                    binding_index,
-                    enum_name.to_owned(),
-                    variant.to_owned(),
-                    field.name.clone(),
-                );
-            }
-        }
     }
 }

@@ -14,12 +14,13 @@ use crate::ast::{
 
 use super::DeclarationRegistry;
 use super::annotation::Scope;
+use super::declarations::Named;
 
 impl DeclarationRegistry {
     /// The constant that `id` names and the module that declares it.
     fn constant_declaration(&self, id: DeclarationId) -> Option<(&ConstantDecl, &str)> {
         let DeclarationIdentity::Declaration(path) = id.identity() else { return None };
-        let registered = self.declarations.get(&id.key())?;
+        let registered = self.declarations.get(&(Named::Constant, id.key()))?;
         match registered.declaration() {
             TopLevelDecl::Constant(constant) => Some((constant, path.module_path())),
             _ => None,
@@ -37,7 +38,7 @@ impl DeclarationRegistry {
         }
         path.push(key);
         let value = crate::ast::evaluate_constant_expression(&constant.initializer, &mut |name| {
-            let named = self.resolve_id(module_path, name)?;
+            let named = self.resolve_named(Named::Constant, module_path, name)?;
             self.constant_value(named, path)
         });
         path.pop();
@@ -108,7 +109,7 @@ impl DeclarationRegistry {
         match expression {
             Expr::Identifier { name, .. } => {
                 let identity = self
-                    .resolve_id(module_path, name)
+                    .resolve_named(Named::Constant, module_path, name)
                     .filter(|identity| self.constant_declaration(*identity).is_some());
                 if let Some(identity) = identity {
                     *name = held
@@ -138,12 +139,23 @@ impl DeclarationRegistry {
     /// as a literal. Whether the value is a valid capacity is the analysis's
     /// question, as it is for a literal. A name that is no constant, and a
     /// constant that has no value, stay as written.
-    pub(super) fn fold_array_capacity(&self, type_name: &mut TypeName) {
+    pub(super) fn fold_array_capacity(&self, module_path: &str, type_name: &mut TypeName) {
         if type_name.name != "Array" || type_name.arguments.len() != 2 {
             return;
         }
         let capacity = &mut type_name.arguments[1];
-        let Some(id) = capacity.resolved else { return };
+        // A capacity is a number, so its name is that of a constant, also beside a type of the
+        // name. The parameter of a generic declaration is no constant.
+        let parameter = |id: DeclarationId| {
+            matches!(id.identity(), DeclarationIdentity::GenericParameter { .. })
+        };
+        let resolved = capacity.resolved;
+        let constant = resolved.is_none_or(|id| !parameter(id));
+        let id = self
+            .resolve_named(Named::Constant, module_path, &capacity.name)
+            .filter(|id| constant && self.constant_declaration(*id).is_some())
+            .or(resolved);
+        let Some(id) = id else { return };
         let Some(value) = self.constant_value(id, &mut Vec::new()) else { return };
         capacity.name = value.to_string();
         capacity.resolved =
@@ -156,7 +168,7 @@ impl DeclarationRegistry {
     /// rejects it as before.
     pub(super) fn fold_pack_offset(&self, scope: Scope<'_>, field: &mut PackField) {
         let Some(name) = field.offset_name.as_deref() else { return };
-        let Some(id) = self.resolve_id(scope.module_path, name) else { return };
+        let Some(id) = self.resolve_named(Named::Constant, scope.module_path, name) else { return };
         let Some(offset) =
             self.constant_value(id, &mut Vec::new()).and_then(|value| u16::try_from(value).ok())
         else {

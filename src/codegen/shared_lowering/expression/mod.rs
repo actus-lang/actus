@@ -1,7 +1,6 @@
 mod aggregate;
 mod arena;
 mod arithmetic;
-mod array_ops;
 mod boxed;
 mod buffer;
 mod calls;
@@ -22,7 +21,6 @@ mod raw_slice;
 mod release_path;
 mod state;
 
-pub(super) use lowering::lower_unit_call;
 pub(crate) use model::SharedExpressionProvider;
 pub(super) use observed_blocks::own_observed_block;
 

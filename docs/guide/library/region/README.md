@@ -5,7 +5,7 @@ sequence of fixed-layout elements while keeping only a checked resident window
 available to the runtime. It is a distinct resource type; it is not an alias
 for `Array[T, N]`, a raw pointer, or a filesystem mapping.
 
-```actus
+```actus compiles
 import std::region;
 ```
 

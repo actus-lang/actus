@@ -1,6 +1,6 @@
-# Complete reference details
+# Formatter: complete rules
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## 24. Formatter rules
 

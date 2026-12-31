@@ -89,10 +89,8 @@ impl Walker {
             TopLevelDecl::Perform(value) => {
                 self.owner = format!("perform {}", value.role_name);
                 self.name("target", &value.target);
-                match &value.role_type {
-                    Some(role) => self.name("role", role),
-                    None if value.role_name == "Drop" => {}
-                    None => self.found.push(format!("{}: role", self.owner)),
+                if value.role.is_none() {
+                    self.found.push(format!("{}: role", self.owner));
                 }
                 for method in &value.methods {
                     self.generics(&method.generic_parameters);
@@ -172,7 +170,7 @@ impl Walker {
                 self.block(then_branch);
                 self.branch(else_branch.as_ref());
             }
-            Stmt::Return { value, .. } => value.iter().for_each(|value| self.expr(value)),
+            Stmt::Return { value, .. } => self.expr(value),
             Stmt::Loop(block) | Stmt::Block(block) => self.block(block),
             Stmt::ForRange { start, end, body, .. } => {
                 self.expr(start);
@@ -240,7 +238,7 @@ impl Walker {
                 self.arguments(arguments);
             }
             Expr::Constructor { enum_type, arguments, .. } => {
-                self.name("constructor", enum_type);
+                enum_type.iter().for_each(|ty| self.name("constructor", ty));
                 self.arguments(arguments);
             }
             Expr::StructLit { type_arguments, resolved_type, fields, .. } => {

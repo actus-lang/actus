@@ -29,7 +29,7 @@ fn lowers_semantic_cleanup_plans_without_changing_order() {
 /// REQ-CG-0001
 #[test]
 fn lowers_return_and_loop_unwinds_without_changing_scope_order() {
-    let source = "unsafe extern \"C\" verb make() -> Buffer; verb control() { erg outer = make(); loop { erg inner = make(); break; } return; }";
+    let source = "unsafe extern \"C\" verb make() -> Buffer; verb control() -> Int { erg outer = make(); loop { erg inner = make(); break; } return 0; }";
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty());
     let program = parse(tokens).expect("source should parse");

@@ -9,15 +9,10 @@ mod enum_payload;
 mod errors;
 mod exits;
 mod expression;
-mod external_callees;
 mod functions;
 mod layout;
+mod lowered_callees;
 mod orchestration;
-mod parameter_metadata;
-mod performance;
-mod receiver_calls;
-mod returns;
-mod runtime;
 mod runtime_externals;
 mod scalar_types;
 
@@ -29,13 +24,10 @@ pub(super) use super::{
     BackendParameter, BackendPassingMode, BackendReturn, BackendReturnMode, BackendSignature,
     BackendSymbolBindings, BackendTargetContext, BackendUnsupportedOperation, BackendValueType,
     LARGE_AGGREGATE_THRESHOLD, SymbolIdentity, SymbolKind, lower_parameter, lower_return,
-    lower_semantic_cleanup_with_provider, lower_verb_with_expressions,
-    lower_verb_with_expressions_as,
+    lower_semantic_cleanup_with_provider, lower_verb_with_expressions_as,
 };
-pub(super) use declarations::SharedDeclarations;
 use exits::CleanupInputs;
-pub(super) use expression::SharedExpressionProvider;
-pub(super) use functions::lower_shared_verb;
+use expression::SharedExpressionProvider;
 #[cfg(test)]
 pub(super) use layout::ProgramLayouts;
 #[cfg(test)]
@@ -44,7 +36,6 @@ pub(crate) use orchestration::lower_program_to_backend_module_for_target_with_co
 #[cfg(test)]
 pub(super) use orchestration::lower_program_to_backend_module_with_layouts;
 pub use orchestration::{lower_scalar_program, lower_scalar_program_for_target};
-pub(crate) use receiver_calls::name_performed_callees;
 
 #[cfg(test)]
 mod tests;

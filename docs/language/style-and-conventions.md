@@ -15,32 +15,32 @@ compiler yet.
 
 The accepted ordinary comment syntax is:
 
-```act
-# configure the hardware register base
-erg base_addr = 0x40011000;
+```actus compiles
+# the hardware register base
+const BASE_ADDRESS: u32 = 0x40011000u32;
 ```
 
 Documentation uses an explicitly closed triple-quoted block:
 
-```act
+```actus compiles
 """
-This describes the zero-copy transfer protocol.
+Counts the bytes that one transfer sends.
 """
-open verb transfer(abs payload: Buffer) {
-    ...
+open verb transfer_size(abs payload: Buffer) -> Int {
+    return buffer_length(buffer: abs payload);
 }
 ```
 
 The documentation block directly before an `open` declaration documents that
 public API declaration:
 
-```act
+```actus compiles
 """
 Configure the device interrupt line.
 The declaration is visible to importing modules.
 """
-open verb configure_interrupt() {
-    ...
+open verb interrupt_mask(erg line: u32) -> u32 {
+    return 1u32 << line;
 }
 ```
 
@@ -71,25 +71,31 @@ Formatting is idempotent, and `#` comments are not wrapped.
 
 ### 1.1 Structured verb contracts
 
-Phase 33.6 defines an optional structured form for a verb's leading
-documentation block. The first non-empty line must be exactly `contract:`. The
+A verb's leading documentation block may have a structured form. The first non-empty line must be exactly `contract:`. The
 accepted sections are `purpose`, `inputs`, `outputs`, `ownership`,
 `invariants`, `errors`, `side_effects`, and `abi`:
 
-```act
+```actus compiles
+enum DecodeError {
+    ShortFrame,
+}
+
 """
 contract:
 purpose:
-    Read one frame.
+    Read the payload length of one frame.
 inputs:
     source: immutable frame bytes.
 outputs:
-    Returns a frame or a typed error.
+    Returns the length or a typed error.
 ownership:
     The input remains caller-owned.
 """
-open verb read_frame(abs source: Buffer) -> Result[Frame, DecodeError] {
-    ...
+open verb read_length(abs source: Buffer) -> Result[Int, DecodeError] {
+    if buffer_length(buffer: abs source) == 0 {
+        return Err(DecodeError.ShortFrame);
+    }
+    return Ok(source[0] as Int);
 }
 ```
 
@@ -99,33 +105,54 @@ when it ends with a colon.
 
 These sections are documentation metadata. They do not create runtime
 preconditions, alter ownership, or change native code generation. The full
-contract and rejection rules are defined in ADR-0065. This syntax is accepted
-design while Gate 33.6 implementation is in progress.
+contract and rejection rules are defined in ADR-0065.
 
 ## 2. Return Types
 
 Return types use the existing arrow syntax:
 
-```act
+```actus compiles
 verb calculate(erg x: Int) -> Int {
     return x + 1;
 }
 ```
 
 An owned value return is the default. No additional `dat` annotation is used
-on return types. Borrowed values must not escape their lexical scope.
+on return types. A view must not outlive the owner it observes.
 
 ## 3. Imports and Module Namespaces
 
 Module paths use `::` separators. An import creates a module namespace; it
 does not place every declaration directly into the current scope.
 
-```act
+```actus compiles file=src/main.act
 import driver::gpio;
 import driver::uart as serial;
 
-gpio::set_high();
-serial::write(packet);
+verb main() -> Int {
+    erg packet = Buffer[8];
+    gpio::set_high(pin: 3);
+    return serial::send(packet: abs packet);
+}
+```
+
+```actus file=src/driver/driver.act
+open gpio;
+open uart;
+```
+
+```actus file=src/driver/gpio/gpio.act
+"""Returns the mask of the pin that is set high."""
+open verb set_high(erg pin: u32) -> u32 {
+    return 1u32 << pin;
+}
+```
+
+```actus file=src/driver/uart/uart.act
+"""Returns the number of bytes that the packet holds."""
+open verb send(abs packet: Buffer) -> Int {
+    return buffer_length(buffer: abs packet);
+}
 ```
 
 The final path segment is the default namespace name. `as` assigns an explicit
@@ -133,7 +160,7 @@ namespace alias.
 
 Grouped imports are syntax sugar for multiple single imports:
 
-```act
+```actus fragment
 import {
     driver::gpio,
     driver::uart as serial,
@@ -150,8 +177,6 @@ The following rules apply:
   packages it depends on) produces a deterministic diagnostic (ADR-0150);
   modules of one import unit may import each other;
 - only `open` declarations are visible across module boundaries.
-
-The module resolver and grouped import syntax are planned compiler features.
 
 ### 3.1. Directory Modules and Internal Scoping
 
@@ -176,7 +201,7 @@ facade explicitly exposes the corresponding API.
 
 The facade exposes a sibling file with an extension-free declaration:
 
-```act
+```actus compiles
 open registers;
 open ops;
 ```
@@ -210,13 +235,13 @@ does not infer modules from arbitrary filesystem paths.
 Actus declarations are closed by default. The `open` keyword exports a
 declaration for use by importing modules:
 
-```act
-open verb set_high() {
-    ...
+```actus compiles
+open verb set_high(erg pin: u32) -> u32 {
+    return pin_mask(pin: pin);
 }
 
-verb internal_helper() {
-    ...
+verb pin_mask(erg pin: u32) -> u32 {
+    return 1u32 << pin;
 }
 ```
 
@@ -242,17 +267,17 @@ Names must describe domain meaning. Generic names such as `data`, `thing`, and
 
 ## 6. Semantic Roles
 
-Actus uses four explicit roles for ownership and borrowing:
+Actus uses four explicit roles:
 
 - `erg` owns a resource and is responsible for its deterministic cleanup;
-- `abs` is a non-owning lexical borrow with no destructor responsibility;
+- `abs` observes a value that another binding owns and cleans up nothing;
 - `dat` transfers ownership into another binding or function context.
 - `ins` grants a temporary exclusive call-scope loan. The source owner enters
   `Suspended` access for the call and returns to mutable access afterward.
 
 `abs` does not create runtime reference counting. Ordinary views are lexical;
 an `abs` return is allowed only under the single-origin rule and remains tied
-to the caller owner through a caller-scope borrow record.
+to the owner in the caller, which stays frozen while the view lives.
 
 Struct aggregates preserve these roles in their fields. Unmarked fields are
 value fields, `erg` fields are owned mutable subresources, and `abs` fields are
@@ -262,7 +287,7 @@ are not implicitly copied; compatible whole-struct assignment transfers the
 source owner and cleans the destination's previous owned value.
 
 `perform Role for Type` is compile-time static dispatch. `abs dynamic Role` is
-explicit runtime dispatch and uses a borrowed two-word fat pointer in the
+explicit runtime dispatch and observes the value through two words, in the
 order `data_ptr`, then `vtable_ptr`. Its cross-unit metadata and compatibility
 rules are defined in
 [ADR-0017](../decisions/ADR-0017-dynamic-role-abi-and-cross-unit-metadata.md).
@@ -282,31 +307,19 @@ its `erg` or `dat` parameter.
 
 Write the copy of a scalar only when the duplication should be visible to the
 reader. Do not use identity arithmetic such as `value + 0u32` to express a
-copy. Unsupported types and calls without an explicit `abs` role
-or a provably safe inferred role are rejected during semantic analysis.
+copy. An unsupported type is rejected with `E1021`. `copy` is a word of the
+language: a verb of that name is `E1022`, and the stream verb of `std::io` is
+`copy_stream` (ADR-0134).
 
-If an imported generic verb named `copy` is also visible, the compiler resolves
-calls by shape and provenance. A local module-scoped `copy` declaration wins;
-the one-argument scalar form resolves to the scalar reuse intrinsic when no
-local declaration shadows it; and the two-argument `reader`/`writer` form
-resolves to the imported generic verb. This decision occurs before generic
-specialization and native reanalysis.
-
-At a static local call, an omitted call-site role may be inferred only for an
-`abs` parameter receiving an `abs` binding or an `ins` parameter receiving an
-`ins` binding. The compiler records the resolved role and whether it was
-explicit or inferred. It never infers `erg` or `dat`, and it does not infer
-through dynamic or external calls, aggregates, buffers, resources, or
-ambiguous expressions. Write `abs value` or `ins value` when source-level
-clarity is preferred; an explicit role remains the opt-out form. Unsafe or
-ambiguous omissions continue to produce `E1016` at the argument expression.
+A participant writes its role at every call; a missing role is `E1016`, also
+when the binding itself is `abs` or `ins`. A scalar is a value and needs no
+role, except `ins`, when the verb changes it (ADR-0151).
 
 For a direct call, an explicit `abs` may qualify a pure scalar expression such
-as `abs (index + 1u32)` or `abs values[index]`. The compiler materializes the
-short-lived scalar owner required by the call. Keep aggregates, buffers,
-borrows, mutation, and ownership transfers in named bindings so their lifetime
-and ownership remain visible. The formatter preserves the source expression;
-it never prints the compiler-owned temporary.
+as `abs (index + 1u32)` or `abs values[index]`: a scalar is a value, and the
+call evaluates it where it stands. Keep aggregates, buffers, views, mutation,
+and ownership transfers in named bindings so that their scope and their owner
+remain visible.
 
 ## 7. Canonical Formatting
 
@@ -318,10 +331,10 @@ The canonical formatter must enforce:
 - one space after type-annotation colons;
 - no trailing whitespace;
 - K&R / 1TBS braces.
-- compiler-owned scalar temporaries are never emitted as source declarations;
+- a local that the compiler generates is never emitted as a source declaration;
   their source expression remains the canonical formatted form;
 
-```act
+```actus compiles
 verb loop_example() -> Int {
     loop {
         break;
@@ -333,18 +346,26 @@ verb loop_example() -> Int {
 Short calls remain on one line. A call with more than two arguments, or one
 whose line would pass 100 columns, places one argument per line:
 
-```act
-erg result = configure_dma(
-    channel: 2,
-    buffer: rx_buf,
-    interrupt_priority: 1
-);
+```actus compiles
+verb configure_dma(erg channel: Int, abs buffer: Buffer, erg interrupt_priority: Int) -> Int {
+    return channel + interrupt_priority + buffer_length(buffer: abs buffer);
+}
+
+verb main() -> Int {
+    erg rx_buf = Buffer[64];
+    erg result = configure_dma(
+        channel: 2,
+        buffer: abs rx_buf,
+        interrupt_priority: 1
+    );
+    return result;
+}
 ```
 
 A signature whose line would pass 100 columns places one parameter per line,
 even when it has a single parameter:
 
-```act
+```actus fragment
 verb finish_sensor_calibration_window(
     dat measured: Result[calibration::SensorMeasurement, calibration::SensorFault]
 ) -> Result[calibration::SensorMeasurement, CalibrationError] {
@@ -359,10 +380,12 @@ holds as many operands as fit. Parentheses and the operators inside operands are
 and an expression that fits stays on one line. The rule applies to `erg` and `abs`
 declarations, assignments, `return`, `if` conditions, and `case` arm values:
 
-```act
-erg checks = (maximum == 255) && (minimum == -128) && (wrapped == 4) && (saturated == 255)
-    && (floor == 0) && (clamped == -128) && (flipped == -128) && (counter == 0)
-    && (level == 255);
+```actus compiles
+verb all_hold(erg maximum: Int, erg minimum: Int, erg wrapped: Int, erg saturated: Int) -> Bool {
+    erg checks = (maximum == 255) && (minimum == -128) && (wrapped == 4) && (saturated == 255)
+        && (maximum != minimum);
+    return checks;
+}
 ```
 
 The braces of enum struct variants and of their patterns keep one space inside, as in
@@ -379,7 +402,7 @@ The canonical precedence table and operand contracts are maintained in the
 [operator reference](operators.md). Do not rely on implicit numeric
 conversion, truthiness of integers, or unchecked array access.
 
-```act
+```actus compiles
 verb valid(abs bytes: Buffer, erg index: u32) -> u8 {
     return bytes[index];
 }
@@ -392,21 +415,19 @@ The cast is checked; it is not a formatting hint or an unchecked reinterpret.
 
 Foreign declarations use an explicit ABI tag:
 
-```act
-unsafe extern "C" verb snprintf(...);
+```actus compiles
+unsafe extern "C" verb abs_difference(erg left: Int, erg right: Int) -> Int;
 ```
 
-Raw pointer types, volatile MMIO operations, exact layout attributes, and
-inline assembly are accepted future low-level features defined by
-[ADR-0012](../decisions/ADR-0012-low-level-primitives-and-unsafe-boundaries.md).
-They are available only inside explicit `unsafe` boundaries and do not change
-the ownership semantics of safe `erg`, `abs`, and `dat` code. Foreign symbols
-may retain their native naming conventions at the FFI boundary; Actus-facing
-wrappers follow the Actus naming rules.
+Foreign symbols may retain their native naming conventions at the FFI boundary;
+Actus-facing wrappers follow the Actus naming rules. The C ABI is the only one
+supported.
 
-The current alpha backend supports the C ABI only. The low-level primitives
-described by ADR-0012 are accepted design commitments and are not all
-implemented in the current compiler.
+Volatile access (`std::volatile`) and exact layouts (`meta repr`, `pack`) are
+implemented. Raw pointers, `unsafe` blocks and inline assembly are an accepted
+design of
+[ADR-0012](../decisions/ADR-0012-low-level-primitives-and-unsafe-boundaries.md)
+that is not implemented.
 
 ## 10. Compatibility Rule
 

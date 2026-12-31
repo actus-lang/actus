@@ -4,10 +4,43 @@
 the marked verb, applies the requested module/file filters, compiles the test
 artifact, and reports its process result.
 
-```actus
+```actus compiles file=src/main.act
+import parser;
+
+verb main() -> Int {
+    erg line = Buffer[8];
+    append(handle: ins line, byte: 44u8);
+    return parser::field_count(line: abs line);
+}
+```
+
+```actus file=src/parser/parser.act
+"""
+Counts the fields of a line that commas (byte 44) separate.
+
+Inputs: `line` is observed.
+Outputs: the number of fields; an empty line has none.
+"""
+open verb field_count(abs line: Buffer) -> Int {
+    erg length = buffer_length(buffer: abs line);
+    if length == 0 {
+        return 0;
+    }
+    erg fields = 1;
+    for erg index in 0..length {
+        if line[index] == 44u8 {
+            fields += 1;
+        }
+    }
+    return fields;
+}
+```
+
+```actus file=src/parser/tests/field_count_test.act
 meta test
 verb accepts_empty_input() -> Int {
-    return 0;
+    erg line = Buffer[0];
+    return field_count(line: abs line);
 }
 ```
 
@@ -36,6 +69,11 @@ ignored as test data), is never a module (a `tests/tests.act` facade is
 `E1143`), and `actus build`, `actus run` and `actus check` ignore it. `actus fmt`
 formats it.
 
+The runner is the caller of a test and receives its exit status, so a test takes
+no parameters and returns `Int`: 0 says that it passed. A test with parameters,
+or with another result, fails alone (`E1026` for the result), and the other
+tests of its directory run.
+
 A `meta test` verb in any other source file is `E1144`, and an `.act` file in a
 subdirectory of `tests/` (the old mirror layout) is `E1143`; both messages name
 the module `tests` directory the test belongs in. The `--mirror` option no
@@ -54,7 +92,10 @@ The test runner compiles one temporary executable for each test directory,
 with a generated entry that runs the test chosen when the process starts, and
 executes it once per test as a child process. A non-zero result, timeout,
 signal, or failed compilation is a test failure; a failed compilation fails
-every selected test of its directory and reports its diagnostic once.
+every selected test of its directory and reports its diagnostic once. The
+files of every test directory with a selected test are checked first, as
+`actus check` checks them, also for `--list`: a fault in one of them stops the
+run before a test starts.
 
 ## Filters
 

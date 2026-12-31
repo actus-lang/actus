@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::project_check::{ConformanceMode, SourceOverlay, project_entry};
+use crate::project::check::{ConformanceMode, SourceOverlay, project_entry};
 
 use super::confinement::{Confinement, Refusal};
 use super::overlays::FileText;
@@ -48,7 +48,7 @@ pub(super) fn source_file(
 pub(super) fn governing_entry(
     file: &Path,
     policy: &LoadPolicy,
-) -> Option<Result<PathBuf, crate::project_check::CheckOutcome>> {
+) -> Option<Result<PathBuf, crate::project::check::CheckOutcome>> {
     let manifest = crate::configuration::find_manifest(file.parent()?)?;
     Some(project_entry(manifest.parent()?, ConformanceMode::Standard, policy))
 }
@@ -60,7 +60,7 @@ pub(super) fn input_for(
     target: &Path,
     mode: ConformanceMode,
     policy: &LoadPolicy,
-) -> Result<String, crate::project_check::CheckOutcome> {
+) -> Result<String, crate::project::check::CheckOutcome> {
     if target.is_dir() {
         project_entry(target, mode, policy).map(|entry| entry.display().to_string())
     } else {

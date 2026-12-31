@@ -5,7 +5,9 @@
 //! (ADR-0126): reading it copies a machine word, so it needs no role for a
 //! parameter that observes it, owns it or takes it over.
 
-use crate::ast::{Argument, ArgumentRoleResolution, Expr, Role};
+use crate::ast::{
+    Argument, ArgumentRoleResolution, Expr, HeldType, Role, TypeName, names_scalar_type,
+};
 
 use super::shapes::argument_span;
 use crate::semantic::analyzer::Analyzer;
@@ -16,32 +18,45 @@ impl Analyzer {
     /// a binding, or a field or element place of one, whose type is not a
     /// scalar and which is not a fresh owned value. The argument's own type
     /// decides; a type parameter is not known to be a scalar, so a binding of
-    /// type `T` is a participant.
+    /// type `T` is a participant. REQ-OWN-0138: a binding that the analysis made
+    /// for a value of the statement names nobody.
     pub(in crate::semantic) fn names_participant(&self, expression: &Expr) -> bool {
         match expression {
             Expr::Grouping { expression, .. } => self.names_participant(expression),
             Expr::Identifier { .. } | Expr::FieldAccess { .. } | Expr::Index { .. } => {
                 self.root_binding_index(expression).is_some()
                     && !self.is_fresh_owned_value(expression)
-                    && self
-                        .expression_type_name(expression)
-                        .is_some_and(|name| !self.type_name_is_scalar(&name))
+                    && !self.reads_step_of_fresh_value(expression)
+                    && self.type_of(expression).is_some_and(|held| !self.is_scalar_type(held))
             }
             _ => false,
         }
     }
 
-    /// Whether the canonical type name is one that is read as a value where it is observed: a
-    /// scalar, or a `String`, which a literal can be.
-    pub(in crate::semantic) fn names_value_type(&self, name: &str) -> bool {
-        self.type_name_is_scalar(name) || name == "String"
+    /// Whether the type is a scalar of the language, or a type parameter that only a number can be
+    /// given for.
+    /// REQ-COPY-0032, REQ-TYPE-0081
+    pub(in crate::semantic) fn is_scalar_type(&self, held: HeldType) -> bool {
+        held.language_name().is_some_and(names_scalar_type) || self.is_numeric_parameter_type(held)
+    }
+
+    /// Whether no owner releases a value of the type: a scalar, or a `String`.
+    /// REQ-OWN-0132, REQ-OWN-0135
+    pub(in crate::semantic) fn is_released_by_nobody(&self, held: HeldType) -> bool {
+        self.is_scalar_type(held) || held.is_language_type("String")
+    }
+
+    /// Whether a value of the type is read as a value where it is observed: a scalar, or a
+    /// `String`, which a literal can be.
+    pub(in crate::semantic) fn is_value_type(&self, type_name: &TypeName) -> bool {
+        self.type_is_scalar(type_name) || type_name.name == "String"
     }
 
     /// Whether the expression has a scalar type: a scalar binding, a field or
     /// element of one, a literal, an operator expression or a call that
     /// returns a scalar.
-    pub(in crate::semantic) fn is_scalar_argument(&self, expression: &Expr) -> bool {
-        self.expression_type_name(expression).is_some_and(|name| self.type_name_is_scalar(&name))
+    pub(in crate::semantic) fn has_scalar_type(&self, expression: &Expr) -> bool {
+        self.type_of(expression).is_some_and(|held| self.is_scalar_type(held))
     }
 
     /// REQ-COPY-0028, REQ-COPY-0029: whether a scalar argument reads its value for the parameter: the
@@ -57,7 +72,7 @@ impl Analyzer {
     ) -> bool {
         reads_value(declared)
             && reads_value(argument.role.as_ref())
-            && self.is_scalar_argument(&argument.expression)
+            && self.has_scalar_type(&argument.expression)
     }
 
     /// REQ-COPY-0030: whether a string literal is given to a parameter that observes a
@@ -89,10 +104,7 @@ impl Analyzer {
             return Ok(());
         }
         Err(SemanticError {
-            kind: SemanticErrorKind::InvalidArgumentRole {
-                callee: callee.to_owned(),
-                parameter: parameter.to_owned(),
-            },
+            kind: SemanticErrorKind::invalid_argument_role(callee, parameter),
             span: argument_span(argument),
         })
     }

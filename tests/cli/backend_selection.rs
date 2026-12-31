@@ -427,7 +427,7 @@ fn both_native_backends_build_scalar_literal_case_through_shared_lowering() {
 #[cfg(all(unix, feature = "cranelift", feature = "llvm"))]
 #[test]
 fn both_native_backends_build_call_with_indexed_scalar_argument_through_shared_lowering() {
-    let source = "\"\"\"Borrows a u32 value, does nothing with it and returns.\"\"\"\nverb observe(abs value: u32) { return; }\n\"\"\"Entry point that borrows an indexed element of a u32 array through observe and returns 42.\"\"\"\nverb main() -> Int { erg values: Array[u32, 2] = Array[u32, 2](); values[1u32] = 41u32; erg index: u32 = 1u32; observe(value: abs values[index]); return 42; }\n";
+    let source = "\"\"\"Borrows a u32 value, does nothing with it and returns.\"\"\"\nverb observe(abs value: u32) { }\n\"\"\"Entry point that borrows an indexed element of a u32 array through observe and returns 42.\"\"\"\nverb main() -> Int { erg values: Array[u32, 2] = Array[u32, 2](); values[1u32] = 41u32; erg index: u32 = 1u32; observe(value: abs values[index]); return 42; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
             .join(format!("actus-cli-indexed-call-{backend}-{}", unique_suffix()));
@@ -734,7 +734,7 @@ fn both_native_backends_share_structured_dat_parameter_and_return_layouts() {
 #[cfg(all(unix, feature = "cranelift", feature = "llvm"))]
 #[test]
 fn both_native_backends_share_void_entry_lowering() {
-    let source = "\"\"\"Entry point with no result type that returns immediately.\"\"\"\nverb main() -> Void { return; }\n";
+    let source = "\"\"\"Entry point with no result type that returns immediately.\"\"\"\nverb main() -> Void { }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
             .join(format!("actus-cli-{backend}-void-shared-{}", unique_suffix()));
@@ -813,7 +813,7 @@ fn llvm_backend_builds_and_runs_array_pack_bit_fields() {
     .expect("write LLVM pack fixture manifest");
     fs::write(
         &input,
-        "pack Register { erg storage: u32; layout little; fields { erg enabled: u1 at 0; abs _reserved: u31 at 1 = 0; } }\n\"\"\"Entry point that stores a Register in an array, sets its enabled field to 1 and returns the field.\"\"\"\nverb main() -> Int { erg registers: Array[Register, 2] = Array[Register, 2](); registers[1] = Register { storage: 0, }; registers[1].enabled = 1; return registers[1].enabled; }\n",
+        "pack Register { erg storage: u32; layout little; fields { erg enabled: u1 at 0; abs _reserved: u31 at 1 = 0; } }\n\"\"\"Entry point that stores a Register in an array, sets its enabled field to 1 and returns the field.\"\"\"\nverb main() -> Int { erg registers: Array[Register, 2] = Array[Register, 2](); registers[1] = Register { storage: 0, }; registers[1].enabled = 1; return registers[1].enabled as Int; }\n",
     )
     .expect("write LLVM pack fixture source");
     let result = run_with_args(
@@ -879,7 +879,7 @@ fn llvm_backend_builds_and_runs_a_user_defined_drop_performance() {
     .expect("write LLVM Drop fixture manifest");
     fs::write(
         &input,
-        "struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { return; } }\n\"\"\"Entry point that builds an unused Counter holding 7 and returns 42.\"\"\"\nverb main() -> Int { erg counter: Counter = Counter { value: 7, }; return 42; }\n",
+        "struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { } }\n\"\"\"Entry point that builds an unused Counter holding 7 and returns 42.\"\"\"\nverb main() -> Int { erg counter: Counter = Counter { value: 7, }; return 42; }\n",
     )
     .expect("write LLVM Drop fixture source");
 

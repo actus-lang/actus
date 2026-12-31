@@ -1,11 +1,11 @@
 use crate::cli::terminal_output::{errln, outln};
 use std::path::{Path, PathBuf};
 
-use crate::build_graph::invalidate_stale_artifact;
 use crate::codegen::BackendEmitError;
 use crate::configuration::{CompilerConfiguration, EntryContract};
+use crate::project::artifact_metadata::invalidate_stale_artifact;
 
-use super::super::super::conformance::{ConformanceMode, validate_package_sources};
+use super::super::super::conformance::{ConformanceMode, validate_build_sources};
 use super::super::super::reporting::ExplainHint;
 use super::super::artifacts::{default_output, write_artifact};
 use super::super::loading::{load_build_program, validate_plan};
@@ -75,9 +75,9 @@ fn build_file_with_report(
     {
         return 1;
     }
-    if !validate_plan(hint, input, &source, &plan, configuration, &session) {
+    let Some(analyzed) = validate_plan(hint, input, &source, &plan, configuration, &session) else {
         return 1;
-    }
+    };
     // `validate_plan` already reported a target error with its location.
     let caller = match crate::semantic::filter_program_for_target_checked(
         plan.caller(),
@@ -91,7 +91,7 @@ fn build_file_with_report(
             return 1;
         }
     };
-    if !validate_package_sources(hint, &session, Some(Path::new(input)), configuration, mode) {
+    if !validate_build_sources(hint, &session, &analyzed, Path::new(input), configuration, mode) {
         return 1;
     }
     let Some(fallback_symbol) = first_defined_verb(&caller) else {
@@ -111,7 +111,7 @@ fn build_file_with_report(
 /// A resolved build program and the source map its spans point into.
 struct LoadedProgram<'a> {
     plan: &'a crate::modules::ModuleCompilationPlan,
-    source_map: &'a crate::SharedSourceMap,
+    source_map: &'a crate::session::SharedSourceMap,
 }
 
 fn validate_llvm_identity() -> bool {
@@ -186,7 +186,7 @@ pub(crate) fn emit_object(
     plan: &crate::modules::ModuleCompilationPlan,
     symbol: &str,
     configuration: &CompilerConfiguration,
-    check_locations: Option<&crate::SharedSourceMap>,
+    check_locations: Option<&crate::session::SharedSourceMap>,
 ) -> Result<EmittedObject, BackendEmitError> {
     match configuration.native_backend().backend() {
         crate::codegen::BackendKind::Cranelift => {
@@ -213,7 +213,7 @@ fn emit_object_cranelift(
     plan: &crate::modules::ModuleCompilationPlan,
     symbol: &str,
     configuration: &CompilerConfiguration,
-    check_locations: Option<&crate::SharedSourceMap>,
+    check_locations: Option<&crate::session::SharedSourceMap>,
 ) -> Result<EmittedObject, BackendEmitError> {
     let units = super::shared::built_units(plan, configuration)?;
     let bindings =
@@ -226,7 +226,7 @@ fn emit_object_cranelift(
     _plan: &crate::modules::ModuleCompilationPlan,
     _symbol: &str,
     _configuration: &CompilerConfiguration,
-    _check_locations: Option<&crate::SharedSourceMap>,
+    _check_locations: Option<&crate::session::SharedSourceMap>,
 ) -> Result<EmittedObject, BackendEmitError> {
     Err(BackendEmitError(
         "backend `cranelift` is not enabled; rebuild with feature `cranelift`".to_owned(),
@@ -236,7 +236,7 @@ fn emit_object_cranelift(
 #[cfg(feature = "cranelift")]
 fn module_bindings_with_policy(
     plan: &crate::modules::ModuleObjectPlan,
-    generic_instances: &[crate::semantic::GenericInstance],
+    generic_instances: &crate::codegen::Instances,
     prefer_first_unique_source: bool,
 ) -> Result<crate::codegen::BackendSymbolBindings, BackendEmitError> {
     let mut bindings = Vec::new();

@@ -5,7 +5,7 @@ immutable instants, exact nanosecond durations, checked arithmetic, deadlines,
 busy-wait delay, scheduler-aware sleep, and bounded one-shot or periodic
 timers.
 
-```actus
+```actus compiles
 import std::time;
 ```
 
@@ -23,7 +23,8 @@ clock structures, callbacks, or hidden timer allocation.
 3. [Instants and deadlines](instants-and-deadlines.md) — monotonic ordering and
    expiration.
 4. [Timers](timers.md) — lifecycle, polling, periodic policy, and cancellation.
-5. [Delay and sleep](delay-and-sleep.md) — busy-wait versus provider sleep.
+5. [Delay and sleep](delay-and-sleep.md) — busy-wait versus provider sleep, and
+   [semantics](semantics.md).
 6. [Errors](errors.md) and [runtime](runtime.md).
 7. [Usage](usage.md) and [examples](examples.md).
 

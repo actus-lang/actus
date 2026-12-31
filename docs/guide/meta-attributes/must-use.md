@@ -4,17 +4,28 @@
 the call site. The reason is part of the compiler diagnostic and must be a
 non-empty string.
 
-```actus
+```actus compiles
+import { open std::io };
+
 meta must_use("the caller must inspect the write status")
-open verb write_frame(abs frame: Buffer) -> Result[Usize, IoError] {
-    return write_frame_native(frame: abs frame);
+meta effect("filesystem", "blocking")
+open verb write_frame(abs frame: Buffer) -> Result[Int, IoError] {
+    return write(buffer: abs frame);
 }
 ```
 
 Ignoring a marked result as a standalone expression is rejected:
 
-```actus
-write_frame(frame: abs frame);
+```actus fails=E1120
+meta must_use("the caller must inspect the write status")
+verb write_frame(abs frame: Buffer) -> Int {
+    return buffer_length(buffer: abs frame);
+}
+
+verb main() {
+    erg frame = Buffer[8];
+    write_frame(frame: abs frame);
+}
 ```
 
 The result is consumed when it is returned, assigned to a binding, passed as
@@ -33,27 +44,48 @@ generic role dispatch preserve the contract at the call site.
 Every `Result[T, E]` and every `Option[T]` is must-use without a marker: a
 `Result` carries an error and an `Option` may hold no value, so a call that
 returns one and stands alone as a statement is `E1120`, with a reason built into
-the compiler (ADR-0090, REQ-TYPE-0018).
+the compiler (ADR-0090).
 
-```actus
-read_value();
+```actus fails=E1120
+enum ReadError {
+    Failed,
+}
+
+verb read_value() -> Result[Int, ReadError] {
+    return Ok(7);
+}
+
+verb main() {
+    read_value();
+}
 ```
 
 The tail of an arm of a `case` or an `if` whose value is used is that value
-and is not a discard (REQ-TYPE-0019). The tail of an arm of a `case` or an `if`
+and is not a discard. The tail of an arm of a `case` or an `if`
 that is a statement is a discard.
 
 Handle the value with `?` when the verb can return the error, with a `case`, or
 end it on purpose with `drop`, which accepts a fresh value, such as a call, and
-releases it like the drop of a binding (REQ-TYPE-0020):
+releases it like the drop of a binding:
 
-```actus
-read_value()?;
-drop(read_value());
+```actus compiles
+enum ReadError {
+    Failed,
+}
+
+verb read_value() -> Result[Int, ReadError] {
+    return Ok(7);
+}
+
+verb read_twice() -> Result[Int, ReadError] {
+    erg value = read_value()?;
+    drop(read_value());
+    return Ok(value);
+}
 ```
 
 `actus check --format json` offers the first two as `review` fixes
-(REQ-TYPE-0021) and `actus fix` lists them without applying them.
+and `actus fix` lists them without applying them.
 
 ## Contract
 

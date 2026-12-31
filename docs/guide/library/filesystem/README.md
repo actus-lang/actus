@@ -4,7 +4,7 @@
 covers owned file handles, metadata, open modes, cursor movement, one-shot
 reads and writes, directory operations, and atomic publication.
 
-```actus
+```actus compiles
 import {
     std::fs,
     std::path,

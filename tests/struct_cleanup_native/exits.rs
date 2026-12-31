@@ -34,8 +34,8 @@ fn a_dat_parameter_consumed_on_one_return_path_is_cleaned_up_once_on_each_path()
         [("param-taken", 1, "2\n1\n9\n"), ("param-fallthrough", 0, "8\n2\n1\n9\n")]
     {
         let source = format!(
-            "{PRELUDE}verb route(dat p: Pair) {{ erg n: Int = {condition}; \
-if n > 0 {{ drop_pair(p: dat p); return; }} println(int: 8); }} \
+            "{PRELUDE}verb route(dat p: Pair) -> Int {{ erg n: Int = {condition}; \
+if n > 0 {{ drop_pair(p: dat p); return 1; }} println(int: 8); return 0; }} \
 verb main() -> Int {{ {PAIR} route(p: dat p); println(int: 9); return 5; }}"
         );
         assert_eq!(run_on_every_backend(label, &source, expected, 5), BACKENDS_BUILT);
@@ -49,8 +49,8 @@ fn a_local_consumed_on_one_return_path_is_cleaned_up_once_on_each_path() {
         [("local-taken", 1, "2\n1\n9\n"), ("local-fallthrough", 0, "8\n2\n1\n9\n")]
     {
         let source = format!(
-            "{PRELUDE}verb route() {{ {PAIR} erg n: Int = {condition}; \
-if n > 0 {{ drop_pair(p: dat p); return; }} println(int: 8); }} \
+            "{PRELUDE}verb route() -> Int {{ {PAIR} erg n: Int = {condition}; \
+if n > 0 {{ drop_pair(p: dat p); return 1; }} println(int: 8); return 0; }} \
 verb main() -> Int {{ route(); println(int: 9); return 5; }}"
         );
         assert_eq!(run_on_every_backend(label, &source, expected, 5), BACKENDS_BUILT);

@@ -20,7 +20,7 @@ pub(super) fn validate_cleanup_value_dominance(
     for block in blocks {
         for (instruction, operation) in block.instructions.iter().enumerate() {
             let released = match operation {
-                BackendInstruction::ReleaseElements { base, .. } => Some(*base),
+                BackendInstruction::EachElement { base, .. } => Some(*base),
                 _ => operation.cleanup_operand().map(|operand| operand.value),
             };
             let Some(released) = released else {
@@ -63,46 +63,12 @@ fn collect_value_definitions(
             );
         }
         for (instruction, operation) in block.instructions.iter().enumerate() {
-            if let Some(value) = instruction_result(operation) {
+            if let Some(value) = operation.result() {
                 definitions.insert(value, ValueDefinition { block: block.id, instruction });
             }
         }
     }
     definitions
-}
-
-fn instruction_result(instruction: &BackendInstruction) -> Option<BackendValueId> {
-    match instruction {
-        BackendInstruction::Constant { result, .. }
-        | BackendInstruction::FloatConstant { result, .. }
-        | BackendInstruction::StringLiteral { result, .. }
-        | BackendInstruction::IntegerBinary { result, .. }
-        | BackendInstruction::IntegerCast { result, .. }
-        | BackendInstruction::FloatCast { result, .. }
-        | BackendInstruction::IntegerCompare { result, .. }
-        | BackendInstruction::ScalarSelect { result, .. }
-        | BackendInstruction::FloatCompare { result, .. }
-        | BackendInstruction::FloatNegate { result, .. }
-        | BackendInstruction::EnumDiscriminant { result, .. }
-        | BackendInstruction::EnumPayload { result, .. }
-        | BackendInstruction::EnumPayloadBinding { result, .. }
-        | BackendInstruction::EnumConstruct { result, .. }
-        | BackendInstruction::IntegerUnary { result, .. }
-        | BackendInstruction::ScalarLoanLoad { result, .. }
-        | BackendInstruction::ScalarLoanMaterialize { result, .. }
-        | BackendInstruction::ArenaConstruct { result, .. }
-        | BackendInstruction::DynamicObjectConstruct { result, .. }
-        | BackendInstruction::ArenaPlace { result, .. }
-        | BackendInstruction::AggregateConstruct { result, .. }
-        | BackendInstruction::AggregateCopy { result, .. }
-        | BackendInstruction::AggregateFieldLoad { result, .. }
-        | BackendInstruction::AggregateFieldLoadWhen { result, .. }
-        | BackendInstruction::PackedFieldLoad { result, .. }
-        | BackendInstruction::ArrayElementLoad { result, .. } => Some(*result),
-        BackendInstruction::Call { result, .. }
-        | BackendInstruction::DynamicCall { result, .. } => *result,
-        _ => None,
-    }
 }
 
 #[cfg(test)]

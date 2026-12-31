@@ -1,6 +1,6 @@
-# Complete reference details
+# Modules, imports, and facades: complete rules
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## 17. Modules, imports, and facades
 
@@ -10,20 +10,24 @@ Use extensionless canonical module paths. A plain import creates a local
 namespace binding; it does not inject the facade's declarations into the
 consumer's unqualified scope:
 
-```act fragment
+```actus compiles
 import std::io;
-import std::fs;
 import std::path;
 
-io::read_line(...);
-fs::file_open(...);
-path::from_bytes(...);
+verb path_of(dat raw: Buffer) -> Result[path::Path, path::PathError] {
+    return path::path_from_posix(storage: dat raw);
+}
+
+meta effect("filesystem", "blocking")
+verb read_one_line(ins line: Buffer) -> Result[Int, io::IoError] {
+    return io::read_line(buffer: ins line);
+}
 ```
 
 An `open` entry in a unified import block imports the canonical facade and
 makes all of its public declarations available unqualified:
 
-```act
+```actus compiles
 import {
     open std::io,
     open std::fs,
@@ -39,18 +43,21 @@ re-exports a sibling of that facade.
 An entry without `open` keeps namespace-only behavior, including inside the
 unified block:
 
-```act fragment
+```actus compiles
 import {
     std::io,
 };
 
-io::read_line(...);
+meta effect("filesystem", "blocking")
+verb read_one_line(ins line: Buffer) -> Result[Int, io::IoError] {
+    return io::read_line(buffer: ins line);
+}
 ```
 
 Specific public declarations can be selected without opening the complete
 module:
 
-```act
+```actus fragment
 import {
     reports::contract {
         AdapterEnvelope,
@@ -64,7 +71,7 @@ declarations cannot be made public by listing them in an import.
 
 Grouped imports and aliases are also valid:
 
-```act
+```actus fragment
 import {
     driver::{i2c, uart},
     telemetry::uart as telem_uart,
@@ -90,9 +97,9 @@ library/std/src/path/path.act
 
 The facade re-exports siblings with extensionless `open` entries:
 
-```act
-open stdout;
+```actus compiles
 open stdin;
+open write;
 open error;
 ```
 
@@ -114,7 +121,7 @@ Declarations without
 `src/config/config.act` is the reserved package configuration facade when a
 package uses source-level configuration:
 
-```act
+```actus compiles
 # src/config/config.act
 open values;
 
@@ -159,13 +166,12 @@ contexts, including:
 - scalar initializers and assignments;
 - struct and pack literals;
 - predicates, `case` guards, and conditional expressions;
-- array capacities and generic const arguments where the type contract allows
-  them;
+- array capacities;
 - indexed expressions and layout-related values.
 
 A constant identifier is not a runtime binding and has no ownership state.
 Using a constant as an `erg` field or aggregate initializer value must not
-attempt to move, borrow, or drop a runtime owner. Constants remain typed and
+attempt to move, observe, or drop a runtime owner. Constants remain typed and
 range-checked during semantic analysis, then are inlined or otherwise
 materialized before native lowering.
 
@@ -224,9 +230,8 @@ force semantic-only commands to invoke code generation.
 ### 17.4 Visibility
 
 `open` on a declaration or sibling export is the Actus visibility mechanism.
-Do not use Rust `pub`, Go `export`, or C header conventions in Actus source.
-Fields do not have a separate `pub` keyword; aggregate visibility follows the
-declared facade and type contract.
+There is no other word for it, and there are no header files. A field has no
+visibility of its own; it follows the declared facade and type contract.
 
 This rule has two scopes. In external consumer code, `open` is an import item
 inside `import { ... };`. In a canonical directory facade, `open sibling;`

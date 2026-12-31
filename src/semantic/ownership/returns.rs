@@ -1,44 +1,64 @@
-use crate::ast::{Expr, PrimitiveType, Role, primitive_type};
+use crate::ast::{Expr, NodeId, Role, TypeName};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
-use crate::semantic::errors::{SemanticError, SemanticErrorKind};
+use crate::semantic::calls::shapes::literal_takes_type;
+use crate::semantic::errors::{ReturnFault, SemanticError, SemanticErrorKind};
 use crate::semantic::history::{OwnershipCause, Transition};
 use crate::semantic::state::OwnershipState;
 
 impl Analyzer {
+    /// Checks a `return` and plans the cleanup of the scopes that it leaves. REQ-OWN-0108: the
+    /// `return` names the value that it hands to the caller. REQ-OWN-0107: a verb that returns
+    /// nothing has no `return`. The parser reports one in a program that is written; a program
+    /// that reaches the analysis another way gets the same `E1172` here, at the keyword, before
+    /// the value is analysed.
     pub(crate) fn visit_return(
         &mut self,
-        expression: Option<&Expr>,
+        expression: &Expr,
         statement_span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let Some(expression) = expression else {
-            if self.current_return_type.is_some() {
-                return Err(SemanticError {
-                    kind: SemanticErrorKind::MissingReturnValue,
-                    span: statement_span,
-                });
-            }
-            self.plan_return_unwind(statement_span);
-            return Ok(());
-        };
-        self.returned_arms = returned_arms_span(unwrap_grouping(expression));
-        self.returned_expression = Some(expression_span(unwrap_grouping(expression)));
+        if !self.returns_value() && !self.void_participants.contains(&expression.id()) {
+            let keyword = statement_span.start + "return".len();
+            return Err(SemanticError {
+                kind: SemanticErrorKind::Return(ReturnFault::InVerbWithoutResult),
+                span: SourceSpan::new(statement_span.start, keyword),
+            });
+        }
+        let returned = unwrap_grouping(expression);
+        self.note_returned_arms(returned_arms(returned));
+        // An arm of a returned conditional may hold a `return` of its own.
+        let outer = (
+            std::mem::replace(&mut self.analyses_returned_value, true),
+            self.deferred_fresh_view_field.take(),
+        );
         let validated = self.validate_return_expression(expression);
-        self.returned_arms = None;
-        self.returned_expression = None;
-        let fresh_view_field = self.deferred_fresh_view_field.take();
+        self.analyses_returned_value = outer.0;
+        let fresh_view_field = std::mem::replace(&mut self.deferred_fresh_view_field, outer.1);
         validated?;
         if let Some(error) = fresh_view_field {
             return Err(error);
         }
+        self.take_returned_value(expression, statement_span)?;
+        self.plan_return_unwind(statement_span)
+    }
+
+    /// Takes the returned value out of the verb: an owned result leaves its binding or its
+    /// place, and a view or a loan that would leave with it is rejected. An `abs` result only
+    /// observes, so nothing is taken.
+    /// REQ-OWN-0129: the caller becomes the owner of what the verb returns.
+    fn take_returned_value(
+        &mut self,
+        expression: &Expr,
+        statement_span: SourceSpan,
+    ) -> Result<(), SemanticError> {
         if self.current_return_access == Some(crate::ast::ReturnAccess::Abs) {
-            self.plan_return_unwind(statement_span);
             return Ok(());
         }
         let returned_expression = unwrap_grouping(expression);
         self.reject_owned_view_return(returned_expression)?;
-        let Expr::Identifier { name, span } = returned_expression else {
+        self.record_owned_value(returned_expression);
+        let Expr::Identifier { name, span, .. } = returned_expression else {
             // A returned field path (`return batch.index;`) leaves with the
             // value, so its owner releases only the fields it still holds.
             if matches!(returned_expression, Expr::FieldAccess { .. }) {
@@ -54,12 +74,9 @@ impl Analyzer {
                     span: expression_span(expression),
                 });
             }
-            self.plan_return_unwind(statement_span);
             return Ok(());
         };
-        self.move_returned_binding(name, *span)?;
-        self.plan_return_unwind(statement_span);
-        Ok(())
+        self.move_returned_binding(name, *span)
     }
 
     /// Rejects a view that an owned return would hand to the caller as an owner: a value read by
@@ -67,12 +84,15 @@ impl Analyzer {
     /// result, an `if` or `case` with a branch that yields one), which is rejected with the
     /// `E1018` of a returned `abs` binding (REQ-VIEW-0091, REQ-VIEW-0059, REQ-VIEW-0094,
     /// REQ-OWN-0055). A returned `ref` keeps its own `E1018` for a temporary borrow.
+    /// REQ-VIEW-0056, BUG-0287: an `if` or `case` with an arm that yields an `ins` loan is
+    /// rejected with the `E1082` of the returned loan.
     fn reject_owned_view_return(&self, returned: &Expr) -> Result<(), SemanticError> {
         let span = expression_span(returned);
         self.reject_move_out_of_view(returned, span)?;
         if matches!(returned, Expr::Borrow { .. }) {
             return Ok(());
         }
+        self.reject_loan_of_an_arm(returned, span)?;
         match self.abs_view_result(returned) {
             Some(name) => {
                 Err(SemanticError { kind: SemanticErrorKind::BorrowedReturn { name }, span })
@@ -84,10 +104,7 @@ impl Analyzer {
     /// REQ-COPY-0031: a returned `abs` binding of a scalar type is a value that is copied, not a
     /// view that escapes (BUG-0268).
     fn move_returned_binding(&mut self, name: &str, span: SourceSpan) -> Result<(), SemanticError> {
-        if self.is_constant_name(name) {
-            return Ok(());
-        }
-        let index = self.binding(name, span)?;
+        let Some(index) = self.participant(name, span)? else { return Ok(()) };
         self.reject_ins_return(index, name, span)?;
         if self.model.bindings[index].role == Role::Abs && !self.binding_is_scalar(index) {
             return Err(SemanticError {
@@ -107,7 +124,7 @@ impl Analyzer {
         if matches!(self.model.bindings[index].ownership, OwnershipState::Active)
             && !self.binding_is_scalar(index)
         {
-            self.model.record_ownership(
+            self.record_ownership(
                 index,
                 OwnershipState::Moved,
                 Transition::moved(OwnershipCause::Return, span),
@@ -130,13 +147,17 @@ impl Analyzer {
         Err(SemanticError { kind: SemanticErrorKind::EscapingLoan { name: name.to_owned() }, span })
     }
 
+    /// Analyses the expression of a `return` and checks it against the result that the verb
+    /// declares (REQ-OWN-0106).
     fn validate_return_expression(&mut self, expression: &Expr) -> Result<(), SemanticError> {
-        let expected_return = self.current_return_type_name.clone();
-        self.visit_expression_with_expected(expression, expected_return.as_ref())?;
+        let expected = self.current_return_type_name.clone();
+        self.visit_expression_with_expected(expression, expected.as_ref())?;
         if self.current_return_access == Some(crate::ast::ReturnAccess::Abs) {
             self.validate_abs_return(expression)?;
         }
-        self.validate_return_type(expression)?;
+        if let Some(expected) = &expected {
+            self.validate_return_type(expected, expression)?;
+        }
         self.reject_arena_escape(expression)?;
         if self.current_return_access != Some(crate::ast::ReturnAccess::Abs) {
             self.reject_escaping_views(expression)?;
@@ -155,7 +176,7 @@ impl Analyzer {
             return Ok(());
         }
         let name = match unwrap_grouping(expression) {
-            Expr::Identifier { name, span } => {
+            Expr::Identifier { name, span, .. } => {
                 // Returning the arena an `erg` or `dat` parameter owns hands
                 // the arena itself to the caller; it is not a derived value.
                 if self.binding(name, *span).is_ok_and(|index| self.is_arena_owner_parameter(index))
@@ -175,134 +196,43 @@ impl Analyzer {
         })
     }
 
-    /// REQ-STD-0020: an `abs` return may observe the contents of a box.
-    fn validate_return_type(&mut self, expression: &Expr) -> Result<(), SemanticError> {
-        if self.current_return_access == Some(crate::ast::ReturnAccess::Abs)
-            && let Some(expected) = self.current_return_type_name.clone()
-            && self.views_boxed_contents(&expected, expression)
-        {
-            return Ok(());
-        }
-        if let Some(expected) = self.current_return_type_name.as_ref()
-            && expected.name == "Result"
-        {
-            return self.validate_result_return_type(expected, expression);
-        }
-        let Some(expected) = self.current_return_type_name.as_ref() else { return Ok(()) };
-        let expected_name = super::super::analyzer::canonical_type_name(expected);
-        let found = self.expression_type_name(expression).unwrap_or_else(|| "unknown".to_owned());
-        if return_value_matches(expected, &expected_name, &found, expression) {
-            return Ok(());
-        }
-        Err(SemanticError {
-            kind: SemanticErrorKind::ReturnTypeMismatch { expected: expected_name, found },
-            span: expression_span(expression),
-        })
-    }
-
-    fn validate_result_return_type(
-        &self,
-        expected: &crate::ast::TypeName,
-        expression: &Expr,
+    /// Checks the returned value against `declared`, the result that the verb declares: a value of
+    /// that type, or a literal that names no type and is settled by the result (REQ-OWN-0120,
+    /// REQ-TYPE-0081). The `?` of `return f()?;` takes the payload out of the `Result` that `f`
+    /// hands over, and the `return` hands it to the caller as the payload of the declared one, so
+    /// the two payloads have one type (REQ-OWN-0121). REQ-TYPE-0059: a returned `case` has the type
+    /// that its arms agree on. REQ-OWN-0127: a verb that hands over an owner makes none of a part
+    /// that only observes. REQ-STD-0020: an `abs` return may observe the contents of a box.
+    fn validate_return_type(
+        &mut self,
+        declared: &TypeName,
+        returned: &Expr,
     ) -> Result<(), SemanticError> {
-        let valid = if matches!(expression, Expr::Try { .. }) {
-            expected
-                .arguments
-                .first()
-                .and_then(|type_name| crate::ast::lookup_builtin_type(&type_name.name))
-                == self.expression_type(expression)
-        } else if let Expr::Case { branches, .. } = expression {
-            branches.iter().all(|branch| self.case_branch_returns_result(branch, expected))
-        } else {
-            let found = self.expression_type_name(expression);
-            found.as_deref() == Some(super::super::analyzer::canonical_type_name(expected).as_str())
-                || found.as_deref() == Some("Result")
-        };
-        if valid {
+        if self.current_return_access == Some(crate::ast::ReturnAccess::Abs)
+            && self.views_boxed_contents(declared, returned)
+        {
             return Ok(());
         }
+        let payload = declared
+            .arguments
+            .first()
+            .filter(|_| declared.name == "Result" && matches!(returned, Expr::Try { .. }));
+        let expected = payload.unwrap_or(declared);
+        let takes =
+            self.value_has_type(expected, returned) || literal_takes_type(&expected.name, returned);
+        let owns = self.current_return_access != Some(crate::ast::ReturnAccess::Abs)
+            && expected.reference_role.is_none();
+        let observed = self.observed_part_types(returned).filter(|_| owns && takes);
+        let (expected, found) = match observed {
+            Some(types) => types,
+            None if takes => return Ok(()),
+            None => self.mismatched_type_names(expected, returned),
+        };
         Err(SemanticError {
-            kind: SemanticErrorKind::ReturnTypeMismatch {
-                expected: super::super::analyzer::canonical_type_name(expected),
-                found: self
-                    .expression_type_name(expression)
-                    .unwrap_or_else(|| "unknown".to_owned()),
-            },
-            span: expression_span(expression),
+            kind: SemanticErrorKind::ReturnTypeMismatch { expected, found },
+            span: expression_span(returned),
         })
     }
-
-    /// Whether a branch of a returned `case` gives the verb's `Result` type. A branch that is a
-    /// block ending in `return` gives the case no value (ADR-0052): its `return` has checked its own
-    /// value, under the bindings of the branch (BUG-0258).
-    fn case_branch_returns_result(
-        &self,
-        branch: &crate::ast::CaseBranch,
-        expected: &crate::ast::TypeName,
-    ) -> bool {
-        let expected = super::super::analyzer::canonical_type_name(expected);
-        match &branch.body {
-            crate::ast::CaseBody::Expression(expression) => {
-                let found =
-                    self.expression_type_name(expression).unwrap_or_else(|| "<none>".to_owned());
-                found == expected
-            }
-            crate::ast::CaseBody::Block(block) => {
-                let Some(statement) = block.statements.last() else { return false };
-                let expression = match statement {
-                    crate::ast::Stmt::Expression { expression, .. } => expression,
-                    crate::ast::Stmt::Return { .. } => return true,
-                    _ => return false,
-                };
-                let found =
-                    self.expression_type_name(expression).unwrap_or_else(|| "<none>".to_owned());
-                found == expected
-            }
-        }
-    }
-}
-
-fn return_value_matches(
-    expected: &crate::ast::TypeName,
-    expected_name: &str,
-    found: &str,
-    expression: &Expr,
-) -> bool {
-    if strip_reference_role(expected_name) == strip_reference_role(found) {
-        return true;
-    }
-    if strip_reference_role(expected_name) == "Int"
-        && matches!(
-            primitive_type(strip_reference_role(found)),
-            Some(PrimitiveType::Integer { .. })
-        )
-    {
-        return true;
-    }
-    match primitive_type(&expected.name) {
-        Some(PrimitiveType::Integer { .. }) => is_integer_literal(expression),
-        Some(PrimitiveType::Float { .. }) => matches!(expression, Expr::FloatLiteral { .. }),
-        Some(PrimitiveType::Void) | None => false,
-    }
-}
-
-fn is_integer_literal(expression: &Expr) -> bool {
-    match expression {
-        Expr::Integer { .. } => true,
-        Expr::Grouping { expression, .. } | Expr::Unary { expression, .. } => {
-            is_integer_literal(expression)
-        }
-        _ => false,
-    }
-}
-
-fn strip_reference_role(type_name: &str) -> &str {
-    type_name
-        .strip_prefix("abs ")
-        .or_else(|| type_name.strip_prefix("ins "))
-        .or_else(|| type_name.strip_prefix("erg "))
-        .or_else(|| type_name.strip_prefix("dat "))
-        .unwrap_or(type_name)
 }
 
 fn contains_returned_borrow(expression: &Expr) -> bool {
@@ -368,17 +298,30 @@ fn expression_span(expression: &Expr) -> SourceSpan {
 /// `case` with an arm that ends with a plain statement runs as a statement
 /// whose arms rejoin, so its arms are joined like any `case`.
 impl Analyzer {
-    /// Whether the verb being analysed returns a value; a verb without one
-    /// returns from the arms of a returned `case` or `if` without a value.
+    /// Whether the verb being analysed returns a value, as its signature declares it
+    /// (REQ-OWN-0106).
     pub(crate) fn returns_value(&self) -> bool {
-        self.current_return_type_name.as_ref().is_some_and(|type_name| type_name.name != "Void")
+        crate::ast::returns_value(self.current_return_type_name.as_ref())
+    }
+
+    /// Notes that the value of `conditional`, if there is one, is returned: each of
+    /// its arms leaves the verb. Says whether there is one.
+    /// REQ-CLEAN-0022
+    pub(crate) fn note_returned_arms(&mut self, conditional: Option<NodeId>) -> bool {
+        self.nodes.returned_conditionals.extend(conditional);
+        conditional.is_some()
+    }
+
+    /// Whether `conditional`, which is analysed now, is one whose value is returned.
+    pub(crate) fn takes_returned_arms(&mut self, conditional: NodeId) -> bool {
+        self.nodes.returned_conditionals.remove(&conditional)
     }
 }
 
-pub(crate) fn returned_arms_span(expression: &Expr) -> Option<SourceSpan> {
+pub(crate) fn returned_arms(expression: &Expr) -> Option<NodeId> {
     match expression {
-        Expr::If { span, .. } => Some(*span),
-        Expr::Case { branches, span, .. } => branches
+        Expr::If { id, .. } => Some(*id),
+        Expr::Case { branches, id, .. } => branches
             .iter()
             .all(|branch| match &branch.body {
                 crate::ast::CaseBody::Expression(_) => true,
@@ -393,7 +336,7 @@ pub(crate) fn returned_arms_span(expression: &Expr) -> Option<SourceSpan> {
                     )
                 }),
             })
-            .then_some(*span),
+            .then_some(*id),
         _ => None,
     }
 }

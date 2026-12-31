@@ -185,13 +185,7 @@ fn validate_perform(
     reject_private_role(&perform.role_name, perform.span, private, unit)?;
     validate_type(&perform.target, private, unit)?;
     for method in &perform.methods {
-        validate_callable(
-            &method.generic_parameters,
-            &method.params,
-            method.return_type.as_ref(),
-            private,
-            unit,
-        )?;
+        validate_callable(&[], &method.params, method.return_type.as_ref(), private, unit)?;
     }
     Ok(())
 }

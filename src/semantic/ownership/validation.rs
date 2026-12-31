@@ -1,4 +1,4 @@
-use crate::ast::{Expr, Role};
+use crate::ast::{Expr, HeldType, Role};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
@@ -19,7 +19,7 @@ impl Analyzer {
         }
         match self.model.bindings[index].ownership {
             OwnershipState::Active => {
-                self.model.record_ownership(
+                self.record_ownership(
                     index,
                     OwnershipState::Moved,
                     Transition::moved(OwnershipCause::CaseSubject, span),
@@ -55,11 +55,11 @@ impl Analyzer {
     }
 
     fn validate_dat_case_subject(
-        &self,
+        &mut self,
         subject: &Expr,
         span: SourceSpan,
     ) -> Result<usize, SemanticError> {
-        let Expr::Identifier { name, span: subject_span } = subject else {
+        let Expr::Identifier { name, span: subject_span, .. } = subject else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidCaseRole {
                     mode: "dat".to_owned(),
@@ -68,8 +68,9 @@ impl Analyzer {
                 span,
             });
         };
-        let index = self.binding(name, *subject_span)?;
-        if self.model.bindings[index].role == Role::Abs {
+        let participant = self.participant(name, *subject_span)?;
+        let owner = participant.filter(|index| self.model.bindings[*index].role != Role::Abs);
+        let Some(index) = owner else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidCaseRole {
                     mode: "dat".to_owned(),
@@ -77,7 +78,7 @@ impl Analyzer {
                 },
                 span,
             });
-        }
+        };
         if self.model.bindings[index].access.is_frozen() {
             return Err(SemanticError {
                 kind: SemanticErrorKind::MoveFrozen {
@@ -104,11 +105,7 @@ impl Analyzer {
         }
         match self.model.bindings[index].ownership {
             OwnershipState::Active => {
-                self.model.record_ownership(
-                    index,
-                    OwnershipState::Moved,
-                    Transition::moved(cause, span),
-                );
+                self.record_ownership(index, OwnershipState::Moved, Transition::moved(cause, span));
                 self.ownership_change_spans.insert(index, span);
             }
             OwnershipState::PartiallyMoved { .. }
@@ -128,6 +125,7 @@ impl Analyzer {
     /// a resource or only plain data.
     /// REQ-OWN-0083: a plain field of a type parameter's type is moved out like one of an aggregate
     /// type, which is rejected.
+    /// REQ-OWN-0135: a part whose slot only observes hands nothing over, whatever takes it.
     pub(in crate::semantic) fn consume_owned_source(
         &mut self,
         expression: &Expr,
@@ -135,7 +133,9 @@ impl Analyzer {
         cause: OwnershipCause,
     ) -> Result<(), SemanticError> {
         self.reject_move_out_of_view(expression, span)?;
-        if matches!(expression, Expr::FieldAccess { .. }) && self.moves_as_owned_value(expression) {
+        let moves =
+            matches!(expression, Expr::FieldAccess { .. }) && self.moves_as_owned_value(expression);
+        if moves || self.is_observed_part(expression) {
             return self.move_dat_argument(expression, span, cause);
         }
         self.initialize_owner(expression, span, cause)
@@ -157,12 +157,15 @@ impl Analyzer {
         self.keep_tail_value(expression);
         let index = match expression {
             // A field moves by its path only when its type is move-only.
-            Expr::FieldAccess { .. } => {
+            Expr::FieldAccess { .. } if self.moves_as_owned_value(expression) => {
                 return self.consume_owned_source(expression, span, cause);
             }
-            // An element cannot leave its array by value (bug #126).
-            Expr::Index { .. } => return self.reject_move_out_of_view(expression, span),
-            Expr::Identifier { name, span } => match self.binding(name, *span) {
+            // An element cannot leave its array by value (bug #126). The place that takes the value
+            // of the block says whether a part that only observes is one for it.
+            Expr::FieldAccess { .. } | Expr::Index { .. } => {
+                return self.reject_move_out_of_view(expression, span);
+            }
+            Expr::Identifier { name, span, .. } => match self.binding(name, *span) {
                 Ok(index) => index,
                 Err(_) => return Ok(()),
             },
@@ -172,11 +175,8 @@ impl Analyzer {
         if !matches!(binding.role, Role::Erg | Role::Dat) {
             return Ok(());
         }
-        let moves = binding.ty == Some(crate::ast::BuiltinType::Buffer)
-            || self
-                .binding_type_names
-                .get(&index)
-                .is_some_and(|type_name| self.type_moves_on_store(type_name));
+        let type_name = self.binding_type_names.get(&index);
+        let moves = type_name.is_some_and(|ty| self.type_moves_on_store(ty));
         if !moves {
             return Ok(());
         }
@@ -199,21 +199,21 @@ impl Analyzer {
     /// REQ-CG-0024: the assignment to a moved or dropped owner is recorded, so that code
     /// generation builds the new value in storage of its own, unless it `keeps_storage`
     /// (REQ-CLEAN-0068).
+    /// REQ-OWN-0116: the owner holds a value again on this path, whatever the paths before it did.
+    /// REQ-CLEAN-0107: the value that the assignment ends is whole when it has a drop contract.
     pub(in crate::semantic) fn replace_owned_value(
         &mut self,
         index: usize,
         keeps_storage: bool,
         span: SourceSpan,
-    ) {
+    ) -> Result<(), SemanticError> {
+        self.ensure_binding_ends_whole(index, span)?;
         let binding = &self.model.bindings[index];
         if binding.role == Role::Abs {
-            return;
+            return Ok(());
         }
-        let holds_resource = binding.ty == Some(crate::ast::BuiltinType::Buffer)
-            || self
-                .binding_type_names
-                .get(&index)
-                .is_some_and(|type_name| self.type_owns_released_resource(type_name));
+        let type_name = self.binding_type_names.get(&index);
+        let holds_resource = type_name.is_some_and(|ty| self.type_owns_released_resource(ty));
         let moved_fields = match &binding.ownership {
             OwnershipState::Active => Some(Vec::new()),
             OwnershipState::PartiallyMoved { fields } => Some(fields.clone()),
@@ -221,6 +221,7 @@ impl Analyzer {
         };
         let released = moved_fields.filter(|_| holds_resource);
         let was_owned = matches!(binding.ownership, OwnershipState::Active);
+        self.ended_apart.remove(&index);
         if matches!(binding.ownership, OwnershipState::Moved | OwnershipState::Dropped)
             && !keeps_storage
         {
@@ -235,13 +236,13 @@ impl Analyzer {
                 span,
                 moved_fields,
             });
-            self.model.record_ownership(
+            self.record_ownership(
                 index,
                 OwnershipState::Active,
                 Transition::new(OwnershipEventKind::Dropped, OwnershipCause::Replacement, span),
             );
         } else if !was_owned {
-            self.model.record_ownership(
+            self.record_ownership(
                 index,
                 OwnershipState::Active,
                 Transition::new(
@@ -251,6 +252,7 @@ impl Analyzer {
                 ),
             );
         }
+        Ok(())
     }
 
     /// REQ-VIEW-0056: an `ins` loan cannot initialize an owner. REQ-COPY-0031: an `abs` or `ins`
@@ -259,16 +261,15 @@ impl Analyzer {
     /// REQ-VIEW-0094, REQ-OWN-0005: neither can an `abs` view (a `raw_slice` result, a verb's `abs`
     /// result, an `if` or `case` with a branch that yields a view) or a `ref` borrow.
     fn validate_owner_source(
-        &self,
+        &mut self,
         expression: &Expr,
         span: SourceSpan,
     ) -> Result<Option<usize>, SemanticError> {
         self.reject_view_as_owner(expression, span)?;
-        let Expr::Identifier { name, span: identifier_span } = expression else { return Ok(None) };
-        if self.is_constant_name(name) || self.is_const_generic_parameter(name) {
+        let Expr::Identifier { name, span: identifier_span, .. } = expression else {
             return Ok(None);
-        }
-        let index = self.binding(name, *identifier_span)?;
+        };
+        let Some(index) = self.participant(name, *identifier_span)? else { return Ok(None) };
         if self.model.bindings[index].role == Role::Ins && !self.binding_is_scalar(index) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::EscapingLoan { name: name.clone() },
@@ -357,7 +358,7 @@ impl Analyzer {
     }
 
     /// REQ-OWN-0058, REQ-VIEW-0081: an `abs` binding or element place is read-only; only `erg` mutates.
-    fn ensure_writable_role_and_access(
+    pub(super) fn ensure_writable_role_and_access(
         &self,
         index: usize,
         name: &str,
@@ -386,6 +387,8 @@ impl Analyzer {
     /// REQ-CLEAN-0034: `drop(x)` ends the ownership of `x` and plans its cleanup where it is
     /// written.
     /// REQ-VIEW-0069: a source owner cannot be dropped while a view of it is live.
+    /// REQ-OWN-0129: only an owner is dropped.
+    /// REQ-CLEAN-0107: an owner with a drop contract is whole when it is dropped.
     pub(in crate::semantic) fn drop_binding(
         &mut self,
         name: &str,
@@ -412,10 +415,11 @@ impl Analyzer {
         self.ensure_arena_alive(index, name, span)?;
         self.ensure_arena_references_inactive(index, name, span)?;
         self.ensure_placed_owners_ended(index, span)?;
+        self.ensure_binding_ends_whole(index, span)?;
         // Dropping a partially moved owner releases only the paths that are
         // still owned (ADR-0016 invariant 3); the moved paths are recorded so
         // that the backends skip exactly those.
-        let moved_fields = match &binding.ownership {
+        let moved_fields = match &self.model.bindings[index].ownership {
             OwnershipState::Active => Vec::new(),
             OwnershipState::PartiallyMoved { fields } => fields.clone(),
             // A moved binding is a use of a moved binding; only a second
@@ -430,6 +434,10 @@ impl Analyzer {
                 });
             }
         };
+        if let Some(held) = self.binding_type_names.get(&index).and_then(|ty| HeldType::of(ty).ok())
+        {
+            self.record_owned_type(held);
+        }
         self.apply_explicit_drop(index, span, moved_fields);
         Ok(())
     }
@@ -437,7 +445,7 @@ impl Analyzer {
     /// Marks the owner `index` dropped by the `drop` at `span` and records
     /// the drop, with the field paths that were already moved out.
     fn apply_explicit_drop(&mut self, index: usize, span: SourceSpan, moved_fields: Vec<String>) {
-        self.model.record_ownership(
+        self.record_ownership(
             index,
             OwnershipState::Dropped,
             Transition::new(OwnershipEventKind::Dropped, OwnershipCause::ExplicitDrop, span),

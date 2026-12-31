@@ -143,14 +143,16 @@ fn assigning_a_field_that_was_moved_out_releases_nothing_and_owns_it_again() {
     );
 }
 
-/// REQ-CLEAN-0039
+/// REQ-CLEAN-0039, REQ-CLEAN-0107
+/// GitHub issue #419
 #[test]
-fn assigning_a_field_with_a_moved_part_releases_the_rest_without_its_drop() {
+fn assigning_a_field_whose_part_was_put_back_runs_its_drop() {
     check_places(
         "moved-part",
         "erg x: Crate = Crate { g: Guarded { buf: Buffer[1], id: 1, }, }; \
-sink_buffer(b: dat x.g.buf); x.g = Guarded { buf: Buffer[2], id: 2, }; println(int: 9);",
-        "9\n2\n",
+sink_buffer(b: dat x.g.buf); x.g.buf = Buffer[3]; x.g = Guarded { buf: Buffer[2], id: 2, }; \
+println(int: 9);",
+        "1\n9\n2\n",
     );
 }
 
@@ -186,4 +188,24 @@ fn a_field_of_a_field_that_was_moved_out_is_owned_again() {
         ),
         "1\n9\n2\n4\n8\n3\n6\n5\n",
     );
+}
+
+/// Another part of the owner leaves while the value of the assignment or the index is evaluated:
+/// the container is still there, and every value is released once.
+/// REQ-OWN-0123, REQ-CLEAN-0038
+#[test]
+fn a_place_is_stored_into_and_read_after_another_part_has_left() {
+    let verbs = "struct Desk { erg t: Tracker, erg b: Buffer, erg n: Int, } \
+verb end(dat t: Tracker) -> Int { return t.id; } \
+verb turned(dat t: Tracker) -> Tracker { return Tracker { id: t.id + 10, }; } ";
+    let shelf = "erg s: Desk = Desk { t: Tracker { id: 1, }, b: Buffer[4], n: 5, }; ";
+    for (label, body, expected) in [
+        ("part-scalar", "s.n = end(t: dat s.t); println(int: s.n);", "1\n1\n"),
+        ("part-element", "s.b[end(t: dat s.t)] = 7u8; println(int: s.b[1] as Int);", "1\n7\n"),
+        ("part-read", "println(int: s.b[end(t: dat s.t)] as Int);", "1\n0\n"),
+        ("part-same", "s.t = turned(t: dat s.t); println(int: 9);", "1\n9\n11\n"),
+    ] {
+        let source = format!("{PRELUDE}{verbs}verb main() -> Int {{ {shelf}{body} return 5; }}");
+        assert_eq!(run_on_every_backend(label, &source, expected, 5), BACKENDS_BUILT);
+    }
 }

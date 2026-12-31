@@ -1,13 +1,15 @@
 use std::fs;
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use actus::ast::Program;
 use actus::diagnostics::{parse_diagnostic, semantic_diagnostic};
 use actus::lexer::scan;
 use actus::modules::{ModuleError, ModuleResolutionError, ModuleResolver, analyze_with_imports};
 use actus::parser::{ParseError, ParseErrorCode, ParseErrorKind, parse};
-use actus::semantic::{RealtimeError, RoleMethodError, SemanticError, SemanticErrorKind, analyze};
+use actus::semantic::{
+    RealtimeError, ReturnFault, RoleMethodError, SemanticError, SemanticErrorKind, analyze,
+};
 
 fn parse_source(source: &str) -> Result<Program, ParseError> {
     let (tokens, errors) = scan(source);
@@ -278,7 +280,7 @@ fn bounded_contract_proves_ranges_and_call_budgets() {
     ));
 
     analyze_source(
-        "meta bounded(max_stack_bytes: 4u64) verb main() -> Int { erg value: u32 = 0u32; return value; }",
+        "meta bounded(max_stack_bytes: 4u64) verb main() -> Int { erg value: u32 = 0u32; return value as Int; }",
     )
     .expect("a known scalar local should satisfy its stack budget");
 
@@ -517,7 +519,7 @@ fn duplicate_and_call_resolution_rules_have_positive_and_negative_fixtures() {
 fn return_and_generic_rules_have_positive_and_negative_fixtures() {
     analyze_source("verb answer() -> Int { return 42; }").expect("complete return path");
     let missing_return = expect_semantic_error("verb answer() -> Int { erg result = 42; }");
-    assert!(matches!(missing_return.kind, SemanticErrorKind::MissingReturnValue));
+    assert!(matches!(missing_return.kind, SemanticErrorKind::Return(ReturnFault::MissingValue)));
 
     analyze_source("role Reader { verb read(abs self: Self); } struct Box[T: Reader] { item: T, }")
         .expect("declared generic bound should pass");
@@ -566,7 +568,7 @@ fn conditional_expression_branches_have_one_value_type() {
 
 #[test]
 fn statement_guards_may_omit_else_when_they_do_not_produce_a_value() {
-    analyze_source("verb main() { if true { return; } }")
+    analyze_source("verb main() { if true { } }")
         .expect("statement-form guards should not require an else branch");
 }
 
@@ -582,14 +584,27 @@ fn value_producing_conditionals_still_require_matching_branches() {
     ));
 }
 
+/// REQ-OWN-0013, REQ-OWN-0115
 #[test]
 fn conditional_branches_must_join_ownership_state() {
     let mismatch = expect_semantic_error(
-        "verb main() { erg bytes = Buffer[1]; if 1 < 2 { drop(bytes); } else { append(ins bytes, 1); }; }",
+        "struct Pack { erg bytes: Buffer, n: Int, } verb main() { erg held = Pack { bytes: Buffer[1], n: 1, }; if 1 < 2 { erg part = held.bytes; } else { println(int: held.n); }; }",
     );
     assert!(
-        matches!(mismatch.kind, SemanticErrorKind::BranchStateMismatch { ref name, .. } if name == "bytes")
+        matches!(mismatch.kind, SemanticErrorKind::BranchStateMismatch { ref name, .. } if name == "held")
     );
+}
+
+/// REQ-OWN-0111
+#[test]
+fn a_branch_that_still_holds_an_owner_released_on_the_other_releases_it() {
+    let model = analyze_source(
+        "verb main() { erg bytes = Buffer[1]; if 1 < 2 { drop(bytes); } else { append(ins bytes, 1); }; }",
+    )
+    .expect("the holding branch releases the owner");
+    let releases: Vec<(usize, &str)> =
+        model.implied_releases.iter().map(|release| (release.arm, release.name.as_str())).collect();
+    assert_eq!(releases, [(1, "bytes")]);
 }
 
 #[test]
@@ -638,7 +653,7 @@ fn module_rules_have_positive_and_negative_fixtures() {
     analyze_with_imports(&program, &ModuleResolver::new(&fixture.root))
         .expect("valid import and facade export should pass");
 
-    let missing = parse_source("import missing; verb main() { return 0; }")
+    let missing = parse_source("import missing; verb main() -> Int { return 0; }")
         .expect("missing import fixture should parse");
     let error = analyze_with_imports(&missing, &ModuleResolver::new(&fixture.root))
         .expect_err("unknown import should fail");
@@ -660,13 +675,20 @@ fn non_codegen_declarations_are_explicitly_accepted() {
     .expect("explicit non-codegen declarations must remain semantically valid");
 }
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary directory.
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 struct ModuleFixture {
     root: PathBuf,
 }
 
 impl ModuleFixture {
     fn new() -> Self {
-        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let stamp = unique_suffix();
         let root = std::env::temp_dir().join(format!("actus-frontend-completeness-{stamp}"));
         fs::create_dir_all(&root).expect("create module fixture root");
         Self { root }

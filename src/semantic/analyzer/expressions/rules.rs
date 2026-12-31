@@ -4,27 +4,11 @@ pub(in crate::semantic::analyzer) fn is_integer_primitive(primitive: PrimitiveTy
     matches!(primitive, PrimitiveType::Integer { .. })
 }
 
-/// Floating-point operands of a comparison have the same width. Integer
-/// operands are checked by `validate_same_type_operands` (ADR-0120).
-pub(in crate::semantic::analyzer) fn relational_types_match(left: &str, right: &str) -> bool {
-    matches!(
-        (primitive_type(left), primitive_type(right)),
-        (
-            Some(PrimitiveType::Float { width: left_width }),
-            Some(PrimitiveType::Float { width: right_width }),
-        ) if left_width == right_width
-    )
-}
-
-pub(in crate::semantic::analyzer) fn equality_types_match(left: &str, right: &str) -> bool {
-    (left == "Bool" && right == "Bool") || relational_types_match(left, right)
-}
-
 pub(crate) fn is_integer_type_name(name: &str) -> bool {
     name == "Int" || name == "Usize" || primitive_type(name).is_some_and(is_integer_primitive)
 }
 
-pub(in crate::semantic::analyzer) fn is_unsigned_integer_type_name(name: &str) -> bool {
+pub(in crate::semantic) fn is_unsigned_integer_type_name(name: &str) -> bool {
     name == "Usize"
         || primitive_type(name).is_some_and(|primitive| {
             matches!(primitive, PrimitiveType::Integer { signed: false, .. })
@@ -134,22 +118,9 @@ pub(in crate::semantic::analyzer) fn cast_operand_literal(
     }
 }
 
-pub(in crate::semantic::analyzer) fn parse_integer_magnitude(literal: &str) -> Option<u128> {
+pub(crate) fn parse_integer_magnitude(literal: &str) -> Option<u128> {
     literal
         .strip_prefix("0x")
         .or_else(|| literal.strip_prefix("0X"))
         .map_or_else(|| literal.parse().ok(), |digits| u128::from_str_radix(digits, 16).ok())
-}
-
-pub(in crate::semantic::analyzer) fn type_names_match(expected: &str, found: &str) -> bool {
-    strip_reference_role(expected) == strip_reference_role(found)
-}
-
-fn strip_reference_role(type_name: &str) -> &str {
-    type_name
-        .strip_prefix("abs ")
-        .or_else(|| type_name.strip_prefix("ins "))
-        .or_else(|| type_name.strip_prefix("erg "))
-        .or_else(|| type_name.strip_prefix("dat "))
-        .unwrap_or(type_name)
 }

@@ -6,6 +6,8 @@ use actus::lexer::scan;
 use actus::parser::parse;
 use actus::semantic::{SemanticErrorKind, analyze};
 
+use crate::explicit_receiver_parity::assert_outcome;
+
 fn analyze_source(source: &str) -> Result<actus::semantic::SemanticModel, SemanticErrorKind> {
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
@@ -72,7 +74,7 @@ fn rejects_the_explicit_place_without_the_ins_role() {
         )))
         .expect_err(label);
         assert!(
-            matches!(&error, SemanticErrorKind::InvalidArgumentRole { callee, parameter }
+            matches!(&error, SemanticErrorKind::InvalidArgumentRole { callee, parameter, .. }
                 if callee == "place" && parameter == "arena"),
             "{label}: {error:?}"
         );
@@ -241,7 +243,7 @@ fn rejects_the_explicit_raw_slice_without_the_abs_role() {
         ))
         .expect_err(label);
         assert!(
-            matches!(&error, SemanticErrorKind::InvalidArgumentRole { callee, parameter }
+            matches!(&error, SemanticErrorKind::InvalidArgumentRole { callee, parameter, .. }
                 if callee == "raw_slice" && parameter == "buffer"),
             "{label}: {error:?}"
         );
@@ -273,4 +275,45 @@ fn the_explicit_raw_slice_of_a_local_owner_has_no_origin_to_return() {
     )
     .expect_err("a view of a local owner cannot be returned");
     assert!(matches!(error, SemanticErrorKind::InvalidAbsReturnOrigin { .. }));
+}
+
+/// REQ-TYPE-0092
+/// GitHub issue #334
+#[test]
+fn rejects_a_verb_named_like_a_constructor_of_the_language() {
+    let shapes = [
+        "verb @(erg n: Int) -> Int { return n; }",
+        "verb @(abs self: Node) -> Int { return 0; }",
+        "verb @[T](erg n: T) -> T { return n; }",
+        "verb @(erg n: Int) -> Result[Int, Int] { return Result[Int, Int].Ok(n); }",
+        "unsafe extern \"C\" verb @(erg n: Int) -> Int;",
+    ];
+    for name in ["Ok", "Err", "Array", "Arena"] {
+        for shape in shapes {
+            let source = with_node(&shape.replace('@', name));
+            assert_outcome(&source, &source, "E1022");
+        }
+    }
+}
+
+/// REQ-TYPE-0092
+#[test]
+fn accepts_a_verb_named_like_a_type_or_a_variant_that_no_call_constructs() {
+    for name in ["Some", "None", "Buffer", "Option", "Result"] {
+        analyze_source(&format!(
+            "verb {name}(erg n: Int) -> Int {{ return n; }} verb main() {{ }}"
+        ))
+        .unwrap_or_else(|error| panic!("a verb named `{name}` must be accepted: {error:?}"));
+    }
+}
+
+/// REQ-TYPE-0092
+#[test]
+fn accepts_a_method_named_like_a_constructor_inside_a_role_and_perform_pair() {
+    for name in ["Ok", "Err", "Array", "Arena"] {
+        analyze_source(&with_node(&format!(
+            "role Show {{ verb {name}(abs self: Self) -> Int; }} perform Show for Node {{ verb {name}(abs self: Node) -> Int {{ return self.value; }} }} verb main() {{ }}"
+        )))
+        .unwrap_or_else(|error| panic!("a method named `{name}` must be accepted: {error:?}"));
+    }
 }

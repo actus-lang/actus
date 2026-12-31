@@ -255,11 +255,12 @@ def prefix_end(tokens, i, names):
 def rustfmt_equivalent(text):
     """Collapse spellings rustfmt chooses between when it first formats a file.
 
-    `>>` closing two generic lists may be split across lines, and a match arm
-    may be written `=> expr,` or `=> { expr }`.
+    `>>` closing two generic lists may be split across lines, a match arm may
+    be written `=> expr,` or `=> { expr }`, and a closure body `|x| expr` or
+    `|x| { expr }`.
     """
     split = [part for t in text for part in ((">", ">") if t == ">>" else (t,))]
-    unwrapped = unwrap_arm_blocks(split)
+    unwrapped = unwrap_arm_blocks(unwrap_closure_blocks(split))
     return [t for k, t in enumerate(unwrapped)
             if not (t == "," and k + 1 < len(unwrapped) and unwrapped[k + 1] in CLOSERS)]
 
@@ -282,10 +283,38 @@ def unwrap_arm_blocks(text):
     return out
 
 
+def unwrap_closure_blocks(text):
+    """Drop the braces of a `|x| { expr }` closure body that holds no statement.
+
+    The block follows the `|` that closes the parameter list directly; a body
+    with a `;` at its top level, an empty body and a closure with a return
+    type (whose block is required) keep their braces.
+    """
+    out: list[str] = []
+    i = 0
+    while i < len(text):
+        close = -1
+        if text[i] in ("|", "||") and i + 1 < len(text) and text[i + 1] == "{":
+            close = expression_block_close(text, i)
+        if close < 0:
+            out.append(text[i])
+            i += 1
+            continue
+        out.append(text[i])
+        out.extend(unwrap_closure_blocks(text[i + 2:close]))
+        i = close + 1
+    return out
+
+
 def arm_block_close(text, i):
     """Index of the `}` of a `=> { expr }` arm whose block holds no statement, or -1."""
     if text[i] != "=>" or i + 2 >= len(text) or text[i + 1] != "{":
         return -1
+    return expression_block_close(text, i)
+
+
+def expression_block_close(text, i):
+    """Index of the `}` of the block opened at `i + 1` when it holds one expression, or -1."""
     depth = 0
     for k in range(i + 1, len(text)):
         t = text[k]
@@ -746,14 +775,22 @@ class Resolver:
     def __init__(self, crate):
         self.crate = crate
 
-    def lookup(self, module, name, depth=0):
+    def lookup(self, module, name, depth=0, final=False):
         scope = self.crate.modules.get(module)
         if depth > MAX_DEPTH:
             return Target("unresolved", (name,))
         if scope is None:
             return Target("external", (name,))
         if scope.defs.get(name):
-            return identity(scope.defs[name])
+            found = identity(scope.defs[name])
+            # A module and a `use` of the same name live in different
+            # namespaces. As the last segment of a path the name is the
+            # imported item when the import is not itself a module.
+            if final and found.kind == "module" and name in scope.uses:
+                imported = self.resolve(module, scope.uses[name], depth + 1)
+                if imported.kind == "item":
+                    return imported
+            return found
         if name in scope.uses:
             return self.resolve(module, scope.uses[name], depth + 1)
         return self.lookup_glob(scope, name, depth)
@@ -780,7 +817,7 @@ class Resolver:
             if step.kind != "module":
                 return Target("path", (), tuple(rest[k + 1:]), step)
             current = step.value
-        return self.lookup(current, rest[-1], depth + 1)
+        return self.lookup(current, rest[-1], depth + 1, final=True)
 
     def anchor(self, module, segments, depth):
         """Starting module and remaining segments, or the final target."""
@@ -1042,7 +1079,9 @@ def mod_candidates(decl, origins, old_decls):
 
 def widened(old_scope, new_scope, images):
     """Narrowest allowed scope when new_scope is wider than allowed, else None."""
-    if old_scope == "external" or (old_scope == "crate" and new_scope != "external"):
+    # The scope `()` is the crate root: an item or module private at the root
+    # has crate reach, so `pub(crate)` on its replacement is not wider.
+    if old_scope == "external" or (old_scope in ("crate", ()) and new_scope != "external"):
         return None
     if new_scope in ("external", "crate"):
         return format_scope(old_scope if new_scope == "external" else allowed(old_scope, images))

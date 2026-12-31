@@ -161,43 +161,9 @@ fn block_inputs_are_available(
                 || aggregate_values.contains_key(value)
                 || results.contains(value)
         });
-        results.extend(instruction_result(instruction));
+        results.extend(instruction.result());
         available
     })
-}
-
-fn instruction_result(instruction: &BackendInstruction) -> Option<BackendValueId> {
-    match instruction {
-        BackendInstruction::Constant { result, .. }
-        | BackendInstruction::FloatConstant { result, .. }
-        | BackendInstruction::StringLiteral { result, .. }
-        | BackendInstruction::IntegerBinary { result, .. }
-        | BackendInstruction::IntegerCast { result, .. }
-        | BackendInstruction::FloatCast { result, .. }
-        | BackendInstruction::IntegerCompare { result, .. }
-        | BackendInstruction::ScalarSelect { result, .. }
-        | BackendInstruction::FloatCompare { result, .. }
-        | BackendInstruction::FloatNegate { result, .. }
-        | BackendInstruction::IntegerUnary { result, .. }
-        | BackendInstruction::Call { result: Some(result), .. }
-        | BackendInstruction::DynamicCall { result: Some(result), .. }
-        | BackendInstruction::DynamicObjectConstruct { result, .. }
-        | BackendInstruction::EnumDiscriminant { result, .. }
-        | BackendInstruction::EnumPayload { result, .. }
-        | BackendInstruction::EnumPayloadBinding { result, .. }
-        | BackendInstruction::EnumConstruct { result, .. }
-        | BackendInstruction::ArenaConstruct { result, .. }
-        | BackendInstruction::ArenaPlace { result, .. }
-        | BackendInstruction::AggregateConstruct { result, .. }
-        | BackendInstruction::AggregateCopy { result, .. }
-        | BackendInstruction::AggregateFieldLoad { result, .. }
-        | BackendInstruction::AggregateFieldLoadWhen { result, .. }
-        | BackendInstruction::PackedFieldLoad { result, .. }
-        | BackendInstruction::ArrayElementLoad { result, .. }
-        | BackendInstruction::ScalarLoanLoad { result, .. }
-        | BackendInstruction::ScalarLoanMaterialize { result, .. } => Some(*result),
-        _ => None,
-    }
 }
 
 fn append_block_parameters(

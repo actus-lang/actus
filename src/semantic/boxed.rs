@@ -8,18 +8,20 @@
 //! contents, and what a call of `box` releases when no block is left.
 
 use crate::ast::{
-    Argument, BOXED_TYPE_NAME, DeclarationIdentity, EnumPayload, Expr, Role, StructFieldRole,
-    TypeName, WrittenValue,
+    Argument, BOXED_TYPE_NAME, DeclarationIdentity, Expr, Role, StructFieldRole, TypeName,
+    WrittenValue,
 };
 use crate::lexer::SourceSpan;
 
 use super::TypeSubstitution;
-use super::analyzer::{Analyzer, canonical_type_name};
-use super::calls::VerbSignature;
+use super::analyzer::{Analyzer, JudgedNode};
 use super::calls::shapes::expression_span;
 use super::cleanup::{BoxCall, TemporaryRelease};
+use super::enums::payload_slots;
 use super::errors::{BoxedFormError, SemanticError, SemanticErrorKind};
-use super::generics::{ResolvedType, arity_error};
+use super::expression_types::Handed;
+use super::generics::{ElementSizes, ResolvedType, arity_error};
+use super::resolutions::NamedCallee;
 
 impl Analyzer {
     /// REQ-STD-0018: checks the type `Boxed[T]`: it owns one `T`, so its one
@@ -28,6 +30,7 @@ impl Analyzer {
     pub(in crate::semantic) fn resolve_boxed_type(
         &self,
         type_name: &TypeName,
+        sizes: ElementSizes,
     ) -> Option<Result<ResolvedType, SemanticError>> {
         match type_name.resolved_identity() {
             Some(DeclarationIdentity::Builtin { name }) if name == BOXED_TYPE_NAME => {}
@@ -44,7 +47,7 @@ impl Analyzer {
             });
             return Some(Err(SemanticError { kind, span: contents.span }));
         }
-        Some(self.resolve_type_reference(contents).map(|resolved| ResolvedType::Applied {
+        Some(self.resolve_written_type(contents, sizes).map(|resolved| ResolvedType::Applied {
             name: BOXED_TYPE_NAME.to_owned(),
             arguments: vec![resolved],
         }))
@@ -60,23 +63,21 @@ impl Analyzer {
     }
 
     /// REQ-STD-0020: the type of the value that a field or an element of
-    /// `object` is read from or written to.
+    /// `object` is read from or written to. It is asked before the place is judged, and it judges
+    /// neither the state of its root nor an index in it.
+    /// REQ-TYPE-0084
     pub(in crate::semantic) fn place_type(&self, object: &Expr) -> Option<TypeName> {
-        self.resolved_type_name(object).map(|type_name| self.contents_type(type_name))
+        self.offered_type(object).map(|type_name| self.contents_type(type_name))
     }
 
     /// REQ-STD-0020: the struct whose fields the place `object` has.
-    pub(in crate::semantic) fn place_struct_type(&self, object: &Expr) -> Option<String> {
-        self.place_type(object)
-            .filter(|type_name| self.struct_types.contains_key(&type_name.name))
-            .map(|type_name| canonical_type_name(&type_name))
+    pub(in crate::semantic) fn place_struct_type(&self, object: &Expr) -> Option<TypeName> {
+        self.place_type(object).filter(|type_name| self.named_struct(type_name).is_some())
     }
 
     /// REQ-STD-0020: the pack whose fields the place `object` has.
-    pub(in crate::semantic) fn place_pack_type(&self, object: &Expr) -> Option<String> {
-        self.place_type(object)
-            .filter(|type_name| self.pack_types.contains_key(&type_name.name))
-            .map(|type_name| canonical_type_name(&type_name))
+    pub(in crate::semantic) fn place_pack_type(&self, object: &Expr) -> Option<TypeName> {
+        self.place_type(object).filter(|type_name| self.named_pack(type_name).is_some())
     }
 
     /// REQ-STD-0020: whether the argument `expression` is a box whose contents
@@ -91,9 +92,7 @@ impl Analyzer {
         expression: &Expr,
     ) -> bool {
         matches!(role, Role::Abs | Role::Ins)
-            && self.resolved_type_name(expression).is_some_and(|found| {
-                found.boxed_contents().is_some_and(|contents| contents == expected)
-            })
+            && self.type_of(expression).is_some_and(|found| self.holds_contents(found, expected))
     }
 
     /// REQ-STD-0020: records that `argument` lends the contents of a box to `parameter`, so
@@ -141,16 +140,17 @@ impl Analyzer {
         &mut self,
         callee: &str,
         arguments: &[Argument],
-        span: SourceSpan,
-        signature: &VerbSignature,
-    ) -> Result<(), SemanticError> {
+        call: JudgedNode,
+        named: &NamedCallee,
+    ) -> Result<Handed, SemanticError> {
         self.validate_box_argument(arguments)?;
-        self.visit_call_with_signature(callee, arguments, span, signature, None)?;
-        let ([argument], [(_, _, contents)]) = (arguments, signature.params.as_slice()) else {
+        let handed = self.visit_call_of(callee, arguments, call, named)?;
+        let ([argument], [(_, _, contents)]) = (arguments, named.signature.params.as_slice())
+        else {
             unreachable!("a call of `box` that was accepted has the one argument of its signature")
         };
-        self.record_box_call(&argument.expression, contents, span);
-        Ok(())
+        self.record_box_call(&argument.expression, contents, call.span);
+        Ok(handed)
     }
 
     /// REQ-STD-0019: the value of `box` is written directly into the block, so
@@ -224,11 +224,16 @@ impl Analyzer {
             }
             Some(WrittenValue::Variant { variant, arguments, .. }) => {
                 let accepted = "a variant that was accepted gives every payload field its value";
-                for (name, declared) in self.owned_payload(type_name, variant).into_iter().rev() {
-                    let mut written = arguments.iter().enumerate();
-                    let written = written.find(|(index, one)| one.fills_payload(*index, &name));
-                    let value = &written.expect(accepted).1.expression;
-                    self.collect_handed_over(value, &declared, call, owners);
+                let fields = self.payload_fields(type_name, variant);
+                let filled = self.resolved_slots(value.ungrouped().id()).expect(accepted);
+                for (place, (_, declared)) in fields.iter().enumerate().rev() {
+                    let views = matches!(declared.reference_role, Some(Role::Abs | Role::Ins));
+                    if views || declared.holds_nothing() {
+                        continue;
+                    }
+                    let written = filled.iter().position(|slot| *slot == place);
+                    let value = &arguments[written.expect(accepted)].expression;
+                    self.collect_handed_over(value, declared, call, owners);
                 }
             }
             Some(WrittenValue::Literal(_)) | None => {
@@ -261,24 +266,19 @@ impl Analyzer {
             .collect()
     }
 
-    /// The payload fields of `variant` of the enum `type_name` that own their
-    /// values, in declaration order, with the types they have in it. A field
-    /// without a name is named by its place.
-    fn owned_payload(&self, type_name: &TypeName, variant: &str) -> Vec<(String, TypeName)> {
+    /// The payload fields of `variant` of the enum `type_name`, in declaration order, with the
+    /// types they have in it. A field without a name is named by its place.
+    pub(in crate::semantic) fn payload_fields(
+        &self,
+        type_name: &TypeName,
+        variant: &str,
+    ) -> Vec<(String, TypeName)> {
         let declared = self.enum_types.get(&type_name.name).and_then(|definition| {
             let found = definition.variants.iter().find(|found| found.name == variant)?;
             Some((definition, &found.payload))
         });
-        let (definition, payload) = declared.expect("a constructor names a variant");
-        let fields: Vec<(String, &TypeName)> = match payload {
-            EnumPayload::Unit => Vec::new(),
-            EnumPayload::Tuple(types) => {
-                types.iter().enumerate().map(|(index, ty)| (index.to_string(), ty)).collect()
-            }
-            EnumPayload::Struct(fields) => {
-                fields.iter().map(|field| (field.name.clone(), &field.ty)).collect()
-            }
-        };
+        let (definition, payload) = declared.expect("a value of an enum has a variant of it");
+        let fields = payload_slots::declared_slots(payload);
         let substitution = TypeSubstitution::for_type(
             &definition.name,
             &definition.generic_parameters,
@@ -286,11 +286,7 @@ impl Analyzer {
             type_name.span,
         )
         .expect("a type that was accepted gives every type parameter its argument");
-        fields
-            .into_iter()
-            .map(|(name, ty)| (name, substitution.apply(ty)))
-            .filter(|(_, ty)| !matches!(ty.reference_role, Some(Role::Abs | Role::Ins)))
-            .collect()
+        fields.into_iter().map(|(name, ty)| (name, substitution.apply(ty))).collect()
     }
 }
 
@@ -303,7 +299,10 @@ fn describe_box_argument(expression: &Expr) -> String {
         Expr::Index { .. } => "an element".to_owned(),
         Expr::Call { callee, .. } => format!("the result of `{callee}`"),
         Expr::StructLit { name, .. } => format!("the pack `{name}`"),
-        Expr::Constructor { enum_type, variant, .. } => format!("`{enum_type}.{variant}`"),
+        Expr::Constructor { enum_type: Some(enum_type), variant, .. } => {
+            format!("`{enum_type}.{variant}`")
+        }
+        Expr::Constructor { variant, .. } => format!("`{variant}`"),
         _ => "an expression".to_owned(),
     }
 }

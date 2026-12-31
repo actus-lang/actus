@@ -51,7 +51,7 @@ struct P { a: f64, erg b: Buffer, c: f32, }
 verb set(ins x: f64) { x = 4.5; }
 verb put(ins x: f64, erg y: f64) { x = y; }
 verb pass(ins x: f64) { put(x: ins x, y: 2.5); }
-verb low(ins x: f32, erg n: Int) { if n > 1 { x = 0.5f32; return; } x = -x; }
+verb low(ins x: f32, erg n: Int) { if n > 1 { x = 0.5f32; } else { x = -x; } }
 verb say(erg v: f64, erg w: f64) -> Int { if v < w { return 1; } if w < v { return 2; } return 0; }
 verb say32(erg v: f32, erg w: f32) -> Int { if v < w { return 1; } if w < v { return 2; } return 0; }
 verb main() -> Int {
@@ -68,4 +68,36 @@ verb main() -> Int {
 }
 ";
     checked_runs::assert_prints("lent-floats", program, "0 0 0 0 0 0 1");
+}
+
+/// A float literal without a suffix is the `f32` that its field, payload or element holds.
+///
+/// REQ-TYPE-0087, REQ-CG-0058
+#[test]
+fn a_float_literal_is_the_f32_of_its_slot() {
+    let program = "
+struct P { v: f32, n: Int, }
+enum Bad { Bad, }
+enum K { A(f32), R(Result[f32, Bad]), }
+verb same(erg v: f32, erg w: f32) -> Int { if v == w { return 1; } return 0; }
+verb low(abs k: K) -> f32 {
+    return case abs k { K.A(v) => v, K.R(r) => case abs r { Result.Ok(v) => v, Result.Err(_) => 0.5f32, }, };
+}
+verb main() -> Int {
+    erg p = P { v: 1.5, n: 4, };
+    println(int: same(v: p.v, w: 1.5f32) + p.n);
+    p.v = 2.25;
+    println(int: same(v: p.v, w: 2.25f32) + p.n);
+    erg plain = K.A(3.5);
+    println(int: same(v: low(k: abs plain), w: 3.5f32));
+    erg nested = K.R(Ok(4.5));
+    println(int: same(v: low(k: abs nested), w: 4.5f32));
+    erg cells = Array[f32, 2](); cells[1] = 5.5;
+    println(int: same(v: cells[1], w: 5.5f32) + same(v: cells[0], w: 0.0));
+    erg some = Option[f32].Some(6.5);
+    println(int: case some { Option.Some(v) => same(v: v, w: 6.5f32), Option.None => 0, });
+    return 0;
+}
+";
+    checked_runs::assert_prints("float-literals-in-slots", program, "5 5 1 1 2 1");
 }

@@ -142,3 +142,24 @@ fn a_returned_arm_ends_with_a_conditional_that_leaves() {
 verb main() -> Int { for erg c in 1..4 { println(bool: f(c: c)); } return 0; }";
     checked_runs::assert_prints("leaving-paths-return-and", operand, "true false false");
 }
+
+/// An operator whose operand leaves computes nothing, whether its owner has a type or not.
+/// REQ-CG-0051
+#[test]
+fn an_operator_whose_operand_leaves_computes_nothing() {
+    for (label, body, expected) in [
+        ("negated", "erg x = -(if c == 1 { return 1; } else { return p.n; }); return 9;", "1 3 3"),
+        (
+            "typed",
+            "erg x: Int = -(if c == 1 { return 1; } else { return p.n; }); return 9;",
+            "1 3 3",
+        ),
+        (
+            "bits",
+            "erg x = ~(case c { 1 => { return 1; }, _ => { return p.n; }, }); return 9;",
+            "1 3 3",
+        ),
+    ] {
+        assert_returns(label, body, expected);
+    }
+}

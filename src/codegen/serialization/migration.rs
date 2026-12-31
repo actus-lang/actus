@@ -1,11 +1,11 @@
 use crate::ast::{
-    Argument, ArgumentRoleResolution, BinaryOp, Block, Expr, PackStorage, Param, Program,
-    ReturnAccess, ReturnType, Role, SerializeDecl, SerializeSection, Stmt, TopLevelDecl, TypeName,
-    VerbDecl,
+    BinaryOp, Block, Expr, NodeIds, PackStorage, Program, ReturnAccess, ReturnType, Role,
+    SerializeDecl, SerializeSection, Stmt, TopLevelDecl, VerbDecl,
 };
 use crate::lexer::SourceSpan;
 
-use super::generated_values::statement_span;
+use super::generated_values::{parameter, statement_span};
+use super::migration_values::*;
 
 const GENERATED_DOC: &str = "Compiler-generated fixed-frame serialization wrapper.";
 
@@ -36,147 +36,146 @@ pub(crate) fn append_generated_serialization_migrations(program: &mut Program) {
     }
 }
 
+/// REQ-CG-0048: the generated verb owns its nodes, which take their identities from it.
 fn generated_migration(contract: &SerializeDecl, capacity: u64, span: SourceSpan) -> VerbDecl {
+    let mut node_ids = NodeIds::default();
+    let ids = &mut node_ids;
     let mut statements = vec![
-        buffer_length_guard(capacity, statement_span(span, 0)),
-        empty_output_guard(statement_span(span, 1)),
-        version_guard(contract, statement_span(span, 2)),
-        checksum_guard(contract, statement_span(span, 3)),
+        buffer_length_guard(capacity, statement_span(span, 0), ids),
+        empty_output_guard(statement_span(span, 1), ids),
+        version_guard(contract, statement_span(span, 2), ids),
+        checksum_guard(contract, statement_span(span, 3), ids),
     ];
-    append_copy_guards(&mut statements, capacity, span);
-    append_version_writes(&mut statements, contract, span);
-    append_checksum_write(&mut statements, contract, span);
-    statements.push(Stmt::Return { value: Some(result_ok(capacity, span)), span });
+    append_copy_guards(&mut statements, capacity, span, ids);
+    append_version_writes(&mut statements, contract, span, ids);
+    append_checksum_write(&mut statements, contract, span, ids);
+    statements.push(Stmt::Return { value: result_ok(capacity, span, ids), span, id: ids.fresh() });
+    let name = format!("{}_migrate", contract.name.to_ascii_lowercase());
+    let identity = contract.verb_identity(&name);
     VerbDecl {
         is_open: false,
         doc: Some(GENERATED_DOC.to_owned()),
         contract: None,
         metadata: Vec::new(),
-        name: format!("{}_migrate", contract.name.to_ascii_lowercase()),
+        name,
         generic_parameters: Vec::new(),
+        instance: None,
         params: vec![
-            Param {
-                role: Role::Abs,
-                name: "input".to_owned(),
-                dispatch: crate::ast::DispatchMode::Static,
-                ty: type_name("Buffer", span),
-                span,
-            },
-            Param {
-                role: Role::Abs,
-                name: "from_version".to_owned(),
-                dispatch: crate::ast::DispatchMode::Static,
-                ty: type_name("u16", span),
-                span,
-            },
-            Param {
-                role: Role::Abs,
-                name: "to_version".to_owned(),
-                dispatch: crate::ast::DispatchMode::Static,
-                ty: type_name("u16", span),
-                span,
-            },
-            Param {
-                role: Role::Ins,
-                name: "output".to_owned(),
-                dispatch: crate::ast::DispatchMode::Static,
-                ty: type_name("Buffer", span),
-                span,
-            },
+            parameter(Role::Abs, "input", type_name("Buffer", span), span),
+            parameter(Role::Abs, "from_version", type_name("u16", span), span),
+            parameter(Role::Abs, "to_version", type_name("u16", span), span),
+            parameter(Role::Ins, "output", type_name("Buffer", span), span),
         ],
         return_type: Some(ReturnType { access: ReturnAccess::Owned, ty: result_type(span), span }),
-        body: Block { statements, span },
+        body: Block { statements, span, id: ids.fresh() },
         span,
-        identity: None,
+        identity,
+        node_ids,
     }
 }
 
 /// REQ-OWN-0090: the generated intrinsic call writes the role of its buffer, as a written
 /// call does.
-fn buffer_length_guard(capacity: u64, span: SourceSpan) -> Stmt {
+fn buffer_length_guard(capacity: u64, span: SourceSpan, ids: &mut NodeIds) -> Stmt {
     Stmt::If {
         condition: Expr::Binary {
             left: Box::new(Expr::Call {
                 callee: "buffer_length".to_owned(),
                 resolved_type: None,
                 generic_arguments: Vec::new(),
-                arguments: vec![argument(None, Role::Abs, identifier("input", span))],
+                arguments: vec![argument(None, Role::Abs, identifier("input", span, ids))],
                 span,
+                id: ids.fresh(),
             }),
             operator: BinaryOp::LessThan,
-            right: Box::new(integer(capacity, None, span)),
+            right: Box::new(integer(capacity, None, span, ids)),
             span,
+            id: ids.fresh(),
         },
-        then_branch: return_block("InvalidLayout", span),
+        then_branch: return_block("InvalidLayout", span, ids),
         else_branch: None,
         span,
+        id: ids.fresh(),
     }
 }
 
 /// REQ-OWN-0090: the generated intrinsic call writes the role of its buffer, as a written
 /// call does.
-fn empty_output_guard(span: SourceSpan) -> Stmt {
+fn empty_output_guard(span: SourceSpan, ids: &mut NodeIds) -> Stmt {
     Stmt::If {
         condition: Expr::Binary {
             left: Box::new(Expr::Call {
                 callee: "buffer_length".to_owned(),
                 resolved_type: None,
                 generic_arguments: Vec::new(),
-                arguments: vec![argument(None, Role::Abs, identifier("output", span))],
+                arguments: vec![argument(None, Role::Abs, identifier("output", span, ids))],
                 span,
+                id: ids.fresh(),
             }),
             operator: BinaryOp::NotEquals,
-            right: Box::new(integer(0, None, span)),
+            right: Box::new(integer(0, None, span, ids)),
             span,
+            id: ids.fresh(),
         },
-        then_branch: return_block("InvalidLayout", span),
+        then_branch: return_block("InvalidLayout", span, ids),
         else_branch: None,
         span,
+        id: ids.fresh(),
     }
 }
 
-fn version_guard(contract: &SerializeDecl, span: SourceSpan) -> Stmt {
+fn version_guard(contract: &SerializeDecl, span: SourceSpan, ids: &mut NodeIds) -> Stmt {
     let offset = version_offset(contract);
     Stmt::If {
         condition: Expr::Binary {
-            left: Box::new(version_value(contract, "input", offset, span)),
+            left: Box::new(version_value(contract, "input", offset, span, ids)),
             operator: BinaryOp::NotEquals,
-            right: Box::new(identifier("from_version", span)),
+            right: Box::new(identifier("from_version", span, ids)),
             span,
+            id: ids.fresh(),
         },
-        then_branch: return_block("InvalidVersion", span),
+        then_branch: return_block("InvalidVersion", span, ids),
         else_branch: None,
         span,
+        id: ids.fresh(),
     }
 }
 
-fn checksum_guard(contract: &SerializeDecl, span: SourceSpan) -> Stmt {
+fn checksum_guard(contract: &SerializeDecl, span: SourceSpan, ids: &mut NodeIds) -> Stmt {
     let call = Expr::Call {
         callee: format!("{}_validate", contract.name.to_ascii_lowercase()),
         resolved_type: None,
         generic_arguments: Vec::new(),
         arguments: vec![
-            named("frame", Role::Abs, identifier("input", span)),
-            named("expected_version", Role::Abs, identifier("from_version", span)),
+            named("frame", Role::Abs, identifier("input", span, ids)),
+            named("expected_version", Role::Abs, identifier("from_version", span, ids)),
         ],
         span,
+        id: ids.fresh(),
     };
     Stmt::If {
         condition: Expr::Binary {
             left: Box::new(call),
             operator: BinaryOp::Equals,
-            right: Box::new(integer(0, None, span)),
+            right: Box::new(integer(0, None, span, ids)),
             span,
+            id: ids.fresh(),
         },
-        then_branch: return_block("InvalidChecksum", span),
+        then_branch: return_block("InvalidChecksum", span, ids),
         else_branch: None,
         span,
+        id: ids.fresh(),
     }
 }
 
 /// REQ-OWN-0090: the generated intrinsic call writes the role of its buffer, as a written
 /// call does.
-fn append_copy_guards(statements: &mut Vec<Stmt>, capacity: u64, contract: SourceSpan) {
+fn append_copy_guards(
+    statements: &mut Vec<Stmt>,
+    capacity: u64,
+    contract: SourceSpan,
+    ids: &mut NodeIds,
+) {
     for index in 0..capacity {
         let span = statement_span(contract, statements.len());
         let append = Expr::Call {
@@ -184,10 +183,11 @@ fn append_copy_guards(statements: &mut Vec<Stmt>, capacity: u64, contract: Sourc
             resolved_type: None,
             generic_arguments: Vec::new(),
             arguments: vec![
-                argument(None, Role::Ins, identifier("output", span)),
-                inferred(input_byte(index, span)),
+                argument(None, Role::Ins, identifier("output", span, ids)),
+                inferred(input_byte(index, span, ids)),
             ],
             span,
+            id: ids.fresh(),
         };
         statements.push(Stmt::If {
             condition: Expr::Binary {
@@ -195,29 +195,39 @@ fn append_copy_guards(statements: &mut Vec<Stmt>, capacity: u64, contract: Sourc
                     expression: Box::new(append),
                     target: type_name("u8", span),
                     span,
+                    id: ids.fresh(),
                 }),
                 operator: BinaryOp::NotEquals,
-                right: Box::new(integer(1, Some("u8"), span)),
+                right: Box::new(integer(1, Some("u8"), span, ids)),
                 span,
+                id: ids.fresh(),
             },
-            then_branch: return_block("BufferTooSmall", span),
+            then_branch: return_block("BufferTooSmall", span, ids),
             else_branch: None,
             span,
+            id: ids.fresh(),
         });
     }
 }
 
-fn append_version_writes(statements: &mut Vec<Stmt>, contract: &SerializeDecl, span: SourceSpan) {
+fn append_version_writes(
+    statements: &mut Vec<Stmt>,
+    contract: &SerializeDecl,
+    span: SourceSpan,
+    ids: &mut NodeIds,
+) {
     let offset = version_offset(contract);
-    let low = cast_u8(identifier("to_version", span), span);
+    let low = cast_u8(identifier("to_version", span, ids), span, ids);
     let high = cast_u8(
         Expr::Binary {
-            left: Box::new(identifier("to_version", span)),
+            left: Box::new(identifier("to_version", span, ids)),
             operator: BinaryOp::ShiftRight,
-            right: Box::new(integer(8, Some("u16"), span)),
+            right: Box::new(integer(8, Some("u16"), span, ids)),
             span,
+            id: ids.fresh(),
         },
         span,
+        ids,
     );
     let values = match contract.endianness {
         crate::ast::LayoutEndianness::Little => [low, high],
@@ -225,7 +235,7 @@ fn append_version_writes(statements: &mut Vec<Stmt>, contract: &SerializeDecl, s
     };
     for (index, value) in values.into_iter().enumerate() {
         let span = statement_span(span, statements.len());
-        statements.push(assign_output(offset.saturating_add(index as u16), value, span));
+        statements.push(assign_output(offset.saturating_add(index as u16), value, span, ids));
     }
 }
 
@@ -233,6 +243,7 @@ fn append_checksum_write(
     statements: &mut Vec<Stmt>,
     contract: &SerializeDecl,
     contract_span: SourceSpan,
+    ids: &mut NodeIds,
 ) {
     let Some((start, end, offset)) = checksum_section(contract) else { return };
     let span = statement_span(contract_span, statements.len());
@@ -248,52 +259,74 @@ fn append_checksum_write(
                 resolved_type: None,
                 generic_arguments: Vec::new(),
                 arguments: vec![
-                    named("buffer", Role::Abs, identifier("output", span)),
-                    named("start", Role::Abs, integer(i64::from(start) as u64, None, span)),
-                    named("end", Role::Abs, integer(i64::from(end) as u64, None, span)),
+                    named("buffer", Role::Abs, identifier("output", span, ids)),
+                    named("start", Role::Abs, integer(i64::from(start) as u64, None, span, ids)),
+                    named("end", Role::Abs, integer(i64::from(end) as u64, None, span, ids)),
                 ],
                 span,
+                id: ids.fresh(),
             },
             span,
+            ids,
         ),
         span,
+        id: ids.fresh(),
     });
     for index in 0..4u16 {
         let span = statement_span(contract_span, statements.len());
-        let shifted = masked_checksum_byte(index, span);
-        statements.push(assign_output(offset.saturating_add(index), cast_u8(shifted, span), span));
+        let shifted = masked_checksum_byte(index, span, ids);
+        statements.push(assign_output(
+            offset.saturating_add(index),
+            cast_u8(shifted, span, ids),
+            span,
+            ids,
+        ));
     }
 }
 
-fn masked_checksum_byte(index: u16, span: SourceSpan) -> Expr {
+fn masked_checksum_byte(index: u16, span: SourceSpan, ids: &mut NodeIds) -> Expr {
     Expr::Binary {
         left: Box::new(Expr::Binary {
-            left: Box::new(identifier("checksum", span)),
+            left: Box::new(identifier("checksum", span, ids)),
             operator: BinaryOp::ShiftRight,
-            right: Box::new(integer(u64::from(index) * 8, Some("u8"), span)),
+            right: Box::new(integer(u64::from(index) * 8, Some("u8"), span, ids)),
             span,
+            id: ids.fresh(),
         }),
         operator: BinaryOp::BitwiseAnd,
-        right: Box::new(integer(255, Some("i64"), span)),
+        right: Box::new(integer(255, Some("i64"), span, ids)),
         span,
+        id: ids.fresh(),
     }
 }
 
-fn assign_output(index: u16, value: Expr, span: SourceSpan) -> Stmt {
+fn assign_output(index: u16, value: Expr, span: SourceSpan, ids: &mut NodeIds) -> Stmt {
     Stmt::Assignment {
         target: crate::ast::Place::Index {
-            target: Box::new(crate::ast::Place::Binding { name: "output".to_owned(), span }),
-            index: Box::new(integer(u64::from(index), None, span)),
+            target: Box::new(crate::ast::Place::Binding {
+                name: "output".to_owned(),
+                span,
+                id: ids.fresh(),
+            }),
+            index: Box::new(integer(u64::from(index), None, span, ids)),
             span,
+            id: ids.fresh(),
         },
         value,
         span,
+        id: ids.fresh(),
     }
 }
 
-fn version_value(contract: &SerializeDecl, binding: &str, offset: u16, span: SourceSpan) -> Expr {
-    let first = cast_u16(input_byte_for(binding, offset, span), span);
-    let second = cast_u16(input_byte_for(binding, offset.saturating_add(1), span), span);
+fn version_value(
+    contract: &SerializeDecl,
+    binding: &str,
+    offset: u16,
+    span: SourceSpan,
+    ids: &mut NodeIds,
+) -> Expr {
+    let first = cast_u16(input_byte_for(binding, offset, span, ids), span, ids);
+    let second = cast_u16(input_byte_for(binding, offset.saturating_add(1), span, ids), span, ids);
     let (high, low) = match contract.endianness {
         crate::ast::LayoutEndianness::Little => (second, first),
         crate::ast::LayoutEndianness::Big => (first, second),
@@ -302,48 +335,64 @@ fn version_value(contract: &SerializeDecl, binding: &str, offset: u16, span: Sou
         left: Box::new(Expr::Binary {
             left: Box::new(high),
             operator: BinaryOp::ShiftLeft,
-            right: Box::new(integer(8, Some("u16"), span)),
+            right: Box::new(integer(8, Some("u16"), span, ids)),
             span,
+            id: ids.fresh(),
         }),
         operator: BinaryOp::BitwiseOr,
         right: Box::new(low),
         span,
+        id: ids.fresh(),
     }
 }
 
-fn return_block(variant: &str, span: SourceSpan) -> Block {
-    Block { statements: vec![Stmt::Return { value: Some(result_err(variant, span)), span }], span }
+fn return_block(variant: &str, span: SourceSpan, ids: &mut NodeIds) -> Block {
+    Block {
+        statements: vec![Stmt::Return {
+            value: result_err(variant, span, ids),
+            span,
+            id: ids.fresh(),
+        }],
+        span,
+        id: ids.fresh(),
+    }
 }
 
-fn result_err(variant: &str, span: SourceSpan) -> Expr {
+fn result_err(variant: &str, span: SourceSpan, ids: &mut NodeIds) -> Expr {
     Expr::Constructor {
-        enum_type: result_type(span),
+        enum_type: Some(result_type(span)),
         variant: "Err".to_owned(),
         arguments: vec![argument(
             None,
             Role::Erg,
             Expr::Constructor {
-                enum_type: crate::ast::TypeName::builtin(
+                enum_type: Some(crate::ast::TypeName::builtin(
                     "SerializationError",
                     Vec::new(),
                     None,
                     span,
-                ),
+                )),
                 variant: variant.to_owned(),
                 arguments: Vec::new(),
+                parentheses: false,
                 span,
+                id: ids.fresh(),
             },
         )],
+        parentheses: true,
         span,
+        id: ids.fresh(),
     }
 }
 
-fn result_ok(value: u64, span: SourceSpan) -> Expr {
+fn result_ok(value: u64, span: SourceSpan, ids: &mut NodeIds) -> Expr {
     Expr::Constructor {
-        enum_type: result_type(span),
+        enum_type: Some(result_type(span)),
         variant: "Ok".to_owned(),
-        arguments: vec![argument(None, Role::Erg, integer(value, Some("u32"), span))],
+        arguments: vec![argument(None, Role::Erg, integer(value, Some("u32"), span, ids))],
+        parentheses: true,
         span,
+        id: ids.fresh(),
     }
 }
 
@@ -365,85 +414,15 @@ fn version_offset(contract: &SerializeDecl) -> u16 {
         .unwrap_or(0)
 }
 
-fn input_byte(index: u64, span: SourceSpan) -> Expr {
-    input_byte_for("input", u16::try_from(index).unwrap_or(u16::MAX), span)
+fn input_byte(index: u64, span: SourceSpan, ids: &mut NodeIds) -> Expr {
+    input_byte_for("input", u16::try_from(index).unwrap_or(u16::MAX), span, ids)
 }
 
-fn input_byte_for(binding: &str, index: u16, span: SourceSpan) -> Expr {
+fn input_byte_for(binding: &str, index: u16, span: SourceSpan, ids: &mut NodeIds) -> Expr {
     Expr::Index {
-        target: Box::new(identifier(binding, span)),
-        index: Box::new(integer(u64::from(index), None, span)),
+        target: Box::new(identifier(binding, span, ids)),
+        index: Box::new(integer(u64::from(index), None, span, ids)),
         span,
-    }
-}
-
-fn cast_u16(expression: Expr, span: SourceSpan) -> Expr {
-    Expr::Cast { expression: Box::new(expression), target: type_name("u16", span), span }
-}
-
-fn cast_u8(expression: Expr, span: SourceSpan) -> Expr {
-    Expr::Cast { expression: Box::new(expression), target: type_name("u8", span), span }
-}
-
-fn cast_i64(expression: Expr, span: SourceSpan) -> Expr {
-    Expr::Cast { expression: Box::new(expression), target: type_name("i64", span), span }
-}
-
-fn result_type(span: SourceSpan) -> TypeName {
-    TypeName::builtin(
-        "Result",
-        vec![type_name("u32", span), type_name("SerializationError", span)],
-        None,
-        span,
-    )
-}
-
-fn type_name(name: &str, span: SourceSpan) -> TypeName {
-    TypeName::builtin(name, Vec::new(), None, span)
-}
-
-fn integer(value: u64, suffix: Option<&str>, span: SourceSpan) -> Expr {
-    Expr::Integer { value: value.to_string(), suffix: suffix.map(str::to_owned), span }
-}
-
-fn identifier(name: &str, span: SourceSpan) -> Expr {
-    Expr::Identifier { name: name.to_owned(), span }
-}
-
-fn named(name: &str, role: Role, expression: Expr) -> Argument {
-    argument(Some(name), role, expression)
-}
-
-fn inferred(expression: Expr) -> Argument {
-    Argument {
-        name: None,
-        role: None,
-        role_span: None,
-        role_resolution: ArgumentRoleResolution::Unspecified,
-        expression,
-    }
-}
-
-fn argument(name: Option<&str>, role: Role, expression: Expr) -> Argument {
-    Argument {
-        name: name.map(str::to_owned),
-        role: Some(role),
-        role_span: Some(expression_span(&expression)),
-        role_resolution: ArgumentRoleResolution::Explicit,
-        expression,
-    }
-}
-
-fn expression_span(expression: &Expr) -> SourceSpan {
-    match expression {
-        Expr::Identifier { span, .. }
-        | Expr::Integer { span, .. }
-        | Expr::Call { span, .. }
-        | Expr::FieldAccess { span, .. }
-        | Expr::Constructor { span, .. }
-        | Expr::Index { span, .. }
-        | Expr::Cast { span, .. }
-        | Expr::Binary { span, .. } => *span,
-        _ => SourceSpan::new(0, 0),
+        id: ids.fresh(),
     }
 }

@@ -12,7 +12,12 @@ const PRELUDE: &str = "verb eat(dat packet: Buffer) -> Bool { drop(packet); retu
 verb grow(dat packet: Buffer) -> Buffer { return packet; } enum Slot { Held(Buffer), Free, } ";
 
 fn analyze_main(body: &str) -> Result<SemanticModel, SemanticError> {
-    let source = format!("{PRELUDE}verb main() {{ erg n: Int = 1; {body} }}");
+    analyze_entry("", body)
+}
+
+/// `body` in an entry point whose signature ends in `result`.
+fn analyze_entry(result: &str, body: &str) -> Result<SemanticModel, SemanticError> {
+    let source = format!("{PRELUDE}verb main(){result} {{ erg n: Int = 1; {body} }}");
     let (tokens, errors) = scan(&source);
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
     analyze(&parse(tokens).expect("source should parse"))
@@ -119,8 +124,8 @@ erg k: Int = case dat held { Slot.Free => 1, _ => 2, };",
 /// REQ-CLEAN-0015, REQ-CLEAN-0023, REQ-CG-0007, REQ-CLEAN-0065
 #[test]
 fn every_exit_list_belongs_to_the_body_that_planned_it() {
-    let model = analyze_main("erg b: Buffer = Buffer[1]; if n > 0 { return; } drop(b);")
-        .expect("valid early return");
+    let body = "erg b: Buffer = Buffer[1]; if n > 0 { return 1; } drop(b); return 0;";
+    let model = analyze_entry(" -> Int", body).expect("valid early return");
     let main = model.verb_cleanups.iter().find(|verb| verb.name == "main").expect("main plans");
     let eat = model.verb_cleanups.iter().find(|verb| verb.name == "eat").expect("eat plans");
     assert!(eat.returns.end <= main.returns.start);

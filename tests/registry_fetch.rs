@@ -12,9 +12,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 
 use actus::configuration::{PackageName, Version};
-use actus::integrity::sha256_checksum;
-use actus::packaging::create_package_archive;
-use actus::registry::{
+use actus::packages::archive::create_package_archive;
+use actus::packages::integrity::sha256_checksum;
+use actus::packages::registry::{
     ArchiveRequest, ExtractLimits, FetchError, FetchPackageError, FetchPackageErrorKind,
     PackageFetcher, RegistryReader, RegistryTransport, default_cache_root,
 };

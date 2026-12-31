@@ -197,7 +197,7 @@ fn query_request<W: Write>(
         return super::source_queries::rename(
             id,
             params,
-            context.store,
+            (context.store, context.target),
             context.output,
             context.metadata.clone(),
             context.cancellation,
@@ -339,7 +339,7 @@ fn navigation_query<W: Write>(
         method,
         id,
         params,
-        context.store,
+        (context.store, context.target),
         context.output,
         context.metadata.clone(),
         context.cancellation,

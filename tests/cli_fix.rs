@@ -96,6 +96,33 @@ fn a_review_fix_is_listed_and_never_applied() {
     assert!(text.contains("E1016 src/main.act:12:21: use `ins`"), "{text}");
 }
 
+/// The fix writes what the callee of the call declares: here the method of the role that takes the
+/// receiver, and not the verb of its name, whose participant is handed over.
+/// REQ-CLI-0001, REQ-CG-0095
+#[test]
+fn a_fix_of_an_argument_follows_the_callee_that_the_call_takes() {
+    const CALL: &str = "take(self: abs c, other: abs d)";
+    let source = |call: &str| {
+        format!(
+            "struct Cell {{\n    n: Int,\n}}\n\nrole Take {{\n    \
+             verb take(abs self: Self, abs other: Buffer) -> Int;\n}}\n\nperform Take for Cell {{\n    \
+             verb take(abs self: Cell, abs other: Buffer) -> Int {{\n        return self.n;\n    }}\n}}\n\n\
+             verb take(dat others: Buffer) -> Int {{\n    return buffer_length(buffer: abs others);\n}}\n\n\
+             verb main() -> Int {{\n    erg c = Cell {{ n: 1, }};\n    erg d = Buffer[4];\n    \
+             return {call} + take(others: dat Buffer[2]);\n}}\n"
+        )
+    };
+    for (label, call) in
+        [("role", "take(self: abs c, other: d)"), ("label", "take(self: abs c, othr: abs d)")]
+    {
+        let root = project(label, &source(call));
+        let output = actus(&root, &["fix"]);
+        assert_eq!(output.status.code(), Some(0), "{label}: {}", stderr(&output));
+        assert_eq!(read(&root, "src/main.act"), source(CALL), "{label}");
+        check_passes(&root);
+    }
+}
+
 /// REQ-CLI-0001
 #[test]
 fn the_arguments_are_those_of_check() {

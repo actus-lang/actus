@@ -503,7 +503,8 @@ fn an_owner_taken_out_of_a_box_that_nothing_holds_frees_the_block() {
     erg first = same(page: dat page).first;
     println(int: first.id + 100);
     erg other = make(count: 20)?;
-    abs last = ref same(page: dat other).last;
+    erg rest = same(page: dat other);
+    abs last = ref rest.last;
     println(int: last.id + 100);
     erg third = make(count: 30)?;
     println(int: same(page: dat third).count + 100);
@@ -512,7 +513,7 @@ fn an_owner_taken_out_of_a_box_that_nothing_holds_frees_the_block() {
         "verb same(dat page: Boxed[Page]) -> Boxed[Page] {{ return page; }}\n\
          meta effect(\"allocation\")\nverb run() -> Result[Int, BoxedError] {{{body}\n    return Ok(0);\n}}\n"
     );
-    assert_page_runs("taken", &run, "12 111 21 122 32 31 130 9 22 11");
+    assert_page_runs("taken", &run, "12 111 122 32 31 130 9 22 21 11");
 }
 
 /// Without a block `box` is an error, and every owner that was handed over
@@ -693,4 +694,34 @@ verb run() -> Result[Int, BoxedError] {
 }
 "#;
     assert_page_runs("observed", source, "10 -1 12 -1 14 -1 1 -1 8 -1 10 -1 10 -1 14 -1");
+}
+
+/// A struct in a box holds an enum that stores no payload, a `Result[Void, Void]` among them,
+/// as its discriminant: the field is observed, written again and observed in place.
+///
+/// REQ-CG-0056
+#[test]
+fn a_box_holds_an_enum_that_stores_no_payload() {
+    let main = r#"import { open std::boxed, };
+enum Flag { On(Void), Off, }
+struct Holder { outcome: Result[Void, Void], flag: Flag, bytes: Array[u8, 70000], }
+meta effect("allocation")
+verb run() -> Result[Int, BoxedError] {
+    erg holder = box(value: dat Holder {
+        outcome: Result[Void, Void].Ok(),
+        flag: Flag.On(),
+        bytes: Array[u8, 70000](),
+    })?;
+    erg first: Int = case abs holder.outcome { Result.Ok() => 10, Result.Err() => 20, };
+    holder.outcome = Result[Void, Void].Err();
+    erg second: Int = case abs holder.outcome { Result.Ok() => 100, Result.Err() => 200, };
+    erg third: Int = case abs holder.flag { Flag.On() => 1000, Flag.Off => 2000, };
+    holder.flag = Flag.Off;
+    erg fourth: Int = case abs holder.flag { Flag.On() => 10000, Flag.Off => 20000, };
+    println(int: first + second + third + fourth);
+    return Ok(0);
+}
+"#;
+    let main = format!("{main}{MAIN}");
+    assert_project_runs("void-payload", &[("src/main.act", &main)], "21210");
 }

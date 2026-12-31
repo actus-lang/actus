@@ -5,16 +5,21 @@ that can be inspected indefinitely after a `case dat` branch consumes it.
 
 ## Consume and translate
 
-```actus
-return case dat error {
-    IoError.EndOfStream => Result[Buffer, IoError].Err(IoError.EndOfStream),
-    IoError.Failed => Result[Buffer, IoError].Err(IoError.Failed),
-    IoError.InvalidInput => Result[Buffer, IoError].Err(IoError.InvalidInput),
-    IoError.InvalidData => Result[Buffer, IoError].Err(IoError.InvalidData),
-};
+```actus compiles
+import { open std::io };
+
+verb translate(dat error: IoError) -> Result[Buffer, IoError] {
+    return case dat error {
+        IoError.EndOfStream => Result[Buffer, IoError].Err(IoError.EndOfStream),
+        IoError.InvalidInput => Result[Buffer, IoError].Err(IoError.InvalidInput),
+        IoError.InvalidData => Result[Buffer, IoError].Err(IoError.InvalidData),
+        _ => Result[Buffer, IoError].Err(IoError.Failed),
+    };
+}
 ```
 
-Exhaustive translation keeps the caller's error domain explicit. A helper that
+`IoError` has nine variants; `_` stands for the ones that this helper does not
+tell apart. A helper that
 changes the success type must consume the original error and construct the new
 `Result` in the same branch.
 

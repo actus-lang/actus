@@ -1,14 +1,21 @@
-# Complete reference details
+# Conditions, loops, and assignment: complete rules
 
-This page preserves the complete technical detail for this source section. The shorter handbook pages explain the subject first in everyday language.
+This page holds the full detail of its subject. The shorter handbook pages explain the subject first in everyday words.
 
 ## 11. Conditions, loops, and assignment
 
 ### 11.1 If statements
 
-```act
-if index >= count {
-    break;
+```actus compiles
+verb count_up(erg count: Int) -> Int {
+    erg index = 0;
+    loop {
+        if index >= count {
+            break;
+        }
+        index += 1;
+    }
+    return index;
 }
 ```
 
@@ -17,12 +24,15 @@ ownership/cleanup semantics.
 
 ### 11.2 If expressions
 
-```act
-erg selected: u32 = if ready {
-    41u32
-} else {
-    7u32
-};
+```actus compiles
+verb choose(erg ready: Bool) -> u32 {
+    erg selected: u32 = if ready {
+        41u32
+    } else {
+        7u32
+    };
+    return selected;
+}
 ```
 
 Both value-producing branches must unify to a compatible type. A diverging
@@ -39,12 +49,21 @@ when that branch is taken.
 
 ### 11.3 Loops
 
-```act
-loop {
-    if done {
-        break;
+```actus compiles
+verb odd_sum(erg limit: Int) -> Int {
+    erg number = 0;
+    erg sum = 0;
+    loop {
+        if number >= limit {
+            break;
+        }
+        number += 1;
+        if number % 2 == 0 {
+            continue;
+        }
+        sum += number;
     }
-    continue;
+    return sum;
 }
 ```
 
@@ -54,13 +73,17 @@ an ownership-safe way.
 
 Actus also supports two bounded `for` forms:
 
-```act
-for erg index: u32 in 0..8 {
-    total += index;
-}
+```actus compiles
+verb sum(abs values: Array[u32, 8]) -> u32 {
+    erg total: u32 = 0u32;
+    for erg index: u32 in 0..8 {
+        total += index;
+    }
 
-for erg index: u32 in values {
-    total += values[index];
+    for erg index: u32 in values {
+        total += values[index];
+    }
+    return total;
 }
 ```
 
@@ -68,8 +91,16 @@ The range is half-open: `start` is included and `end` is excluded. Both range
 bounds must have the integer type of the `erg` index binding. A plain integer
 literal bound takes that type. Without a declared type, the binding takes the
 type of `start`, and `Int` when `start` is a plain literal, so
-`for erg index in 0..8` counts with `Int`. Empty and reversed ranges execute zero times. Values that overflow
+`for erg index in 0..8` counts with `Int`, and so does `for erg index in values`. A written
+index type has to hold every index of the array: `u8` counts up to 256 elements. Empty and reversed ranges execute zero times. Values that overflow
 the declared bound type are rejected during semantic analysis.
+
+The type that the loop counts with is an integer type of the language: `Int`,
+`Usize`, or `u1` to `u128` and `i1` to `i128`. It is the type that the written
+name names, not the name: a struct, an enum or a type parameter is rejected
+with `E1025` at the binding, also when the program names it `Int` or `Usize`.
+The message then names what it found by its identity, such as `demo::Usize`,
+so that it is not read as the type of the language.
 
 The collection form is index iteration over a statically known `Array[T, N]`.
 It also supports pack fields backed by fixed arrays. The compiler derives the
@@ -95,22 +126,40 @@ model.
 
 Simple assignment:
 
-```act
-counter = 1u32;
-packet[index] = byte;
-state.flags = state.flags | 0x01u8;
+```actus compiles
+struct State {
+    flags: u8,
+}
+
+verb assign(ins packet: Buffer, ins state: State, erg index: Int, erg byte: u8) -> u32 {
+    erg counter = 0u32;
+    counter = 1u32;
+    packet[index] = byte;
+    state.flags = state.flags | 0x01u8;
+    return counter;
+}
 ```
 
 Compound assignment is supported for scalar, field, index, and pack-field
 places where the operator and types are valid:
 
-```act
-index += 1u32;
-state.flags |= 0x01u8;
-packet[offset] ^= mask;
+```actus compiles
+struct State {
+    flags: u8,
+}
+
+verb mark(ins packet: Buffer, ins state: State, erg offset: Int, erg mask: u8) -> u32 {
+    erg index = 0u32;
+    index += 1u32;
+    state.flags |= 0x01u8;
+    packet[offset] ^= mask;
+    return index;
+}
 ```
 
-The left-hand place must be evaluated exactly once. Native lowering must
+The place is judged first, then the value, and then the operator between them:
+a place that may not be written is reported before a value of another integer
+type. The left-hand place must be evaluated exactly once. Native lowering must
 calculate an address, load, operate, and store through that same place. Never
 rewrite a compound assignment into a duplicated side-effecting index or field
 calculation by hand.

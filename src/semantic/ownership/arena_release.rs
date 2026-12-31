@@ -3,30 +3,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::ast::{Argument, Expr, Role, TypeName};
 use crate::lexer::SourceSpan;
 
-use crate::semantic::analyzer::Analyzer;
+use crate::semantic::analyzer::{Analyzer, Ended};
 use crate::semantic::calls::VerbSignature;
-use crate::semantic::calls::shapes::argument_span;
+use crate::semantic::calls::shapes::{argument_span, expression_span};
 use crate::semantic::errors::{ArenaHolderError, SemanticError, SemanticErrorKind};
+use crate::semantic::views::{Origin, OriginRoot};
 
 /// The arenas that ended before their owner did, each with the name of the owner.
 pub(crate) type EndedArenas = BTreeMap<usize, String>;
-
-/// The arenas that ended before a loop, and those that a path out of a turn of it leaves ended.
-pub(crate) struct LoopArenas {
-    before: EndedArenas,
-    left: EndedArenas,
-}
-
-impl LoopArenas {
-    pub(in crate::semantic) fn at(ended: &EndedArenas) -> Self {
-        Self { before: ended.clone(), left: EndedArenas::new() }
-    }
-
-    /// Adds the arenas that a path out of the loop ended to `ended`, those of its last turn.
-    pub(in crate::semantic) fn join(self, ended: &mut EndedArenas) {
-        ended.extend(self.left);
-    }
-}
 
 impl Analyzer {
     /// Rejects moving, dropping, or overwriting an arena while a view derived
@@ -41,7 +25,7 @@ impl Analyzer {
     /// of its values is live.
     /// REQ-VIEW-0075, REQ-VIEW-0082: an arena cannot be moved or dropped while a derived view is live.
     pub(in crate::semantic) fn ensure_arena_references_inactive(
-        &self,
+        &mut self,
         arena_index: usize,
         arena_name: &str,
         span: SourceSpan,
@@ -56,7 +40,13 @@ impl Analyzer {
         live.retain(|index| *index != arena_index);
         live.sort_unstable();
         let live_view = live.into_iter().find(|index| self.views_placed_value(*index, arena_id));
-        let Some(view_index) = live_view else { return Ok(()) };
+        let Some(view_index) = live_view else {
+            let indices = self.binding_arena_provenance.keys().copied();
+            let placed = indices.filter(|index| self.is_placed_in(*index, arena_id)).collect();
+            let ended = Ended::Arena { arena: arena_id, owner: arena_index, placed };
+            self.end_carried(&ended, span);
+            return Ok(());
+        };
         Err(SemanticError {
             kind: SemanticErrorKind::ArenaReferenceLive {
                 arena: arena_name.to_owned(),
@@ -70,7 +60,7 @@ impl Analyzer {
     /// placed there itself ends with it.
     fn views_placed_value(&self, index: usize, arena: usize) -> bool {
         let binding = &self.model.bindings[index];
-        let placed = |index: &usize| self.binding_arena_provenance.get(index) == Some(&arena);
+        let placed = |index: &usize| self.binding_lies_in(*index, arena);
         let views = matches!(binding.role, Role::Abs | Role::Ins);
         if !binding.ownership.is_live() || (placed(&index) && !views) {
             return false;
@@ -99,7 +89,7 @@ impl Analyzer {
         let placed = self
             .open_binding_indices()
             .into_iter()
-            .filter(|index| self.binding_arena_provenance.get(index) == Some(arena))
+            .filter(|index| self.binding_lies_in(*index, *arena))
             .filter(|index| !self.is_arena_owner(*index) && self.still_releases(*index))
             .min();
         match placed.filter(|_| owns) {
@@ -108,15 +98,12 @@ impl Analyzer {
         }
     }
 
-    /// Whether the binding `index` is an owner with something to release.
+    /// Whether the binding `index` is an owner with something to release. A part that has left is
+    /// released by its new owner.
+    /// REQ-OWN-0100
     fn still_releases(&self, index: usize) -> bool {
-        let binding = &self.model.bindings[index];
-        matches!(binding.role, Role::Erg | Role::Dat)
-            && binding.ownership.is_live()
-            && self
-                .binding_type_names
-                .get(&index)
-                .is_some_and(|type_name| self.type_owns_released_resource(type_name))
+        matches!(self.model.bindings[index].role, Role::Erg | Role::Dat)
+            && self.binding_still_holds(index, &|ty| self.type_owns_released_resource(ty))
     }
 
     fn arena_in_use(&self, arena: usize, reference: usize, span: SourceSpan) -> SemanticError {
@@ -180,9 +167,7 @@ impl Analyzer {
             Expr::Constructor { arguments, .. } => {
                 arguments.iter().find_map(|argument| self.given_arena_owner(&argument.expression))
             }
-            Expr::Identifier { .. } | Expr::FieldAccess { .. } => {
-                let holds = |ty: &TypeName| self.type_holds_arena(ty);
-                self.resolved_type_name(value).filter(holds)?;
+            Expr::Identifier { .. } | Expr::FieldAccess { .. } if self.holds_arena(value) => {
                 self.root_binding_index(value).filter(|index| self.is_arena_owner(*index))
             }
             _ => None,
@@ -192,20 +177,32 @@ impl Analyzer {
     /// A binding whose value lies in the arena that `owner` owns, and which `value` is, holds or
     /// observes.
     fn reaches_placed_value(&self, value: &Expr, owner: usize) -> Option<usize> {
-        let arena = self.binding_arena_provenance.get(&owner)?;
+        let arena = *self.binding_arena_provenance.get(&owner)?;
         let mut reached = self.viewed_by(value).bindings();
         reached.extend(self.views_in(value).bindings());
         reached.extend(value.place_root().and_then(|_| self.root_binding_index(value)));
-        reached.into_iter().find(|index| {
-            self.binding_arena_provenance.get(index) == Some(arena) && !self.is_arena_owner(*index)
-        })
+        reached.into_iter().find(|index| self.is_placed_in(*index, arena))
     }
 
-    /// The owner `index`, which held the arena `replaced`, was given another one: the values
-    /// placed in the old one ended with it, unless it moved to another owner that lives.
-    /// REQ-CLEAN-0068
+    /// Whether the value of the binding `index` lies in or holds `arena`, on some path.
+    fn binding_lies_in(&self, index: usize, arena: usize) -> bool {
+        let place = self.binding_arena_provenance.get(&index);
+        place.is_some_and(|place| self.lies_in_arena(*place, arena))
+    }
+
+    /// Whether the value of the binding `index`, which owns no arena, lies in `arena`, on some path.
+    pub(in crate::semantic) fn is_placed_in(&self, index: usize, arena: usize) -> bool {
+        self.binding_lies_in(index, arena) && !self.is_arena_owner(index)
+    }
+
+    /// The owner `index`, which held the arena `replaced`, was given an arena: the values
+    /// placed in the old one ended with it, unless it moved to another owner that lives, or is the
+    /// one that comes back.
+    /// REQ-CLEAN-0068, REQ-CLEAN-0099
     pub(in crate::semantic) fn replace_arena(&mut self, index: usize, replaced: Option<usize>) {
-        if let Some(arena) = replaced.filter(|arena| !self.arena_lives_on(*arena)) {
+        let given = self.binding_arena_provenance.get(&index).copied();
+        let ends = |arena: &usize| given != Some(*arena) && !self.arena_lives_on(*arena);
+        if let Some(arena) = replaced.filter(ends) {
             self.ended_arenas.insert(arena, self.model.bindings[index].name.clone());
         }
         self.record_arena_binding(index);
@@ -248,16 +245,12 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let generic = declared.generic_participants(arguments);
         for (role, lent) in &generic {
-            let holds = || {
-                let ty = self.resolved_type_name(&lent.expression);
-                ty.is_some_and(|ty| self.type_holds_arena(&ty))
-            };
             let replaceable = generic
                 .iter()
                 .any(|(role, other)| **role != Role::Abs && !std::ptr::eq(*other, *lent));
-            if **role == Role::Ins && replaceable && holds() {
+            if **role == Role::Ins && replaceable && self.holds_arena(&lent.expression) {
                 let kind = SemanticErrorKind::ArenaHolder(ArenaHolderError::GenericLoan {
-                    argument: crate::semantic::ownership::path_prefix(&lent.expression),
+                    argument: crate::semantic::views::path_prefix(&lent.expression),
                     callee: callee.to_owned(),
                 });
                 return Err(SemanticError { kind, span: argument_span(lent) });
@@ -266,43 +259,64 @@ impl Analyzer {
         Ok(())
     }
 
-    /// Keeps the arenas that have ended at a `break` or a `continue` of the innermost loop.
-    pub(in crate::semantic) fn leave_turn_with_arenas(&mut self) {
-        if let Some(arenas) = self.loop_arenas.last_mut() {
-            arenas.left.extend(self.ended_arenas.clone());
+    /// Rejects an action that takes or observes `value` when an arena that a participant of it
+    /// lies in ended while the parts after `value` were evaluated. A scalar was read when it was
+    /// written.
+    /// REQ-VIEW-0119
+    pub(in crate::semantic) fn ensure_participants_alive(
+        &self,
+        value: &Expr,
+    ) -> Result<(), SemanticError> {
+        if self.is_scalar_value(value) {
+            return Ok(());
         }
+        let participants = self.participants_of(value);
+        self.ensure_observed_arenas_alive(&participants, expression_span(value))
     }
 
-    /// Rejects the next turn of a loop when a turn ended the arena of a value that was placed
-    /// before the loop and that the body reads.
-    /// REQ-CLEAN-0068
-    pub(in crate::semantic) fn reject_values_of_ended_arenas(&self) -> Result<(), SemanticError> {
-        let (Some(arenas), Some(entry), Some(names)) =
-            (self.loop_arenas.last(), self.loop_entry_ownership.last(), self.loop_names.last())
-        else {
-            return Ok(());
-        };
-        let open = self.open_binding_indices();
-        let read = |index: &usize| {
-            let binding = &self.model.bindings[*index];
-            let live = open.contains(index) && binding.ownership.is_live();
-            live && names.reads_from_before(&binding.name)
-        };
-        let ended = (0..entry.len()).filter(read).find_map(|index| {
-            let arena = self.binding_arena_provenance.get(&index)?;
-            let name = self.ended_arenas.get(arena)?;
-            (!arenas.before.contains_key(arena)).then_some((index, name))
-        });
-        match ended {
-            Some((index, name)) => Err(SemanticError {
-                kind: SemanticErrorKind::ArenaReferenceReleased {
-                    arena: name.clone(),
-                    reference: self.model.bindings[index].name.clone(),
-                },
-                span: names.span,
-            }),
-            None => Ok(()),
+    /// The participants that an action reaches through `value`: what a view of it observes, and the
+    /// owner that the place starts from. A part that is itself a view is found through its owner.
+    fn participants_of(&self, value: &Expr) -> Origin {
+        let owner =
+            self.root_binding_index(value).map(|index| Origin::of(OriginRoot::Binding(index)));
+        owner.into_iter().fold(self.views_through(value), Origin::with)
+    }
+
+    /// What the part `value` of a literal or a payload reaches while the parts after it are
+    /// evaluated. The field or the payload `observes` the value, or takes it with its views.
+    /// REQ-VIEW-0119
+    pub(in crate::semantic) fn held_by_part(&self, value: &Expr, observes: bool) -> Origin {
+        if observes { self.participants_of(value) } else { self.views_in(value) }
+    }
+
+    /// [`Analyzer::ensure_arena_alive`] for every participant of `origin`.
+    pub(super) fn ensure_observed_arenas_alive(
+        &self,
+        origin: &Origin,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        origin.bindings().into_iter().try_for_each(|index| {
+            self.ensure_arena_alive(index, &self.model.bindings[index].name, span)
+        })
+    }
+
+    /// Rejects the part at `span` of a literal or a payload when it ended an arena that `earlier`,
+    /// what the parts before it observe, lies in: the value under construction holds these views.
+    /// REQ-VIEW-0119
+    pub(in crate::semantic) fn ensure_held_views_alive(
+        &self,
+        earlier: &Origin,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        for index in earlier.bindings() {
+            let ended = self.arena_around(index).and_then(|arena| self.released_arena(arena));
+            if let Some(arena) = ended {
+                let reference = self.model.bindings[index].name.clone();
+                let kind = SemanticErrorKind::ArenaReferenceLive { arena, reference };
+                return Err(SemanticError { kind, span });
+            }
         }
+        Ok(())
     }
 
     /// Rejects a use of a value placed in an arena once no live owner of that
@@ -315,25 +329,46 @@ impl Analyzer {
         name: &str,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let Some(arena_id) = self.binding_arena_provenance.get(&index).copied() else {
-            return Ok(());
+        let Some(arena) = self.arena_around(index) else { return Ok(()) };
+        self.note_turn_read(index, span);
+        let Some(arena) = self.released_arena(arena) else { return Ok(()) };
+        let reference = name.to_owned();
+        Err(SemanticError {
+            kind: SemanticErrorKind::ArenaReferenceReleased { arena, reference },
+            span,
+        })
+    }
+
+    /// The arena that the value of the binding `index` is placed in; none for an owner of arenas.
+    fn arena_around(&self, index: usize) -> Option<usize> {
+        let arena = self.binding_arena_provenance.get(&index).copied()?;
+        (!self.is_arena_owner(index)).then_some(arena)
+    }
+
+    /// The name of the owner that `arena` ended with, also when that is one of several owners
+    /// that may have it (`ArenaParts`).
+    /// REQ-CLEAN-0068, REQ-CLEAN-0099
+    pub(super) fn released_arena(&self, arena: usize) -> Option<String> {
+        if let Some(owner) = self.ended_arenas.get(&arena) {
+            return Some(owner.clone());
+        }
+        let Some(parts) = self.arena_parts.get(&arena) else {
+            return self.arena_without_owner(arena);
         };
-        if self.is_arena_owner(index) {
-            return Ok(());
-        }
-        if let Some(arena) = self.ended_arenas.get(&arena_id) {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::ArenaReferenceReleased {
-                    arena: arena.clone(),
-                    reference: name.to_owned(),
-                },
-                span,
-            });
-        }
+        parts.iter().find_map(|(part, owner)| {
+            let carried = *part != arena && self.arena_parts.contains_key(part);
+            let released = (*part != arena).then(|| self.released_arena(*part)).flatten();
+            let owned = carried || self.arena_lives_on(*part);
+            released.or_else(|| owner.clone().filter(|_| !owned))
+        })
+    }
+
+    /// The first of the owners that `arena` had, when none of them is live in scope any more.
+    fn arena_without_owner(&self, arena: usize) -> Option<String> {
         let owners: Vec<usize> = self
             .binding_arena_provenance
             .iter()
-            .filter(|(owner, provenance)| **provenance == arena_id && self.is_arena_owner(**owner))
+            .filter(|(owner, provenance)| **provenance == arena && self.is_arena_owner(**owner))
             .map(|(owner, _)| *owner)
             .collect();
         let open_bindings = self.open_binding_indices();
@@ -341,14 +376,8 @@ impl Analyzer {
             && !owners.iter().any(|owner| {
                 open_bindings.contains(owner) && self.model.bindings[*owner].ownership.is_live()
             });
-        let Some(owner) = owners.iter().min().filter(|_| released) else { return Ok(()) };
-        Err(SemanticError {
-            kind: SemanticErrorKind::ArenaReferenceReleased {
-                arena: self.model.bindings[*owner].name.clone(),
-                reference: name.to_owned(),
-            },
-            span,
-        })
+        let owner = owners.iter().min().filter(|_| released)?;
+        Some(self.model.bindings[*owner].name.clone())
     }
 
     /// Whether `index` is an `erg` or `dat` arena parameter, which the callee
@@ -368,12 +397,12 @@ impl Analyzer {
 
     /// Whether `index` is an `erg` or `dat` binding of an arena or of a holder
     /// of one (ADR-0130): the binding that releases the arena.
-    pub(super) fn is_arena_owner(&self, index: usize) -> bool {
+    pub(in crate::semantic) fn is_arena_owner(&self, index: usize) -> bool {
         matches!(self.model.bindings[index].role, Role::Erg | Role::Dat)
             && self.binding_holds_arena(index)
     }
 
-    fn open_binding_indices(&self) -> BTreeSet<usize> {
+    pub(in crate::semantic) fn open_binding_indices(&self) -> BTreeSet<usize> {
         self.scopes.iter().flat_map(|scope| scope.bindings.values().copied()).collect()
     }
 }

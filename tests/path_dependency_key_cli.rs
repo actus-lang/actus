@@ -250,7 +250,7 @@ fn animal_symbols(first: &str, second: &str) -> String {
             &["build", "--emit", "obj", "--backend", backend, "-o", object.to_str().expect("path")],
         );
         assert!(build.status.success(), "{backend}: {}", String::from_utf8_lossy(&build.stderr));
-        symbols.push(fs::read_to_string(object.with_extension("symbols")).expect("symbols"));
+        symbols.push(fs::read_to_string(object.with_extension("obj.symbols")).expect("symbols"));
     }
     let _ = fs::remove_dir_all(root);
     symbols.join("\n")

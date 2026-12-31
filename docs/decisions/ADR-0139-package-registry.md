@@ -29,8 +29,8 @@ exact, reproducible resolution with content hashes. The compiler has the pieces
 of a registry, but only on the local disk:
 
 - `actus publish` builds a deterministic package archive
-  (`src/packaging.rs`: files sorted, fixed headers) and records its checksum;
-- `src/registry/` holds a local registry (`index.toml` and `packages/`), a
+  (`src/packages/archive.rs`: files sorted, fixed headers) and records its checksum;
+- `src/packages/registry/` holds a local registry (`index.toml` and `packages/`), a
   package cache and a `TrustPolicy` that verifies an archive against its
   checksum before it is accepted;
 - the lockfile records a dependency source as `path` or `registry`.
@@ -95,9 +95,11 @@ and trivial to mirror or copy for a build without network.
   comes from the `sha256` of the index line and of the lockfile, not from the
   transport. This transport is the only code of the compiler that reads a
   registry over the network. It runs without a shell, with the arguments
-  `--proto =https --proto-redir =https --tlsv1.2 --fail --silent --show-error
-  --location --max-filesize <cap> --connect-timeout <s> --max-time <s>
-  --write-out %{http_code} --output <temporary file> <url>`, and it never runs
+  `--proto =https --tlsv1.2 --silent --show-error --connect-timeout <s>
+  --max-time <s> --proto-redir =https --fail --location --max-filesize <cap>
+  --write-out "\n%{http_code}" --config -`, reads the URL from standard input and
+  writes the answer to standard output, with the HTTP status on a line of its own
+  after it. It never runs
   for a URL that does not start with `https://`. Exit status 22 with HTTP
   status 404 or 410 is a missing file; every other failure is reported with
   what `curl` wrote on standard error. When `curl` cannot be started, the error
@@ -382,9 +384,9 @@ lockfile.
   directory (REQ-PKG-0031), read when the project is loaded.
 Layering of the implementation: the types a manifest and a registry share (the
 package name, versions, requirements and the runtime profile) are in
-`package_identity`, which depends on neither; `registry` (index, resolution,
-fetch and the registry context) depends on `package_identity` only; and
-`configuration` (manifests, `Actus.lock`, project loading) uses `registry`.
+`packages::identity`, which depends on neither; `packages::registry` (index, resolution,
+fetch and the registry context) depends on `packages::identity` only; and
+`configuration` (manifests, `Actus.lock`, project loading) uses `packages::registry`.
 The dependency is one way, and `tests/architecture_conformance.rs` checks it.
 Project loading takes a load policy: what to do about a missing lockfile and a
 registry context (the cache root, read from `ACTUS_HOME` or the home directory,

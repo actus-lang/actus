@@ -14,7 +14,7 @@ fn returned_expression(source: &str) -> Expr {
         panic!("expected the last declaration to be a verb")
     };
     match verb.body.statements.last() {
-        Some(Stmt::Return { value: Some(value), .. }) => value.clone(),
+        Some(Stmt::Return { value, .. }) => value.clone(),
         other => panic!("expected a returned value, found {other:?}"),
     }
 }

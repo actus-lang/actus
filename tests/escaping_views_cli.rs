@@ -190,3 +190,43 @@ fn the_escaping_view_json_locates_the_origin_and_the_end_of_its_scope() {
     let end = related[1]["span"]["end"].as_u64().unwrap() as usize;
     assert!(STORED_OUTSIDE[..end].ends_with("h = Hv { b: local, }; }"), "the inner block ends");
 }
+
+/// The field is named by the type of the value that leaves, for a binding of a generic struct, for
+/// one whose type a call gave and for a call that control leaves before it acts.
+/// REQ-DIAG-0001, REQ-CG-0079
+#[test]
+fn the_escaping_view_diagnostic_names_the_field_of_a_value_by_its_type() {
+    let declarations = "struct T { id: Int, erg b: Buffer, } struct H { abs t: T, n: Int, } \
+        struct Seen[X] { abs x: X, n: Int, } verb hold(abs t: T, erg n: Int) -> H { return H { t: t, n: n, }; } \
+        verb make() -> T { return T { id: 1, b: Buffer[4], }; } verb main() { }";
+    for (label, verb, field) in [
+        (
+            "generic binding",
+            "verb f() -> Seen[T] { erg l = make(); erg h = Seen[T] { x: l, n: 1, }; return h; }",
+            "x",
+        ),
+        (
+            "binding of a call",
+            "verb f() -> H { erg l = make(); erg h = hold(t: abs l, n: 1); return h; }",
+            "t",
+        ),
+        (
+            "binding in a loop",
+            "verb f(abs t: T) -> H { erg l = make(); erg h = hold(t: abs t, n: 1); \
+             for erg i in 0..3 { if i == 2 { erg k = H { t: h.t, n: 2, }; return k; } h = hold(t: abs l, n: 1); } \
+             return hold(t: abs t, n: 1); }",
+            "t",
+        ),
+        (
+            "call that control leaves",
+            "verb f(abs t: T, erg c: Bool) -> H { erg l = make(); return hold(t: abs l, \
+             n: if c { return hold(t: abs t, n: 1); } else { return hold(t: abs t, n: 2); }); }",
+            "t",
+        ),
+    ] {
+        let output = actus(label, &["check"], &format!("{declarations} {verb}"));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let expected = format!("scope: field `{field}` holds a view of `l`");
+        assert!(stderr.contains("error[E1018]") && stderr.contains(&expected), "{label}: {stderr}");
+    }
+}

@@ -280,6 +280,37 @@ fn meta_copy_rejects_a_declaration_with_a_drop_contract() {
     assert!(reason.contains("drop contract"), "{reason}");
 }
 
+/// `meta copy` holds for every instance of a generic declaration, so a contract for one of them
+/// prevents it. Without `meta copy` the contract is accepted.
+/// REQ-COPY-0033
+/// GitHub issue #389
+#[test]
+fn meta_copy_rejects_a_drop_contract_for_one_instance() {
+    let page = "struct Page { held: Buffer, } ";
+    for (declaration, instance) in [
+        ("struct Row[T] { n: Int, }", "Row[Int]"),
+        ("struct Row[T] { n: Int, }", "Row[Page]"),
+        ("struct Row[T] { n: Int, }", "Row[abs Page]"),
+        ("struct Row[T, U] { n: Int, }", "Row[Int, Array[Bool, 2]]"),
+        ("enum Row[T] { Empty, At(Int), }", "Row[Int]"),
+    ] {
+        let contract =
+            format!("perform Drop for {instance} {{ verb drop(ins self: {instance}) {{ }} }} ");
+        for declared in [format!("{declaration} {contract}"), format!("{contract}{declaration}")] {
+            let copied = declared.replace(declaration, &format!("meta copy {declaration}"));
+            let error = analyze_source(&format!("{page}{copied} verb main() {{}}"))
+                .expect_err(&format!("{copied}: a drop contract and a copy cannot coexist"));
+            let SemanticErrorKind::InvalidCopyType { declaration, reason } = &error else {
+                panic!("{copied}: {error:?}");
+            };
+            assert_eq!(declaration, "Row");
+            assert!(reason.contains("drop contract"), "{copied}: {reason}");
+            analyze_source(&format!("{page}{declared} verb main() {{}}"))
+                .unwrap_or_else(|error| panic!("{declared}: {error:?}"));
+        }
+    }
+}
+
 /// REQ-COPY-0011
 #[test]
 fn the_copy_error_points_at_the_field_that_prevents_it() {

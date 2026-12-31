@@ -7,7 +7,7 @@ pub(super) fn emit_object_llvm(
     plan: &ModuleCompilationPlan,
     symbol: &str,
     configuration: &CompilerConfiguration,
-    check_locations: Option<&crate::SharedSourceMap>,
+    check_locations: Option<&crate::session::SharedSourceMap>,
 ) -> Result<EmittedObject, BackendEmitError> {
     let units = super::shared::built_units(plan, configuration)?;
     let bindings = if plan.has_friend_scope() {
@@ -67,21 +67,21 @@ fn llvm_object(
 
 fn llvm_module_bindings(
     plan: &ModuleObjectPlan,
-    generic_instances: &[crate::semantic::GenericInstance],
+    generic_instances: &crate::codegen::Instances,
 ) -> Result<BackendSymbolBindings, BackendEmitError> {
     llvm_module_bindings_with_policy(plan, generic_instances, false)
 }
 
 fn llvm_module_bindings_with_preferred_unique_sources(
     plan: &ModuleObjectPlan,
-    generic_instances: &[crate::semantic::GenericInstance],
+    generic_instances: &crate::codegen::Instances,
 ) -> Result<BackendSymbolBindings, BackendEmitError> {
     llvm_module_bindings_with_policy(plan, generic_instances, true)
 }
 
 fn llvm_module_bindings_with_policy(
     plan: &ModuleObjectPlan,
-    generic_instances: &[crate::semantic::GenericInstance],
+    generic_instances: &crate::codegen::Instances,
     prefer_first_unique_source: bool,
 ) -> Result<BackendSymbolBindings, BackendEmitError> {
     let mut bindings = Vec::new();

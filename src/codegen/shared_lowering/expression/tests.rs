@@ -1,16 +1,14 @@
 //! Unit tests of the expression lowering: what it refuses to lower.
 
-use std::collections::BTreeMap;
-
 use target_lexicon::PointerWidth;
 
 use super::SharedExpressionProvider;
-use crate::ast::{Expr, IntrinsicVerb, Program, Stmt, TopLevelDecl, VerbDecl};
+use crate::ast::{Expr, Program, Stmt, TopLevelDecl, VerbDecl};
 use crate::codegen::body::BackendExpressionProvider;
 use crate::codegen::shared_lowering::dynamic_dispatch::DynamicDispatch;
-use crate::codegen::shared_lowering::external_callees::ExternalCallee;
+use crate::codegen::shared_lowering::lowered_callees::LoweredCallees;
 use crate::codegen::shared_lowering::{ProgramLayouts, lower_program_to_backend_module};
-use crate::codegen::{BackendContractError, BackendInstruction, SymbolIdentity, SymbolKind};
+use crate::codegen::{BackendContractError, BackendInstruction};
 use crate::lexer::scan;
 use crate::parser::parse;
 
@@ -48,36 +46,13 @@ fn lower_alone(
     program: &Program,
     expression: &Expr,
 ) -> (Result<crate::codegen::BackendValueId, BackendContractError>, Vec<BackendInstruction>) {
-    lower_beside(program, expression, &BTreeMap::new())
-}
-
-/// [`lower_alone`] with the verbs `external_callees` that are declared without a body.
-fn lower_beside(
-    program: &Program,
-    expression: &Expr,
-    external_callees: &BTreeMap<String, ExternalCallee>,
-) -> (Result<crate::codegen::BackendValueId, BackendContractError>, Vec<BackendInstruction>) {
     let layouts = ProgramLayouts::new(program, "test", "test", "root", PointerWidth::U64);
-    let (return_types, return_nominal_types, return_payload_types) =
-        (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
-    let (parameter_modes, parameter_types) = (BTreeMap::new(), BTreeMap::new());
-    let performance_symbols = BTreeMap::new();
-    let dispatch = DynamicDispatch::default();
-    let symbol = SymbolIdentity::new("test", SymbolKind::Verb, "main").expect("symbol");
+    let (callees, dispatch) = (LoweredCallees::default(), DynamicDispatch::default());
     let mut provider = SharedExpressionProvider::new(
-        "test",
         main_verb(program),
-        symbol,
         None,
         &layouts,
-        &return_types,
-        &return_nominal_types,
-        &return_payload_types,
-        &parameter_modes,
-        &parameter_types,
-        &performance_symbols,
-        external_callees,
-        None,
+        &callees,
         &dispatch,
         None,
     );
@@ -106,7 +81,7 @@ const DOTTED_PROGRAM: &str = "struct Counter { count: Int, }\nverb main() -> Int
 /// The dotted call that `main` returns in the fixture, as the parser wrote it.
 fn dotted_call(program: &Program) -> Expr {
     match main_verb(program).body.statements.last() {
-        Some(Stmt::Return { value: Some(value @ Expr::DottedCall { .. }), .. }) => value.clone(),
+        Some(Stmt::Return { value: value @ Expr::DottedCall { .. }, .. }) => value.clone(),
         other => panic!("expected a returned dotted call, found {other:?}"),
     }
 }
@@ -156,16 +131,14 @@ fn box_call(program: &Program) -> Expr {
     }
 }
 
-/// A call of an intrinsic that nothing performs is an internal error, never a
-/// call of a function.
+/// A call that no record names a callee for is an internal error, never a
+/// call of a function found by its name.
 ///
-/// REQ-TYPE-0043
+/// REQ-TYPE-0043, REQ-CG-0095
 #[test]
 fn an_intrinsic_that_nothing_performs_is_an_internal_error() {
     let program = parsed(BOX_PROGRAM);
-    let callees =
-        BTreeMap::from([("box".to_owned(), ExternalCallee::Intrinsic(IntrinsicVerb::Box))]);
-    let (result, instructions) = lower_beside(&program, &box_call(&program), &callees);
+    let (result, instructions) = lower_alone(&program, &box_call(&program));
     let error = result.expect_err("nothing performs the call");
     assert!(error.to_string().contains("internal compiler error"), "unexpected message: {error}");
     assert!(instructions.is_empty(), "nothing is emitted for the refused call");

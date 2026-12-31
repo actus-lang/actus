@@ -7,9 +7,13 @@ callers that omit a callee's declared effect.
 
 The canonical form groups all effects declared by one verb:
 
-```actus fragment
+```actus compiles
+import { open std::fs, open std::io, open std::path };
+
 meta effect("filesystem", "blocking")
-open verb load_manifest(abs path: Path) -> Result[Manifest, IoError] { ... }
+open verb load_manifest(abs path: Path) -> Result[Buffer, IoError] {
+    return read_to_bytes(path: abs path);
+}
 ```
 
 The one-effect form remains valid for compatibility:
@@ -44,16 +48,27 @@ registered effect, that effect must remain visible in the caller's checked
 contract. Imports, aliases, generic specialization, facades, external ABI
 declarations, and dynamic dispatch must not hide it.
 
+An owner that ends runs the drop contract of its type, and that counts as a call in the verb in
+which it ends (REQ-EFF-0013): at the end of its scope, by `drop`, by an assignment that replaces it, or
+as a value that no binding receives. A verb that ends a `File` therefore declares `filesystem` and
+`blocking`, also when it calls nothing. A verb that observes or borrows the file ends nothing.
+[`meta deterministic`](deterministic.md), [`meta realtime`](realtime.md) and
+[`meta bounded`](bounded.md) count a release in the same way.
+
 Effects do not grant permissions, insert runtime code, change ownership roles,
-or imply that an operation is safe in a realtime or bounded context. A later
-restricted-context attribute may consume these contracts, but that policy must
-be specified separately.
+or imply that an operation is safe in a realtime or bounded context.
+[`meta deterministic`](deterministic.md) and [`meta realtime`](realtime.md)
+reject calls by their effects.
 
 ## Role and dynamic-dispatch contracts
 
 Role methods may declare effects:
 
-```actus
+```actus compiles
+struct File {
+    descriptor: Int,
+}
+
 role Writer {
     meta effect("filesystem")
     verb write(abs self: Self) -> Int;
@@ -76,7 +91,7 @@ own effects.
 
 External ABI declarations use the same rule as ordinary verbs:
 
-```actus
+```actus compiles
 meta effect("network")
 extern "C" verb host_call() -> Int;
 ```

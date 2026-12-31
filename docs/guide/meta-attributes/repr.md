@@ -9,7 +9,7 @@ field's layout and C ABI type while preserving a distinct Actus source type.
 All three declarations are assertions with checks; none bypasses ownership,
 cleanup, or layout validation.
 
-```actus
+```actus compiles
 meta repr(C)
 struct Point {
     x: i32,
@@ -85,8 +85,8 @@ concrete struct declaration:
 - strings, buffers, maps, regions, packs, opaque handles, ownership-qualified
   references, generic applications, recursive layouts, and other opaque values
   are rejected;
-- enums must contain unit variants only. Payload enums require a separate
-  tagged-union ABI contract and are not inferred from `repr(C)`.
+- an enum may have unit variants, or payload variants under the tagged-union
+  contract below.
 
 For `repr(align(N))` specifically:
 
@@ -157,7 +157,7 @@ The program-aware FFI mapper exposes this checked contract through
 represented as an explicit pointer plus its Actus ownership contract; it is
 never silently copied into an opaque value. An owned aggregate result uses a
 caller-allocated return contract, while an `abs` aggregate result is a
-borrowed view. Transparent wrappers are different: the mapper recursively
+view. Transparent wrappers are different: the mapper recursively
 resolves the single field and exposes the underlying C ABI scalar, array, or
 checked aggregate type directly. This prevents a nominal wrapper from
 introducing an accidental ABI layer. Fixed-width integers, `Bool`, `f32`,
@@ -177,8 +177,8 @@ Payload enums are mapped as checked tagged unions and are passed using the same
 aggregate pointer contract as C structs. Transparent wrappers are mapped directly to the underlying ABI type and do not
 produce an aggregate pointer layer. Explicit alignment is reported in the
 checked aggregate layout and requires `repr(C)` for FFI mapping. Packed enums,
-volatile access, tagged unions, and target-specific layout overrides remain
-separate contracts.
+volatile access, and target-specific layout overrides remain separate
+contracts.
 
 ## Diagnostics and compatibility
 

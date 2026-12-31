@@ -1,3 +1,4 @@
+use super::NodeYield;
 use super::analyzer::Analyzer;
 use super::calls::VerbSignature;
 use super::calls::shapes::argument_span;
@@ -5,11 +6,53 @@ use super::errors::{SemanticError, SemanticErrorKind};
 use super::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
 use super::model::ExclusiveLoan;
 use super::state::AccessState;
-use crate::ast::{Argument, Expr, Role};
+use super::views::path_prefix;
+use crate::ast::{Argument, Expr, Holding, Role};
+use crate::semantic::types::canonical_type_name;
 
 type PendingExclusiveLoan = (usize, usize, String, usize, crate::lexer::SourceSpan);
 
 impl Analyzer {
+    /// REQ-VIEW-0056, BUG-0287: the name of the `ins` loan that a branch value is: an `ins`
+    /// binding of a type that is not a scalar, which is a value (REQ-COPY-0031).
+    pub(super) fn branch_loan_name(&self, value: &Expr) -> Option<String> {
+        let Expr::Identifier { name, span, .. } = value else { return None };
+        let index = self.named_binding(name, *span)?;
+        (self.model.bindings[index].role == Role::Ins && !self.binding_is_scalar(index))
+            .then(|| name.clone())
+    }
+
+    /// REQ-VIEW-0056, BUG-0287: the name of the `ins` loan that an arm of `expression`, an `if` or
+    /// a `case`, yields at any depth, or `None`. The value of such a conditional is the loan on
+    /// that path, so a place that takes an owner judges it as it judges the loan written alone.
+    pub(in crate::semantic) fn loan_of_an_arm(&self, expression: &Expr) -> Option<String> {
+        match expression {
+            Expr::Grouping { expression, .. } => self.loan_of_an_arm(expression),
+            Expr::If { .. } | Expr::Case { .. } => {
+                let mut arms = Vec::new();
+                super::views::branch_arms(expression, None, &mut arms);
+                arms.into_iter().find_map(|(value, _)| self.arm_value(value).loan.clone())
+            }
+            _ => None,
+        }
+    }
+
+    /// REQ-VIEW-0056, BUG-0287: an `ins` loan that an arm of a conditional yields does not
+    /// become an owner: the place that takes the value of the conditional as an owner rejects
+    /// it with the `E1082` of the loan written there alone.
+    pub(in crate::semantic) fn reject_loan_of_an_arm(
+        &self,
+        expression: &Expr,
+        span: crate::lexer::SourceSpan,
+    ) -> Result<(), SemanticError> {
+        match self.loan_of_an_arm(expression) {
+            Some(name) => {
+                Err(SemanticError { kind: SemanticErrorKind::EscapingLoan { name }, span })
+            }
+            None => Ok(()),
+        }
+    }
+
     /// REQ-VIEW-0053: one root resource cannot receive overlapping loans in one call; a loan or a
     /// view of the whole binding overlaps every field of it (BUG-0213). A scalar that is observed
     /// is read as a value, which no loan overlaps.
@@ -26,7 +69,7 @@ impl Analyzer {
                 continue;
             }
             let Some(root) = self.root_binding_index(&argument.expression) else { continue };
-            if *role == Role::Abs && self.is_scalar_argument(&argument.expression) {
+            if *role == Role::Abs && self.has_scalar_type(&argument.expression) {
                 continue;
             }
             let path = loan_place_path(&argument.expression);
@@ -76,10 +119,7 @@ impl Analyzer {
                 continue;
             }
             let Some(root) = self.root_binding_index(&argument.expression) else { continue };
-            if self
-                .expression_type_name(&argument.expression)
-                .is_some_and(|name| self.names_value_type(&name))
-            {
+            if self.is_scalar_value(&argument.expression) {
                 continue;
             }
             let path = loan_place_path(&argument.expression);
@@ -124,7 +164,7 @@ impl Analyzer {
         for (root, loan_id, owner, parameter_index, span) in loans {
             let resumed = self.model.bindings[root].access == AccessState::Suspended { loan_id };
             if resumed {
-                self.model.record_access(
+                self.record_access(
                     root,
                     AccessState::Mutable,
                     Transition::new(
@@ -159,15 +199,15 @@ impl Analyzer {
             return Ok(None);
         }
         let Some(root) = self.root_binding_index(&argument.expression) else { return Ok(None) };
-        self.reject_loan_through_abs_field(&argument.expression, argument_span(argument))?;
+        self.reject_change_through_view(&argument.expression, argument_span(argument))?;
         // Another field of the binding may be lent by the same call; the fields are disjoint
         // (`validate_exclusive_aliases`).
         if !self.can_be_lent(&argument.expression, root) {
             return Err(SemanticError {
-                kind: SemanticErrorKind::InvalidArgumentRole {
-                    callee: callee.to_owned(),
-                    parameter: signature.params[parameter_index].0.clone(),
-                },
+                kind: SemanticErrorKind::invalid_argument_role(
+                    callee,
+                    &signature.params[parameter_index].0,
+                ),
                 span: argument_span(argument),
             });
         }
@@ -180,7 +220,7 @@ impl Analyzer {
                 parameter: signature.params[parameter_index].0.clone(),
                 loan_id,
             };
-            self.model.record_access(
+            self.record_access(
                 root,
                 AccessState::Suspended { loan_id },
                 Transition::new(OwnershipEventKind::Loaned, cause, argument_span(argument)),
@@ -191,22 +231,45 @@ impl Analyzer {
 }
 
 impl Analyzer {
-    /// REQ-VIEW-0014: an `abs` field only observes its source, so an exclusive loan of a place
-    /// whose path goes through an `abs` field would change what the holder may only read. The
-    /// loan is rejected with `E1095`, as an assignment through that field is.
-    fn reject_loan_through_abs_field(
+    /// Rejects a change of `place`: an assignment to a part of it, an exclusive loan of it, or an
+    /// action of the language that takes it with `ins`. A field or an element on the way that only
+    /// observes leads to a participant that another owner keeps, and the holder may only read it.
+    /// REQ-VIEW-0014, REQ-VIEW-0122
+    pub(in crate::semantic) fn reject_change_through_view(
         &self,
         place: &Expr,
         span: crate::lexer::SourceSpan,
     ) -> Result<(), SemanticError> {
-        match place {
+        if let Expr::FieldAccess { object: from, .. } | Expr::Index { target: from, .. } = place {
+            self.reject_change_through_view(from, span)?;
+        }
+        self.reject_change_of_observed_part(place, span)
+    }
+
+    /// Rejects a change of `part` when it is a field or an element that only observes: the field
+    /// is declared `abs`, or the slot of the type is, as in `Hold[abs Page]` and in
+    /// `Array[abs Page, 2]`. The parts of the place are not judged yet.
+    /// REQ-VIEW-0014, REQ-VIEW-0122, REQ-TYPE-0084
+    pub(in crate::semantic) fn reject_change_of_observed_part(
+        &self,
+        part: &Expr,
+        span: crate::lexer::SourceSpan,
+    ) -> Result<(), SemanticError> {
+        let kind = match part {
             Expr::FieldAccess { object, field, .. } => {
-                self.reject_loan_through_abs_field(object, span)?;
-                let Some(struct_name) = self.place_struct_type(object) else { return Ok(()) };
-                self.ensure_struct_field_mutable(&struct_name, field, span)
+                let Some(holder) = self.place_struct_type(object) else { return Ok(()) };
+                self.ensure_struct_field_mutable(&holder, field, span)?;
+                let struct_name = canonical_type_name(&holder);
+                SemanticErrorKind::FrozenStructField { struct_name, field: field.clone() }
             }
-            Expr::Index { target, .. } => self.reject_loan_through_abs_field(target, span),
-            _ => Ok(()),
+            Expr::Index { target, .. } => SemanticErrorKind::ObservedElement(path_prefix(target)),
+            _ => return Ok(()),
+        };
+        // A part that left its holder is not read again, so the declarations answer for it.
+        let held = self.offered(part).and_then(NodeYield::named_type);
+        match held.is_some_and(|held| held.holding != Holding::Owned) {
+            true => Err(SemanticError { kind, span }),
+            false => Ok(()),
         }
     }
 }

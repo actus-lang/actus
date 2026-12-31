@@ -2,7 +2,10 @@
 
 ## Propagate a compatible error
 
-```actus
+```actus compiles
+import { open std::fs, open std::io, open std::path };
+
+meta effect("filesystem", "blocking")
 open verb load(abs path: Path) -> Result[Buffer, IoError] {
     erg bytes = read_to_bytes(path: abs path)?;
     return Result[Buffer, IoError].Ok(bytes);
@@ -14,16 +17,18 @@ success value has the required type.
 
 ## Translate a domain
 
-```actus
+```actus compiles
+import { open std::fs, open std::io, open std::path, open std::string };
+
+meta effect("filesystem", "blocking")
 open verb load_text(abs path: Path) -> Result[Buffer, StringError] {
     erg loaded = read_to_string(path: abs path);
     return case dat loaded {
         Result.Ok(bytes) => Ok(bytes),
         Result.Err(error) => case dat error {
             IoError.InvalidData => Err(StringError.InvalidUtf8),
-            IoError.Failed => Err(StringError.ProviderUnavailable),
-            IoError.EndOfStream => Err(StringError.ProviderUnavailable),
             IoError.InvalidInput => Err(StringError.InvalidStorage),
+            _ => Err(StringError.ProviderUnavailable),
         },
     };
 }

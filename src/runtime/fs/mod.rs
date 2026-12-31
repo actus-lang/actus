@@ -4,12 +4,11 @@ mod directory;
 #[cfg(all(test, unix))]
 mod directory_concurrency_tests;
 mod file;
+mod host_path;
 mod identity;
 mod locking;
 mod mode;
 mod operations;
-mod path_bridge;
-mod path_open;
 mod publication;
 mod temporary;
 #[cfg(actus_test_faults)]
@@ -31,6 +30,7 @@ pub use file::{
     actus_file_open, actus_file_read, actus_file_seek, actus_file_seek_buffer, actus_file_sync_all,
     actus_file_sync_data, actus_file_try_lock, actus_file_unlock, actus_file_write,
 };
+pub use host_path::{actus_file_open_options_path, actus_file_open_path};
 use mode::{MODE_CREATE, actus_handle, handle_to_actus, with_file};
 pub use operations::{
     actus_file_canonicalize_path, actus_file_create_dir_all_path, actus_file_create_dir_buffer,
@@ -40,7 +40,6 @@ pub use operations::{
     actus_file_rename_buffer, actus_file_rename_path, actus_file_same_path,
     actus_file_symlink_metadata_path,
 };
-pub use path_open::{actus_file_open_options_path, actus_file_open_path};
 #[allow(unused_imports)]
 pub use publication::{
     actus_file_publish_coordinated_path, actus_file_replace_atomic_path,

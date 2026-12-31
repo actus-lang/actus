@@ -4,39 +4,23 @@
 use std::collections::BTreeMap;
 
 use crate::ast::{
-    DeclarationId, EnumPayload, GenericParam, MetaAttribute, PerformDecl, Program, Repr,
-    ReturnAccess, Role, StructField, StructFieldRole, TopLevelDecl, TypeName, VerbDecl,
+    DeclarationId, EnumPayload, Expr, GenericParam, MetaAttribute, Node, OwnerBody, PerformDecl,
+    Program, Repr, ReturnAccess, Role, StructField, StructFieldRole, TopLevelDecl, TypeName,
+    VerbDecl,
 };
 use crate::lexer::SourceSpan;
 
 use super::Analyzer;
-use super::call_edges::role_key;
-use super::call_names::CallNames;
-use super::graph::{
-    CallGraph, call_graph, performance_node, performed_role_key, unresolved_call_graph,
-};
-use crate::semantic::analyzer::canonical_type_name;
+use crate::semantic::UnitFacts;
 use crate::semantic::program_facts::{
-    Body, BodyId, Call, Callee, DropContract, ForeignViewCheck, PathContract, Release, Storage,
-    TypeShape, identity_key,
+    Body, BodyContracts, Call, CostPlan, DropContract, ForeignViewCheck, PathContract, Storage,
+    TypeShape, UnclaimedVerb, identity_key,
 };
-use crate::semantic::{
-    CleanupAction, ReceiverCallTarget, ReplacedPlace, TypeSubstitution, UnitFacts, VerbBody,
-};
+use crate::semantic::resolutions::{CallableId, Callee};
+use crate::semantic::types::canonical_type_name;
 
-/// The calls of a unit as its facts are built from them.
-struct UnitCalls {
-    /// The calls of each body, where a call of a role method is an edge to
-    /// each performance of the unit that may answer it.
-    graph: CallGraph,
-    /// The same calls before the methods are resolved.
-    unresolved: CallGraph,
-    /// What each verb and performed method is, by call-graph node.
-    nodes: BTreeMap<String, (BodyId, String)>,
-    /// The type arguments of each call of a generic verb, by the generic verb
-    /// whose body makes the call (none outside one), the callee and the call.
-    arguments: BTreeMap<(Option<String>, String, usize, usize), Vec<TypeName>>,
-}
+/// The calls that each body of a unit makes, in source order.
+type CallsOfBodies = BTreeMap<CallableId, Vec<Call>>;
 
 /// The types and shapes of the structs and enums that a unit knows.
 #[derive(Default)]
@@ -52,19 +36,19 @@ impl Analyzer {
     /// the parts of the types it knows. A verb it imports contributes nothing:
     /// its facts come from the unit that defines it.
     pub(in crate::semantic::analyzer) fn unit_facts(&self, program: &Program) -> UnitFacts {
-        let calls = self.unit_calls(program);
+        let mut calls = self.calls_of_bodies(program);
         let mut bodies = Vec::new();
         let mut contracts = Vec::new();
         for declaration in &program.declarations {
             match declaration {
                 TopLevelDecl::Verb(verb) => {
-                    bodies.push(self.verb_body(verb, &calls));
+                    bodies.push(self.verb_body(verb, &mut calls));
                 }
                 TopLevelDecl::Perform(perform) if !perform.module_import => {
                     for method in &perform.methods {
-                        bodies.push(self.performed_body(perform, method, &calls));
+                        bodies.push(self.performed_body(perform, method, &mut calls));
                     }
-                    contracts.extend(drop_contract(perform));
+                    contracts.extend(self.drop_contract(perform));
                 }
                 _ => {}
             }
@@ -74,20 +58,28 @@ impl Analyzer {
         let held = self.held_types.iter().filter(outside).map(|(_, held)| held.clone());
         let (held, declared) = (held.collect(), types.declared);
         let foreign = self.foreign_functions(program);
-        UnitFacts { bodies, contracts, types: types.shapes, declared, held, foreign }
+        let unclaimed = unclaimed_verbs(program);
+        UnitFacts { bodies, contracts, types: types.shapes, declared, held, foreign, unclaimed }
     }
 
     /// The C functions that `program` declares and that may give a view.
     /// REQ-VIEW-0116
-    fn foreign_functions(&self, program: &Program) -> Vec<BodyId> {
+    fn foreign_functions(&self, program: &Program) -> Vec<CallableId> {
         let functions = program.declarations.iter().filter_map(|declaration| match declaration {
             TopLevelDecl::ExternalVerb(verb) if !verb.module_import && verb.abi.is_some() => {
                 let gives_view = self.may_give_view(verb.return_type.as_ref(), &[]);
-                verb.identity.filter(|_| gives_view).map(BodyId::Verb)
+                gives_view.then(|| CallableId::of_verb(verb.identity, None)).flatten()
             }
             _ => None,
         });
         functions.collect()
+    }
+
+    /// What the body `name` at `span` costs without its releases, when it declares `meta bounded`.
+    fn budget_of(&self, name: &str, span: SourceSpan) -> Option<CostPlan> {
+        let budgets = self.budgets.borrow();
+        let own = budgets.iter().find(|((body, at), _)| body == name && *at == span);
+        own.map(|(_, plan)| plan.clone())
     }
 
     /// What of the body `name` at `span` depends on the foreign views of the program.
@@ -97,26 +89,70 @@ impl Analyzer {
         own.map(|(_, check)| check.clone()).collect()
     }
 
-    fn unit_calls(&self, program: &Program) -> UnitCalls {
-        let names = CallNames::resolved(
-            program,
-            &self.model.receiver_calls,
-            &self.model.verb_receiver_calls,
-        );
-        let instances = self.generic_instances.instances().map(|instance| {
-            let span = instance.call_span;
-            let key = (instance.caller.clone(), instance.name.clone(), span.start, span.end);
-            (key, instance.arguments.clone())
-        });
-        UnitCalls {
-            graph: call_graph(program, &names),
-            unresolved: unresolved_call_graph(program, &names),
-            nodes: unit_nodes(program),
-            arguments: instances.collect(),
+    /// The calls of every body of `program`, in the order in which the source writes them, as the
+    /// records of the body name their callees. An action of the language enters no body.
+    ///
+    /// A contract is proven of the calls that are found here, so a body or a call without its record
+    /// is a fault of the compiler that ends every build, not only one with debug assertions.
+    /// REQ-CG-0091, REQ-CG-0093, REQ-CG-0095, REQ-EFF-0004
+    fn calls_of_bodies(&self, program: &Program) -> CallsOfBodies {
+        let mut calls = CallsOfBodies::new();
+        for owner in program.owners().filter(|owner| is_entered(&owner.body)) {
+            let (body, named) = self.recording.kept_body(owner.id).unwrap_or_else(|| {
+                panic!("internal compiler error: the body `{}` has no records", owner.name)
+            });
+            let mut found = Vec::new();
+            owner.for_each_node(|node| {
+                let Node::Expression(expression @ Expr::Call { callee: written, .. }) = node else {
+                    return;
+                };
+                let callee = named.callee_of(expression.id()).unwrap_or_else(|| {
+                    let body = &owner.name;
+                    panic!(
+                        "internal compiler error: no record says what `{written}` in `{body}` names"
+                    )
+                });
+                found.extend(self.call_of(callee, written, expression.span()));
+            });
+            found.sort_by_key(|call| call.span.start);
+            calls.insert(body.clone(), found);
         }
+        calls
     }
 
-    fn verb_body(&self, verb: &VerbDecl, calls: &UnitCalls) -> Body {
+    /// The call at `span` that writes `written` and names `callee`; `None` for an action of the
+    /// language.
+    fn call_of(&self, callee: &Callee, written: &str, span: SourceSpan) -> Option<Call> {
+        let arguments = match callee {
+            Callee::Language(_) => return None,
+            Callee::Callable(CallableId::Verb { type_arguments, .. }) => {
+                type_arguments.iter().map(|held| self.spelled(*held, span)).collect()
+            }
+            _ => Vec::new(),
+        };
+        let spelling = written.split_once('[').map_or(written, |(verb, _)| verb).to_owned();
+        Some(Call { callee: callee.clone(), spelling, arguments, span })
+    }
+
+    /// REQ-CG-0089: the method `method` that `perform`, which the analysis accepted, performs.
+    fn performed_id(&self, perform: &PerformDecl, method: &str) -> CallableId {
+        self.performer(&perform.target)
+            .and_then(|target| CallableId::performed(perform, method, target))
+            .expect("a performance that was accepted names a role and a type")
+    }
+
+    /// The drop contract that `perform` is, if it is one.
+    fn drop_contract(&self, perform: &PerformDecl) -> Option<DropContract> {
+        perform.is_drop_contract().then(|| DropContract {
+            target: identity_key(&perform.target),
+            spelling: canonical_type_name(&perform.target),
+            body: self.performed_id(perform, "drop"),
+        })
+    }
+
+    fn verb_body(&self, verb: &VerbDecl, calls: &mut CallsOfBodies) -> Body {
+        let id = CallableId::of_verb(verb.identity, verb.instance.as_ref())
+            .expect("a verb with a body is a declaration of its module");
         let owner = (!verb.generic_parameters.is_empty()).then_some(verb.name.as_str());
         let returned = verb
             .return_type
@@ -125,159 +161,55 @@ impl Analyzer {
         let view = returned
             .map(|returned| TypeName { reference_role: Some(Role::Abs), ..returned.ty.clone() });
         Body {
-            id: calls.nodes[&verb.name].0.clone(),
+            calls: calls.remove(&id).expect("a body of the unit was judged"),
+            id,
+            span: verb.span,
             spelling: None,
             path_contracts: path_contracts(&verb.metadata),
+            contracts: body_contracts(&verb.metadata),
+            budget: self.budget_of(&verb.name, verb.span),
             parameters: verb.generic_parameters.clone(),
+            owned: self.owned_places(verb),
             releases: self.releases_of(&verb.name, verb.span),
-            calls: self.calls_of(&verb.name, verb, owner, calls),
             held: self.held_by(owner).into_iter().chain(view).collect(),
             gives_view: self.may_give_view(verb.return_type.as_ref(), &verb.generic_parameters),
             foreign_view_checks: self.foreign_view_checks_of(&verb.name, verb.span),
         }
     }
 
-    fn performed_body(&self, perform: &PerformDecl, method: &VerbDecl, calls: &UnitCalls) -> Body {
-        let node = performance_node(perform, &method.name);
+    /// The places of the type parameters of `verb` whose participant it owns or lends with `ins`.
+    /// REQ-OWN-0129
+    fn owned_places(&self, verb: &VerbDecl) -> Vec<usize> {
+        let is_owned = |parameter: &GenericParam| {
+            self.owned_parameters.contains(&(verb.name.clone(), parameter.name.clone()))
+        };
+        let parameters = verb.generic_parameters.iter().enumerate();
+        parameters.filter(|(_, one)| is_owned(one)).map(|(place, _)| place).collect()
+    }
+
+    fn performed_body(
+        &self,
+        perform: &PerformDecl,
+        method: &VerbDecl,
+        calls: &mut CallsOfBodies,
+    ) -> Body {
+        let id = self.performed_id(perform, &method.name);
         let target = canonical_type_name(&perform.target);
         let role = &perform.role_name;
         Body {
-            id: calls.nodes[&node].0.clone(),
+            calls: calls.remove(&id).expect("a body of the unit was judged"),
+            id,
+            span: method.span,
             spelling: Some(format!("`{target}`'s `{role}::{}`", method.name)),
             path_contracts: path_contracts(&method.metadata),
+            contracts: body_contracts(&method.metadata),
+            budget: self.budget_of(&method.name, method.span),
             parameters: Vec::new(),
+            owned: Vec::new(),
             releases: self.releases_of(&method.name, method.span),
-            calls: self.calls_of(&node, method, None, calls),
             held: Vec::new(),
             gives_view: self.may_give_view(method.return_type.as_ref(), &[]),
             foreign_view_checks: self.foreign_view_checks_of(&method.name, method.span),
-        }
-    }
-
-    /// The calls of the body `node` of `verb`, which is the generic verb `owner` if it is
-    /// one, in source order. A call of a role method also reaches the
-    /// performances of other units that can answer it (REQ-CLEAN-0086).
-    fn calls_of(
-        &self,
-        node: &str,
-        verb: &VerbDecl,
-        owner: Option<&str>,
-        calls: &UnitCalls,
-    ) -> Vec<Call> {
-        let body = VerbBody { name: verb.name.clone(), span: verb.span };
-        let of = |graph: &CallGraph| graph.get(node).cloned().unwrap_or_default();
-        let resolved = of(&calls.graph);
-        let mut found = Vec::new();
-        for (callee, span) in of(&calls.unresolved) {
-            if let Some(call) = self.method_call(&body, &callee, span) {
-                found.push(call);
-                continue;
-            }
-            // What a call that no analysis resolved can reach.
-            let reached = resolved.iter().filter(|(target, at)| {
-                *at == span && (*target == callee || callee.starts_with('@'))
-            });
-            found.extend(reached.filter_map(|(target, span)| calls.call(target, owner, *span)));
-        }
-        found.sort_by_key(|call| call.span.start);
-        found
-    }
-
-    /// The role method that the call with the target `callee` at `span` of `body` resolved to.
-    /// Two instances of a generic verb make the same call in two bodies.
-    ///
-    /// REQ-TYPE-0041
-    fn method_call(&self, body: &VerbBody, callee: &str, span: SourceSpan) -> Option<Call> {
-        let method = callee.rsplit("::").next().unwrap_or(callee);
-        let fact = self
-            .model
-            .receiver_calls
-            .iter()
-            .find(|fact| fact.body == *body && fact.span == span && fact.callee == method)?;
-        let target = match &fact.target {
-            ReceiverCallTarget::Performed(type_name) | ReceiverCallTarget::Bound(type_name) => {
-                Some(type_name.clone())
-            }
-            ReceiverCallTarget::Dynamic => None,
-        };
-        let role = self
-            .role_types
-            .get(&fact.role)
-            .and_then(|role| role.identity)
-            .map_or_else(|| role_key(&fact.role), |identity| identity.canonical_key().to_owned());
-        Some(Call {
-            callee: Callee::Method { role, method: method.to_owned(), target },
-            spelling: method.to_owned(),
-            arguments: Vec::new(),
-            span,
-        })
-    }
-
-    /// The owners released by the exit lists, the explicit drops, the replaced
-    /// values and the temporaries of the body `name` at `span`.
-    fn releases_of(&self, name: &str, span: SourceSpan) -> Vec<Release> {
-        let model = &self.model;
-        let Some(record) = model.verb_cleanups.iter().find(|r| r.name == name && r.span == span)
-        else {
-            return Vec::new();
-        };
-        let returns = model.return_unwind_plans[record.returns.clone()].iter();
-        let loops = model.loop_unwind_plans[record.loops.clone()].iter();
-        let scopes = model.cleanup_plans[record.scopes.clone()]
-            .iter()
-            .chain(returns.flat_map(|plan| &plan.scopes))
-            .chain(loops.flat_map(|plan| &plan.scopes));
-        let mut indices = scopes
-            .flat_map(|scope| &scope.actions)
-            .filter_map(|action| match action {
-                CleanupAction::DropBinding { binding_index }
-                | CleanupAction::DropRemainingFields { binding_index, .. }
-                | CleanupAction::DropPayloadField { binding_index, .. }
-                | CleanupAction::ReleaseHeldValue { binding_index } => Some(*binding_index),
-                CleanupAction::ResetArena { .. } | CleanupAction::EndBorrow { .. } => None,
-            })
-            .collect::<Vec<_>>();
-        let dropped = model.explicit_drops[record.drops.clone()].iter();
-        let replaced = model.replacement_drops[record.replacements.clone()].iter();
-        indices.extend(dropped.chain(replaced).map(|drop| drop.binding_index));
-        let mut releases =
-            indices.into_iter().filter_map(|index| self.binding_release(index)).collect::<Vec<_>>();
-        for place in &model.place_replacements[record.places.clone()] {
-            if let Some(type_name) = self.replaced_type(&place.place) {
-                releases.push(Release { type_name, span: place.span, binding: None });
-            }
-        }
-        for temporary in &model.temporary_releases[record.temporaries.clone()] {
-            let type_name = temporary.type_name.clone();
-            releases.push(Release { type_name, span: temporary.span, binding: None });
-        }
-        releases
-    }
-
-    fn binding_release(&self, index: usize) -> Option<Release> {
-        let binding = &self.model.bindings[index];
-        let type_name = self.binding_type_names.get(&index)?.clone();
-        let generated = self.binding_is_generated(index);
-        let name = (!generated).then(|| binding.name.clone());
-        Some(Release { type_name, span: binding.span, binding: name })
-    }
-
-    /// The type of the value that an assignment to a field or an element releases.
-    fn replaced_type(&self, place: &ReplacedPlace) -> Option<TypeName> {
-        match place {
-            ReplacedPlace::Field { owner_type, field, .. } => {
-                let definition = self.struct_types.get(&owner_type.name)?;
-                let field = definition.fields.iter().find(|one| &one.name == field)?;
-                let substitution = TypeSubstitution::for_type(
-                    &owner_type.name,
-                    &definition.generic_parameters,
-                    &owner_type.arguments,
-                    owner_type.span,
-                );
-                let accepted = "a type that was accepted gives every type parameter its argument";
-                Some(substitution.expect(accepted).apply(&field.ty))
-            }
-            ReplacedPlace::Element { element_type } => Some(element_type.clone()),
         }
     }
 
@@ -357,67 +289,27 @@ impl UnitTypes {
     }
 }
 
-impl UnitCalls {
-    /// The call of the call-graph node `callee` at `span` in the body of
-    /// `owner`; `None` for one that reaches no body, such as an intrinsic.
-    fn call(&self, callee: &str, owner: Option<&str>, span: SourceSpan) -> Option<Call> {
-        let verb = callee.split_once('[').map_or(callee, |(verb, _)| verb);
-        let (node, (id, spelling)) = match self.nodes.get(verb) {
-            Some(called) => (verb, called),
-            None => (callee, self.nodes.get(callee)?),
-        };
-        let key = (owner.map(str::to_owned), node.to_owned(), span.start, span.end);
-        Some(Call {
-            callee: Callee::Body(id.clone()),
-            spelling: spelling.clone(),
-            arguments: self.arguments.get(&key).cloned().unwrap_or_default(),
-            span,
-        })
+/// Whether a call of the unit enters `owner` and the analysis of the unit judges it. A constant and
+/// a pack have no body that is called, and what another module performs is judged with that module.
+fn is_entered(owner: &OwnerBody<'_>) -> bool {
+    match owner {
+        OwnerBody::Verb(_) => true,
+        OwnerBody::Method { perform, .. } => !perform.module_import,
+        OwnerBody::Constant(_) | OwnerBody::Pack(_) => false,
     }
 }
 
-/// What each verb and performed method that a body of `program` may call is,
-/// by call-graph node, with its name as the source writes it: a verb is its
-/// name, a performed method `Type.method`.
-fn unit_nodes(program: &Program) -> BTreeMap<String, (BodyId, String)> {
-    let mut nodes = BTreeMap::new();
-    for declaration in &program.declarations {
-        match declaration {
-            TopLevelDecl::Verb(verb) => {
-                let generated = || BodyId::Generated(verb.name.clone());
-                let id = verb.identity.map_or_else(generated, BodyId::Verb);
-                nodes.insert(verb.name.clone(), (id, verb.name.clone()));
-            }
-            TopLevelDecl::ExternalVerb(verb) => {
-                let Some(identity) = verb.identity else { continue };
-                let called = (BodyId::Verb(identity), verb.name.clone());
-                nodes.entry(verb.name.clone()).or_insert(called);
-            }
-            TopLevelDecl::Perform(perform) if !perform.module_import => {
-                for method in &perform.methods {
-                    let node = performance_node(perform, &method.name);
-                    let spelling = format!("{}.{}", perform.target.name, method.name);
-                    nodes.insert(node, (performed_id(perform, &method.name), spelling));
-                }
-            }
-            _ => {}
-        }
-    }
-    nodes
-}
-
-fn performed_id(perform: &PerformDecl, method: &str) -> BodyId {
-    let role = performed_role_key(perform);
-    BodyId::Performed { role, target: identity_key(&perform.target), method: method.to_owned() }
-}
-
-/// The drop contract that `perform` is, if it is one.
-fn drop_contract(perform: &PerformDecl) -> Option<DropContract> {
-    perform.is_drop_contract().then(|| DropContract {
-        target: identity_key(&perform.target),
-        spelling: canonical_type_name(&perform.target),
-        body: performed_id(perform, "drop"),
-    })
+/// The verbs of other modules and of C that `program` declares without `meta stack_limit`.
+/// REQ-EFF-0012
+fn unclaimed_verbs(program: &Program) -> Vec<UnclaimedVerb> {
+    let verbs = program.declarations.iter().filter_map(|declaration| {
+        let TopLevelDecl::ExternalVerb(verb) = declaration else { return None };
+        let native = verb.unsafe_boundary;
+        let claims = path_contracts(&verb.metadata).contains(&PathContract::StackLimit);
+        let id = CallableId::of_verb(verb.identity, verb.instance.as_ref())?;
+        (!claims && (native || verb.module_import)).then_some(UnclaimedVerb { id, native })
+    });
+    verbs.collect()
 }
 
 /// The contracts among `metadata` that no path of calls may return to.
@@ -429,4 +321,30 @@ fn path_contracts(metadata: &[MetaAttribute]) -> Vec<PathContract> {
         _ => None,
     });
     contracts.collect()
+}
+
+/// The contracts among `metadata` that hold for every action of a body.
+fn body_contracts(metadata: &[MetaAttribute]) -> BodyContracts {
+    BodyContracts {
+        effects: metadata
+            .iter()
+            .filter_map(|one| match one {
+                MetaAttribute::Effect(effect) => Some(*effect),
+                _ => None,
+            })
+            .collect(),
+        capabilities: metadata
+            .iter()
+            .filter_map(|one| match one {
+                MetaAttribute::Capability(capability) => Some(*capability),
+                _ => None,
+            })
+            .collect(),
+        deterministic: metadata.iter().any(|one| matches!(one, MetaAttribute::Deterministic)),
+        realtime: metadata.iter().any(|one| matches!(one, MetaAttribute::Realtime)),
+        bounded: metadata.iter().find_map(|one| match one {
+            MetaAttribute::Bounded(contract) => Some(contract.clone()),
+            _ => None,
+        }),
+    }
 }
