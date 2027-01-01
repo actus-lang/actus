@@ -96,7 +96,7 @@ impl Analyzer {
     pub(in crate::semantic) fn release_read_operand(&mut self, written: &Expr, span: SourceSpan) {
         let written = written.ungrouped();
         let operand = borrowed_value(written);
-        if self.is_scalar_value(operand) || self.is_observed(operand) {
+        if self.gives_value(operand) || self.is_observed(operand) {
             return;
         }
         if TemporaryRead::of(operand).is_some()
@@ -253,7 +253,7 @@ impl Analyzer {
         let Some(type_name) = self.spelled_type(value).filter(|_| !value.always_leaves()) else {
             return;
         };
-        if self.is_value_type(&type_name) || self.abs_view_result(value).is_some() {
+        if self.type_is_value(&type_name) || self.abs_view_result(value).is_some() {
             return;
         }
         let start = self.model.verb_cleanups.last().map_or(0, |record| record.temporaries.start);

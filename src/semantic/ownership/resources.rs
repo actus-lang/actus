@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use crate::ast::{
     EnumPayload, EnumVariant, Expr, HeldType, Role, StructFieldRole, TypeId, TypeName,
-    names_scalar_type,
+    names_value_type,
 };
 
 use crate::semantic::TypeSubstitution;
@@ -58,20 +58,19 @@ impl Analyzer {
             && asked.arguments().iter().zip(instance.arguments()).all(may_hold)
     }
 
-    /// Whether the named type is a scalar (ADR-0126): `Int`, `Bool`, `Usize`,
-    /// a fixed-width integer or a float, or a type parameter that only a number can be given for. A
-    /// scalar has no ownership state.
-    /// REQ-COPY-0032
-    pub(in crate::semantic) fn type_is_scalar(&self, type_name: &TypeName) -> bool {
-        names_scalar_type(&type_name.name) || self.is_numeric_parameter(&type_name.name)
+    /// Whether the named type is the type of a value: a scalar (ADR-0126), a `String` (ADR-0156),
+    /// or a type parameter that only a number can be given for. A value has no ownership state.
+    /// REQ-COPY-0032, REQ-COPY-0034
+    pub(in crate::semantic) fn type_is_value(&self, type_name: &TypeName) -> bool {
+        names_value_type(&type_name.name) || self.is_numeric_parameter(&type_name.name)
     }
 
-    /// Whether the binding at `index` holds a scalar, which is copied by every
-    /// read and never moves (ADR-0126).
-    /// REQ-COPY-0017, REQ-COPY-0018: a scalar has no ownership state, so no read of it moves it.
-    pub(in crate::semantic) fn binding_is_scalar(&self, index: usize) -> bool {
+    /// Whether the binding at `index` holds a value, which is copied by every read and never
+    /// moves.
+    /// REQ-COPY-0017, REQ-COPY-0018, REQ-COPY-0034: it has no ownership state.
+    pub(in crate::semantic) fn binding_is_value(&self, index: usize) -> bool {
         let type_name = self.binding_type_names.get(&index);
-        type_name.is_some_and(|type_name| self.type_is_scalar(type_name))
+        type_name.is_some_and(|type_name| self.type_is_value(type_name))
     }
 
     /// Whether a value of this type moves out of its source when it is stored

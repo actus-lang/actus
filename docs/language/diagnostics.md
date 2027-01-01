@@ -55,7 +55,7 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1144` | `meta test` verb in a production source file; move it to a file of the module's `tests` directory |
 | `E1145` | Move of a field out of a `zero_on_drop` owner; the owner is zeroed as a whole, so a field cannot leave it |
 | `E1146` | `meta copy` on a struct or enum with a field or payload that is not a copy type (ADR-0124) |
-| `E1147` | `abs` struct field of a scalar type (`Int`, `Bool`, `Usize`, a fixed-width integer or a float); a scalar has no view, declare a plain field (ADR-0046) |
+| `E1147` | `abs` struct field of a scalar type (`Int`, `Bool`, `Usize`, a fixed-width integer or a float) or of the type `String`; a value has no view, declare a plain field (ADR-0046, ADR-0156) |
 | `E1148` | Struct field of an arena type that is not `erg`; a struct that holds an arena owns it (ADR-0130) |
 | `E1149` | Field of an arena holder that holds a view of a value placed in the holder's own arena (ADR-0130) |
 | `E1151` | Local binding declared with the `ins` role; `ins` is a loan for one call and is valid only on a parameter and at a call site, declare the binding `erg` (REQ-VIEW-0090) |

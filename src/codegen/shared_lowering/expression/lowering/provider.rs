@@ -397,8 +397,8 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         case::bind_enum_variant_payload(self, subject, variant, bindings, mode, span, instructions)
     }
 
-    fn parameter_is_scalar(&self, call: NodeId, argument: usize) -> bool {
-        calls::parameter_is_scalar(self, call, argument)
+    fn parameter_takes_value(&self, call: NodeId, argument: usize) -> bool {
+        calls::parameter_takes_value(self, call, argument)
     }
 
     fn observed_parts(&self, value: &Expr) -> Vec<bool> {

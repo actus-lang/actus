@@ -69,7 +69,7 @@ impl Analyzer {
         branch_arms(borrowed_value(value), None, &mut arms);
         arms.into_iter().find_map(|(arm, _)| {
             let observed = borrowed_value(arm);
-            if self.has_scalar_type(observed) || self.reads_view_field(observed) {
+            if self.has_value_type(observed) || self.reads_view_field(observed) {
                 return None;
             }
             let step = self.root_binding_index(observed);

@@ -1,5 +1,5 @@
 use crate::ast::{
-    PackField, Param, PrimitiveType, ReturnType, Role, StructField, StructFieldRole, primitive_type,
+    PackField, Param, ReturnType, Role, StructField, StructFieldRole, names_value_type,
 };
 
 use super::DocumentationSection;
@@ -7,7 +7,7 @@ use super::DocumentationSection;
 pub(super) struct Contract {
     pub(in crate::conformance::documentation) roles: Vec<&'static str>,
     /// The roles whose ownership the documentation must describe: those of
-    /// non-scalar declarations, because a scalar has no ownership (ADR-0126).
+    /// participants, because a value has no ownership (ADR-0126, ADR-0156).
     pub(in crate::conformance::documentation) ownership_roles: Vec<&'static str>,
     pub(in crate::conformance::documentation) has_return: bool,
     pub(in crate::conformance::documentation) result_return: bool,
@@ -34,7 +34,7 @@ impl Contract {
     pub(super) fn field(role: &'static str, type_name: &str) -> Self {
         let mut contract = Self::type_definition();
         contract.roles.push(role);
-        if !is_scalar_type(type_name) {
+        if !names_value_type(type_name) {
             contract.ownership_roles.push(role);
         }
         contract.mutation = role == "ins";
@@ -55,7 +55,7 @@ impl Contract {
             allocation: has_storage_type(params, return_type),
             ownership_roles: params
                 .iter()
-                .filter(|param| !is_scalar_type(&param.ty.name))
+                .filter(|param| !names_value_type(&param.ty.name))
                 .map(RoleLabel::role_name)
                 .collect(),
             roles,
@@ -92,15 +92,6 @@ impl Contract {
         sections.dedup();
         sections
     }
-}
-
-/// Integers, floats, `Int`, `Bool` and `Usize`: values without ownership.
-fn is_scalar_type(name: &str) -> bool {
-    matches!(name, "Int" | "Bool")
-        || matches!(
-            primitive_type(name),
-            Some(PrimitiveType::Integer { .. } | PrimitiveType::Float { .. })
-        )
 }
 
 fn has_storage_type(params: &[Param], return_type: Option<&ReturnType>) -> bool {

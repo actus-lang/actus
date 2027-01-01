@@ -35,7 +35,7 @@ verb main() -> Int {{ return give(c: 0, a: true); }}"
 const PLACES: [(&str, &str); 7] = [
     ("erg n: Int = VALUE; return n;", "E1027"),
     ("erg n: Int = 1; n = VALUE; return n;", "E1027"),
-    ("return take(n: VALUE);", "E1016"),
+    ("return take(n: VALUE);", "E1025"),
     ("return VALUE;", "E1026"),
     ("erg h = Holder { n: VALUE, }; return h.n;", "E1033"),
     ("erg k = Kind.One(VALUE); return 0;", "E1043"),
@@ -48,9 +48,7 @@ fn assert_rejected_in_every_place(label: &str, value: &str) {
         let (found, message) =
             analyze_body(&body).unwrap_or_else(|| panic!("{label}: {body}: must be rejected"));
         assert_eq!(found, code, "{label}: {body}: {message}");
-        // The role mismatch of an argument (E1016) names the participant, not the types.
-        let names = if code == "E1016" { "`n` in `take`" } else { "`String`" };
-        assert!(message.contains(names), "{label}: {body}: {message}");
+        assert!(message.contains("`String`"), "{label}: {body}: {message}");
     }
 }
 
@@ -320,7 +318,7 @@ fn a_place_reports_a_conditional_as_it_reports_the_value_alone() {
         ("erg h = H { n: @, };", "E1033", "E1033"),
         ("erg h = H { n: 1, }; h.n = @;", "E1033", "E1033"),
         ("erg a = Array[u8, 2](); a[0] = @;", "E1087", "E1087"),
-        ("take(v: @);", "E1025", "E1016"),
+        ("take(v: @);", "E1025", "E1025"),
         ("erg o = Option[u8].Some(@); drop(o);", "E1043", "E1043"),
         ("erg y: u8 = 1; erg x = y + (@);", "E1140", "E1025"),
         ("return @;", "E1026", "E1026"),

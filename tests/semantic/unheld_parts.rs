@@ -13,7 +13,7 @@ fn program(held: &str, declared: &str, body: &str) -> String {
     format!(
         "struct Note {{ n: Int, }} struct Deep {{ note: Note, }} enum Fault {{ Bad, }} \
          struct Seen {{ abs p: Note, m: Int, }} struct Held {{ s: Seen, }} \
-         enum Slot {{ Two(abs Note, Int), None, }} struct Title {{ abs p: String, }} \
+         enum Slot {{ Two(abs Note, Int), None, }} struct Title {{ p: String, }} \
          verb note(erg n: Int) -> Note {{ return Note {{ n: n, }}; }} \
          struct Shelf {{ note: Note, erg kept: Note, deep: Deep, row: Array[Note, 2], \
          o: Option[Note], n: Int, title: String, {field} }} {declared} \
@@ -86,14 +86,12 @@ fn a_view_that_outlives_a_part_of_a_new_value_is_rejected() {
     let element = "slots[0] = make().note;";
     for (held, declared) in ENDS {
         assert_outcome(element, &program(held, declared, element), "E1160");
-        let title = "erg t = Title { p: make().title, };";
-        assert_outcome(title, &program(held, declared, title), "E1160");
     }
 }
 
 /// What the rule leaves alone: a whole whose end does nothing, a payload that has an owner, a view
-/// that ends with the statement, and a scalar.
-/// REQ-VIEW-0127, REQ-CLEAN-0047, REQ-COPY-0031
+/// that ends with the statement, a scalar and a `String`.
+/// REQ-VIEW-0127, REQ-CLEAN-0047, REQ-COPY-0031, REQ-COPY-0034
 /// GitHub issue #418
 #[test]
 fn a_part_is_observed_while_its_value_is_there() {
@@ -114,6 +112,7 @@ fn a_part_is_observed_while_its_value_is_there() {
             "println(int: look(p: abs make().kept, m: if k > 5 { return Ok(1); } else { 2 }));",
             "erg n = make().deep.note.n + many()[ask(n: 0)?].note.n;",
             "abs n = ref make().n; println(int: n);",
+            "erg t = Title { p: make().title, }; println(string: t.p);",
             "erg n = case abs many()[ask(n: 0)?].o { Option.Some(x) => x.n, Option.None => 0, };",
         ] {
             assert_outcome(body, &program(held, declared, body), "accepted");

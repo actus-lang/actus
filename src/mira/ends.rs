@@ -23,7 +23,7 @@ impl Ends<'_> {
     /// value of a type parameter is judged for the worst case, a type whose end acts.
     /// REQ-CG-0112, REQ-CLEAN-0103, REQ-VIEW-0098
     pub(super) fn act(&self, held: HeldType) -> bool {
-        if held.holding != Holding::Owned || self.body.is_scalar(held.ty) {
+        if held.holding != Holding::Owned || self.body.is_value(held.ty) {
             return false;
         }
         match held.ty.declaration().identity() {
@@ -57,7 +57,7 @@ impl Ends<'_> {
         let may_hold =
             |(held, given): (&HeldType, &HeldType)| match held.ty.declaration().identity() {
                 DeclarationIdentity::GenericParameter { .. } => {
-                    !self.body.is_scalar(held.ty) || self.body.is_scalar(given.ty)
+                    !self.body.is_value(held.ty) || self.body.is_value(given.ty)
                 }
                 _ => held.holding == given.holding && self.may_be(held.ty, given.ty),
             };

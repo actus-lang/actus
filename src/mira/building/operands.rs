@@ -10,7 +10,7 @@ use super::choices::is_choice;
 use super::places::{contents, is_place};
 use super::scopes::Stay;
 
-/// How a place takes the value that an expression hands over. A scalar is read in every one of
+/// How a place takes the value that an expression hands over. A value is read in every one of
 /// them (ADR-0126).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Taking {
@@ -22,7 +22,7 @@ pub(super) enum Taking {
     /// The place observes a value like the one before, for longer than the action: it is a slot of
     /// a value that the action makes.
     Kept(Option<TypeId>),
-    /// The place is lent for the action, a scalar too. The type is that of what is lent, as for a
+    /// The place is lent for the action, a value too. The type is that of what is lent, as for a
     /// place that observes.
     Lent(Option<TypeId>),
     /// The value is held the way that the expression hands it over.
@@ -169,11 +169,11 @@ impl BodyBuilder<'_> {
     /// is evaluated.
     /// REQ-CG-0113, REQ-CLEAN-0040, REQ-CLEAN-0090
     fn takes_out(&self, expression: &Expr, taking: Taking) -> bool {
-        let scalar = matches!(self.handed(expression.id()), NodeYield::Value(held)
-            if self.body.is_scalar(held.ty));
+        let is_value = matches!(self.handed(expression.id()), NodeYield::Value(held)
+            if self.body.is_value(held.ty));
         matches!(expression, Expr::FieldAccess { .. } | Expr::Index { .. })
             && expression.place_root().is_none()
-            && (scalar || !taking.reaches())
+            && (is_value || !taking.reaches())
     }
 
     /// The operand that the place `expression` is.
@@ -192,11 +192,11 @@ impl BodyBuilder<'_> {
             Some(contents) => place.then(Part::Contents, contents),
             None => place,
         };
-        let is_scalar = place.slot(&self.body).is_some_and(|slot| self.body.is_scalar(slot.ty));
+        let is_value = place.slot(&self.body).is_some_and(|slot| self.body.is_value(slot.ty));
         let holding = place.held(&self.body).map(|held| held.holding);
         match taking {
             Taking::Lent(_) => Operand::Lent(place),
-            _ if is_scalar => Operand::Read(place),
+            _ if is_value => Operand::Read(place),
             Taking::Observed(_) | Taking::Kept(_) => Operand::Observed(place),
             Taking::Whole if holding == Some(Holding::Observed) => Operand::Observed(place),
             Taking::Owned | Taking::Whole => Operand::HandedOver(place),

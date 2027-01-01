@@ -49,7 +49,7 @@ impl Judged {
     /// The record of the node of the owner `name` that introduces the
     /// participant `participant`: the statement that declares an owner, a
     /// pattern binding or a `for` binding.
-    fn participant(&self, name: &str, participant: &str) -> NodeYield {
+    pub(super) fn participant(&self, name: &str, participant: &str) -> NodeYield {
         let owner = self.owner(name);
         let mut found = None;
         owner.for_each_node(|node| {

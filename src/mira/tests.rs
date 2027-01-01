@@ -248,7 +248,7 @@ fn a_scalar_is_read_and_an_owner_is_not() {
     let handed = Operand::HandedOver(Place::whole(COUNT));
     let faults = faults_after(|body| insert(body, 1, 0, assign(LocalId(0), Rvalue::Use(handed))));
     let count = owned(language_type("Int"));
-    assert_eq!(faults[0], (Site::Statement(BlockId(1), 0), BodyFaultKind::ScalarInRole(count)));
+    assert_eq!(faults[0], (Site::Statement(BlockId(1), 0), BodyFaultKind::ValueInRole(count)));
 
     let read = Operand::Read(Place::whole(HELD));
     let faults = faults_after(|body| arguments(body)[0].operand = read);
@@ -354,7 +354,7 @@ fn neither_a_scalar_nor_what_is_observed_ends() {
     let site = Site::Statement(BlockId(2), 2);
     let end = |place| faults_after(move |body| insert(body, 2, 2, StatementKind::End(place)));
     let count = owned(language_type("Int"));
-    assert_eq!(end(Place::whole(COUNT))[0], (site, BodyFaultKind::ScalarInRole(count)));
+    assert_eq!(end(Place::whole(COUNT))[0], (site, BodyFaultKind::ValueInRole(count)));
     let page = HeldType { ty: page(), holding: Holding::Observed };
     assert_eq!(end(Place::whole(LocalId(1)))[0], (site, BodyFaultKind::NotHeldFor(page)));
 }

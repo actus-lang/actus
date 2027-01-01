@@ -236,7 +236,7 @@ impl Analyzer {
         (parameter, _, observed): &(String, Role, TypeName),
         argument: &Argument,
     ) -> Result<(), SemanticError> {
-        if observed.reference_role != Some(Role::Abs) || self.type_is_scalar(observed) {
+        if observed.reference_role != Some(Role::Abs) || self.type_is_value(observed) {
             return Ok(());
         }
         let given = argument.expression.ungrouped();
@@ -260,8 +260,8 @@ impl Analyzer {
     /// Whether the expression is not a plain binding and has a scalar type: a
     /// literal, an operator expression, a call result, a field or an element.
     /// Reading it copies a machine word, so there is nothing to move.
-    pub(in crate::semantic) fn is_scalar_value_expression(&self, expression: &Expr) -> bool {
-        !matches!(expression, Expr::Identifier { .. }) && self.has_scalar_type(expression)
+    pub(in crate::semantic) fn is_value_expression(&self, expression: &Expr) -> bool {
+        !matches!(expression, Expr::Identifier { .. }) && self.has_value_type(expression)
     }
 
     /// Whether the argument is an owner that an `erg` parameter can take over.
@@ -272,7 +272,7 @@ impl Analyzer {
         // a field of a value that nothing holds (ADR-0125), whose move is
         // checked where it is made; a binding keeps the checks of its ownership
         // state below.
-        if self.is_scalar_value_expression(expression) || self.belongs_to_nobody(expression) {
+        if self.is_value_expression(expression) || self.belongs_to_nobody(expression) {
             return true;
         }
         // A view is not an owner, so an `erg` parameter cannot take it over.

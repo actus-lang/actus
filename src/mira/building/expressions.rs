@@ -30,7 +30,7 @@ impl BodyBuilder<'_> {
             }
             _ if is_choice(expression) => {
                 debug_assert!(
-                    !taking.reaches() || self.body.is_scalar(made.ty),
+                    !taking.reaches() || self.body.is_value(made.ty),
                     "an observed choice"
                 );
                 self.choice(expression, &Receiver::Place { target, taking })
@@ -45,9 +45,9 @@ impl BodyBuilder<'_> {
     }
 
     /// Whether a place that takes a value of the type `ty` as `taking` says has the value itself and
-    /// nothing of its owner: a scalar is read, unless it is lent.
+    /// nothing of its owner: one of a scalar or a `String` is read, unless it is lent.
     fn is_read(&self, ty: TypeId, taking: Taking) -> bool {
-        self.body.is_scalar(ty) && !matches!(taking, Taking::Lent(_))
+        self.body.is_value(ty) && !matches!(taking, Taking::Lent(_))
     }
 
     fn put_made(

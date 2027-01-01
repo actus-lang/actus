@@ -94,7 +94,7 @@ impl Analyzer {
         // element of scalar type is a value with nothing to move (ADR-0126).
         // A field of a `zero_on_drop` owner is still rejected below, because
         // a copy would leave part of the secret where nothing zeroes it.
-        if self.is_scalar_value_expression(expression) && !self.is_zero_on_drop_field(expression) {
+        if self.is_value_expression(expression) && !self.is_zero_on_drop_field(expression) {
             return Ok(());
         }
         // A fresh owned value belongs to nobody else, so it moves into the
@@ -141,7 +141,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let Some(index) = self.participant(name, identifier_span)? else { return Ok(()) };
         self.reject_ins_dat_transfer(index, name, span)?;
-        if self.model.bindings[index].role == Role::Abs && !self.binding_is_scalar(index) {
+        if self.model.bindings[index].role == Role::Abs && !self.binding_is_value(index) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidDatArgument { name: name.to_owned() },
                 span,
@@ -158,7 +158,7 @@ impl Analyzer {
         }
         self.ensure_arena_references_inactive(index, name, span)?;
         // A scalar is copied into the callee and stays usable (ADR-0126).
-        if self.binding_is_scalar(index) {
+        if self.binding_is_value(index) {
             return Ok(());
         }
         self.update_dat_ownership(index, span, cause)
@@ -358,7 +358,7 @@ impl Analyzer {
         name: &str,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        if self.model.bindings[index].role != Role::Ins || self.binding_is_scalar(index) {
+        if self.model.bindings[index].role != Role::Ins || self.binding_is_value(index) {
             return Ok(());
         }
         Err(SemanticError { kind: SemanticErrorKind::EscapingLoan { name: name.to_owned() }, span })

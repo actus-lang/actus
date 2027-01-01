@@ -286,14 +286,14 @@ verb show(abs text: String, erg n: Int) {
 "#;
     let expected = r#"
 body show
-    _0: parameter text, abs String
+    _0: parameter text, String
     _1: parameter n, Int
 block 0:
-    call println value(abs observe _0), go to block 1
+    call println value(_0), go to block 1
 block 1:
     call print value(_1), go to block 2
 block 2:
-    call eprintln format int(abs "n = {}": String, _1), go to block 3
+    call eprintln format int("n = {}": String, _1), go to block 3
 block 3:
     call flush(), go to block 4
 block 4:

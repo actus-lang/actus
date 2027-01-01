@@ -110,7 +110,8 @@ struct Header {
 
 [REQ-COPY-0010] `meta copy` is accepted only when every field and every
 payload is itself a copy type: `Int`, `Usize`, `Bool`, fixed-width integers,
-floats, another `meta copy` type, or an `Array` of copy types.
+floats, `String` (REQ-COPY-0035 in ADR-0156), another `meta copy` type, or an `Array`
+of copy types.
 
 [REQ-COPY-0011] A type that holds a `Buffer`, an `Arena`, a type with a drop
 contract, an `abs` or `ins` view, or a non-copy struct, enum or pack cannot be

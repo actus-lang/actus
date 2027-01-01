@@ -130,7 +130,7 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
             None => false,
             Some(Role::Ins) => true,
             Some(Role::Abs | Role::Erg | Role::Dat) => {
-                !self.provider.parameter_is_scalar(call, index)
+                !self.provider.parameter_takes_value(call, index)
             }
         };
         if participant { PartUse::Participant } else { PartUse::Value }

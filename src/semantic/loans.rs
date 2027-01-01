@@ -18,7 +18,7 @@ impl Analyzer {
     pub(super) fn branch_loan_name(&self, value: &Expr) -> Option<String> {
         let Expr::Identifier { name, span, .. } = value else { return None };
         let index = self.named_binding(name, *span)?;
-        (self.model.bindings[index].role == Role::Ins && !self.binding_is_scalar(index))
+        (self.model.bindings[index].role == Role::Ins && !self.binding_is_value(index))
             .then(|| name.clone())
     }
 
@@ -69,7 +69,7 @@ impl Analyzer {
                 continue;
             }
             let Some(root) = self.root_binding_index(&argument.expression) else { continue };
-            if *role == Role::Abs && self.has_scalar_type(&argument.expression) {
+            if *role == Role::Abs && self.has_value_type(&argument.expression) {
                 continue;
             }
             let path = loan_place_path(&argument.expression);
@@ -119,7 +119,7 @@ impl Analyzer {
                 continue;
             }
             let Some(root) = self.root_binding_index(&argument.expression) else { continue };
-            if self.is_scalar_value(&argument.expression) {
+            if self.gives_value(&argument.expression) {
                 continue;
             }
             let path = loan_place_path(&argument.expression);

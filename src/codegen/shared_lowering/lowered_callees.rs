@@ -29,6 +29,9 @@ pub(crate) struct GivenBack {
 pub(crate) struct LoweredParameter {
     pub(crate) ty: BackendValueType,
     pub(crate) mode: BackendPassingMode,
+    /// Whether an argument that is not lent is a value, which is read where it is written.
+    /// REQ-CG-0038, REQ-COPY-0034
+    pub(crate) takes_value: bool,
     /// The role of the dynamic object that the parameter takes, when it takes one.
     /// REQ-CG-0012
     pub(crate) dynamic_role: Option<String>,
@@ -158,7 +161,14 @@ fn parameters(
         };
         let dynamic = parameter.dispatch == DispatchMode::Dynamic;
         let dynamic_role = dynamic.then(|| parameter.ty.name.clone());
-        LoweredParameter { ty: lowered.ty, mode, dynamic_role }
+        let takes_value = parameter.ty.names_value()
+            || matches!(
+                lowered.ty,
+                BackendValueType::Bool
+                    | BackendValueType::Integer { .. }
+                    | BackendValueType::Float { .. }
+            );
+        LoweredParameter { ty: lowered.ty, mode, takes_value, dynamic_role }
     });
     lowered.collect()
 }

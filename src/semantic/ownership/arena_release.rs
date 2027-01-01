@@ -267,7 +267,7 @@ impl Analyzer {
         &self,
         value: &Expr,
     ) -> Result<(), SemanticError> {
-        if self.is_scalar_value(value) {
+        if self.gives_value(value) {
             return Ok(());
         }
         let participants = self.participants_of(value);

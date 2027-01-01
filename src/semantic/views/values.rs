@@ -61,9 +61,9 @@ impl Analyzer {
 
     /// REQ-VIEW-0094, REQ-OWN-0005, BUG-0217: how a diagnostic names a branch value that is a
     /// view, or `None`: a value that is a view by `abs_view_result`, or an `abs` binding of a type
-    /// that is not a scalar, which is a value (ADR-0126). A `ref x` branch observes `x` and leaves
-    /// it with its owner, so it is a view like `abs result of sub`, unless `x` is a scalar. GitHub issue #295:
-    /// a `String` is a participant as a struct is, so an observer of it is no owner either.
+    /// that has owners. A scalar and a `String` are values (ADR-0126, ADR-0156). A `ref x` branch
+    /// observes `x` and leaves it with its owner, so it is a view like `abs result of sub`, unless
+    /// `x` is a value.
     pub(super) fn branch_view_name(&self, value: &Expr) -> Option<String> {
         if let Some(name) = self.abs_view_result(value) {
             return Some(name);
@@ -83,10 +83,10 @@ impl Analyzer {
             .then(|| name.clone())
     }
 
-    /// Whether `value` has a type that is not a scalar, so it is a participant and no value
+    /// Whether `value` has a type that has owners, so it is a participant and no value
     /// (ADR-0126).
     fn is_participant_value(&self, value: &Expr) -> bool {
-        self.type_of(value).is_some_and(|held| !self.is_scalar_type(held))
+        self.type_of(value).is_some_and(|held| !self.is_value_type(held))
     }
 
     /// REQ-VIEW-0091, REQ-VIEW-0059, REQ-OWN-0055, REQ-VIEW-0094: a view does not become an owner,

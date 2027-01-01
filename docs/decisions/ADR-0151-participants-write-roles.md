@@ -71,15 +71,16 @@ Take `buffer_length(buffer: data)` and `observe(bytes: view)`:
 A string literal is a value nobody owns. Given to a parameter that only
 observes a `String`, nothing of the caller takes part, so it needs no role.
 Given to `erg`, `dat` or `ins`, the action would own or change a value that
-has no owner; those rules are not changed here.
+has no owner; those rules are not changed here. (ADR-0156 finished the thought: no
+`String` has an owner, so every one of them is a value, in a binding too.)
 
 ## Decision
 
 [REQ-OWN-0089] An argument that is a participant writes its role at the call of
 a verb or a role method. A participant is a binding, or a field or element
-place of one, whose type is not a scalar and which is not a fresh owned value
-(ADR-0129): an owner, a view, a loan, a `Buffer`, a `String` binding, a struct,
-an enum or an array. Written without a role, it is rejected with `E1016`. This
+place of one, whose type is neither a scalar nor `String` (ADR-0156) and which is not a fresh
+owned value (ADR-0129): an owner, a view, a loan, a `Buffer`, a struct, an enum
+or an array. Written without a role, it is rejected with `E1016`. This
 includes a view passed on to an `abs` parameter, for every callee (local,
 imported, `extern`, `dynamic`, positional), and an element place such as
 `packets[0]`. An argument to an `erg` or `dat` parameter keeps the order of
@@ -91,9 +92,9 @@ REQ-OWN-0078: the move is checked first.
   `validate_fixed_frame`, and `value:` of `copy` for a non-scalar, write
   `abs`;
 - `handle:` of `append` writes `ins`;
-- a `String` or `Buffer` binding given to `print`, `eprint`, `println` or
-  `eprintln` with the label `string:`, `buffer:`, `format:` or `value:`
-  writes `abs`.
+- a `Buffer` binding given to `print`, `eprint`, `println` or `eprintln` with the
+  label `buffer:` or `value:` writes `abs`. A `String` needs no role there since
+  ADR-0156.
 
 The missing role is reported after the argument itself is analysed, so a use
 after a move or a drop keeps its own error. An unlabelled console value is
@@ -133,13 +134,14 @@ needs no `abs`.
   `E1016`.
 
 [REQ-COPY-0030] A string literal given to a parameter declared `abs String`
-needs no role, and `abs` written for it is accepted. The rules for a string
-literal given to `erg`, `dat` or `ins` do not change.
+needs no role, and `abs` written for it is accepted. Since ADR-0156 the same holds
+for every `String`, and for `erg` and `dat` too (REQ-COPY-0034).
 
 [REQ-DIAG-0028] The fixes speak the role. For a participant given without a
 role, the fix of `E1016` writes the declared role and is `safe`, because the
 action already executed that role: `abs` for an `abs` parameter of a verb and
-for an observing intrinsic, `ins` for `append`. For a `String` or `Buffer`,
+for an observing intrinsic, `ins` for `append`. For a `String` (which may be written
+with `abs`, as the guides do) or a `Buffer`,
 the message and the fix of `E1021` write the labelled call with `abs` (for
 example ``write `println(string: abs x)` ``).
 

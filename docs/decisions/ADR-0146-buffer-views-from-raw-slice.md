@@ -524,6 +524,10 @@ end of the scope, `return`, `?`, `break`, `continue`:   box released once
 
 ## 2026-12-24: a branch that observes a `String` is a view (GitHub issue #295)
 
+**Turned round on 2027-01-01 by ADR-0156.** A `String` is a value, not a participant, so a
+branch that names an observed one gives its text like every other read (REQ-COPY-0034). The rest
+of this section describes what held until then.
+
 A `String` is a participant, not a value: a verb that takes it `abs` observes it,
 and its owner keeps it. `erg x = p` is `E1019` for an `abs p: String`, and
 `return p` is `E1018`. The branches of a conditional were asked another

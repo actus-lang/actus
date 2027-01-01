@@ -106,7 +106,7 @@ impl Analyzer {
     fn may_be_one_type(&self, one: &TypeName, other: &TypeName) -> bool {
         let given = |parameter: &TypeName, ty: &TypeName| {
             self.is_participant_parameter(&parameter.name)
-                && !self.type_is_scalar(ty)
+                && !self.type_is_value(ty)
                 && !mentions(ty, &parameter.name)
         };
         one.name == other.name || given(one, other) || given(other, one)
@@ -171,7 +171,7 @@ impl Analyzer {
             return Ok(());
         }
         for (argument, parameter_index) in arguments.iter().zip(parameter_indices) {
-            let scalar = self.is_scalar_value(&argument.expression);
+            let scalar = self.gives_value(&argument.expression);
             if signature.params[*parameter_index].1 == Role::Abs && !scalar {
                 self.register_view_borrow(
                     &argument.expression,

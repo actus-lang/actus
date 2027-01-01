@@ -42,6 +42,13 @@ pub(crate) fn names_scalar_type(name: &str) -> bool {
         || primitive_type(name).is_some_and(|primitive| primitive != PrimitiveType::Void)
 }
 
+/// Whether `name` is a type of the language whose values have no ownership state: a scalar, or a
+/// `String`, the address of a text that nobody makes, changes or ends. Every read copies it.
+/// REQ-COPY-0017, REQ-COPY-0034
+pub(crate) fn names_value_type(name: &str) -> bool {
+    names_scalar_type(name) || name == "String"
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BuiltinTypeSpec {
     pub name: &'static str,

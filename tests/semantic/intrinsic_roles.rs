@@ -64,9 +64,9 @@ fn rejects_a_lent_value_given_to_copy() {
 
 /// BUG-0265, REQ-OWN-0088
 #[test]
-fn rejects_a_string_handed_over_to_println() {
-    let error = analyze_source(&main_with("println(string: dat text);"))
-        .expect_err("println only observes the string it writes");
+fn rejects_a_string_lent_to_println() {
+    let error = analyze_source(&main_with("println(string: ins text);"))
+        .expect_err("println does not update the binding of a string");
     assert_eq!(error, wrong_role("println", "string"));
 }
 

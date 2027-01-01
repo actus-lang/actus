@@ -46,6 +46,7 @@ pub use language::{
 };
 pub(crate) use language::{
     is_type_constructor_callee, language_declares_type, names_builtin_type, names_scalar_type,
+    names_value_type,
 };
 pub use node::Node;
 pub use node::{NodeId, NodeIds};

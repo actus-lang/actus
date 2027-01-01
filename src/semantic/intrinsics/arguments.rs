@@ -47,7 +47,7 @@ impl Analyzer {
             if waits_for_type(role.as_ref(), argument) {
                 self.check_written_intrinsic_role(callee, parameter, role.as_ref(), argument)?;
             }
-            if role.is_some() && !self.scalar_value_fits(role.as_ref(), argument) {
+            if role.is_some() && !self.value_fits(role.as_ref(), argument) {
                 self.reject_unwritten_participant_role(callee, parameter, argument)?;
             }
         }
@@ -149,7 +149,7 @@ impl Analyzer {
             (None, _) => true,
             (Some(written), None) => *written != Role::Ins,
             (Some(written), Some(declared)) if written == declared => true,
-            _ => waits_for_type(declared, argument) && self.scalar_value_fits(declared, argument),
+            _ => waits_for_type(declared, argument) && self.value_fits(declared, argument),
         };
         if fits {
             return Ok(());

@@ -215,6 +215,7 @@ fn a_buffer_erg_field_with_the_same_sentence_still_needs_ownership_wording() {
     assert_eq!(issues.len(), 1, "{issues:?}");
 }
 
+/// REQ-COPY-0034
 #[test]
 fn a_scalar_parameter_needs_no_ownership_wording_but_a_buffer_parameter_does() {
     let scalar = ownership_issues(
@@ -224,6 +225,13 @@ fn a_scalar_parameter_needs_no_ownership_wording_but_a_buffer_parameter_does() {
         "#,
     );
     assert!(scalar.is_empty(), "{scalar:?}");
+    let text = ownership_issues(
+        r#"
+        """Count the letters of the text and return their number."""
+        open verb letters(abs text: String) -> Int { return 0; }
+        "#,
+    );
+    assert!(text.is_empty(), "{text:?}");
     let buffer = ownership_issues(
         r#"
         """Compute the doubled number and return it as the result."""

@@ -282,7 +282,7 @@ body limits
     _0: result, f32
     _1: binding low, i8
     _2: binding most, u8
-    _3: binding text, erg String
+    _3: binding text, String
 block 0:
     storage _1
     _1 = -128: i8
@@ -290,7 +290,6 @@ block 0:
     _2 = <root>::LIMIT: u8
     storage _3
     _3 = "a": String
-    end _3
     _0 = 1.5: f32
     no storage _3    # of the end of a scope
     no storage _2    # of the end of a scope

@@ -19,9 +19,9 @@ An `erg` parameter is a new owner inside the callee. Passing a buffer, an
 arena, or another resource-holding value to it moves the argument, as for
 `dat`; the caller cannot use it afterwards. A struct, an enum or a pack moves in
 the same way even when it holds only plain data (ADR-0124); to keep the source,
-pass `copy(value: abs x)` of a `meta copy` type. A scalar has no ownership
-state (ADR-0126): it is read and stays usable, and `copy(value: abs x)` of a
-scalar is accepted as the argument too. Inside a generic verb a value of a type
+pass `copy(value: abs x)` of a `meta copy` type. A scalar and a
+`String` have no ownership state (ADR-0126, ADR-0156): they are read and stay usable, and
+`copy(value: abs x)` of one is accepted as the argument too. Inside a generic verb a value of a type
 parameter moves like a resource.
 
 An expression that produces a fresh owned value is accepted as the argument

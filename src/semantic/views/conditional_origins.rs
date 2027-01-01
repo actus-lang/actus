@@ -46,7 +46,7 @@ impl Analyzer {
     /// REQ-VIEW-0094, REQ-VIEW-0025
     fn arm_origin(&mut self, value: &Expr) -> Result<ConditionalOrigin, SemanticError> {
         self.judge_arm(value);
-        if self.is_scalar_value(value) {
+        if self.gives_value(value) {
             return Ok(ConditionalOrigin::default());
         }
         let names_owner = value

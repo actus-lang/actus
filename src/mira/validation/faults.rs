@@ -41,7 +41,7 @@ pub enum BodyFaultKind {
     RepeatedVariant(usize),
     /// The span does not lie in the callable.
     SpanOutside,
-    /// The participant is an owner, a view or a loan and has no role, or it is a scalar and has
+    /// The participant is an owner, a view or a loan and has no role, or it is a value and has
     /// one other than `ins`.
     LocalRole(Option<Role>),
     /// A value of the type `found` stands where the type `expected` is held.
@@ -49,10 +49,10 @@ pub enum BodyFaultKind {
         expected: HeldType,
         found: HeldType,
     },
-    /// A value that is no scalar is read as one.
+    /// A participant is read like a value.
     ReadOfParticipant(HeldType),
-    /// A scalar is handed over or observed, though it is a value and takes part in no role.
-    ScalarInRole(HeldType),
+    /// A value is handed over or observed, though it takes part in no role.
+    ValueInRole(HeldType),
     /// What the place only observes, or is only lent, is handed over, or what it only observes is
     /// lent.
     NotHeldFor(HeldType),

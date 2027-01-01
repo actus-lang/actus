@@ -14,7 +14,7 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let index = self.validate_dat_case_subject(subject, span)?;
-        if self.binding_is_scalar(index) {
+        if self.binding_is_value(index) {
             return Ok(());
         }
         match self.model.bindings[index].ownership {
@@ -100,7 +100,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let Some(index) = self.validate_owner_source(expression, span)? else { return Ok(()) };
         // A scalar is copied and stays usable (ADR-0126).
-        if self.binding_is_scalar(index) {
+        if self.binding_is_value(index) {
             return Ok(());
         }
         match self.model.bindings[index].ownership {
@@ -270,13 +270,13 @@ impl Analyzer {
             return Ok(None);
         };
         let Some(index) = self.participant(name, *identifier_span)? else { return Ok(None) };
-        if self.model.bindings[index].role == Role::Ins && !self.binding_is_scalar(index) {
+        if self.model.bindings[index].role == Role::Ins && !self.binding_is_value(index) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::EscapingLoan { name: name.clone() },
                 span,
             });
         }
-        if self.model.bindings[index].role == Role::Abs && !self.binding_is_scalar(index) {
+        if self.model.bindings[index].role == Role::Abs && !self.binding_is_value(index) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidOwnerInitializer { name: name.clone() },
                 span,

@@ -19,10 +19,10 @@ impl Subject<'_> {
     }
 
     /// Whether the subject is a value that no participant has: a scalar, a `String` or `Void`.
-    /// REQ-COPY-0017
+    /// REQ-COPY-0017, REQ-COPY-0034
     pub(super) fn is_value(&self) -> bool {
         self.type_name.as_ref().is_some_and(|ty| {
-            let value = ty.names_scalar() || ty.name == "String" || ty.holds_nothing();
+            let value = ty.names_value() || ty.holds_nothing();
             value && ty.reference_role.is_none()
         })
     }

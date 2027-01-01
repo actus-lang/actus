@@ -1,6 +1,6 @@
 //! The body of a callable: its participants and its blocks.
 
-use crate::ast::{DeclarationIdentity, HeldType, Holding, Role, TypeId, names_scalar_type};
+use crate::ast::{DeclarationIdentity, HeldType, Holding, Role, TypeId, names_value_type};
 use crate::lexer::SourceSpan;
 use crate::semantic::CallableId;
 
@@ -49,7 +49,7 @@ pub struct Local {
     pub kind: LocalKind,
     pub ty: TypeId,
     /// How the participant takes part: `erg` and `dat` own their value, `abs` observes one and
-    /// `ins` is lent one. A scalar that is not lent is a value and has no role (ADR-0126).
+    /// `ins` is lent one. A value that is not lent has no role (ADR-0126).
     pub role: Option<Role>,
     /// Where the participant is written, or the expression whose value a temporary holds.
     pub span: SourceSpan,
@@ -82,12 +82,12 @@ impl Body {
         self.blocks.get(block.0)
     }
 
-    /// Whether a value of the type `ty` is a scalar in this body: a value that takes part in no
-    /// role (ADR-0126).
-    /// REQ-CG-0098
-    pub fn is_scalar(&self, ty: TypeId) -> bool {
+    /// Whether the type `ty` is the type of a value in this body: a scalar or a `String`, which
+    /// takes part in no role (ADR-0126, ADR-0156).
+    /// REQ-CG-0098, REQ-COPY-0034
+    pub fn is_value(&self, ty: TypeId) -> bool {
         match ty.declaration().identity() {
-            DeclarationIdentity::Builtin { name } => names_scalar_type(name),
+            DeclarationIdentity::Builtin { name } => names_value_type(name),
             DeclarationIdentity::GenericParameter { name, .. } => {
                 self.numeric_parameters.contains(name)
             }

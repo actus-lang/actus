@@ -116,11 +116,11 @@ fn declared_body(callable: CallableId, name: String, verb: &VerbDecl) -> Option<
     Some(body)
 }
 
-/// The role of a participant of the type `ty` that is declared with `role`: a scalar has none,
+/// The role of a participant of the type `ty` that is declared with `role`: a value has none,
 /// unless it is lent.
 /// REQ-CG-0098
 pub(super) fn role_of(body: &Body, ty: TypeId, role: Role) -> Option<Role> {
-    (role == Role::Ins || !body.is_scalar(ty)).then_some(role)
+    (role == Role::Ins || !body.is_value(ty)).then_some(role)
 }
 
 /// The body of one callable while its actions are written down.

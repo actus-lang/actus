@@ -147,3 +147,19 @@ verb main() -> Int { return 0; }",
     assert_eq!(named.ty.declaration().identity().declared_name(), Some("Cell"));
     assert_ne!(NodeYield::Value(named), held("Int", Holding::Owned));
 }
+
+/// A `String` is a value, so every role holds it as its own, like a scalar.
+/// REQ-CG-0052, REQ-COPY-0034
+#[test]
+fn an_observed_string_is_recorded_as_a_value() {
+    let judged = judged(
+        "verb read(abs text: String) -> String { return text; }
+verb main() {
+    erg found: Option[String] = Option[String].Some(\"a\");
+    case abs found { Option.Some(word) => { println(string: word); }, Option.None => { }, };
+}",
+    );
+    assert_eq!(judged.handed("read", "text"), owned("String"));
+    assert_eq!(judged.participant("main", "word"), owned("String"));
+    assert_eq!(judged.handed("main", "word"), owned("String"));
+}

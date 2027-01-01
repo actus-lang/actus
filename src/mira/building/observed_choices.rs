@@ -37,7 +37,7 @@ impl BodyBuilder<'_> {
         stay: Stay,
     ) -> Result<LocalId, Stop> {
         let (ty, span) = (self.value_of(expression)?.ty, expression.span());
-        if self.body.is_scalar(ty) {
+        if self.body.is_value(ty) {
             return self.temporary_value(expression, Taking::Owned);
         }
         let mut arms = Arms { builder: self, inner: Vec::new(), made: BTreeSet::new(), names: 0 };

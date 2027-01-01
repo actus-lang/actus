@@ -105,10 +105,10 @@ impl BodyBuilder<'_> {
         Ok(())
     }
 
-    /// Ends the owner at `place`. A scalar has nothing to end.
+    /// Ends the owner at `place`. A value has nothing to end.
     pub(super) fn ended(&mut self, place: Place, span: SourceSpan) -> Result<(), Stop> {
         let held = place.held(&self.body).ok_or(Unbuilt { form: "an end of no value", span })?;
-        if !self.body.is_scalar(held.ty) {
+        if !self.body.is_value(held.ty) {
             self.act(StatementKind::End(place), span, Origin::Written);
         }
         Ok(())

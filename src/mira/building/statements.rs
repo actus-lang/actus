@@ -191,7 +191,7 @@ impl BodyBuilder<'_> {
         })
     }
 
-    /// Ends the owner `name`. A scalar has nothing to end.
+    /// Ends the owner `name`. A value has nothing to end.
     fn dropped(&mut self, name: &str, span: SourceSpan) -> Result<(), Stop> {
         let unknown = Unbuilt { form: "a `drop` of no participant", span };
         let place = self.named(name).map(Place::whole).ok_or(unknown)?;

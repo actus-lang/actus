@@ -13,11 +13,11 @@ impl Body {
         let mut check = ParticipantCheck { body: self, site: Site::Body, faults: Vec::new() };
         for (place, local) in self.locals.iter().enumerate() {
             check.site = Site::Local(LocalId(place));
-            let scalar = self.is_scalar(local.ty);
+            let is_value = self.is_value(local.ty);
             let fits = match local.role {
-                None => scalar,
+                None => is_value,
                 Some(Role::Ins) => true,
-                Some(Role::Erg | Role::Dat | Role::Abs) => !scalar,
+                Some(Role::Erg | Role::Dat | Role::Abs) => !is_value,
             };
             check.require(fits, BodyFaultKind::LocalRole(local.role.clone()));
         }
@@ -62,7 +62,7 @@ impl ParticipantCheck<'_> {
             }
             StatementKind::End(place) => {
                 if let Some(held) = self.place(place) {
-                    self.require(!self.body.is_scalar(held.ty), BodyFaultKind::ScalarInRole(held));
+                    self.require(!self.body.is_value(held.ty), BodyFaultKind::ValueInRole(held));
                     // What is lent may end when a new value follows it, as in its owner.
                     let changeable = held.holding != Holding::Observed;
                     self.require(changeable, BodyFaultKind::NotHeldFor(held));
@@ -116,20 +116,20 @@ impl ParticipantCheck<'_> {
             | Operand::Lent(place) => place,
         };
         let held = self.place(place)?;
-        let scalar = self.body.is_scalar(held.ty);
+        let is_value = self.body.is_value(held.ty);
         let holding = match operand {
             Operand::Constant(_) | Operand::Read(_) => {
-                self.require(scalar, BodyFaultKind::ReadOfParticipant(held));
+                self.require(is_value, BodyFaultKind::ReadOfParticipant(held));
                 Holding::Owned
             }
             Operand::HandedOver(_) => {
-                self.require(!scalar, BodyFaultKind::ScalarInRole(held));
+                self.require(!is_value, BodyFaultKind::ValueInRole(held));
                 let owned = held.holding == Holding::Owned;
                 self.require(owned, BodyFaultKind::NotHeldFor(held));
                 Holding::Owned
             }
             Operand::Observed(_) => {
-                self.require(!scalar, BodyFaultKind::ScalarInRole(held));
+                self.require(!is_value, BodyFaultKind::ValueInRole(held));
                 Holding::Observed
             }
             Operand::Lent(_) => {
@@ -184,9 +184,9 @@ impl ParticipantCheck<'_> {
         let Some(held) = self.operand(&argument.operand) else { return };
         let Parameter { role, ty, dispatch } = &argument.parameter;
         let fits = match (role, &argument.operand) {
-            (None, Operand::Constant(_)) => self.body.is_scalar(held.ty),
+            (None, Operand::Constant(_)) => self.body.is_value(held.ty),
             (Some(Role::Abs | Role::Erg | Role::Dat), Operand::Constant(_)) => {
-                !self.body.is_scalar(held.ty)
+                !self.body.is_value(held.ty)
             }
             (None, Operand::Read(_))
             | (Some(Role::Abs), Operand::Observed(_))

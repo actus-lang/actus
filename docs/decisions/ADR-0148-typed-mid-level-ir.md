@@ -670,7 +670,7 @@ no control at all, when every path leaves. A record says which.
   |---|---|
   | typed binding (`erg n: u8 = …`), assignment to an owner | `E1027` |
   | `return` | `E1026` |
-  | argument of a verb | `E1016` for a value of another kind (a `String` for a number), `E1025` for another type |
+  | argument of a verb | `E1025`; `E1016` for a participant without its role |
   | field, given in a literal (`Holder { n: … }`) or assigned (`h.n = …`) | `E1033` |
   | payload of a constructor (`Option[u8].Some(…)`) | `E1043` |
   | element of an array that is assigned (`cells[0] = …`) | `E1087` |
@@ -1091,10 +1091,10 @@ In M2 bodies are built and checked, and programs are still lowered from the AST.
 - [REQ-CG-0098] Every participant of a body is a local with a type, a role and the
   place in the source that it comes from. It is a parameter, a binding, the one
   result of the body, or a temporary that holds the value of an expression. An
-  owner, a view and a loan have a role; a scalar, and a value of a type parameter
-  that only a number is given for (REQ-COPY-0032), is a value and has none, unless it
-  is lent (`ins`). A temporary has no name, so no made name reaches a reader.
-- [REQ-CG-0099] Every operand says how its participant takes part: a scalar is read,
+  owner, a view and a loan have a role. A scalar, a `String` (REQ-COPY-0034) and a value
+  of a type parameter that only a number is given for (REQ-COPY-0032) are values and
+  have none, unless they are lent (`ins`). A temporary has no name, so no made name reaches a reader.
+- [REQ-CG-0099] Every operand says how its participant takes part: a value is read,
   and any other participant is handed over, observed or lent. What a place only
   observes is neither handed over nor lent, and what it is only lent is not handed
   over; this holds for every part of it too, whatever the slot of the part owns. An

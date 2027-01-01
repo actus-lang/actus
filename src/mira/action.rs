@@ -57,7 +57,7 @@ pub enum StatementKind {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Operand {
     Constant(Constant),
-    /// The scalar at the place is read. A scalar is a value and stays where it is (ADR-0126).
+    /// The value at the place is read: a scalar or a `String`. It stays where it is (ADR-0126).
     Read(Place),
     /// The value at the place is handed over: the place holds none afterwards.
     HandedOver(Place),
@@ -199,7 +199,7 @@ pub struct Argument {
 /// REQ-CG-0107
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Parameter {
-    /// A scalar that is not lent has none.
+    /// A value that is not lent has none.
     pub role: Option<Role>,
     /// The type, with the type arguments of the call. A dynamic participant has the role that it
     /// is declared with as its type.

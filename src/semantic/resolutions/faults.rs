@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use crate::ast::{
     Argument, DeclarationIdentity, EnumDef, EnumPayload, Expr, HeldType, Node, NodeId, Owner,
-    OwnerBody, Pattern, Program, Role, TopLevelDecl, TypeId, VariantPayload, names_scalar_type,
+    OwnerBody, Pattern, Program, Role, TopLevelDecl, TypeId, VariantPayload, names_value_type,
 };
 use crate::semantic::expression_types::{
     BodyTypes, NodeYield, ProgramTypes, handed_value, is_judged,
@@ -113,10 +113,10 @@ impl<'p> Declared<'p> {
     }
 }
 
-/// Whether a participant of the type `held` can be a scalar, which is a value in every role.
+/// Whether a participant of the type `held` can be a value, which is one in every role.
 /// REQ-CG-0094
-fn is_scalar(held: HeldType) -> bool {
-    held.language_name().is_some_and(names_scalar_type)
+fn can_be_value(held: HeldType) -> bool {
+    held.language_name().is_some_and(names_value_type)
         || held.ty.declaration().identity().is_type_parameter()
 }
 
@@ -259,7 +259,8 @@ impl BodyCheck<'_> {
         let Some(written) = &argument.role else { return !lent };
         let held = self.types.recorded(argument.expression.id()).and_then(NodeYield::named_type);
         let reads = || !lent && *written != Role::Ins;
-        Some(written) == declared || reads() && (declared.is_none() || held.is_none_or(is_scalar))
+        Some(written) == declared
+            || reads() && (declared.is_none() || held.is_none_or(can_be_value))
     }
 
     /// REQ-CG-0093: notes that `node` names a variant and gives its fault: `written` is the number

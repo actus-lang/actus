@@ -264,6 +264,8 @@ mod stored_participants;
 mod stored_slot_roles;
 #[path = "semantic/stored_value_types.rs"]
 mod stored_value_types;
+#[path = "semantic/string_values.rs"]
+mod string_values;
 #[path = "semantic/structs.rs"]
 mod structs;
 #[path = "semantic/suite.rs"]

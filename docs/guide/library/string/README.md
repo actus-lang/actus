@@ -16,9 +16,8 @@ access, or `import { open std::string };` for the unqualified examples below.
 
 The facade exposes two related representations:
 
-- `String` is the text value of the runtime, which a verb only observes. Access functions
-  inspect it through `abs`, so the caller keeps ownership and the operation
-  cannot mutate it.
+- `String` is the value of a text that nobody owns (ADR-0156). Access functions read it
+  through `abs`, and the caller can go on reading it. No operation changes the text.
 - `Utf8Buffer` is an owned aggregate containing a caller-provided `Buffer`
   and its validated byte length. Construction takes the buffer with `dat` and
   returns it only as part of the successful value.

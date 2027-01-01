@@ -141,7 +141,7 @@ verb main() -> Int {
     append(ins data, 1u8);
     append(handle: ins data, byte: 2u8);
     erg text: String = "t";
-    println(string: abs text);
+    println(string: text);
     return observe(bytes: abs data);
 }
 "#;

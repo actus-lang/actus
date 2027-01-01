@@ -129,21 +129,19 @@ fn a_buffer_given_to_an_intrinsic_writes_its_role() {
 
 /// REQ-OWN-0090
 #[test]
-fn a_string_or_buffer_binding_written_by_a_console_call_writes_its_role() {
+fn a_buffer_binding_written_by_a_console_call_writes_its_role() {
     let setup = "erg text: String = \"t\"; erg data: Buffer = Buffer[1];";
     for (call, callee, parameter) in [
-        ("println(string: text);", "println", "string"),
-        ("eprintln(string: text);", "eprintln", "string"),
         ("print(buffer: data);", "print", "buffer"),
         ("eprint(buffer: data);", "eprint", "buffer"),
-        ("println(value: text);", "println", "value"),
-        ("println(format: text, int: 1);", "println", "format"),
+        ("println(value: data);", "println", "value"),
     ] {
         rejected_role(&format!("{setup} {call}"), callee, parameter);
     }
     accepted(&format!(
         "{setup} println(string: abs text); print(buffer: abs data); println(string: \"lit\"); \
-         println(format: abs text, int: 1);"
+         println(format: abs text, int: 1); println(string: text); eprintln(string: text); \
+         println(value: text); println(format: text, int: 1);"
     ));
 }
 
@@ -218,11 +216,19 @@ fn ins_stays_written_for_a_scalar() {
     accepted("erg n = 3; bump(value: ins n);");
 }
 
-/// REQ-COPY-0030
+/// REQ-COPY-0030, REQ-COPY-0034
 #[test]
-fn a_string_literal_is_observed_without_a_role() {
-    accepted("erg a = observe_text(text: \"lit\"); erg b = observe_text(text: abs \"lit\");");
-    rejected_role("erg a = own_text(text: \"lit\");", "own_text", "text");
-    let taken = analyze_main("erg a = take_text(text: \"lit\");").expect_err("unchanged");
-    assert!(matches!(taken.kind, SemanticErrorKind::InvalidDatArgument { .. }), "{:?}", taken.kind);
+fn a_string_is_given_without_a_role() {
+    for text in ["\"lit\"", "t"] {
+        for callee in ["observe_text", "own_text", "take_text"] {
+            for role in ["", "abs ", "erg ", "dat "] {
+                accepted(&format!("erg t = \"t\"; erg a = {callee}(text: {role}{text}); drop(t);"));
+            }
+            rejected_role(
+                &format!("erg t = \"t\"; erg a = {callee}(text: ins {text});"),
+                callee,
+                "text",
+            );
+        }
+    }
 }
