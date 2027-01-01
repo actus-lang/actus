@@ -74,26 +74,19 @@ impl Analyzer {
     }
 
     /// Whether a value of this type moves out of its source when it is stored
-    /// or passed to an owner (ADR-0124): every struct, enum, pack and array,
-    /// and a resource. A scalar is not moved here, and a type parameter is
-    /// judged for the worst case, a resource (ADR-0126).
+    /// or passed to an owner (ADR-0124): every type but that of a value (ADR-0126). A struct, an
+    /// enum, a pack and an array move, and so does each type of the language that is no value: a
+    /// resource, a `Map` and the address of a volatile register, which one owner may use. A type
+    /// parameter is judged for the worst case, a resource.
     /// REQ-OWN-0035, REQ-OWN-0037: an aggregate, a resource and a type parameter move out of their
     /// source when stored or passed.
+    /// REQ-OWN-0141: what is no value moves; there is no list of the types that do.
     /// REQ-COPY-0008: whatever the spelling of its name.
     /// REQ-CG-0057: only the instance of a generic verb has a participant of the type `Void`, and
     /// it moves as the value of the type parameter does in the verb as it is written.
     pub(in crate::semantic) fn type_moves_on_store(&self, type_name: &TypeName) -> bool {
-        if matches!(type_name.reference_role, Some(Role::Abs | Role::Ins)) {
-            return false;
-        }
-        let name = type_name.name.as_str();
-        name == "Array"
-            || type_name.holds_nothing()
-            || self.is_participant_parameter(name)
-            || self.struct_types.contains_key(name)
-            || self.enum_types.contains_key(name)
-            || self.pack_types.contains_key(name)
-            || self.type_holds_resource(type_name)
+        !matches!(type_name.reference_role, Some(Role::Abs | Role::Ins))
+            && !self.type_is_value(type_name)
     }
 
     /// Whether an argument or stored value moves out of its source, judged by

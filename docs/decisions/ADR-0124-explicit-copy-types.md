@@ -244,6 +244,27 @@ owner kept the value that the reader had taken, and both released it.
 
 Newly rejected are the programs that released a value twice.
 
+### 2027-01-01: every type that is no value moves
+
+What moves was decided from a list of types: structs, enums, packs, arrays,
+type parameters and resources. `VolatileAddress[T]`, `VolatileWriteAddress[T]`
+and `Map` stood in no list. A binding of such a type moved, but a field or an
+element of it did not: `erg first = port.address; erg second = port.address;`
+gave one exclusive write address of a device register to two owners, and a
+verb that only observed `port` could take the address out of it. The contract
+of ADR-0101 (one owner of a write address, no second view during a write) did
+not hold for such programs.
+
+- [REQ-OWN-0141] A participant of every type that is no value (ADR-0126,
+  ADR-0156) moves when it is stored, passed to an `erg` or `dat` parameter or
+  returned, wherever it is read from: a binding, a field or an element. So
+  REQ-VIEW-0037, REQ-OWN-0031 and the use of a moved place (`E1005`) hold for
+  the address of a volatile register as for a `Buffer`.
+
+There is no list any more: a type is a value or its participants move. Newly
+rejected are the programs that gave such an address, or a `Map`, two owners or
+took it from a view, a loan or an array. The standard library has none.
+
 ## Alternatives considered
 
 ### Copy every plain struct implicitly

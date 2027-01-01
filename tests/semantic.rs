@@ -304,5 +304,7 @@ mod void_places;
 mod void_slots;
 #[path = "semantic/void_values.rs"]
 mod void_values;
+#[path = "semantic/volatile_address_moves.rs"]
+mod volatile_address_moves;
 #[path = "semantic/whole_owners.rs"]
 mod whole_owners;
