@@ -90,6 +90,13 @@ Cranelift lowers them to its `*_overflow` instructions with a trap. The
 optimizer removes an overflow check only when it proves the operation cannot
 overflow, for example a loop counter bounded by its exit condition.
 
+- [REQ-CG-0120] A saturating addition or subtraction of a signed type wider
+  than 64 bits finds the bound that it crosses from the signs of its operands
+  and of the wrapped result, and not with `llvm.s{add,sub}.sat`. Without
+  optimization, LLVM 23.1 stops on that intrinsic for 128 bits in some
+  blocks, with "Unable to copy EFLAGS physical register", so that a valid
+  program would not build.
+
 ### Benchmark gate
 
 Each benchmark kernel exists twice. `<kernel>.act` uses wrapping arithmetic,
