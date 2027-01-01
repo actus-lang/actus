@@ -5,10 +5,11 @@ use crate::ast::{Argument as WrittenArgument, DispatchMode, Expr, HeldType, Node
 use crate::lexer::SourceSpan;
 use crate::mira::action::{Argument, Origin, Parameter, StatementKind};
 use crate::mira::place::Place;
-use crate::semantic::{Callee, LanguageAction, Resolution, ResolvedCall};
+use crate::semantic::{Callee, LanguageAction, NodeYield, Resolution, ResolvedCall};
 
 use super::actions::Making;
-use super::bodies::{BodyBuilder, Unbuilt, role_of};
+use super::bodies::{BodyBuilder, Stop, Unbuilt, role_of};
+use super::choices::{Receiver, is_choice};
 use super::operands::Taking;
 use super::places::is_place;
 
@@ -21,14 +22,14 @@ impl BodyBuilder<'_> {
         node: NodeId,
         written: &[WrittenArgument],
         span: SourceSpan,
-    ) -> Result<Making, Unbuilt> {
+    ) -> Result<Making, Stop> {
         let Some(Resolution::Call(ResolvedCall { callee, parameters })) = self.named.of_node(node)
         else {
-            return Err(Unbuilt { form: "a call without a record", span });
+            return Err(Unbuilt { form: "a call without a record", span }.into());
         };
         let mut declared = Vec::new();
         for (argument, place) in written.iter().zip(parameters) {
-            let given = self.value_of(argument.expression.id(), argument.expression.span())?;
+            let given = self.value_of(&argument.expression)?;
             let parameter = self.parameter(callee, *place, given);
             declared.push(parameter.ok_or(Unbuilt { form: "an argument of no parameter", span })?);
         }
@@ -64,13 +65,30 @@ impl BodyBuilder<'_> {
         Some(Parameter { role: role_of(&self.body, ty, role), ty, dispatch })
     }
 
+    /// Evaluates `expression`, whose value nothing takes: what it names stays where it is, in each
+    /// arm of a choice too.
+    pub(super) fn unread(&mut self, expression: &Expr) -> Result<(), Stop> {
+        if is_choice(expression) {
+            return self.choice(expression, &Receiver::Nobody);
+        }
+        if self.handed(expression.id()) == NodeYield::Nothing {
+            return self.performed(expression);
+        }
+        let taking = if is_place(expression) { Taking::Observed(None) } else { Taking::Whole };
+        self.temporary_value(expression, taking).map(|_| ())
+    }
+
     /// Performs `expression`, which hands nothing over. A `drop` of a value ends it.
-    pub(super) fn performed(&mut self, expression: &Expr) -> Result<(), Unbuilt> {
-        let Expr::Call { arguments, span, id, .. } = expression else {
-            return Err(Unbuilt {
-                form: "a choice that hands nothing over",
-                span: expression.span(),
-            });
+    fn performed(&mut self, expression: &Expr) -> Result<(), Stop> {
+        let (arguments, span, id) = match expression {
+            Expr::Call { arguments, span, id, .. } => (arguments, span, id),
+            Expr::Try { expression, span, .. } => {
+                return self.tried(expression, *span).map(|_| ());
+            }
+            _ => {
+                let span = expression.span();
+                return Err(Unbuilt { form: "an action that hands nothing over", span }.into());
+            }
         };
         let named = self.named.of_node(*id);
         let ends = matches!(named, Some(Resolution::Call(call))
@@ -88,7 +106,7 @@ impl BodyBuilder<'_> {
     }
 
     /// Ends the owner at `place`. A scalar has nothing to end.
-    pub(super) fn ended(&mut self, place: Place, span: SourceSpan) -> Result<(), Unbuilt> {
+    pub(super) fn ended(&mut self, place: Place, span: SourceSpan) -> Result<(), Stop> {
         let held = place.held(&self.body).ok_or(Unbuilt { form: "an end of no value", span })?;
         if !self.body.is_scalar(held.ty) {
             self.act(StatementKind::End(place), span, Origin::Written);

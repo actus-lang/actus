@@ -43,7 +43,13 @@ impl HeldType {
     /// An owned `Bool` of the language: the value that a comparison and a `!` make.
     /// REQ-CG-0052, REQ-TYPE-0081
     pub(crate) fn owned_bool() -> Self {
-        let declaration = DeclarationIdentity::Builtin { name: "Bool".to_owned() };
+        Self::of_language("Bool")
+    }
+
+    /// An owned value of the type `name` of the language, which has no type arguments.
+    /// REQ-CG-0052
+    pub(crate) fn of_language(name: &str) -> Self {
+        let declaration = DeclarationIdentity::Builtin { name: name.to_owned() };
         let ty = TypeId::intern(DeclarationId::intern(declaration), &[]);
         Self { ty, holding: Holding::Owned }
     }

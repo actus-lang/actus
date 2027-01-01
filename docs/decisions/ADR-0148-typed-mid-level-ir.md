@@ -1077,7 +1077,7 @@ of a body. The module depends on `ast` and `semantic` and on no back end.
 | M2a | the model, the rules of a body, its text | done |
 | M2b | straight-line code: bindings, operators, fields, constructors, `return` | done, the releases of its owners come with M2e |
 | M2c | calls: verbs, methods, `dynamic`, C functions, actions of the language | done |
-| M2d | `if`, `case`, loops, `&&` and `\|\|`, `?`, `break`, `continue` | open |
+| M2d | `if`, `case`, loops, `&&` and `\|\|`, `?`, `break`, `continue` | done |
 | M2e | releases and views, from the exit lists of the analysis | open |
 | M2f | the gate on every corpus, the snapshots, the last debt of M1 | open |
 
@@ -1106,8 +1106,8 @@ In M2 bodies are built and checked, and programs are still lowered from the AST.
   for a variant. `&&` and `||` are choices and no operators, because their second side
   is evaluated on one path only.
 - [REQ-CG-0101] Every action keeps the span of the construct it comes from and its
-  origin: written, or meant by a `?`, by a choice, by an argument or by the end of a
-  scope. Both lie in the callable.
+  origin: written, or meant by a `?`, by a choice, by a loop, by an argument or by the
+  end of a scope. Both lie in the callable.
 - [REQ-CG-0102] A body that breaks a rule of this section is a fault of the compiler
   and never of the program. The faults of a body are listed in the order of the body,
   each with the action it stands at, so the list is the same in every run.
@@ -1147,6 +1147,36 @@ In M2 bodies are built and checked, and programs are still lowered from the AST.
   no scalar, unless the action names another role. What the callee gives lies at the
   place that takes it, or in a temporary when nothing takes it. `drop(value)` calls
   nothing: it is the end of the value.
+
+- [REQ-CG-0108] An `if` is a choice: its condition is evaluated, and the arm that is
+  taken is the only one that acts. What the condition made has ended where an arm
+  begins. `&&` and `||` evaluate their second side only where the first one does not
+  decide, in a condition and as a value, and `!` exchanges the two ways. Each arm
+  puts its value at the place that takes the choice, and the paths that stay meet
+  behind it. An arm of a choice that is returned leaves the body by itself. A place
+  that observes a choice observes what its arms name; what its arms make has one
+  owner, a temporary that lives as long as the place. Where nothing takes the value of
+  a choice, what its arms name stays where it is. Where control leaves on every
+  path through a part of an action, the parts before it are evaluated and the action
+  never happens.
+- [REQ-CG-0109] A `case` evaluates its subject once and goes on in the first arm that
+  matches it. An enum is asked for its variant once; a number is compared with one
+  pattern after another. The guard of an arm only observes the payload, and the arm
+  takes the payload when the guard holds: a `case dat` hands over what the pattern
+  names, and any other `case` observes it. Where the guard does not hold, the next
+  arm that matches follows. What is known of the subject is not asked again, so only
+  the guard of a `_` leads to another question.
+- [REQ-CG-0110] A loop comes back to its turn, and `break` and `continue` end the
+  storage of every scope of the turn that they leave. A `for` over a range evaluates
+  `start` and then `end`, each once, and its turns go on while the number is below
+  `end`. A `for` over an array reads only how many elements there are. The next number
+  is made only when it is a number of the loop, or the end of the range: a body that
+  gives the index another value ends the loop where no number of the loop follows that
+  value, and the index never leaves its type.
+- [REQ-CG-0111] A `?` asks an outcome once. Its `Ok` is taken out and goes on into the
+  place that takes the `?`. On the path of its `Err` the caller is given an outcome of
+  its own type with the same `Err`, every scope ends, and the body returns. `return e?;`
+  hands the `Ok` on in an `Ok` of the verb (REQ-OWN-0121).
 
 **An action that cannot act has no edge.** [R5] planned a terminator `Trap`. An
 operator without a number for its operands, an element that is not there and a

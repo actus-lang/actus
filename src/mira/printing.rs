@@ -67,6 +67,7 @@ impl Display for Source {
             Origin::Written => "",
             Origin::Try(_) => "    # of `?`",
             Origin::Conditional(_) => "    # of a choice",
+            Origin::Loop(_) => "    # of a loop",
             Origin::Argument(_) => "    # of an argument",
             Origin::ScopeEnd(_) => "    # of the end of a scope",
         })

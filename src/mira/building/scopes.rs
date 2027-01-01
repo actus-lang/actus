@@ -5,7 +5,8 @@ use crate::lexer::SourceSpan;
 use crate::mira::action::{Origin, StatementKind};
 use crate::mira::body::{Local, LocalId, LocalKind};
 
-use super::bodies::{BodyBuilder, Unbuilt, role_of};
+use super::bodies::{BodyBuilder, Stop, role_of};
+use super::choices::staying;
 
 /// A scope that is open.
 pub(super) struct Scope {
@@ -41,26 +42,43 @@ impl BodyBuilder<'_> {
     pub(super) fn in_scope(
         &mut self,
         span: SourceSpan,
-        build: impl FnOnce(&mut Self) -> Result<(), Unbuilt>,
-    ) -> Result<(), Unbuilt> {
-        self.scopes.push(Scope::new(span, Vec::new()));
-        build(self)?;
-        self.leave_scopes(self.scopes.len() - 1);
-        self.scopes.pop();
+        build: impl FnOnce(&mut Self) -> Result<(), Stop>,
+    ) -> Result<(), Stop> {
+        let (scope, built) = self.within(span, build);
+        staying(built)?;
+        self.end_storage(&scope);
         Ok(())
+    }
+
+    /// Writes what `build` does in a scope of its own and gives the scope back. The storage of its
+    /// locals has to end on every path that goes on.
+    pub(super) fn within(
+        &mut self,
+        span: SourceSpan,
+        build: impl FnOnce(&mut Self) -> Result<(), Stop>,
+    ) -> (Scope, Result<(), Stop>) {
+        let depth = self.scopes.len();
+        self.scopes.push(Scope::new(span, Vec::new()));
+        let built = build(self);
+        let scope = self.scopes.split_off(depth).swap_remove(0);
+        (scope, built)
     }
 
     /// Ends the storage of the locals of every scope from the innermost one to the one at `outer`,
     /// on the path that leaves them all.
     /// REQ-CG-0103
     pub(super) fn leave_scopes(&mut self, outer: usize) {
-        let left = self.scopes[outer..]
-            .iter()
-            .rev()
-            .flat_map(|scope| scope.storage.iter().rev().map(|local| (*local, scope.span)));
-        for (local, scope) in left.collect::<Vec<_>>() {
-            let end = SourceSpan::new(scope.end, scope.end);
-            self.act(StatementKind::StorageDead(local), end, Origin::ScopeEnd(scope));
+        let scopes = self.scopes.split_off(outer);
+        scopes.iter().rev().for_each(|scope| self.end_storage(scope));
+        self.scopes.extend(scopes);
+    }
+
+    /// Ends the storage of the locals of `scope` on the path that is open, the last one first.
+    /// REQ-CG-0103
+    pub(super) fn end_storage(&mut self, scope: &Scope) {
+        let end = SourceSpan::new(scope.span.end, scope.span.end);
+        for local in scope.storage.iter().rev() {
+            self.act(StatementKind::StorageDead(*local), end, Origin::ScopeEnd(scope.span));
         }
     }
 

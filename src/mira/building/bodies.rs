@@ -1,7 +1,7 @@
 //! One body for each callable of a program.
 
 use crate::ast::{
-    HeldType, NodeId, Owner, OwnerBody, ReturnAccess, Role, TypeId, VerbDecl, returns_value,
+    Expr, HeldType, NodeId, Owner, OwnerBody, ReturnAccess, Role, TypeId, VerbDecl, returns_value,
 };
 use crate::lexer::SourceSpan;
 use crate::mira::action::{Origin, TerminatorKind};
@@ -12,7 +12,9 @@ use crate::semantic::{
 };
 
 use super::actions::OpenBlock;
+use super::choices::{Receiver, is_choice};
 use super::declarations::Declarations;
+use super::loops::OpenLoop;
 use super::scopes::Scope;
 
 /// A form that has no actions yet.
@@ -20,6 +22,21 @@ use super::scopes::Scope;
 pub struct Unbuilt {
     pub form: &'static str,
     pub span: SourceSpan,
+}
+
+/// Why the value of an expression is not there.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Stop {
+    /// Control has left the expression on every path, and its actions until there are written.
+    /// REQ-CG-0051
+    Left,
+    Unbuilt(Unbuilt),
+}
+
+impl From<Unbuilt> for Stop {
+    fn from(unbuilt: Unbuilt) -> Self {
+        Self::Unbuilt(unbuilt)
+    }
 }
 
 /// A callable of a program, as a report names it, and its body.
@@ -57,6 +74,7 @@ fn body_of(
         blocks: Vec::new(),
         open: None,
         scopes: Vec::new(),
+        loops: Vec::new(),
     };
     Some((format!("{} ({})", owner.name, owner.id), builder.built(verb)))
 }
@@ -117,6 +135,8 @@ pub(super) struct BodyBuilder<'a> {
     pub(super) open: Option<OpenBlock>,
     /// The scopes that are open, the outermost first.
     pub(super) scopes: Vec<Scope>,
+    /// The loops that are open, the outermost first.
+    pub(super) loops: Vec<OpenLoop>,
 }
 
 impl BodyBuilder<'_> {
@@ -129,7 +149,10 @@ impl BodyBuilder<'_> {
         self.scopes.push(Scope::new(verb.span, parameters));
         let entry = self.new_block();
         self.enter(entry);
-        self.block(&verb.body)?;
+        match self.block(&verb.body) {
+            Ok(()) | Err(Stop::Left) => {}
+            Err(Stop::Unbuilt(unbuilt)) => return Err(unbuilt),
+        }
         if self.open.is_some() {
             let end = SourceSpan::new(verb.body.span.end, verb.body.span.end);
             self.terminate(TerminatorKind::Return, end, Origin::ScopeEnd(verb.body.span));
@@ -151,19 +174,44 @@ impl BodyBuilder<'_> {
         &self,
         node: NodeId,
         span: SourceSpan,
-    ) -> Result<&ResolvedVariant, Unbuilt> {
+    ) -> Result<&ResolvedVariant, Stop> {
         match self.named.of_node(node) {
             Some(Resolution::Variant(named)) => Ok(named),
-            _ => Err(Unbuilt { form: "a variant without a record", span }),
+            _ => Err(Unbuilt { form: "a variant without a record", span }.into()),
         }
     }
 
-    /// The value that `node` hands over.
-    pub(super) fn value_of(&self, node: NodeId, span: SourceSpan) -> Result<HeldType, Unbuilt> {
+    /// What the participant that `node` introduces holds.
+    /// REQ-CG-0052
+    pub(super) fn held_by(&self, node: NodeId, span: SourceSpan) -> Result<HeldType, Stop> {
         match self.handed(node) {
             NodeYield::Value(held) => Ok(held),
-            NodeYield::Nothing => Err(Unbuilt { form: "a node that hands over nothing", span }),
-            NodeYield::Leaves { .. } => Err(Unbuilt { form: "a node that control leaves", span }),
+            NodeYield::Nothing | NodeYield::Leaves { .. } => {
+                Err(Unbuilt { form: "a participant without a value", span }.into())
+            }
         }
+    }
+
+    /// The value that `expression` hands over. Where control leaves on every path through it, there
+    /// is none, and what happens until then is written here.
+    /// REQ-CG-0050, REQ-CG-0051
+    pub(super) fn value_of(&mut self, expression: &Expr) -> Result<HeldType, Stop> {
+        let span = expression.span();
+        match self.handed(expression.id()) {
+            NodeYield::Value(held) => return Ok(held),
+            NodeYield::Nothing => {
+                return Err(Unbuilt { form: "a node that hands over nothing", span }.into());
+            }
+            NodeYield::Leaves { .. } => {}
+        }
+        if is_choice(expression) {
+            self.choice(expression, &Receiver::Nobody)?;
+        }
+        for part in expression.evaluated_parts() {
+            if !part.is_harmless_value() {
+                self.unread(part)?;
+            }
+        }
+        Err(Unbuilt { form: "a node that control does not leave", span }.into())
     }
 }

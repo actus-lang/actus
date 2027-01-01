@@ -26,6 +26,8 @@ pub enum Origin {
     Try(SourceSpan),
     /// The `if`, the `case`, the `&&` or the `||` at the span chooses.
     Conditional(SourceSpan),
+    /// The loop at the span counts, or begins its next turn.
+    Loop(SourceSpan),
     /// The argument at the span is made ready for its call.
     Argument(SourceSpan),
     /// The scope at the span ends.

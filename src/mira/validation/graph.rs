@@ -94,6 +94,7 @@ impl Body {
             Origin::Written => source.span,
             Origin::Try(span)
             | Origin::Conditional(span)
+            | Origin::Loop(span)
             | Origin::Argument(span)
             | Origin::ScopeEnd(span) => span,
         };

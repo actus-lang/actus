@@ -5,7 +5,8 @@ use crate::mira::action::{Constant, Operand, Parameter};
 use crate::mira::place::{Part, Place};
 use crate::semantic::{NodeYield, parse_integer_magnitude};
 
-use super::bodies::{BodyBuilder, Unbuilt};
+use super::bodies::{BodyBuilder, Stop};
+use super::choices::is_choice;
 use super::places::{contents, is_place};
 
 /// How a place takes the value that an expression hands over. A scalar is read in every one of
@@ -77,7 +78,7 @@ impl BodyBuilder<'_> {
     /// The operands of one action, which takes `parts` in the order they are written. What a later
     /// part may change is settled before it.
     /// REQ-CG-0106
-    pub(super) fn operands(&mut self, parts: &[(&Expr, Taking)]) -> Result<Vec<Operand>, Unbuilt> {
+    pub(super) fn operands(&mut self, parts: &[(&Expr, Taking)]) -> Result<Vec<Operand>, Stop> {
         let mut operands = Vec::new();
         for (position, (part, taking)) in parts.iter().enumerate() {
             let later = parts[position + 1..].iter().map(|(later, _)| *later);
@@ -108,11 +109,7 @@ impl BodyBuilder<'_> {
     /// The operand that `expression` is for an action that takes it as `taking` says. An
     /// expression that makes a value leaves it in a temporary.
     /// REQ-CG-0099
-    pub(super) fn operand(
-        &mut self,
-        expression: &Expr,
-        taking: Taking,
-    ) -> Result<Operand, Unbuilt> {
+    pub(super) fn operand(&mut self, expression: &Expr, taking: Taking) -> Result<Operand, Stop> {
         if let Some(constant) = self.constant(expression) {
             return Ok(Operand::Constant(constant));
         }
@@ -121,9 +118,13 @@ impl BodyBuilder<'_> {
                 let ty = if let Taking::Observed(ty) = taking { ty } else { None };
                 self.operand(expression, Taking::Observed(ty))
             }
-            expression if is_place(expression) => {
+            expression if is_place(expression) || matches!(expression, Expr::Try { .. }) => {
                 let place = self.place(expression)?;
                 Ok(self.taken(place, taking))
+            }
+            _ if is_choice(expression) && matches!(taking, Taking::Observed(_)) => {
+                let made = self.observed_choice(expression)?;
+                Ok(self.taken(Place::whole(made), taking))
             }
             _ => {
                 let made = self.temporary_value(expression, Taking::Whole)?;

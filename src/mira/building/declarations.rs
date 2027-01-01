@@ -76,15 +76,25 @@ impl<'p> Declarations<'p> {
         Some(HeldType { holding, ..held })
     }
 
+    /// The place of the variant `name` in the declaration of the enum `owner`.
+    pub(super) fn variant(&self, owner: TypeId, name: &str) -> Option<usize> {
+        let variants = &self.enumeration(owner)?.variants;
+        variants.iter().position(|variant| variant.name == name)
+    }
+
+    fn enumeration(&self, owner: TypeId) -> Option<&EnumDef> {
+        match owner.declaration().identity() {
+            DeclarationIdentity::Builtin { name } => {
+                self.language_enums.iter().find(|declared| declared.name == *name)
+            }
+            _ => self.enums.get(&owner.declaration()).copied(),
+        }
+    }
+
     /// What the payload slot `slot` of the variant `variant` of a value of the type `owner` holds,
     /// both by their place in the declaration.
     pub(super) fn payload(&self, owner: TypeId, variant: usize, slot: usize) -> Option<HeldType> {
-        let declaration = match owner.declaration().identity() {
-            DeclarationIdentity::Builtin { name } => {
-                self.language_enums.iter().find(|declared| declared.name == *name)?
-            }
-            _ => self.enums.get(&owner.declaration())?,
-        };
+        let declaration = self.enumeration(owner)?;
         let written = match &declaration.variants.get(variant)?.payload {
             EnumPayload::Unit => return None,
             EnumPayload::Tuple(slots) => slots.get(slot)?,

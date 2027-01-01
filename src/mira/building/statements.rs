@@ -1,6 +1,8 @@
 //! The actions that a statement means.
 
-use crate::ast::{BinaryOp, Block, Expr, HeldType, Holding, Place as WrittenPlace, Role, Stmt};
+use crate::ast::{
+    BinaryOp, BindingOrigin, Block, Expr, HeldType, Holding, Place as WrittenPlace, Role, Stmt,
+};
 use crate::lexer::SourceSpan;
 use crate::mira::action::{Operand, Origin, Rvalue, TerminatorKind};
 use crate::mira::body::LocalKind;
@@ -8,32 +10,38 @@ use crate::mira::place::Place;
 use crate::semantic::NodeYield;
 
 use super::actions::Making;
-use super::bodies::{BodyBuilder, Unbuilt};
+use super::bodies::{BodyBuilder, Stop, Unbuilt};
+use super::choices::{Receiver, is_choice};
+use super::expressions::makes_in_steps;
+use super::loops::Leaving;
 use super::operands::Taking;
-use super::places::is_place;
 
 impl BodyBuilder<'_> {
     /// The actions of `block`. What stands after the point where control leaves never happens.
-    pub(super) fn block(&mut self, block: &Block) -> Result<(), Unbuilt> {
-        self.in_scope(block.span, |builder| {
-            for statement in &block.statements {
-                if builder.open.is_some() {
-                    builder.statement(statement)?;
-                }
-            }
-            Ok(())
-        })
+    pub(super) fn block(&mut self, block: &Block) -> Result<(), Stop> {
+        self.in_scope(block.span, |builder| builder.statements(&block.statements))
     }
 
-    fn statement(&mut self, statement: &Stmt) -> Result<(), Unbuilt> {
-        let unbuilt = |form, span| Err(Unbuilt { form, span });
+    /// The actions of `statements` in the scope that is open.
+    pub(super) fn statements(&mut self, statements: &[Stmt]) -> Result<(), Stop> {
+        for statement in statements {
+            if self.open.is_some() {
+                self.statement(statement)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn statement(&mut self, statement: &Stmt) -> Result<(), Stop> {
         match statement {
             Stmt::OwnerDecl { role, name, initializer, span, id, origin, .. } => {
-                let held = self.value_of(*id, *span)?;
+                self.value_of(initializer)?;
+                let held = self.held_by(*id, *span)?;
                 let kind = match origin.is_generated() {
                     true => LocalKind::Temporary,
                     false => LocalKind::Binding { name: name.clone() },
                 };
+                let role = self.declared_role(role, origin, initializer);
                 self.binding((kind, name), (role, held), initializer, *span)
             }
             Stmt::Assignment { target, value, span, .. } => {
@@ -44,27 +52,41 @@ impl BodyBuilder<'_> {
                     builder.compound_assignment((target, operator.binary_operator()), value, *span)
                 })
             }
-            Stmt::Expression { expression, span, .. }
-                if self.handed(expression.id()) == NodeYield::Nothing =>
-            {
-                self.in_scope(*span, |builder| builder.performed(expression))
-            }
             Stmt::Expression { expression, span, .. } => {
-                let taking =
-                    if is_place(expression) { Taking::Observed(None) } else { Taking::Whole };
-                let unread =
-                    |builder: &mut Self| builder.temporary_value(expression, taking).map(|_| ());
-                self.in_scope(*span, unread)
+                self.in_scope(*span, |builder| builder.unread(expression))
             }
             Stmt::Return { value, span, .. } => self.returned(value, *span),
             Stmt::Drop { name, span, .. } => self.dropped(name, *span),
             Stmt::Block(block) => self.block(block),
-            Stmt::If { span, .. } => unbuilt("an `if`", *span),
-            Stmt::Loop(block) => unbuilt("a `loop`", block.span),
-            Stmt::ForRange { span, .. } | Stmt::ForArray { span, .. } => unbuilt("a `for`", *span),
-            Stmt::Break { span, .. } | Stmt::Continue { span, .. } => {
-                unbuilt("a `break` or a `continue`", *span)
+            Stmt::If { condition, then_branch, else_branch, span, .. } => {
+                let arms = (then_branch, else_branch.as_ref());
+                self.if_taken(condition, arms, &Receiver::Nobody, *span)
             }
+            Stmt::Loop(body) => self.endless_loop(body),
+            Stmt::ForRange { binding, start, end, body, span, .. } => {
+                self.range_loop(binding, (start, end), body, *span)
+            }
+            Stmt::ForArray { binding, collection, body, span, .. } => {
+                self.array_loop(binding, collection, body, *span)
+            }
+            Stmt::Break { span, .. } => self.leave_turn(Leaving::Break, *span),
+            Stmt::Continue { span, .. } => self.leave_turn(Leaving::Continue, *span),
+        }
+    }
+
+    /// The role of a participant that is declared with `role`. A step that the analysis made and
+    /// that is no view holds its value the way it is handed over.
+    pub(super) fn declared_role(
+        &self,
+        role: &Role,
+        origin: &BindingOrigin,
+        initializer: &Expr,
+    ) -> Role {
+        match self.handed(initializer.id()) {
+            NodeYield::Value(held) if origin.is_generated() && *role != Role::Abs => {
+                held.holding.role().unwrap_or(Role::Erg)
+            }
+            _ => role.clone(),
         }
     }
 
@@ -74,17 +96,28 @@ impl BodyBuilder<'_> {
     fn binding(
         &mut self,
         (kind, name): (LocalKind, &str),
-        (role, held): (&Role, HeldType),
+        (role, held): (Role, HeldType),
         initializer: &Expr,
         span: SourceSpan,
-    ) -> Result<(), Unbuilt> {
+    ) -> Result<(), Stop> {
         let slot = match role {
             Role::Abs => HeldType { holding: Holding::Observed, ..held },
             Role::Erg | Role::Dat | Role::Ins => held.owned(),
         };
-        let value = self.making(initializer, Taking::of(slot))?;
-        let local = self.local(kind, (held.ty, role.clone()), span);
-        self.put(Some(Place::whole(local)), value, span);
+        let taking = Taking::of(slot);
+        let local = match makes_in_steps(initializer) {
+            true => {
+                let local = self.local(kind, (held.ty, role), span);
+                self.give(Place::whole(local), (initializer, taking), span)?;
+                local
+            }
+            false => {
+                let value = self.making(initializer, taking)?;
+                let local = self.local(kind, (held.ty, role), span);
+                self.put(Some(Place::whole(local)), value, span);
+                local
+            }
+        };
         self.name(name, local);
         Ok(())
     }
@@ -94,13 +127,11 @@ impl BodyBuilder<'_> {
         target: &WrittenPlace,
         value: &Expr,
         span: SourceSpan,
-    ) -> Result<(), Unbuilt> {
+    ) -> Result<(), Stop> {
         let target = self.place(&target.to_expr())?;
         let slot = target.slot(&self.body);
         let slot = slot.ok_or(Unbuilt { form: "a target without a type", span })?;
-        let given = self.making(value, Taking::of(slot))?;
-        self.put(Some(target), given, span);
-        Ok(())
+        self.give(target, (value, Taking::of(slot)), span)
     }
 
     /// Changes the scalar at `target` by `operator` and `value`. The scalar is read first.
@@ -110,7 +141,7 @@ impl BodyBuilder<'_> {
         (target, operator): (&WrittenPlace, BinaryOp),
         value: &Expr,
         span: SourceSpan,
-    ) -> Result<(), Unbuilt> {
+    ) -> Result<(), Stop> {
         let written = target.to_expr();
         let target = self.place(&written)?;
         let mut left = Operand::Read(target.clone());
@@ -127,15 +158,23 @@ impl BodyBuilder<'_> {
         Ok(())
     }
 
-    /// Hands `value` to the caller. The storage of every scope ends on the way out.
-    /// REQ-CG-0103
-    fn returned(&mut self, value: &Expr, span: SourceSpan) -> Result<(), Unbuilt> {
+    /// Hands `value` to the caller. The storage of every scope ends on the way out. Each arm of a
+    /// choice leaves by itself, and the `Ok` that a `?` takes out is handed on in an `Ok`
+    /// (REQ-OWN-0121).
+    /// REQ-CG-0103, REQ-CG-0108, REQ-CG-0111
+    pub(super) fn returned(&mut self, value: &Expr, span: SourceSpan) -> Result<(), Stop> {
         self.in_scope(span, |builder| {
-            if let Some(result) = builder.body.result().map(Place::whole) {
-                let slot = result.slot(&builder.body);
-                let slot = slot.ok_or(Unbuilt { form: "a result without a type", span })?;
-                let given = builder.making(value, Taking::of(slot))?;
-                builder.put(Some(result), given, span);
+            let unknown = Unbuilt { form: "a value that no result takes", span };
+            let result = builder.body.result().map(Place::whole).ok_or(unknown)?;
+            let slot = result.slot(&builder.body).ok_or(unknown)?;
+            let wrapped = builder.handed(value.id()) != NodeYield::Value(slot.owned());
+            match value {
+                _ if is_choice(value) => return builder.choice(value, &Receiver::Caller),
+                Expr::Try { expression, span, .. } if wrapped => {
+                    let taken = builder.tried(expression, *span)?;
+                    builder.returned_outcome("Ok", taken, *span)?;
+                }
+                _ => builder.give(result, (value, Taking::of(slot)), span)?,
             }
             builder.leave_scopes(0);
             builder.terminate(TerminatorKind::Return, span, Origin::Written);
@@ -144,7 +183,7 @@ impl BodyBuilder<'_> {
     }
 
     /// Ends the owner `name`. A scalar has nothing to end.
-    fn dropped(&mut self, name: &str, span: SourceSpan) -> Result<(), Unbuilt> {
+    fn dropped(&mut self, name: &str, span: SourceSpan) -> Result<(), Stop> {
         let unknown = Unbuilt { form: "a `drop` of no participant", span };
         let place = self.named(name).map(Place::whole).ok_or(unknown)?;
         self.ended(place, span)
