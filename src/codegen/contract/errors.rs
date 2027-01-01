@@ -16,6 +16,8 @@ pub enum BackendContractError {
     DirectAggregateTypeMismatch,
     InvalidFailureType,
     InvalidMemoryCopy,
+    InvalidStorageZero,
+    FrameSlotOutsideEntry,
     InvalidAggregateInstruction,
     InvalidAggregateFieldAccess,
     InvalidAggregateAbi(&'static str),
@@ -124,6 +126,8 @@ fn simple_message(error: &BackendContractError) -> Option<&'static str> {
         BackendContractError::InvalidMemoryCopy => {
             "backend memory copy requires a non-zero aligned extent"
         }
+        BackendContractError::InvalidStorageZero => "zeroed storage without a valid extent",
+        BackendContractError::FrameSlotOutsideEntry => "a frame slot outside the entry block",
         BackendContractError::InvalidAggregateInstruction => {
             "backend aggregate construction has invalid field layout"
         }

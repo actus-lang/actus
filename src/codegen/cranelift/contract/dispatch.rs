@@ -102,6 +102,11 @@ fn lower_non_scalar(
         | BackendInstruction::CleanupWhen { .. } => {
             lower_termination(module, builder, instruction, state)
         }
+        BackendInstruction::FrameSlot { .. }
+        | BackendInstruction::ReturnSlotAddress { .. }
+        | BackendInstruction::StorageZero { .. } => {
+            lower_storage(module, builder, instruction, state)
+        }
         _ if is_aggregate_instruction(instruction) => aggregate::lower_aggregate_instruction(
             module,
             builder,
@@ -110,6 +115,40 @@ fn lower_non_scalar(
             state.values,
         ),
         _ => unreachable!("Cranelift instruction dispatch is exhaustive"),
+    }
+}
+
+/// The places that the function writes its values to.
+/// REQ-CG-0121, REQ-CG-0122, REQ-CG-0123
+fn lower_storage(
+    module: &ObjectModule,
+    builder: &mut FunctionBuilder<'_>,
+    instruction: &BackendInstruction,
+    state: &mut LoweringState<'_>,
+) -> Result<(), BackendEmitError> {
+    match instruction {
+        BackendInstruction::FrameSlot { result, layout, .. } => {
+            let slot = aggregate::frame_slot(module, builder, *layout)?;
+            state.values.insert(*result, slot);
+            Ok(())
+        }
+        BackendInstruction::ReturnSlotAddress { result, .. } => {
+            let slot = state.return_slot;
+            let slot = slot.ok_or_else(|| {
+                BackendEmitError("Cranelift function has no return slot".to_owned())
+            })?;
+            state.values.insert(*result, slot);
+            Ok(())
+        }
+        BackendInstruction::StorageZero { address, size, alignment, .. } => {
+            let address = state.values.get(address).copied().ok_or_else(|| {
+                BackendEmitError(format!("Cranelift zeroed address {} is unavailable", address.0))
+            })?;
+            let layout = crate::codegen::BackendLayout { size: *size, alignment: *alignment };
+            aggregate::zero_initialize_aggregate(module, builder, address, layout);
+            Ok(())
+        }
+        _ => Err(BackendEmitError("Cranelift storage instruction expected".to_owned())),
     }
 }
 

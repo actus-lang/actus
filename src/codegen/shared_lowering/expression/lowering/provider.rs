@@ -1,5 +1,6 @@
 use super::*;
 use crate::codegen::shared_lowering::aggregate_assignment::assign_aggregate_loan;
+use crate::codegen::shared_lowering::bodies::NewValues;
 
 impl BackendExpressionProvider for SharedExpressionProvider<'_> {
     fn never_acts(&self, verb: &crate::ast::VerbDecl) -> Option<String> {
@@ -477,5 +478,15 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
             span,
             instructions,
         )
+    }
+}
+
+impl NewValues for SharedExpressionProvider<'_> {
+    fn allocate_value(&mut self, ty: BackendValueType) -> BackendValueId {
+        BackendExpressionProvider::allocate_value(self, ty)
+    }
+
+    fn type_of(&self, value: BackendValueId) -> Option<BackendValueType> {
+        self.value_type(value)
     }
 }

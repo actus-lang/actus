@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 
 use llvm_sys::LLVMTypeKind::LLVMPointerTypeKind;
 use llvm_sys::core::{
-    LLVMBuildAlloca, LLVMBuildMemMove, LLVMConstInt, LLVMCreateBuilderInContext,
+    LLVMBuildAlloca, LLVMBuildMemMove, LLVMBuildMemSet, LLVMConstInt, LLVMCreateBuilderInContext,
     LLVMDisposeBuilder, LLVMGetBasicBlockParent, LLVMGetEntryBasicBlock, LLVMGetFirstInstruction,
-    LLVMGetInsertBlock, LLVMGetTypeContext, LLVMGetTypeKind, LLVMInt64TypeInContext,
-    LLVMPositionBuilderAtEnd, LLVMPositionBuilderBefore, LLVMTypeOf,
+    LLVMGetInsertBlock, LLVMGetTypeContext, LLVMGetTypeKind, LLVMInt8TypeInContext,
+    LLVMInt64TypeInContext, LLVMPositionBuilderAtEnd, LLVMPositionBuilderBefore, LLVMTypeOf,
 };
 use llvm_sys::prelude::{LLVMBuilderRef, LLVMTypeRef, LLVMValueRef};
 
@@ -59,6 +59,25 @@ pub(super) fn emit_memory_copy(
     (!copy.is_null())
         .then_some(false)
         .ok_or_else(|| BackendEmitError("LLVM failed to build memory copy".to_owned()))
+}
+
+/// Writes zero to `size` bytes at `address`.
+/// REQ-CG-0123
+pub(super) fn emit_storage_zero(
+    context: llvm_sys::prelude::LLVMContextRef,
+    builder: LLVMBuilderRef,
+    (address, size, alignment): (BackendValueId, u32, u32),
+    values: &BTreeMap<BackendValueId, LLVMValueRef>,
+) -> Result<(), BackendEmitError> {
+    let address = pointer_value(address, values, "zeroed")?;
+    let zeroed = unsafe {
+        let zero = LLVMConstInt(LLVMInt8TypeInContext(context), 0, 0);
+        let size = LLVMConstInt(LLVMInt64TypeInContext(context), u64::from(size), 0);
+        LLVMBuildMemSet(builder, address, zero, size, alignment)
+    };
+    (!zeroed.is_null())
+        .then_some(())
+        .ok_or_else(|| BackendEmitError("LLVM failed to zero storage".to_owned()))
 }
 
 fn pointer_value(

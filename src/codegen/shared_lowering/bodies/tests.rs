@@ -1,4 +1,4 @@
-//! The functions that bodies of scalars become.
+//! The functions that bodies become.
 
 use target_lexicon::PointerWidth;
 
@@ -116,4 +116,100 @@ fn a_written_number_is_cast_where_it_is_written() {
     );
     let casts = all(&function, |made| matches!(made, BackendInstruction::IntegerCast { .. }));
     assert_eq!(casts.len(), 1);
+}
+
+/// How many instructions of `function` are `wanted`.
+fn count(function: &BackendFunction, wanted: impl Fn(&BackendInstruction) -> bool) -> usize {
+    all(function, wanted).len()
+}
+
+fn is_slot(instruction: &BackendInstruction) -> bool {
+    matches!(instruction, BackendInstruction::FrameSlot { .. })
+}
+
+fn is_copy(instruction: &BackendInstruction) -> bool {
+    matches!(instruction, BackendInstruction::MemoryCopy { .. })
+}
+
+/// The number of bytes of each place that `function` makes zero.
+fn zeroed(function: &BackendFunction) -> Vec<u32> {
+    let instructions = function.blocks.iter().flat_map(|block| &block.instructions);
+    let sizes = instructions.filter_map(|instruction| match instruction {
+        BackendInstruction::StorageZero { size, .. } => Some(*size),
+        _ => None,
+    });
+    sizes.collect()
+}
+
+/// REQ-CG-0121
+#[test]
+fn the_places_of_a_body_are_there_from_its_beginning() {
+    let source = "struct Point { erg x: i64, erg y: i64, }
+verb last(erg count: i64) -> i64 {
+    erg sum: i64 = 0;
+    loop {
+        if sum >= count { break; }
+        erg point = Point { x: sum, y: 2, };
+        sum = point.x + point.y;
+    }
+    return sum;
+}";
+    let function = function(source);
+    assert!(function.blocks.len() > 1, "a loop has blocks");
+    assert_eq!(count(&function, is_slot), 1, "one place for every turn");
+    assert!(is_slot(&function.blocks[0].instructions[0]), "the first block has it");
+}
+
+/// REQ-CG-0122
+#[test]
+fn a_result_is_made_where_the_caller_takes_it() {
+    let source = "struct Point { erg x: i64, erg y: i64, }
+verb made(erg x: i64) -> Point { return Point { x: x, y: 1, }; }
+verb taken() -> i64 { erg point = made(x: 4); return point.y; }
+verb next(abs point: Point) -> Point { return Point { x: point.y, y: point.x, }; }
+verb again() -> i64 { erg point = made(x: 4); point = next(point: abs point); return point.y; }";
+    let functions = functions(source).expect("lower the verbs");
+    let is_address =
+        |made: &BackendInstruction| matches!(made, BackendInstruction::ReturnSlotAddress { .. });
+    let copies = functions.iter().map(|function| count(function, is_copy)).collect::<Vec<_>>();
+    assert_eq!(copies, [0, 0, 0, 1], "only `next` still reads the place of its result");
+    let slots = functions.iter().map(|function| count(function, is_slot)).collect::<Vec<_>>();
+    assert_eq!(slots, [0, 1, 0, 2]);
+    let addresses = functions.iter().map(|function| count(function, is_address));
+    assert_eq!(addresses.collect::<Vec<_>>(), [1, 0, 1, 0]);
+    let given_back = |made: &BackendInstruction| {
+        matches!(made, BackendInstruction::Return { value: Some(_), .. })
+    };
+    assert_eq!(count(&functions[0], given_back), 0, "the place has the result");
+}
+
+/// REQ-CG-0123
+#[test]
+fn bytes_that_no_part_covers_are_zero() {
+    let declared = "struct Full { erg x: i64, erg y: i64, }
+struct Gap { erg x: u8, erg y: i64, }
+enum Choice { Nothing, Number(i64), }
+";
+    let after = |made: &str| {
+        let function = function(&format!("{declared}verb make() {{ erg made = {made}; }}"));
+        zeroed(&function)
+    };
+    assert_eq!(after("Full { x: 1, y: 2, }"), [0u32; 0]);
+    assert_eq!(after("Gap { x: 1, y: 2, }"), [16]);
+    assert_eq!(after("Choice.Nothing"), [16]);
+    assert_eq!(after("Array[u16, 5]()"), [10]);
+}
+
+/// REQ-CG-0121
+#[test]
+fn a_value_that_takes_its_own_parts_is_made_beside_them() {
+    let source = "struct Point { erg x: i64, erg y: i64, }
+struct Line { erg from: Point, erg to: Point, }
+verb turn(erg line: Line) -> i64 {
+    line = Line { from: line.to, to: line.from, };
+    return line.from.x;
+}";
+    let function = function(source);
+    assert_eq!(count(&function, is_slot), 1, "a place beside the one of the caller");
+    assert_eq!(count(&function, is_copy), 3, "two parts, and the whole value");
 }

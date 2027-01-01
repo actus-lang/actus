@@ -11,7 +11,7 @@ use super::declarations::FunctionDeclaration;
 /// verb or a C function alike, writes it into a slot of this frame passed as
 /// the hidden first argument, and the result is the address of that slot.
 ///
-/// REQ-CG-0032, REQ-FFI-0001
+/// REQ-CG-0032, REQ-FFI-0001, REQ-CG-0122
 pub(super) fn emit_call(
     builder: LLVMBuilderRef,
     callee: &str,
@@ -24,8 +24,13 @@ pub(super) fn emit_call(
         .get(callee)
         .copied()
         .ok_or_else(|| BackendEmitError(format!("LLVM callee `{callee}` is unavailable")))?;
-    validate_argument_count(callee, argument_ids, declaration.parameter_count)?;
     let mut arguments = collect_arguments(callee, argument_ids, values)?;
+    if declaration.return_slot && result.is_none() {
+        // The caller hands the slot over.
+        validate_argument_count(callee, argument_ids, declaration.parameter_count + 1)?;
+        return build_call(builder, declaration, None, &mut arguments).map(|_| ());
+    }
+    validate_argument_count(callee, argument_ids, declaration.parameter_count)?;
     let return_slot = prepare_return_slot(builder, declaration, result, &mut arguments)?;
     let call = build_call(builder, declaration, result, &mut arguments)?;
     record_call_result(declaration, result, return_slot, call, values)

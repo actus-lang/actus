@@ -1,13 +1,13 @@
 //! An array field of a pack: elements that lie one beside the other in the bits of the storage.
 
 use super::super::SharedExpressionProvider;
-use super::bits::{BitRun, Position, cast};
 use crate::ast::TypeName;
 use crate::codegen::BackendExpressionProvider;
+use crate::codegen::shared_lowering::bodies::{BitRun, cast};
 use crate::codegen::shared_lowering::errors::unsupported;
 use crate::codegen::{
-    BackendContractError, BackendInstruction, BackendIntegerBinaryOp, BackendLayout,
-    BackendPackedFieldLayout, BackendValueId, BackendValueType,
+    BackendContractError, BackendInstruction, BackendLayout, BackendPackedFieldLayout,
+    BackendValueId, BackendValueType,
 };
 use crate::lexer::SourceSpan;
 
@@ -102,43 +102,8 @@ impl PackedArray {
         index: BackendValueId,
         instructions: &mut Vec<BackendInstruction>,
     ) -> BitRun {
-        let (span, width) = (self.span, u32::from(self.field.width));
-        let mut constant = |provider: &mut SharedExpressionProvider<'_>, value: u32| {
-            let (result, value) = (provider.allocate_value(INDEX), u64::from(value));
-            instructions.push(BackendInstruction::Constant { result, ty: INDEX, value, span });
-            result
-        };
-        let first = u32::from(self.field.bit_offset);
-        let (stride, start, step) = if self.field.big_endian {
-            let highest = first + (self.capacity - 1) * width;
-            (width, highest, BackendIntegerBinaryOp::Subtract)
-        } else {
-            (width, first, BackendIntegerBinaryOp::Add)
-        };
-        let (stride, start) = (constant(provider, stride), constant(provider, start));
-        let [distance, position] = [(); 2].map(|()| provider.allocate_value(INDEX));
-        let binary = |result, operation, left, right| BackendInstruction::IntegerBinary {
-            result,
-            operation,
-            left,
-            right,
-            ty: INDEX,
-            span,
-        };
-        instructions.extend([
-            binary(distance, BackendIntegerBinaryOp::Multiply, index, stride),
-            binary(position, step, start, distance),
-        ]);
-        let shift = width.is_multiple_of(8).then_some(first % 8);
-        BitRun {
-            base: self.base,
-            storage: self.field.storage,
-            big_endian: self.field.big_endian,
-            position: Position::Computed(position, shift),
-            width: self.field.width,
-            ty: self.field.scalar_ty,
-            span,
-        }
+        let field = (self.base, &self.field);
+        BitRun::of_element(field, (index, self.capacity), self.span, provider, instructions)
     }
 
     /// Whether the elements lie in the storage as they do in an array of their own, at an address

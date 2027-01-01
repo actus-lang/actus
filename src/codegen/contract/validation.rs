@@ -5,6 +5,9 @@ use super::super::{BackendAggregateField, BackendBlock, BackendBlockId, BackendP
 use super::cleanup::validate_cleanup_operand;
 use super::{BackendContractError, BackendInstruction, validate_value_type};
 
+/// A place of the frame stands in the entry block: a turn of a loop that made it again would grow
+/// the frame.
+/// REQ-CG-0121
 pub(super) fn validate_instructions(
     entry: BackendBlockId,
     parameters: &[BackendParameter],
@@ -13,6 +16,9 @@ pub(super) fn validate_instructions(
 ) -> Result<(), BackendContractError> {
     for block in blocks {
         for instruction in &block.instructions {
+            if block.id != entry && matches!(instruction, BackendInstruction::FrameSlot { .. }) {
+                return Err(BackendContractError::FrameSlotOutsideEntry);
+            }
             validate_instruction(instruction, blocks, block_ids)?;
         }
     }
@@ -64,14 +70,9 @@ fn validate_instruction_kind(instruction: &BackendInstruction) -> Result<(), Bac
         BackendInstruction::EachElement { count, steps, .. } => {
             validate_element_steps(*count, steps)
         }
-        BackendInstruction::MemoryCopy { size, alignment, .. }
-            if *size == 0
-                || *alignment == 0
-                || !alignment.is_power_of_two()
-                || size % alignment != 0 =>
-        {
-            Err(BackendContractError::InvalidMemoryCopy)
-        }
+        BackendInstruction::MemoryCopy { .. }
+        | BackendInstruction::StorageZero { .. }
+        | BackendInstruction::FrameSlot { .. } => validate_storage_instruction(instruction),
         BackendInstruction::ScalarLoanLoad { ty, .. }
         | BackendInstruction::ScalarLoanStore { ty, .. }
         | BackendInstruction::ScalarLoanMaterialize { ty, .. } => validate_scalar_loan_type(*ty),
@@ -85,6 +86,25 @@ fn validate_instruction_kind(instruction: &BackendInstruction) -> Result<(), Bac
         | BackendInstruction::AggregateFieldStore { .. }
         | BackendInstruction::ArrayElementLoad { .. } => {
             validate_aggregate_instruction(instruction)
+        }
+        _ => Ok(()),
+    }
+}
+
+fn validate_storage_instruction(
+    instruction: &BackendInstruction,
+) -> Result<(), BackendContractError> {
+    match instruction {
+        BackendInstruction::FrameSlot { layout, .. } => layout.validate(),
+        BackendInstruction::MemoryCopy { size, alignment, .. }
+            if *size == 0 || !alignment.is_power_of_two() || size % alignment != 0 =>
+        {
+            Err(BackendContractError::InvalidMemoryCopy)
+        }
+        BackendInstruction::StorageZero { size, alignment, .. }
+            if *size == 0 || !alignment.is_power_of_two() =>
+        {
+            Err(BackendContractError::InvalidStorageZero)
         }
         _ => Ok(()),
     }

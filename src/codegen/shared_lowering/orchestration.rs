@@ -13,7 +13,8 @@ use super::lowered_callees::LoweredCallees;
 use super::runtime_externals;
 use super::runtime_externals::{
     append_boxed_allocate_external, append_buffer_allocate_external, append_buffer_drop_external,
-    append_console_externals, append_performance_externals, referenced_runtime_symbols,
+    append_console_externals, append_performance_externals, append_storage_externals,
+    referenced_runtime_symbols,
 };
 use super::{
     BackendContractError, BackendLayoutProvider, BackendModule, BackendSymbolBindings,
@@ -316,6 +317,7 @@ fn append_runtime_externals(
     append_buffer_drop_external(&mut module.externals, &runtime_symbols)?;
     append_buffer_allocate_external(&mut module.externals, &runtime_symbols)?;
     append_boxed_allocate_external(&mut module.externals, &runtime_symbols, layouts)?;
+    append_storage_externals(&mut module.externals, &runtime_symbols, layouts)?;
     runtime_externals::append_buffer_runtime_externals(&mut module.externals, &runtime_symbols)?;
     append_console_externals(&mut module.externals, &runtime_symbols)
 }

@@ -51,6 +51,9 @@ pub(super) fn lower_return(
     Ok(())
 }
 
+/// Returns the result in the slot of the caller. A function without a value to return has written
+/// it there.
+/// REQ-CG-0122
 fn lower_return_slot(
     module: &ObjectModule,
     builder: &mut FunctionBuilder<'_>,
@@ -60,9 +63,10 @@ fn lower_return_slot(
     layout: crate::codegen::BackendLayout,
     values: &BTreeMap<BackendValueId, cranelift_codegen::ir::Value>,
 ) -> Result<(), BackendEmitError> {
-    let value_id = value.ok_or_else(|| {
-        BackendEmitError("Cranelift return-slot instruction has no value".to_owned())
-    })?;
+    let Some(value_id) = value else {
+        builder.ins().return_(&[]);
+        return Ok(());
+    };
     let source = values.get(&value_id).copied().ok_or_else(|| {
         BackendEmitError(format!("Cranelift return-slot value {} is unavailable", value_id.0))
     })?;

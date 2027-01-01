@@ -1267,7 +1267,7 @@ each participant lies, and which instructions perform an action there.
 | part | content | state |
 | --- | --- | --- |
 | M3a | scalars and `String`: operators, casts, choices, loops, calls, words that are lent, the console | done |
-| M3b | structs, packs, enums, arrays, views and large values, handed over and given back in every role | |
+| M3b | structs, packs, enums, arrays, views and large values, handed over and given back in every role | done |
 | M3c | the end of owners: drop contracts, `Boxed`, `Buffer`, `Region`, `Arena` | |
 | M3d | dynamic participants, C functions, modules, serialization and instances of generic verbs; every native test passes through MIRA on both back ends | |
 | M3e | the speed of the compiler and of its programs is compared, the lowering of MIRA becomes the only one, the other one is deleted | |
@@ -1282,13 +1282,28 @@ only.
   instructions that perform it, in the order of the body. Blocks that one way joins are
   one block. An action that stops the program says the place of the construct that it
   comes from (REQ-CG-0101), which is the operator and not the statement around it.
-- [REQ-CG-0118] A scalar or a `String` is one word, and its participant holds the word
-  itself and no place in memory. Where several ways meet, each of them brings the words
-  that a later action takes, and no others.
+- [REQ-CG-0118] A scalar, a `String`, an enum without payloads and the address of what
+  is observed or lent are one word each, and the participant holds the word itself and
+  no place in memory. One that is lent, or has a part that is, has a place for the whole
+  body. Where several ways meet, each of them brings the words that a later action takes,
+  and no others.
 - [REQ-CG-0119] A participant that is lent a word gets the place where the word lies. A
   verb takes the word when it begins, and what it has made of it goes back to the place
   on every way on which the verb returns. The participant of the caller holds then
-  what the verb left there.
+  what the verb left there. A part that lies at no address where a value of its type can
+  lie, such as a field of a packed struct or the bits of a pack, is lent and observed at
+  a place beside it for as long as the callee acts.
+- [REQ-CG-0121] A value of several parts lies at one place of the frame, which is there
+  from the beginning of the verb, so a turn of a loop takes no new one. A value of 64 KiB
+  or more has a block of its own instead while its participant has storage. The parts of a
+  new value are ready before its place gets any of them, so a value can be made of parts
+  of the one that it replaces.
+- [REQ-CG-0122] A callee writes a result of several parts where the caller says. This is
+  the place of the participant that takes the result, when nothing lies there yet and
+  nothing in the call takes part from there, and a place beside it otherwise. The value
+  that a verb returns is made in that place from the beginning.
+- [REQ-CG-0123] No byte of a new value stays as it was at its place before: the bytes that
+  no part covers are zero. Each element of a new array is zero.
 
 ## Programs that change
 

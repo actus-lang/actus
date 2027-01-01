@@ -159,6 +159,10 @@ pub enum BackendInstruction {
         ty: BackendValueType,
         span: SourceSpan,
     },
+    /// A callee that fills a return slot takes the address of it before its participants, and the
+    /// call makes no value. Without that address the call makes a slot and its result is the
+    /// address of that.
+    /// REQ-CG-0122
     Call {
         callee: SymbolIdentity,
         arguments: Vec<super::BackendValueId>,
@@ -244,6 +248,29 @@ pub enum BackendInstruction {
         index: super::BackendValueId,
         element: super::BackendValueId,
         steps: Vec<BackendInstruction>,
+        span: SourceSpan,
+    },
+    /// The address of a place of `layout` in the frame of the function, which is there until the
+    /// function returns. Nothing is written to it. It stands in the first block.
+    /// REQ-CG-0121
+    FrameSlot {
+        result: super::BackendValueId,
+        layout: super::BackendLayout,
+        span: SourceSpan,
+    },
+    /// The address of the place where the caller takes the result. A function that writes its
+    /// result there returns without a value.
+    /// REQ-CG-0122
+    ReturnSlotAddress {
+        result: super::BackendValueId,
+        span: SourceSpan,
+    },
+    /// Writes zero to `size` bytes at `address`.
+    /// REQ-CG-0123
+    StorageZero {
+        address: super::BackendValueId,
+        size: u32,
+        alignment: u32,
         span: SourceSpan,
     },
     MemoryCopy {

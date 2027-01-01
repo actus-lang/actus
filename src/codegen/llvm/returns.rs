@@ -12,6 +12,9 @@ use super::super::{
 };
 use super::declarations::FunctionDeclaration;
 
+/// Returns from `function`. One with a return slot and without a value to return has written its
+/// result there.
+/// REQ-CG-0122
 pub(super) fn emit_return(
     context: LLVMContextRef,
     builder: LLVMBuilderRef,
@@ -22,7 +25,8 @@ pub(super) fn emit_return(
 ) -> Result<(), BackendEmitError> {
     match value_id {
         None if declaration.return_slot => {
-            Err(BackendEmitError("LLVM return-slot function requires a return value".to_owned()))
+            unsafe { LLVMBuildRetVoid(builder) };
+            Ok(())
         }
         None if function.hosted_entry_return => {
             unsafe {

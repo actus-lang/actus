@@ -64,7 +64,7 @@ impl BodyLowering<'_> {
         constant: &Constant,
         span: SourceSpan,
     ) -> Result<BackendValueId, BackendContractError> {
-        let ty = self.word(constant.ty(), span)?;
+        let ty = self.types.word(constant.ty(), span)?;
         match constant {
             Constant::Integer { magnitude, negative, .. } => {
                 let number = LiteralNumber { negative: *negative, magnitude: *magnitude };

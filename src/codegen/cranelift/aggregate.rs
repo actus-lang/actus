@@ -87,7 +87,7 @@ fn return_fragment_count(
 /// verb or a C function alike, writes it into a slot of this frame passed as
 /// the hidden first argument, and the result is the address of that slot.
 ///
-/// REQ-CG-0032, REQ-FFI-0001
+/// REQ-CG-0032, REQ-FFI-0001, REQ-CG-0122
 pub(super) fn lower_call(
     module: &mut ObjectModule,
     builder: &mut FunctionBuilder<'_>,
@@ -103,6 +103,16 @@ pub(super) fn lower_call(
         BackendEmitError(format!("Cranelift call `{}` is undeclared", callee.as_str()))
     })?;
     let reference = module.declare_func_in_func(declaration.id, builder.func);
+    // The caller hands the slot of the result over.
+    let (slot, arguments) = match arguments.split_first() {
+        Some((slot, rest)) if declaration.return_slot.is_some() && result.is_none() => {
+            let slot = values.get(slot).copied().ok_or_else(|| {
+                BackendEmitError(format!("Cranelift return slot {} is unavailable", slot.0))
+            })?;
+            (Some(slot), rest)
+        }
+        _ => (None, arguments.as_slice()),
+    };
     let native_arguments = collect_call_arguments(
         builder,
         callee.as_str(),
@@ -111,6 +121,11 @@ pub(super) fn lower_call(
         values,
         aggregate_values,
     )?;
+    if let Some(slot) = slot {
+        let arguments = std::iter::once(slot).chain(native_arguments).collect::<Vec<_>>();
+        builder.ins().call(reference, &arguments);
+        return Ok(());
+    }
     let (return_slot, native_arguments) =
         prepare_call_arguments(module, builder, native_arguments, declaration)?;
     let call = builder.ins().call(reference, &native_arguments);

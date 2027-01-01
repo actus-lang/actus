@@ -359,3 +359,45 @@ fn buffer_allocate_external() -> Result<BackendExternal, BackendContractError> {
         },
     })
 }
+
+/// Declares the functions that give a large value its block and take it back. The numbers of bytes
+/// are as wide as an address.
+/// REQ-CLEAN-0031
+pub(crate) fn append_storage_externals(
+    externals: &mut Vec<BackendExternal>,
+    required_symbols: &std::collections::BTreeSet<String>,
+    layouts: &crate::codegen::shared_lowering::layout::ProgramLayouts<'_>,
+) -> Result<(), BackendContractError> {
+    let width = (layouts.handle_layout().size * 8) as u8;
+    let parameter = |name: &str, ty| BackendParameter {
+        name: name.to_owned(),
+        role: crate::ast::Role::Erg,
+        ty,
+        passing: BackendPassingMode::Direct,
+    };
+    let number = |name| parameter(name, BackendValueType::Integer { signed: false, width });
+    let (size, alignment) = (number("size"), number("alignment"));
+    let block = parameter("pointer", BackendValueType::Pointer);
+    let functions = [
+        (
+            crate::runtime::AGGREGATE_ALLOCATE_SYMBOL,
+            vec![size.clone(), alignment.clone()],
+            BackendValueType::Pointer,
+        ),
+        (
+            crate::runtime::AGGREGATE_DROP_SYMBOL,
+            vec![block, size, alignment],
+            BackendValueType::Unit,
+        ),
+    ];
+    for (symbol, parameters, ty) in functions {
+        if required_symbols.contains(symbol) {
+            let symbol = SymbolIdentity::external_raw(symbol).map_err(|error| {
+                unsupported(crate::lexer::SourceSpan::new(0, 0), error.to_string())
+            })?;
+            let return_value = BackendReturn { role: None, ty, passing: BackendReturnMode::Direct };
+            externals.push(BackendExternal { symbol, parameters, return_value });
+        }
+    }
+    Ok(())
+}

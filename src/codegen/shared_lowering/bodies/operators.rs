@@ -155,7 +155,7 @@ impl BodyLowering<'_> {
         target: TypeId,
         span: SourceSpan,
     ) -> Result<BackendValueId, BackendContractError> {
-        let target_type = self.word(target, span)?;
+        let target_type = self.types.word(target, span)?;
         if let Operand::Constant(Constant::Integer { magnitude, negative, .. }) = operand {
             let number = LiteralNumber { negative: *negative, magnitude: *magnitude };
             if target_type.holds_number(number) {

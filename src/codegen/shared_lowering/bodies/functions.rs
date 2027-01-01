@@ -1,21 +1,19 @@
 //! One function for each body of a unit.
 
-use std::collections::BTreeMap;
-
 use crate::ast::Role;
 use crate::codegen::{
     BackendBlockId, BackendContractError, BackendFunction, BackendLayoutProvider, BackendSignature,
-    BackendValueType, SymbolIdentity,
+    SymbolIdentity,
 };
 use crate::lexer::SourceSpan;
-use crate::mira::{Body, LocalId, LocalKind, MissingRecord, bodies_of};
+use crate::mira::{Body, LocalId, MissingRecord, bodies_of};
 use crate::semantic::{Analysis, CallableId};
 
 use super::super::declarations::SharedDeclarations;
 use super::super::errors::unsupported;
 use super::super::lowered_callees::LoweredCallees;
-use super::blocks::{BodyLowering, LentWord};
-use super::homes::{UnitTypes, Values};
+use super::blocks::BodyLowering;
+use super::homes::{Home, UnitTypes, homes, is_parameter};
 use super::liveness::Liveness;
 
 /// What every body of a unit is lowered beside.
@@ -45,7 +43,7 @@ pub(in crate::codegen::shared_lowering) fn lower_bodies(
     declarations: &SharedDeclarations<'_>,
     verb_symbols: Vec<SymbolIdentity>,
 ) -> Result<Vec<BackendFunction>, BackendContractError> {
-    let types = UnitTypes::of(&analysis.program, unit.layouts);
+    let types = UnitTypes::of(analysis, unit.layouts);
     let mut verbs = declarations.verbs.iter().map(|(_, signature)| signature).zip(verb_symbols);
     let methods = declarations.performances.iter();
     let mut methods = methods
@@ -74,40 +72,20 @@ fn lower_body(
     signature: &BackendSignature,
     symbol: SymbolIdentity,
 ) -> Result<BackendFunction, BackendContractError> {
-    let (mut values, mut given, mut lent) = (Values::default(), BTreeMap::new(), BTreeMap::new());
-    let parameters = body.locals.iter().enumerate();
-    let parameters = parameters
-        .filter(|(_, local)| matches!(local.kind, LocalKind::Parameter { .. }))
-        .map(|(place, _)| LocalId(place));
-    for (local, parameter) in parameters.zip(&signature.parameters) {
-        match parameter.passing.lent_word(parameter.ty) {
-            Some(ty) => {
-                let address = values.allocate(BackendValueType::Pointer);
-                let goes_back = parameter.role == Role::Ins;
-                lent.insert(local, LentWord { address, ty, goes_back });
-            }
-            None => {
-                given.insert(local, values.allocate(parameter.ty));
-            }
-        }
-    }
-    let goes_back = |local| lent.get(&local).is_some_and(|word: &LentWord| word.goes_back);
-    let liveness = Liveness::of(body, goes_back);
-    let lowering = BodyLowering {
-        body,
-        types,
-        callees,
-        values,
-        given,
-        lent,
-        liveness,
-        held: BTreeMap::new(),
-        arriving: BTreeMap::new(),
-        instructions: Vec::new(),
-    };
+    let homes = homes(body, types)?;
+    let parameters = body.locals.iter().enumerate().filter(|(_, local)| is_parameter(local));
+    let lent = parameters.zip(&signature.parameters).filter(|((place, _), parameter)| {
+        let is_word = matches!(homes[*place], Home::Word(..));
+        is_word
+            && parameter.role == Role::Ins
+            && parameter.passing.lent_word(parameter.ty).is_some()
+    });
+    let returned = lent.map(|((place, _), _)| LocalId(place)).chain(body.result());
+    let liveness = Liveness::of(body, &homes, &returned.collect::<Vec<_>>());
+    let lowering = BodyLowering::new((body, types, callees), &homes, liveness);
     let signature = BackendSignature { symbol, ..signature.clone() };
-    let function =
-        signature.into_function(BackendBlockId(Body::ENTRY.0 as u32), lowering.blocks()?);
+    let blocks = lowering.blocks(&signature)?;
+    let function = signature.into_function(BackendBlockId(Body::ENTRY.0 as u32), blocks);
     function.validate()?;
     Ok(function)
 }

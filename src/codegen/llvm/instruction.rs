@@ -104,8 +104,43 @@ fn emit_non_control_instruction(
         | BackendInstruction::AggregateFieldStore { .. } => {
             emit_runtime_instruction(context, instruction)
         }
+        BackendInstruction::FrameSlot { .. }
+        | BackendInstruction::ReturnSlotAddress { .. }
+        | BackendInstruction::StorageZero { .. } => emit_storage_instruction(context, instruction),
         _ => unreachable!("scalar instruction was not dispatched"),
     }
+}
+
+/// The places that the function writes its values to.
+/// REQ-CG-0121, REQ-CG-0122, REQ-CG-0123
+fn emit_storage_instruction(
+    context: &mut InstructionContext<'_>,
+    instruction: &BackendInstruction,
+) -> Result<bool, BackendEmitError> {
+    match instruction {
+        BackendInstruction::FrameSlot { result, layout, .. } => {
+            let slot = super::aggregate::frame_slot(context.context, context.builder, *layout)?;
+            context.values.insert(*result, slot);
+        }
+        BackendInstruction::ReturnSlotAddress { result, .. } => {
+            if !context.declaration.return_slot {
+                return Err(BackendEmitError("LLVM function has no return slot".to_owned()));
+            }
+            let slot = unsafe { llvm_sys::core::LLVMGetParam(context.declaration.value, 0) };
+            context.values.insert(*result, slot);
+        }
+        BackendInstruction::StorageZero { address, size, alignment, .. } => {
+            let zeroed = (*address, *size, *alignment);
+            super::memory::emit_storage_zero(
+                context.context,
+                context.builder,
+                zeroed,
+                context.values,
+            )?;
+        }
+        _ => return Err(BackendEmitError("LLVM storage instruction expected".to_owned())),
+    }
+    Ok(false)
 }
 
 /// REQ-CG-0012: the record of a dynamic object, and a call through its vtable.

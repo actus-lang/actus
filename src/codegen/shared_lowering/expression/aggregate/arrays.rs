@@ -9,8 +9,8 @@ use super::super::super::SharedExpressionProvider;
 use super::super::super::errors::unsupported;
 use super::super::super::scalar_types::slot_types;
 use super::super::heap_blocks::read_view_header;
-use super::super::packed::BitRun;
 use super::fields::{Place, lower_place};
+use crate::codegen::shared_lowering::bodies::BitRun;
 
 /// The element that an index names, in the collection that holds it.
 pub(in crate::codegen::shared_lowering::expression) enum ElementPlace {

@@ -372,6 +372,48 @@ fn rejects_zero_or_misaligned_memory_copy_extents() {
     assert_eq!(function.validate(), Err(BackendContractError::InvalidMemoryCopy));
 }
 
+/// REQ-CG-0121
+#[test]
+fn rejects_a_frame_slot_outside_the_entry_block() {
+    let span = SourceSpan::new(0, 1);
+    let slot = BackendInstruction::FrameSlot {
+        result: BackendValueId(0),
+        layout: BackendLayout { size: 16, alignment: 8 },
+        span,
+    };
+    let leave = BackendInstruction::Return { value: None, span };
+    let jump = BackendInstruction::Jump { target: BackendBlockId(1), arguments: vec![], span };
+    let verdict = |first: Vec<BackendInstruction>, second: Vec<BackendInstruction>| {
+        let block = |id, instructions| BackendBlock {
+            parameters: Vec::new(),
+            id: BackendBlockId(id),
+            instructions,
+        };
+        unit_function(Vec::new(), vec![block(0, first), block(1, second)]).validate()
+    };
+    assert_eq!(verdict(vec![slot.clone(), jump.clone()], vec![leave.clone()]), Ok(()));
+    let outside = verdict(vec![jump], vec![slot, leave]);
+    assert_eq!(outside, Err(BackendContractError::FrameSlotOutsideEntry));
+}
+
+/// REQ-CG-0123
+#[test]
+fn rejects_zeroed_storage_without_bytes() {
+    let zero = |size, alignment| {
+        let instructions = vec![BackendInstruction::StorageZero {
+            address: BackendValueId(0),
+            size,
+            alignment,
+            span: SourceSpan::new(0, 1),
+        }];
+        let block = BackendBlock { parameters: Vec::new(), id: BackendBlockId(0), instructions };
+        unit_function(Vec::new(), vec![block]).validate()
+    };
+    assert_eq!(zero(12, 8), Ok(()));
+    assert_eq!(zero(0, 8), Err(BackendContractError::InvalidStorageZero));
+    assert_eq!(zero(12, 3), Err(BackendContractError::InvalidStorageZero));
+}
+
 #[test]
 fn rejects_aggregate_field_loads_outside_declared_layout() {
     let function = unit_function(

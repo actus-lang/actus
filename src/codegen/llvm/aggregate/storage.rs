@@ -68,6 +68,17 @@ pub(super) fn emit_aggregate_copy(
     Ok(false)
 }
 
+/// A slot of the frame of the verb for a value of `layout`.
+/// REQ-CG-0121
+pub(in crate::codegen::llvm) fn frame_slot(
+    context: LLVMContextRef,
+    builder: LLVMBuilderRef,
+    layout: crate::codegen::BackendLayout,
+) -> Result<LLVMValueRef, BackendEmitError> {
+    let ty = super::super::values::llvm_type(context, BackendValueType::Aggregate { layout })?;
+    frame_storage(builder, layout, ty)
+}
+
 /// A slot of the verb's frame for a value of `layout`.
 fn frame_storage(
     builder: LLVMBuilderRef,

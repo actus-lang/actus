@@ -51,7 +51,8 @@ pub struct Local {
     /// How the participant takes part: `erg` and `dat` own their value, `abs` observes one and
     /// `ins` is lent one. A value that is not lent has no role (ADR-0126).
     pub role: Option<Role>,
-    /// Where the participant is written, or the expression whose value a temporary holds.
+    /// Where the participant is written, or the expression whose value a temporary holds. For a
+    /// temporary that holds the number of an element, it is the expression of the element.
     pub span: SourceSpan,
 }
 

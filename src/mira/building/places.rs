@@ -51,6 +51,8 @@ impl BodyBuilder<'_> {
                 let target = self.place_staying(target, stay)?;
                 let target = self.opened(target);
                 let index = self.temporary_value(index, Taking::Owned)?;
+                // Where there is no such element, the program names the element and not its number.
+                self.body.locals[index.0].span = *span;
                 let array = target.slot(&self.body).ok_or(missing("the type of an array"))?;
                 let element = array.ty.arguments().first().copied();
                 let element = element.map_or_else(|| self.held_by(*id, *span), Ok)?;

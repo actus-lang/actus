@@ -1,14 +1,14 @@
 //! The access of a run of bits in the storage of a pack, by the bytes that hold it.
 
-use super::super::SharedExpressionProvider;
-use super::super::literals::integer_constant;
-use crate::codegen::BackendExpressionProvider;
 use crate::codegen::contract::LiteralNumber;
 use crate::codegen::{
-    BackendInstruction, BackendIntegerBinaryOp as Operation, BackendLayout, BackendValueId,
-    BackendValueType,
+    BackendInstruction, BackendIntegerBinaryOp as Operation, BackendLayout,
+    BackendPackedFieldLayout, BackendValueId, BackendValueType,
 };
 use crate::lexer::SourceSpan;
+
+use super::constants::integer_constant;
+use super::homes::NewValues;
 
 /// The number of type `ty` in `width` bits of the storage of a pack at `base`.
 ///
@@ -17,37 +17,83 @@ use crate::lexer::SourceSpan;
 /// it, so its place needs no alignment, and a write changes no bit beside it.
 /// REQ-CG-0075
 #[derive(Clone, Copy)]
-pub(in crate::codegen::shared_lowering::expression) struct BitRun {
-    pub(super) base: BackendValueId,
-    pub(super) storage: BackendLayout,
-    pub(super) big_endian: bool,
-    pub(super) position: Position,
-    pub(super) width: u8,
-    pub(super) ty: BackendValueType,
-    pub(super) span: SourceSpan,
+pub(in crate::codegen::shared_lowering) struct BitRun {
+    base: BackendValueId,
+    storage: BackendLayout,
+    big_endian: bool,
+    position: Position,
+    width: u8,
+    ty: BackendValueType,
+    span: SourceSpan,
 }
 
 /// The place of the lowest bit of a run in the number that the storage is.
 #[derive(Clone, Copy)]
-pub(super) enum Position {
+enum Position {
     Known(u32),
     /// A `u32` that the program computes, and its remainder by 8 when every element has the same.
     Computed(BackendValueId, Option<u32>),
 }
 
+/// The type of the number of an element of an array field and of the place of its lowest bit.
+const INDEX: BackendValueType = BackendValueType::Integer { signed: false, width: 32 };
+
 impl BitRun {
-    pub(in crate::codegen::shared_lowering::expression) fn ty(&self) -> BackendValueType {
+    /// The element at `index`, an `INDEX` below `capacity`, of the array field `field` of the pack
+    /// at `base`. In `layout big` the first element has the highest bits, so the elements follow
+    /// one another in the storage as the bytes of a number do.
+    /// REQ-CG-0068, REQ-CG-0075
+    pub(in crate::codegen::shared_lowering) fn of_element(
+        (base, field): (BackendValueId, &BackendPackedFieldLayout),
+        (index, capacity): (BackendValueId, u32),
+        span: SourceSpan,
+        values: &mut dyn NewValues,
+        instructions: &mut Vec<BackendInstruction>,
+    ) -> Self {
+        let width = u32::from(field.width);
+        let mut steps = Steps { values, instructions, span, ty: INDEX };
+        let first = u32::from(field.bit_offset);
+        let (start, step) = if field.big_endian {
+            (first + (capacity - 1) * width, Operation::Subtract)
+        } else {
+            (first, Operation::Add)
+        };
+        let (stride, start) = (steps.count(width), steps.count(start));
+        let distance = steps.binary(Operation::Multiply, index, stride);
+        let position = steps.binary(step, start, distance);
+        let shift = width.is_multiple_of(8).then_some(first % 8);
+        let position = Position::Computed(position, shift);
+        Self { position, ..Self::of_field((base, field), span) }
+    }
+
+    /// The number field `field` of the pack at `base`.
+    pub(in crate::codegen::shared_lowering) fn of_field(
+        (base, field): (BackendValueId, &BackendPackedFieldLayout),
+        span: SourceSpan,
+    ) -> Self {
+        Self {
+            base,
+            storage: field.storage,
+            big_endian: field.big_endian,
+            position: Position::Known(u32::from(field.bit_offset)),
+            width: field.width,
+            ty: field.scalar_ty,
+            span,
+        }
+    }
+
+    pub(in crate::codegen::shared_lowering) fn ty(&self) -> BackendValueType {
         self.ty
     }
 
     /// The number that the bits are.
-    pub(in crate::codegen::shared_lowering::expression) fn read(
+    pub(in crate::codegen::shared_lowering) fn read(
         &self,
-        provider: &mut SharedExpressionProvider<'_>,
+        values: &mut dyn NewValues,
         instructions: &mut Vec<BackendInstruction>,
     ) -> BackendValueId {
         let (unit, count) = self.units();
-        let mut steps = Steps { provider, instructions, span: self.span, ty: self.carrier() };
+        let mut steps = Steps { values, instructions, span: self.span, ty: self.carrier() };
         if (unit, count) == (u32::from(self.width), 1) {
             return steps.load(self, 0, unit, self.ty);
         }
@@ -75,14 +121,14 @@ impl BitRun {
     }
 
     /// Writes `value`, a number of the type of the run, into the bits.
-    pub(in crate::codegen::shared_lowering::expression) fn write(
+    pub(in crate::codegen::shared_lowering) fn write(
         &self,
-        provider: &mut SharedExpressionProvider<'_>,
+        values: &mut dyn NewValues,
         value: BackendValueId,
         instructions: &mut Vec<BackendInstruction>,
     ) {
         let (unit, count) = self.units();
-        let mut steps = Steps { provider, instructions, span: self.span, ty: self.carrier() };
+        let mut steps = Steps { values, instructions, span: self.span, ty: self.carrier() };
         if (unit, count) == (u32::from(self.width), 1) {
             return steps.store(self, 0, value, self.ty);
         }
@@ -155,9 +201,75 @@ impl Position {
     }
 }
 
+/// A field of a pack that is one number. Where the storage is one machine word, one access reads
+/// or writes it as a whole.
+/// REQ-CG-0070, REQ-CG-0075
+pub(in crate::codegen::shared_lowering) struct PackedNumber {
+    pub(in crate::codegen::shared_lowering) base: BackendValueId,
+    pub(in crate::codegen::shared_lowering) field: BackendPackedFieldLayout,
+    pub(in crate::codegen::shared_lowering) span: SourceSpan,
+}
+
+impl PackedNumber {
+    pub(in crate::codegen::shared_lowering) fn read(
+        &self,
+        values: &mut dyn NewValues,
+        instructions: &mut Vec<BackendInstruction>,
+    ) -> BackendValueId {
+        let Some(storage) = self.whole_storage() else {
+            return BitRun::of_field((self.base, &self.field), self.span)
+                .read(values, instructions);
+        };
+        let result = values.allocate_value(self.field.scalar_ty);
+        instructions.push(BackendInstruction::PackedFieldLoad {
+            result,
+            base: self.base,
+            aggregate_layout: storage,
+            storage_layout: storage,
+            bit_offset: self.field.bit_offset,
+            width: self.field.width,
+            big_endian: self.field.big_endian,
+            ty: self.field.scalar_ty,
+            span: self.span,
+        });
+        result
+    }
+
+    /// Writes `value`, a number of the type of the field.
+    pub(in crate::codegen::shared_lowering) fn write(
+        &self,
+        values: &mut dyn NewValues,
+        value: BackendValueId,
+        instructions: &mut Vec<BackendInstruction>,
+    ) {
+        let Some(storage) = self.whole_storage() else {
+            return BitRun::of_field((self.base, &self.field), self.span).write(
+                values,
+                value,
+                instructions,
+            );
+        };
+        instructions.push(BackendInstruction::PackedFieldStore {
+            base: self.base,
+            aggregate_layout: storage,
+            storage_layout: storage,
+            bit_offset: self.field.bit_offset,
+            width: self.field.width,
+            big_endian: self.field.big_endian,
+            value,
+            ty: self.field.scalar_ty,
+            span: self.span,
+        });
+    }
+
+    fn whole_storage(&self) -> Option<BackendLayout> {
+        matches!(self.field.storage.size, 1 | 2 | 4 | 8).then_some(self.field.storage)
+    }
+}
+
 /// The instructions of one access, computed at the type `ty`.
-struct Steps<'a, 'b> {
-    provider: &'a mut SharedExpressionProvider<'b>,
+struct Steps<'a> {
+    values: &'a mut dyn NewValues,
     instructions: &'a mut Vec<BackendInstruction>,
     span: SourceSpan,
     ty: BackendValueType,
@@ -165,7 +277,7 @@ struct Steps<'a, 'b> {
 
 const COUNT: BackendValueType = BackendValueType::Integer { signed: false, width: 32 };
 
-impl Steps<'_, '_> {
+impl Steps<'_> {
     fn width(&self) -> u32 {
         match self.ty {
             BackendValueType::Integer { width, .. } => u32::from(width),
@@ -176,11 +288,12 @@ impl Steps<'_, '_> {
     /// The constant `magnitude` at the type of the access.
     fn number(&mut self, magnitude: u128) -> BackendValueId {
         let number = LiteralNumber { negative: false, magnitude };
-        integer_constant(self.provider, self.ty, number, self.span, self.instructions)
+        let allocate = &mut |ty| self.values.allocate_value(ty);
+        integer_constant(allocate, self.ty, number, self.span, self.instructions)
     }
 
     fn count(&mut self, count: u32) -> BackendValueId {
-        let result = self.provider.allocate_value(COUNT);
+        let result = self.values.allocate_value(COUNT);
         let (value, span) = (u64::from(count), self.span);
         self.instructions.push(BackendInstruction::Constant { result, ty: COUNT, value, span });
         result
@@ -192,8 +305,8 @@ impl Steps<'_, '_> {
         left: BackendValueId,
         right: BackendValueId,
     ) -> BackendValueId {
-        let ty = self.provider.value_type(left).unwrap_or(self.ty);
-        let result = self.provider.allocate_value(ty);
+        let ty = self.values.type_of(left).unwrap_or(self.ty);
+        let result = self.values.allocate_value(ty);
         let span = self.span;
         self.instructions.push(BackendInstruction::IntegerBinary {
             result,
@@ -212,7 +325,7 @@ impl Steps<'_, '_> {
         source_type: BackendValueType,
         target_type: BackendValueType,
     ) -> BackendValueId {
-        cast(self.provider, source, (source_type, target_type), self.span, self.instructions)
+        cast(self.values, source, (source_type, target_type), self.span, self.instructions)
     }
 
     /// The units, from the lowest, as one number.
@@ -324,7 +437,7 @@ impl Steps<'_, '_> {
         ty: BackendValueType,
     ) -> BackendValueId {
         let index = self.place(run, index, unit);
-        let result = self.provider.allocate_value(ty);
+        let result = self.values.allocate_value(ty);
         self.instructions.push(BackendInstruction::ArrayElementLoad {
             result,
             base: run.base,
@@ -363,8 +476,8 @@ impl Steps<'_, '_> {
 const BYTE: BackendLayout = BackendLayout { size: 1, alignment: 1 };
 
 /// `source` at the type `target_type`, which holds its number.
-pub(super) fn cast(
-    provider: &mut SharedExpressionProvider<'_>,
+pub(in crate::codegen::shared_lowering) fn cast(
+    values: &mut dyn NewValues,
     source: BackendValueId,
     (source_type, target_type): (BackendValueType, BackendValueType),
     span: SourceSpan,
@@ -373,7 +486,7 @@ pub(super) fn cast(
     if source_type == target_type {
         return source;
     }
-    let result = provider.allocate_value(target_type);
+    let result = values.allocate_value(target_type);
     instructions.push(BackendInstruction::IntegerCast {
         result,
         source,

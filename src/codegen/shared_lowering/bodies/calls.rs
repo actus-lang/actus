@@ -1,18 +1,35 @@
 //! Calls: the callee performs its action with the participants, and what was lent comes back.
 
-use crate::ast::{HeldType, TypeId};
+use crate::ast::{HeldType, TypeId, TypeName};
 use crate::codegen::{
-    BackendContractError, BackendInstruction, BackendPassingMode, BackendValueId, BackendValueType,
+    BackendContractError, BackendInstruction, BackendReturnMode, BackendValueId, BackendValueType,
     SymbolIdentity,
 };
 use crate::lexer::SourceSpan;
-use crate::mira::{Argument, Operand, Place};
+use crate::mira::{Argument, Place};
 use crate::semantic::{CallableId, Callee, LanguageAction};
 
 use super::super::errors::unsupported;
+use super::super::lowered_callees::{GivenBack, LoweredCallee};
+use super::arguments::Handed;
 use super::blocks::BodyLowering;
 use super::console::{ConsoleCall, ConsoleValue};
 use super::functions::not_lowered;
+use super::homes::Stored;
+use super::places::Spot;
+use super::storage::{Beside, ResultPlace};
+use super::transfers::Made;
+
+/// What a call gives back.
+enum Given {
+    /// The callee gives nothing, or has left the result at its place.
+    Nothing,
+    /// The callee has left the result in a place beside it.
+    Beside(Beside),
+    Word(BackendValueId),
+    /// The address of what the result observes.
+    View(BackendValueId),
+}
 
 impl BodyLowering<'_> {
     pub(super) fn call(
@@ -23,8 +40,14 @@ impl BodyLowering<'_> {
         span: SourceSpan,
     ) -> Result<(), BackendContractError> {
         let given = match callee {
-            Callee::Callable(callable) => self.performed(callable, arguments, span)?,
-            Callee::Language(action) => Some(self.action(*action, arguments, span)?),
+            Callee::Callable(callable) => {
+                return self.performed(callable, arguments, result, span);
+            }
+            Callee::Language(LanguageAction::MakeArray) => return self.new_array(result, span),
+            Callee::Language(LanguageAction::Copy) => {
+                return self.duplicate(arguments, result, span);
+            }
+            Callee::Language(action) => self.action(*action, arguments, span)?,
             Callee::Dynamic { .. } => {
                 return Err(not_lowered(span, "a method of a dynamic participant"));
             }
@@ -33,60 +56,142 @@ impl BodyLowering<'_> {
             }
         };
         let Some(result) = result else { return Ok(()) };
-        let given =
-            given.ok_or_else(|| unsupported(span, "internal error: a call that gives nothing"))?;
-        self.put(result, given, span)
+        let found = self.find(result, span)?;
+        self.put(found, Made::Word(given), span)
     }
 
-    /// Calls the function of `callable`. A word that is lent lies in a place while the callee
-    /// acts, and the participant holds what the callee left there.
-    /// REQ-CG-0119
+    /// Calls the function of `callable`, and puts what it gives at `result`.
+    /// REQ-CG-0076, REQ-CG-0119, REQ-CG-0122
     fn performed(
         &mut self,
         callable: &CallableId,
         arguments: &[Argument],
+        result: Option<&Place>,
         span: SourceSpan,
-    ) -> Result<Option<BackendValueId>, BackendContractError> {
+    ) -> Result<(), BackendContractError> {
         let callee = self.callees.of(callable);
         let callee =
             callee.ok_or_else(|| unsupported(span, "internal error: a callee without a symbol"))?;
         if callee.parameters.len() != arguments.len() {
             return Err(unsupported(span, "internal error: a call without all its participants"));
         }
-        let (mut values, mut lent) = (Vec::new(), Vec::new());
-        for (argument, parameter) in arguments.iter().zip(&callee.parameters) {
-            let value = self.operand(&argument.operand, span)?;
-            if self.values.ty(value) != parameter.ty {
-                return Err(unsupported(span, "internal error: an argument of another type"));
+        let handed = arguments.iter().zip(&callee.parameters);
+        let handed =
+            handed.map(|(argument, parameter)| self.handed(&argument.operand, parameter, span));
+        let handed = handed.collect::<Result<Vec<_>, _>>()?;
+        let place = match (&callee.gives.passing, callee.gives.ty) {
+            (_, None) => None,
+            (BackendReturnMode::ReturnSlot { .. }, Some(BackendValueType::Pointer)) => {
+                return Err(not_lowered(span, "a view of a buffer as a result"));
             }
-            let Some(ty) = parameter.mode.lent_word(parameter.ty) else {
-                if parameter.mode != BackendPassingMode::Direct {
-                    return Err(not_lowered(span, "a participant that is no scalar"));
+            (BackendReturnMode::ReturnSlot { layout }, _) => {
+                Some(self.place_of_result(result, arguments, *layout, span)?)
+            }
+            _ => None,
+        };
+        // Nothing keeps the address of a place that is there for the call only.
+        if handed.iter().any(Handed::is_apart) && self.keeps_view(&callee.gives) {
+            return Err(unsupported(span, "internal error: a view of a part that is not aligned"));
+        }
+        let values = handed.iter().map(|handed| handed.value).collect();
+        let given = self.called(callee, values, place, span)?;
+        handed.into_iter().try_for_each(|handed| self.comes_back(handed, span))?;
+        match (given, result) {
+            (Given::Beside(beside), result) => {
+                if let Some(result) = result {
+                    let found = self.find(result, span)?;
+                    self.put(found, Made::Bytes(beside.place), span)?;
                 }
-                values.push(value);
-                continue;
-            };
-            let address = self.made(BackendValueType::Pointer, |result| {
-                BackendInstruction::ScalarLoanMaterialize { result, value, ty, span }
-            });
-            values.push(address);
-            if let Operand::Lent(place) = &argument.operand {
-                lent.push((place, address, ty));
+                self.leave(beside, span)
+            }
+            (Given::Nothing, _) | (_, None) => Ok(()),
+            (Given::Word(value), Some(result)) => {
+                let found = self.find(result, span)?;
+                self.put(found, Made::Word(value), span)
+            }
+            (Given::View(value), Some(result)) => {
+                let found = self.find(result, span)?;
+                self.put_word(&found, value, span)
             }
         }
-        let result = callee.gives.ty.map(|ty| self.values.allocate(ty));
+    }
+
+    /// Whether what a callee gives back can hold a view of one of its participants.
+    fn keeps_view(&self, gives: &GivenBack) -> bool {
+        let given = gives.type_name.as_ref();
+        let given = given.map(|given| TypeName { reference_role: None, ..given.clone() });
+        gives.passing == BackendReturnMode::View
+            || given.is_some_and(|given| self.types.layouts.holds_view(&given))
+    }
+
+    /// Calls `callee` with `values`. A result that is no word goes to `place`.
+    /// REQ-CG-0043, REQ-CG-0122
+    fn called(
+        &mut self,
+        callee: &LoweredCallee,
+        mut values: Vec<BackendValueId>,
+        place: Option<ResultPlace>,
+        span: SourceSpan,
+    ) -> Result<Given, BackendContractError> {
+        let gives = &callee.gives;
+        let is_view = gives.passing == BackendReturnMode::View;
+        let ty = match (&place, is_view) {
+            (Some(_), _) => None,
+            (None, true) => Some(BackendValueType::Pointer),
+            (None, false) => gives.ty,
+        };
+        if let Some(place) = &place {
+            values.insert(0, self.pointer(place.address(), span));
+        }
+        let result = ty.map(|ty| self.values.allocate(ty));
         let (callee, arguments) = (callee.symbol.clone(), values);
         self.instructions.push(BackendInstruction::Call { callee, arguments, result, span });
-        for (place, address, ty) in lent {
-            let back = self.made(ty, |result| BackendInstruction::ScalarLoanLoad {
-                result,
-                address,
-                ty,
-                span,
-            });
-            self.put(place, back, span)?;
+        Ok(match (place, result) {
+            (Some(ResultPlace::Beside(beside)), _) => Given::Beside(beside),
+            (_, Some(address)) if is_view => Given::View(address),
+            (_, Some(word)) => Given::Word(word),
+            (_, None) => Given::Nothing,
+        })
+    }
+
+    /// Puts a second value like the observed one at `result`. Only a type whose values own nothing
+    /// is duplicated, so the bytes are the value.
+    /// REQ-CG-0064
+    fn duplicate(
+        &mut self,
+        arguments: &[Argument],
+        result: Option<&Place>,
+        span: SourceSpan,
+    ) -> Result<(), BackendContractError> {
+        let (Some(observed), Some(result)) = (arguments.first(), result) else { return Ok(()) };
+        let made = self.participant(&observed.operand, span)?;
+        let found = self.find(result, span)?;
+        self.put(found, made, span)
+    }
+
+    /// An array whose bytes are all zero.
+    /// REQ-CG-0123
+    fn new_array(
+        &mut self,
+        result: Option<&Place>,
+        span: SourceSpan,
+    ) -> Result<(), BackendContractError> {
+        let Some(result) = result else { return Ok(()) };
+        let found = self.find(result, span)?;
+        let found = self.reached(found, span)?;
+        match (&found.spot, found.stored) {
+            (Spot::Memory(place), _) => {
+                self.zero(*place, span);
+                Ok(())
+            }
+            (Spot::Nothing, _) => Ok(()),
+            (_, Stored::Bytes(layout)) => {
+                let beside = self.frame_slot(layout, span);
+                self.zero(beside, span);
+                self.put(found, Made::Bytes(beside), span)
+            }
+            _ => Err(unsupported(span, "internal error: an array that is a word")),
         }
-        Ok(result)
     }
 
     fn action(

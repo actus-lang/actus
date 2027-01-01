@@ -87,7 +87,8 @@ fn allocate_aggregate(
 }
 
 /// A slot of the verb's frame for a value of `layout`.
-fn frame_slot(
+/// REQ-CG-0121
+pub(super) fn frame_slot(
     module: &ObjectModule,
     builder: &mut FunctionBuilder<'_>,
     layout: crate::codegen::BackendLayout,
@@ -144,7 +145,8 @@ pub(super) fn store_aggregate_field(
     Ok(())
 }
 
-fn zero_initialize_aggregate(
+/// REQ-CG-0123
+pub(super) fn zero_initialize_aggregate(
     module: &ObjectModule,
     builder: &mut FunctionBuilder<'_>,
     address: cranelift_codegen::ir::Value,

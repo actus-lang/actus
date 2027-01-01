@@ -12,13 +12,16 @@ use crate::semantic::CallableId;
 use super::declarations::{SharedDeclarations, is_c_function};
 use super::scalar_types::backend_value_type;
 use super::{
-    BackendLayoutProvider, BackendPassingMode, BackendSignature, BackendValueType, SymbolIdentity,
+    BackendLayoutProvider, BackendPassingMode, BackendReturnMode, BackendSignature,
+    BackendValueType, SymbolIdentity,
 };
 
 /// What a call gives back.
 pub(crate) struct GivenBack {
     /// `None` when the callee gives nothing back.
     pub(crate) ty: Option<BackendValueType>,
+    /// How the callee hands it over.
+    pub(crate) passing: BackendReturnMode,
     /// The type as it is declared; that of a view (`-> abs T`) has its role.
     pub(crate) type_name: Option<TypeName>,
     /// The types of the payloads of a `Result`, by the tag of the variant.
@@ -140,7 +143,8 @@ fn gives(
     let result = type_name.as_ref().filter(|ty| ty.language_enum() == Some(LanguageEnum::Result));
     let payload = |place: usize| backend_value_type(layouts, &result?.arguments[place]);
     let payloads = [payload(0), payload(1)];
-    GivenBack { ty: (ty != BackendValueType::Unit).then_some(ty), type_name, payloads }
+    let passing = signature.return_value.passing.clone();
+    GivenBack { ty: (ty != BackendValueType::Unit).then_some(ty), passing, type_name, payloads }
 }
 
 /// The parameters `declared` as a caller hands arguments over to them. What an `erg` parameter of a

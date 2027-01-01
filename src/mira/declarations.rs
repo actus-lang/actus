@@ -70,7 +70,7 @@ impl<'p> Declarations<'p> {
     /// What the field `field` of a value of the type `owner` holds: the type with the type
     /// arguments of the owner, and the holding that the field declares. A field of a pack is a
     /// scalar, and its storage has a name like a field.
-    pub(super) fn field(&self, owner: TypeId, field: &str) -> Option<HeldType> {
+    pub(crate) fn field(&self, owner: TypeId, field: &str) -> Option<HeldType> {
         if let Some(pack) = self.packs.get(&owner.declaration()) {
             let declared = pack.fields.iter().find(|declared| declared.name == field);
             let storage = (pack.storage_name == field).then(|| pack.storage.type_name());
@@ -115,6 +115,12 @@ impl<'p> Declarations<'p> {
         variants.iter().position(|variant| variant.name == name)
     }
 
+    /// The name of the variant `variant`, by its place in the declaration of the enum `owner`.
+    pub(crate) fn variant_name(&self, owner: TypeId, variant: usize) -> Option<&str> {
+        let variant = self.enumeration(owner)?.variants.get(variant)?;
+        Some(&variant.name)
+    }
+
     pub(super) fn is_enum(&self, ty: TypeId) -> bool {
         self.enumeration(ty).is_some()
     }
@@ -139,7 +145,7 @@ impl<'p> Declarations<'p> {
 
     /// What the payload slot `slot` of the variant `variant` of a value of the type `owner` holds,
     /// both by their place in the declaration.
-    pub(super) fn payload(&self, owner: TypeId, variant: usize, slot: usize) -> Option<HeldType> {
+    pub(crate) fn payload(&self, owner: TypeId, variant: usize, slot: usize) -> Option<HeldType> {
         let declaration = self.enumeration(owner)?;
         let written = match &declaration.variants.get(variant)?.payload {
             EnumPayload::Unit => return None,

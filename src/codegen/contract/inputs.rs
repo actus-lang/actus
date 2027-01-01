@@ -33,14 +33,12 @@ impl BackendInstruction {
             Self::EnumConstruct { payload, .. } => payload.iter().copied().collect(),
             Self::Call { arguments, .. } => arguments.clone(),
             Self::DynamicObjectConstruct { data, .. } => vec![*data],
-            Self::Branch { condition, then_arguments, else_arguments, .. } => {
-                let edges = then_arguments.iter().chain(else_arguments);
-                std::iter::once(*condition).chain(edges.map(|edge| edge.value)).collect()
-            }
             Self::Jump { arguments, .. } => arguments.iter().map(|edge| edge.value).collect(),
             Self::Return { value, .. } => value.iter().copied().collect(),
             Self::MemoryCopy { destination, source, .. } => vec![*destination, *source],
-            Self::ScalarLoanLoad { address, .. } => vec![*address],
+            Self::ScalarLoanLoad { address, .. } | Self::StorageZero { address, .. } => {
+                vec![*address]
+            }
             Self::ScalarLoanStore { address, value, .. } => vec![*address, *value],
             Self::ScalarLoanMaterialize { value, .. } => vec![*value],
             Self::ArenaPlace { arena, value, .. } => vec![*arena, *value],
@@ -50,9 +48,12 @@ impl BackendInstruction {
             | Self::FloatConstant { .. }
             | Self::StringLiteral { .. }
             | Self::ArenaConstruct { .. }
+            | Self::FrameSlot { .. }
+            | Self::ReturnSlotAddress { .. }
             | Self::Fail { .. }
             | Self::Trap { .. } => Vec::new(),
-            Self::DynamicCall { .. }
+            Self::Branch { .. }
+            | Self::DynamicCall { .. }
             | Self::EachElement { .. }
             | Self::AggregateConstruct { .. }
             | Self::AggregateCopy { .. }
@@ -88,6 +89,8 @@ impl BackendInstruction {
             | Self::ScalarLoanLoad { result, .. }
             | Self::ScalarLoanMaterialize { result, .. }
             | Self::ArenaConstruct { result, .. }
+            | Self::FrameSlot { result, .. }
+            | Self::ReturnSlotAddress { result, .. }
             | Self::DynamicObjectConstruct { result, .. }
             | Self::ArenaPlace { result, .. }
             | Self::AggregateConstruct { result, .. }
@@ -105,6 +108,10 @@ impl BackendInstruction {
     /// aggregate or a part of one, reads.
     fn compound_inputs(&self) -> Vec<BackendValueId> {
         match self {
+            Self::Branch { condition, then_arguments, else_arguments, .. } => {
+                let edges = then_arguments.iter().chain(else_arguments);
+                std::iter::once(*condition).chain(edges.map(|edge| edge.value)).collect()
+            }
             Self::DynamicCall { receiver, arguments, .. } => {
                 std::iter::once(*receiver).chain(arguments.iter().copied()).collect()
             }
