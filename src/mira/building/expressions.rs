@@ -36,11 +36,9 @@ impl BodyBuilder<'_> {
                 self.choice(expression, &Receiver::Place { target, taking })
             }
             _ if taking.reaches() && !self.is_read(made.ty, taking) => {
-                self.put_made(target, (expression, taking), span)
+                self.put_made(target, expression, taking)
             }
-            _ => {
-                self.in_scope(span, |builder| builder.put_made(target, (expression, taking), span))
-            }
+            _ => self.in_scope(span, |builder| builder.put_made(target, expression, taking)),
         }
     }
 
@@ -50,14 +48,12 @@ impl BodyBuilder<'_> {
         self.body.is_value(ty) && !matches!(taking, Taking::Lent(_))
     }
 
-    fn put_made(
-        &mut self,
-        target: Place,
-        (expression, taking): (&Expr, Taking),
-        span: SourceSpan,
-    ) -> Result<(), Stop> {
+    /// The action that makes the value is where `expression` is written, so that a program that
+    /// stops there says where.
+    /// REQ-CG-0101
+    fn put_made(&mut self, target: Place, expression: &Expr, taking: Taking) -> Result<(), Stop> {
         let making = self.making(expression, taking)?;
-        self.put(Some(target), making, span);
+        self.put(Some(target), making, expression.span());
         Ok(())
     }
 

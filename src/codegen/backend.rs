@@ -107,6 +107,22 @@ pub enum BackendIntegerCompareOp {
     NotEquals,
 }
 
+impl BackendIntegerCompareOp {
+    /// The comparison a source operator lowers to; `None` for every other operator.
+    pub const fn from_source(operator: crate::ast::BinaryOp) -> Option<Self> {
+        use crate::ast::BinaryOp;
+        Some(match operator {
+            BinaryOp::LessThan => Self::LessThan,
+            BinaryOp::LessEquals => Self::LessEquals,
+            BinaryOp::GreaterThan => Self::GreaterThan,
+            BinaryOp::GreaterEquals => Self::GreaterEquals,
+            BinaryOp::Equals => Self::Equals,
+            BinaryOp::NotEquals => Self::NotEquals,
+            _ => return None,
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum BackendKind {

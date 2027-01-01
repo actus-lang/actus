@@ -2,6 +2,7 @@ use super::super::super::super::{
     BackendContractError, BackendExpressionProvider, BackendInstruction, BackendPassingMode,
     BackendValueId, BackendValueType,
 };
+use super::super::super::bodies::ConsoleCall;
 use super::super::super::errors::{expression_span, unsupported};
 use super::super::super::lowered_callees::{GivenBack, LoweredCallee};
 use super::super::SharedExpressionProvider;
@@ -87,7 +88,7 @@ fn lower_action(
         }
         LanguageAction::Print { stream, newline, form } => {
             let values = lower_operands(provider, operands, span, instructions)?;
-            let console = print::ConsoleCall { stream, newline, form };
+            let console = ConsoleCall { stream, newline, form };
             print::lower_print_call(provider, console, values, span, instructions)
         }
         LanguageAction::Flush

@@ -120,7 +120,7 @@ impl BodyBuilder<'_> {
             false => {
                 let value = self.making(initializer, taking)?;
                 let local = self.local(kind, (held.ty, role), span);
-                self.put(Some(Place::whole(local)), value, span);
+                self.put(Some(Place::whole(local)), value, initializer.span());
                 local
             }
         };

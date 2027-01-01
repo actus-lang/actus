@@ -16,15 +16,8 @@ impl SharedExpressionProvider<'_> {
         span: SourceSpan,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<BackendValueId, BackendContractError> {
-        let operation = match operator {
-            BinaryOp::LessThan => BackendIntegerCompareOp::LessThan,
-            BinaryOp::LessEquals => BackendIntegerCompareOp::LessEquals,
-            BinaryOp::GreaterThan => BackendIntegerCompareOp::GreaterThan,
-            BinaryOp::GreaterEquals => BackendIntegerCompareOp::GreaterEquals,
-            BinaryOp::Equals => BackendIntegerCompareOp::Equals,
-            BinaryOp::NotEquals => BackendIntegerCompareOp::NotEquals,
-            _ => return Err(unsupported(span, "comparison operator expected")),
-        };
+        let operation = BackendIntegerCompareOp::from_source(operator)
+            .ok_or_else(|| unsupported(span, "comparison operator expected"))?;
         let (left, right) = super::state::unify_literal_operands(self, left, right, instructions);
         let left_type = self
             .value_type(left)

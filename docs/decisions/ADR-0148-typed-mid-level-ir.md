@@ -288,6 +288,8 @@ M2 has six parts (see "M2: MIRA"). `src/mira` has 4 900 lines and 158 tests in
 5 700 more, over the estimate because the body also holds the end of every owner
 on every path, which M3 lowers and M4 judges.
 
+M3 has five parts (see "M3: from MIRA to the back ends").
+
 In total roughly +23 000 and -31 000 lines. M3 and M4 carry the risk; each is
 split into sub-steps by construct (straight-line code, calls, conditionals,
 loops, `?`, generics, performances, serialization) so that the parity gate
@@ -1254,6 +1256,39 @@ statement, and no terminator `Trap` exists.
 **Constructors and operators are statements, calls are terminators.** A constructor
 makes a value of its operands and always goes on. A call performs another body or an
 action of the language, and what comes after it is a block of its own.
+
+## M3: from MIRA to the back ends
+
+`src/codegen/shared_lowering/bodies` makes the functions of a unit from its bodies. A
+body already says what happens, in which order, and who takes part in which role, so
+the lowering decides none of it. It answers two questions only: where the value of
+each participant lies, and which instructions perform an action there.
+
+| part | content | state |
+| --- | --- | --- |
+| M3a | scalars and `String`: operators, casts, choices, loops, calls, words that are lent, the console | done |
+| M3b | structs, packs, enums, arrays, views and large values, handed over and given back in every role | |
+| M3c | the end of owners: drop contracts, `Boxed`, `Buffer`, `Region`, `Arena` | |
+| M3d | dynamic participants, C functions, modules, serialization and instances of generic verbs; every native test passes through MIRA on both back ends | |
+| M3e | the speed of the compiler and of its programs is compared, the lowering of MIRA becomes the only one, the other one is deleted | |
+
+Until M3e both lowerings are there. A build of the compiler with debug assertions takes
+the one from MIRA where the environment has `ACTUS_LOWERING=mira`, and reports what it
+does not make yet as an error. It never goes back to the other one by itself, so a
+program that runs was made in one way. A release has the lowering from the syntax tree
+only.
+
+- [REQ-CG-0117] Every body becomes one function, and every action of it the
+  instructions that perform it, in the order of the body. Blocks that one way joins are
+  one block. An action that stops the program says the place of the construct that it
+  comes from (REQ-CG-0101), which is the operator and not the statement around it.
+- [REQ-CG-0118] A scalar or a `String` is one word, and its participant holds the word
+  itself and no place in memory. Where several ways meet, each of them brings the words
+  that a later action takes, and no others.
+- [REQ-CG-0119] A participant that is lent a word gets the place where the word lies. A
+  verb takes the word when it begins, and what it has made of it goes back to the place
+  on every way on which the verb returns. The participant of the caller holds then
+  what the verb left there.
 
 ## Programs that change
 

@@ -2,6 +2,7 @@
 #![allow(clippy::too_many_arguments)]
 
 mod aggregate_assignment;
+mod bodies;
 mod constructors;
 mod declarations;
 mod dynamic_dispatch;

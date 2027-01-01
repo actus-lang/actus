@@ -4,6 +4,7 @@ use crate::ast::{Program, Role, TopLevelDecl, TypeName};
 use crate::semantic::{Analysis, JudgedBodies};
 use crate::target::{EntryContract, TargetSpec};
 
+use super::bodies::{BodyUnit, is_lowered_from_mira, lower_bodies};
 use super::declarations::{SharedDeclarations, build_backend_externals, scalar_external_symbols};
 use super::errors::unsupported;
 use super::functions::{UnitLowering, lower_shared_functions, verb_symbols};
@@ -259,11 +260,8 @@ pub(crate) fn lower_program_to_backend_module_with_layouts_and_context(
 ) -> Result<BackendModule, BackendContractError> {
     let program_layouts =
         ProgramLayouts::new(program, namespace, package, module_path, pointer_width);
-    let Analysis { model: semantic, program, resolutions, .. } =
-        analyze_after_validation(program, bodies)?;
-    let declarations = SharedDeclarations::new(namespace, &program, &program_layouts)?;
-    let cleanup_plans = super::lower_semantic_cleanup_with_provider(&semantic, &program_layouts)?;
-    let schedule = super::exits::CleanupSchedule::build(&semantic, &program_layouts)?;
+    let analysis = analyze_after_validation(program, bodies)?;
+    let declarations = SharedDeclarations::new(namespace, &analysis.program, &program_layouts)?;
     let externals = declarations.externals.iter().map(|(external, _)| *external);
     let external_symbols =
         scalar_external_symbols(namespace, &externals.collect::<Vec<_>>(), bindings)?;
@@ -274,14 +272,22 @@ pub(crate) fn lower_program_to_backend_module_with_layouts_and_context(
         &external_symbols,
         &program_layouts,
     );
-    let unit = UnitLowering {
-        layouts,
-        callees: &callees,
-        dispatch: &declarations.dynamic,
-        cleanup: (&cleanup_plans, &schedule),
+    let functions = if is_lowered_from_mira() {
+        let unit = BodyUnit { layouts, callees: &callees };
+        lower_bodies(&unit, &analysis, &declarations, verb_symbols)?
+    } else {
+        let semantic = &analysis.model;
+        let plans = super::lower_semantic_cleanup_with_provider(semantic, &program_layouts)?;
+        let schedule = super::exits::CleanupSchedule::build(semantic, &program_layouts)?;
+        let unit = UnitLowering {
+            layouts,
+            callees: &callees,
+            dispatch: &declarations.dynamic,
+            cleanup: (&plans, &schedule),
+        };
+        let judged = (&analysis.program, &analysis.resolutions);
+        lower_shared_functions(&unit, judged, &declarations, verb_symbols)?
     };
-    let functions =
-        lower_shared_functions(&unit, (&program, &resolutions), &declarations, verb_symbols)?;
     let mut module = BackendModule {
         externals: build_backend_externals(declarations.externals, external_symbols)?,
         functions,

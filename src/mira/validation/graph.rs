@@ -119,13 +119,6 @@ impl Body {
     }
 }
 
-impl Place {
-    /// The local of the place, and the locals that hold the numbers of elements on the way.
-    pub(super) fn locals(&self) -> impl Iterator<Item = LocalId> {
-        std::iter::once(self.local).chain(self.indices())
-    }
-}
-
 impl StatementKind {
     /// The places that the statement names.
     fn places(&self) -> Vec<&Place> {

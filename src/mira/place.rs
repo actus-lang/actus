@@ -41,6 +41,12 @@ impl Place {
         Self { local, path: Vec::new() }
     }
 
+    /// The participant that the place begins at, and those that hold the numbers of elements on the
+    /// way to it.
+    pub(crate) fn locals(&self) -> impl Iterator<Item = LocalId> {
+        std::iter::once(self.local).chain(self.indices())
+    }
+
     /// The locals that hold the numbers of elements on the way to the place.
     pub(super) fn indices(&self) -> impl Iterator<Item = LocalId> {
         self.path.iter().filter_map(|projection| match projection.part {

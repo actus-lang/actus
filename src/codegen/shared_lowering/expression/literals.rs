@@ -4,9 +4,9 @@ use crate::codegen::contract::LiteralNumber;
 use crate::lexer::SourceSpan;
 
 use super::super::super::{
-    BackendContractError, BackendInstruction, BackendIntegerBinaryOp, BackendValueId,
-    BackendValueType, SymbolIdentity,
+    BackendContractError, BackendInstruction, BackendValueId, BackendValueType, SymbolIdentity,
 };
+use super::super::bodies;
 use super::super::errors::unsupported;
 use super::SharedExpressionProvider;
 
@@ -38,8 +38,7 @@ pub(super) fn integer_literal_type(
     BackendValueType::Integer { signed, width }
 }
 
-/// The number `number` of the type `ty`. One that 64 bits do not hold is put together from its two
-/// halves.
+/// The number `number` of the type `ty`.
 /// REQ-CG-0074
 pub(super) fn integer_constant(
     provider: &mut SharedExpressionProvider<'_>,
@@ -48,39 +47,11 @@ pub(super) fn integer_constant(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> BackendValueId {
-    let mut constant = |provider: &mut SharedExpressionProvider<'_>, ty, value| {
-        let result = provider.allocate_value(ty);
-        instructions.push(BackendInstruction::Constant { result, ty, value, span });
-        result
-    };
-    if let Some(value) = number.constant_value(ty) {
-        return constant(provider, ty, value);
+    let allocate = &mut |ty| provider.allocate_value(ty);
+    let result = bodies::integer_constant(allocate, ty, number, span, instructions);
+    if number.constant_value(ty).is_none() {
+        provider.literal_typed.insert(result);
     }
-    let word = BackendValueType::Integer { signed: false, width: 64 };
-    let high = constant(provider, ty, (number.bits() >> 64) as u64);
-    let count = constant(provider, word, 64);
-    let low = constant(provider, word, number.bits() as u64);
-    let [raised, extended, result] = [(); 3].map(|()| provider.allocate_value(ty));
-    let binary = |operation, result, left, right| BackendInstruction::IntegerBinary {
-        result,
-        operation,
-        left,
-        right,
-        ty,
-        span,
-    };
-    instructions.extend([
-        binary(BackendIntegerBinaryOp::ShiftLeft, raised, high, count),
-        BackendInstruction::IntegerCast {
-            result: extended,
-            source: low,
-            source_type: word,
-            target_type: ty,
-            span,
-        },
-        binary(BackendIntegerBinaryOp::BitwiseOr, result, raised, extended),
-    ]);
-    provider.literal_typed.insert(result);
     result
 }
 
