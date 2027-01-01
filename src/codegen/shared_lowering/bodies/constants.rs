@@ -9,7 +9,7 @@ use crate::lexer::SourceSpan;
 use crate::mira::Constant;
 
 use super::super::errors::unsupported;
-use super::blocks::BodyLowering;
+use super::writer::FunctionWriter;
 
 /// The number `number` of the type `ty`, whose values `allocate` names. One that 64 bits do not
 /// hold is put together from its two halves.
@@ -56,7 +56,7 @@ pub(in crate::codegen::shared_lowering) fn integer_constant(
     result
 }
 
-impl BodyLowering<'_> {
+impl FunctionWriter<'_> {
     /// The value of `constant`.
     /// REQ-CG-0074
     pub(super) fn constant(

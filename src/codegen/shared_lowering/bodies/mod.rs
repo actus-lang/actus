@@ -22,6 +22,7 @@ mod storage;
 #[cfg(test)]
 mod tests;
 mod transfers;
+mod writer;
 
 pub(super) use bits::{BitRun, PackedNumber, cast};
 pub(super) use console::{ConsoleCall, ConsoleValue};

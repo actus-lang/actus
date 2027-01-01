@@ -11,6 +11,7 @@ use super::elements::PackedElements;
 use super::homes::{Home, Stored, required_word};
 use super::memory::Address;
 use super::places::{Found, Spot};
+use super::writer::FunctionWriter;
 
 /// A value that is ready for an action.
 pub(super) enum Made {
@@ -32,13 +33,13 @@ impl BodyLowering<'_> {
     ) -> Result<Made, BackendContractError> {
         match operand {
             Operand::Constant(Constant::Nothing { .. }) => Ok(Made::Nothing),
-            Operand::Constant(constant) => self.constant(constant, span).map(Made::Word),
+            Operand::Constant(constant) => self.writer.constant(constant, span).map(Made::Word),
             Operand::Read(place)
             | Operand::HandedOver(place)
             | Operand::Observed(place)
             | Operand::Lent(place) => {
                 let found = self.find(place, span)?;
-                self.value_at(found, span)
+                self.writer.value_at(found, span)
             }
         }
     }
@@ -55,6 +56,98 @@ impl BodyLowering<'_> {
         }
     }
 
+    /// Whether an assignment of `operand` to `target` says what the target observes or is lent,
+    /// and does not change the value that it stands for.
+    /// REQ-CG-0043
+    fn is_bound(
+        &self,
+        target: &Place,
+        operand: &Operand,
+        span: SourceSpan,
+    ) -> Result<bool, BackendContractError> {
+        let (stored, held) = match target.path.last() {
+            Some(last) => (self.writer.types.stored_in_slot(last.held, span)?, last.held),
+            None => {
+                let whole = self.home(target.local, span)?;
+                (whole.stored, whole.held)
+            }
+        };
+        let is_named = held.holding == Holding::Observed || matches!(operand, Operand::Lent(_));
+        Ok(matches!(stored, Stored::View(_)) && is_named)
+    }
+
+    /// `operand` itself goes to `target`.
+    pub(super) fn transfer(
+        &mut self,
+        target: &Place,
+        operand: &Operand,
+        span: SourceSpan,
+    ) -> Result<(), BackendContractError> {
+        if self.change_blocks(target, operand, span)? {
+            return Ok(());
+        }
+        if self.is_bound(target, operand, span)? {
+            let address = self.reference(operand, span)?;
+            let found = self.find(target, span)?;
+            return self.writer.put_word(&found, address, span);
+        }
+        let made = self.participant(operand, span)?;
+        let found = self.find(target, span)?;
+        self.writer.put(found, made, span)
+    }
+
+    /// A large value changes its participant without a copy: its block goes over, and the
+    /// participant that held the value takes the other block.
+    fn change_blocks(
+        &mut self,
+        target: &Place,
+        operand: &Operand,
+        span: SourceSpan,
+    ) -> Result<bool, BackendContractError> {
+        let Operand::HandedOver(source) = operand else { return Ok(false) };
+        let has_block = |place: &Place| {
+            place.path.is_empty() && matches!(self.homes.get(place.local.0), Some(Home::Block(_)))
+        };
+        if !(has_block(source) && has_block(target)) {
+            return Ok(false);
+        }
+        let (given, other) =
+            (self.writer.held_by(source.local, span)?, self.writer.held_by(target.local, span)?);
+        self.writer.held.insert(target.local, given);
+        self.writer.held.insert(source.local, other);
+        Ok(true)
+    }
+
+    /// The address of the value that `operand` observes or lends. Who holds it reads and writes
+    /// the value as one of its type, so the address is aligned for that.
+    /// REQ-CG-0043
+    pub(super) fn reference(
+        &mut self,
+        operand: &Operand,
+        span: SourceSpan,
+    ) -> Result<BackendValueId, BackendContractError> {
+        let place = operand
+            .place()
+            .ok_or_else(|| unsupported(span, "internal error: a view of no participant"))?;
+        let found = self.find(place, span)?;
+        if matches!(found.stored, Stored::View(_)) {
+            return self.writer.word_at(&found, span);
+        }
+        let address = match found.spot {
+            Spot::Memory(address) => Some(address),
+            Spot::Elements(elements) => elements.plain,
+            _ => None,
+        };
+        let address =
+            address.ok_or_else(|| unsupported(span, "internal error: a view of a word"))?;
+        if address.alignment() < self.writer.types.layout(found.held.owned(), span)?.alignment {
+            return Err(unsupported(span, "internal error: a view of a part that is not aligned"));
+        }
+        Ok(self.writer.pointer(address, span))
+    }
+}
+
+impl FunctionWriter<'_> {
     /// The value at `found`. What is observed or lent is the value, not the address of it.
     pub(super) fn value_at(
         &mut self,
@@ -165,94 +258,5 @@ impl BodyLowering<'_> {
             }
             _ => Err(unsupported(span, "internal error: a value in a place of another kind")),
         }
-    }
-
-    /// Whether an assignment of `operand` to `target` says what the target observes or is lent,
-    /// and does not change the value that it stands for.
-    /// REQ-CG-0043
-    fn is_bound(
-        &self,
-        target: &Place,
-        operand: &Operand,
-        span: SourceSpan,
-    ) -> Result<bool, BackendContractError> {
-        let (stored, held) = match target.path.last() {
-            Some(last) => (self.types.stored_in_slot(last.held, span)?, last.held),
-            None => {
-                let whole = self.home(target.local, span)?;
-                (whole.stored, whole.held)
-            }
-        };
-        let is_named = held.holding == Holding::Observed || matches!(operand, Operand::Lent(_));
-        Ok(matches!(stored, Stored::View(_)) && is_named)
-    }
-
-    /// `operand` itself goes to `target`.
-    pub(super) fn transfer(
-        &mut self,
-        target: &Place,
-        operand: &Operand,
-        span: SourceSpan,
-    ) -> Result<(), BackendContractError> {
-        if self.change_blocks(target, operand, span)? {
-            return Ok(());
-        }
-        if self.is_bound(target, operand, span)? {
-            let address = self.reference(operand, span)?;
-            let found = self.find(target, span)?;
-            return self.put_word(&found, address, span);
-        }
-        let made = self.participant(operand, span)?;
-        let found = self.find(target, span)?;
-        self.put(found, made, span)
-    }
-
-    /// A large value changes its participant without a copy: its block goes over, and the
-    /// participant that held the value takes the other block.
-    fn change_blocks(
-        &mut self,
-        target: &Place,
-        operand: &Operand,
-        span: SourceSpan,
-    ) -> Result<bool, BackendContractError> {
-        let Operand::HandedOver(source) = operand else { return Ok(false) };
-        let has_block = |place: &Place| {
-            place.path.is_empty() && matches!(self.homes.get(place.local.0), Some(Home::Block(_)))
-        };
-        if !(has_block(source) && has_block(target)) {
-            return Ok(false);
-        }
-        let (given, other) = (self.held_by(source.local, span)?, self.held_by(target.local, span)?);
-        self.held.insert(target.local, given);
-        self.held.insert(source.local, other);
-        Ok(true)
-    }
-
-    /// The address of the value that `operand` observes or lends. Who holds it reads and writes
-    /// the value as one of its type, so the address is aligned for that.
-    /// REQ-CG-0043
-    pub(super) fn reference(
-        &mut self,
-        operand: &Operand,
-        span: SourceSpan,
-    ) -> Result<BackendValueId, BackendContractError> {
-        let place = operand
-            .place()
-            .ok_or_else(|| unsupported(span, "internal error: a view of no participant"))?;
-        let found = self.find(place, span)?;
-        if matches!(found.stored, Stored::View(_)) {
-            return self.word_at(&found, span);
-        }
-        let address = match found.spot {
-            Spot::Memory(address) => Some(address),
-            Spot::Elements(elements) => elements.plain,
-            _ => None,
-        };
-        let address =
-            address.ok_or_else(|| unsupported(span, "internal error: a view of a word"))?;
-        if address.alignment() < self.types.layout(found.held.owned(), span)?.alignment {
-            return Err(unsupported(span, "internal error: a view of a part that is not aligned"));
-        }
-        Ok(self.pointer(address, span))
     }
 }

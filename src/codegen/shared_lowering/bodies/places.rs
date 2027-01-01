@@ -15,6 +15,7 @@ use super::elements::PackedElements;
 use super::functions::not_lowered;
 use super::homes::{Home, Stored, Viewed, required_word};
 use super::memory::Address;
+use super::writer::FunctionWriter;
 
 /// What the value of a place lies in.
 pub(super) enum Spot {
@@ -74,10 +75,101 @@ impl BodyLowering<'_> {
                     .ok_or_else(|| unsupported(span, "internal error: a local without a place"))?;
                 Spot::Memory(Address::of(base, *layout))
             }
-            Home::Block(layout) => Spot::Memory(Address::of(self.held_by(local, span)?, *layout)),
+            Home::Block(layout) => {
+                Spot::Memory(Address::of(self.writer.held_by(local, span)?, *layout))
+            }
         };
         let (stored, held) = (home.stored(), declared.held());
         let held = if matches!(stored, Stored::View(_)) { held } else { held.owned() };
+        Ok(Found { spot, stored, held })
+    }
+
+    /// The part of the value of `whole` that `projection` leads to.
+    fn step(
+        &mut self,
+        whole: Found,
+        projection: &Projection,
+        span: SourceSpan,
+    ) -> Result<Found, BackendContractError> {
+        let Part::Element { index } = projection.part else {
+            return self.writer.part(whole, projection, span);
+        };
+        // The span of the number is the one of the element.
+        let written = self.body.local(index).map_or(span, |index| index.span);
+        let whole = self.writer.reached(whole, span)?;
+        let number = self.find(&Place::whole(index), span)?;
+        let number = self.writer.word_at(&number, span)?;
+        self.writer.element(&whole, (number, written), projection.held, span)
+    }
+}
+
+impl FunctionWriter<'_> {
+    /// The part of the value of `whole` that `projection` leads to, which is no element.
+    pub(super) fn part(
+        &mut self,
+        whole: Found,
+        projection: &Projection,
+        span: SourceSpan,
+    ) -> Result<Found, BackendContractError> {
+        let whole = self.reached(whole, span)?;
+        let held = projection.held;
+        let owner = self.types.named(whole.held.owned(), span);
+        let spot = match &projection.part {
+            Part::Field { name } => self.field(&whole, (&owner, name), span)?,
+            Part::Payload { variant, slot } => {
+                return self.payload(whole, (*variant, *slot), held, span);
+            }
+            Part::Element { .. } => {
+                return Err(unsupported(span, "internal error: an element without a number"));
+            }
+            Part::Contents => {
+                let layout = self.types.layout(held, span)?;
+                Spot::Memory(Address::of(self.word_at(&whole, span)?, layout))
+            }
+        };
+        let stored = self.types.stored_in_slot(held, span)?;
+        Ok(Found {
+            spot: if stored == Stored::Nothing { Spot::Nothing } else { spot },
+            stored,
+            held,
+        })
+    }
+
+    /// The element of the array at `whole` with the number `number`, which is written at `written`.
+    /// REQ-CG-0003, REQ-CG-0006, REQ-CG-0068
+    pub(super) fn element(
+        &mut self,
+        whole: &Found,
+        (number, written): (BackendValueId, SourceSpan),
+        held: HeldType,
+        span: SourceSpan,
+    ) -> Result<Found, BackendContractError> {
+        let spot = match &whole.spot {
+            Spot::Elements(elements) => {
+                self.require_element(
+                    number,
+                    (elements.capacity, "pack array index is outside the declared capacity"),
+                    written,
+                )?;
+                let index = self.converted(number, PackedElements::INDEX, span);
+                let run = elements.element(index, &mut self.values, &mut self.instructions);
+                Spot::Element(run)
+            }
+            Spot::Memory(address) if whole.held.language_name() == Some("Array") => {
+                let array = self.types.layout(whole.held, span)?;
+                let element = self.types.layout(held, span)?;
+                let capacity = self.types.capacity(whole.held, span)?;
+                self.require_element(
+                    number,
+                    (capacity, "fixed-array index is outside the declared capacity"),
+                    written,
+                )?;
+                Spot::Memory(self.nth(*address, (array, element, capacity), number, span))
+            }
+            _ => return Err(not_lowered(span, "a byte of a buffer")),
+        };
+        let stored = self.types.stored_in_slot(held, span)?;
+        let spot = if stored == Stored::Nothing { Spot::Nothing } else { spot };
         Ok(Found { spot, stored, held })
     }
 
@@ -98,35 +190,6 @@ impl BodyLowering<'_> {
             spot: Spot::Memory(Address::of(base, layout)),
             stored,
             held: found.held.owned(),
-        })
-    }
-
-    /// The part of the value of `whole` that `projection` leads to.
-    pub(super) fn step(
-        &mut self,
-        whole: Found,
-        projection: &Projection,
-        span: SourceSpan,
-    ) -> Result<Found, BackendContractError> {
-        let whole = self.reached(whole, span)?;
-        let held = projection.held;
-        let owner = self.types.named(whole.held.owned(), span);
-        let spot = match &projection.part {
-            Part::Field { name } => self.field(&whole, (&owner, name), span)?,
-            Part::Payload { variant, slot } => {
-                return self.payload(whole, (*variant, *slot), held, span);
-            }
-            Part::Element { index } => self.element(&whole, *index, held, span)?,
-            Part::Contents => {
-                let layout = self.types.layout(held, span)?;
-                Spot::Memory(Address::of(self.word_at(&whole, span)?, layout))
-            }
-        };
-        let stored = self.types.stored_in_slot(held, span)?;
-        Ok(Found {
-            spot: if stored == Stored::Nothing { Spot::Nothing } else { spot },
-            stored,
-            held,
         })
     }
 
@@ -216,45 +279,6 @@ impl BodyLowering<'_> {
         let layout =
             self.types.layouts.enum_layout_for(&self.types.named(whole.held.owned(), span));
         layout.ok_or_else(|| unsupported(span, "internal error: an enum without a layout"))
-    }
-
-    /// The element of the array at `whole` whose number `index` holds.
-    /// REQ-CG-0003, REQ-CG-0006, REQ-CG-0068
-    fn element(
-        &mut self,
-        whole: &Found,
-        index: LocalId,
-        held: HeldType,
-        span: SourceSpan,
-    ) -> Result<Spot, BackendContractError> {
-        // The span of the number is the one of the element.
-        let written = self.body.local(index).map_or(span, |index| index.span);
-        let number = self.find(&Place::whole(index), span)?;
-        let number = self.word_at(&number, span)?;
-        match &whole.spot {
-            Spot::Elements(elements) => {
-                self.require_element(
-                    number,
-                    (elements.capacity, "pack array index is outside the declared capacity"),
-                    written,
-                )?;
-                let index = self.converted(number, PackedElements::INDEX, span);
-                let run = elements.element(index, &mut self.values, &mut self.instructions);
-                Ok(Spot::Element(run))
-            }
-            Spot::Memory(address) if whole.held.language_name() == Some("Array") => {
-                let array = self.types.layout(whole.held, span)?;
-                let element = self.types.layout(held, span)?;
-                let capacity = self.types.capacity(whole.held, span)?;
-                self.require_element(
-                    number,
-                    (capacity, "fixed-array index is outside the declared capacity"),
-                    written,
-                )?;
-                Ok(Spot::Memory(self.nth(*address, (array, element, capacity), number, span)))
-            }
-            _ => Err(not_lowered(span, "a byte of a buffer")),
-        }
     }
 
     /// The program stops where `index` is the number of no element.

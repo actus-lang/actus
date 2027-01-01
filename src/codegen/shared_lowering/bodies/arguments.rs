@@ -15,6 +15,7 @@ use super::memory::Address;
 use super::places::{Found, Spot};
 use super::storage::Beside;
 use super::transfers::Made;
+use super::writer::FunctionWriter;
 
 /// What a callee takes for one of its parameters.
 pub(super) struct Handed {
@@ -59,16 +60,18 @@ impl BodyLowering<'_> {
         let made = match (operand, word) {
             (Operand::Lent(place), word) => {
                 let place = self.find(place, span)?;
-                let place = self.reached(place, span)?;
+                let place = self.writer.reached(place, span)?;
                 match word {
-                    Some(ty) => return self.lent_word(place, ty, span),
-                    None if self.lies_apart(&place) => return self.lent_beside(place, span),
-                    None => self.value_at(place, span)?,
+                    Some(ty) => return self.writer.lent_word(place, ty, span),
+                    None if self.writer.lies_apart(&place) => {
+                        return self.writer.lent_beside(place, span);
+                    }
+                    None => self.writer.value_at(place, span)?,
                 }
             }
             (_, Some(ty)) => {
                 let value = self.operand(operand, span)?;
-                return self.in_a_place(value, ty, span).map(Handed::only);
+                return self.writer.in_a_place(value, ty, span).map(Handed::only);
             }
             (_, None) => self.participant(operand, span)?,
         };
@@ -76,23 +79,25 @@ impl BodyLowering<'_> {
             Made::Word(value) => {
                 let takes_address =
                     parameter.mode.layout().is_some() && parameter.ty != BackendValueType::Pointer;
-                if takes_address || self.values.ty(value) != parameter.ty {
+                if takes_address || self.writer.values.ty(value) != parameter.ty {
                     return Err(unsupported(span, "internal error: an argument of another type"));
                 }
                 Ok(Handed::only(value))
             }
-            Made::Bytes(address) => self.aligned(address, parameter, span),
+            Made::Bytes(address) => self.writer.aligned(address, parameter, span),
             Made::Elements(elements) => {
-                let array = self.copied_out(&elements);
-                Ok(Handed::only(self.pointer(array, span)))
+                let array = self.writer.copied_out(&elements);
+                Ok(Handed::only(self.writer.pointer(array, span)))
             }
             Made::Nothing => {
-                let nowhere = self.frame_slot(BackendLayout::EMPTY, span);
-                Ok(Handed::only(self.pointer(nowhere, span)))
+                let nowhere = self.writer.frame_slot(BackendLayout::EMPTY, span);
+                Ok(Handed::only(self.writer.pointer(nowhere, span)))
             }
         }
     }
+}
 
+impl FunctionWriter<'_> {
     /// Whether the bytes at `place` do not lie as a value of their type does.
     fn lies_apart(&self, place: &Found) -> bool {
         match (&place.spot, place.stored) {

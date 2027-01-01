@@ -14,6 +14,7 @@ use super::homes::Stored;
 use super::memory::Address;
 use super::places::{Found, Spot};
 use super::transfers::Made;
+use super::writer::FunctionWriter;
 
 /// A part of a new value: the slot that it goes to, and what goes there.
 type NewPart<'o> = (Projection, &'o Operand);
@@ -31,7 +32,7 @@ impl BodyLowering<'_> {
         span: SourceSpan,
     ) -> Result<(), BackendContractError> {
         let parts = fields.iter().map(|(name, operand)| {
-            let held = self.types.declarations.field(ty, name);
+            let held = self.writer.types.declarations.field(ty, name);
             let held =
                 held.ok_or_else(|| unsupported(span, "internal error: a field without a type"))?;
             Ok((Projection { part: Part::Field { name: name.clone() }, held }, operand))
@@ -50,19 +51,19 @@ impl BodyLowering<'_> {
         span: SourceSpan,
     ) -> Result<(), BackendContractError> {
         let parts = slots.iter().map(|(slot, operand)| {
-            let held = self.types.declarations.payload(ty, variant, *slot);
+            let held = self.writer.types.declarations.payload(ty, variant, *slot);
             let held =
                 held.ok_or_else(|| unsupported(span, "internal error: a payload without a type"))?;
             Ok((Projection { part: Part::Payload { variant, slot: *slot }, held }, operand))
         });
         let parts = parts.collect::<Result<Vec<_>, _>>()?;
         let owned = HeldType { ty, holding: Holding::Owned };
-        let Stored::Word(word) = self.types.stored(owned, span)? else {
+        let Stored::Word(word) = self.writer.types.stored(owned, span)? else {
             return self.composed(target, (ty, Some(variant)), parts, span);
         };
         let value = self.variant_word((owned, variant), word, &parts, span)?;
         let found = self.find(target, span)?;
-        self.put(found, Made::Word(value), span)
+        self.writer.put(found, Made::Word(value), span)
     }
 
     /// The word that a variant is: the tag of an enum without payloads, or the address that an
@@ -75,17 +76,18 @@ impl BodyLowering<'_> {
         parts: &[NewPart<'_>],
         span: SourceSpan,
     ) -> Result<BackendValueId, BackendContractError> {
-        let tag = self.tag(owned, variant, span)?;
+        let tag = self.writer.tag(owned, variant, span)?;
         if matches!(word, BackendValueType::Integer { .. }) {
-            return Ok(self.tag_value(word, tag, span));
+            return Ok(self.writer.tag_value(word, tag, span));
         }
-        let layout = self.types.layouts.enum_layout_for(&self.types.named(owned, span));
+        let layout =
+            self.writer.types.layouts.enum_layout_for(&self.writer.types.named(owned, span));
         let layout =
             layout.ok_or_else(|| unsupported(span, "internal error: an enum without a layout"))?;
         let payload = parts.first().map(|(slot, operand)| self.part_word(slot, operand, span));
         let payload = payload.transpose()?;
-        let payload_type = payload.map(|payload| self.values.ty(payload));
-        Ok(self.made(word, |result| BackendInstruction::EnumConstruct {
+        let payload_type = payload.map(|payload| self.writer.values.ty(payload));
+        Ok(self.writer.made(word, |result| BackendInstruction::EnumConstruct {
             result,
             discriminant: tag,
             payload,
@@ -102,7 +104,7 @@ impl BodyLowering<'_> {
         operand: &Operand,
         span: SourceSpan,
     ) -> Result<BackendValueId, BackendContractError> {
-        match self.types.stored_in_slot(slot.held, span)? {
+        match self.writer.types.stored_in_slot(slot.held, span)? {
             Stored::View(_) => self.reference(operand, span),
             _ => self.operand(operand, span),
         }
@@ -126,7 +128,7 @@ impl BodyLowering<'_> {
         for part in parts {
             let takes = takes_from_target(&part);
             let (slot, operand) = part;
-            let made = match self.types.stored_in_slot(slot.held, span)? {
+            let made = match self.writer.types.stored_in_slot(slot.held, span)? {
                 Stored::View(_) => Made::Word(self.reference(operand, span)?),
                 _ => self.participant(operand, span)?,
             };
@@ -134,20 +136,71 @@ impl BodyLowering<'_> {
             ready.push((slot, made));
         }
         let found = self.find(target, span)?;
-        let found = self.reached(found, span)?;
+        let found = self.writer.reached(found, span)?;
         let (Spot::Memory(place), Stored::Bytes(layout)) = (&found.spot, found.stored) else {
             return Err(unsupported(span, "internal error: a value of parts without a place"));
         };
         let owned = HeldType { ty, holding: Holding::Owned };
         if !replaces_itself {
-            return self.filled((owned, variant), (*place, layout), ready, span);
+            return self.writer.filled((owned, variant), (*place, layout), ready, span);
         }
-        let beside = self.beside(layout, span)?;
-        self.filled((owned, variant), (beside.place, layout), ready, span)?;
-        self.copy(*place, beside.place, span)?;
-        self.leave(beside, span)
+        let beside = self.writer.beside(layout, span)?;
+        self.writer.filled((owned, variant), (beside.place, layout), ready, span)?;
+        self.writer.copy(*place, beside.place, span)?;
+        self.writer.leave(beside, span)
     }
 
+    /// Goes on in the block of the variant that the enum at `subject` holds. Where the arms name
+    /// every variant, the last one needs no question.
+    pub(super) fn choice_by_variant(
+        &mut self,
+        subject: &Place,
+        (arms, otherwise): (&[TagArm], Option<BlockId>),
+        span: SourceSpan,
+    ) -> Result<(), BackendContractError> {
+        let found = self.find(subject, span)?;
+        let found = self.writer.reached(found, span)?;
+        let owned = found.held.owned();
+        let (arms, last) = match (otherwise, arms.split_last()) {
+            (Some(otherwise), _) => (arms, otherwise),
+            (None, Some((last, arms))) => (arms, last.block),
+            (None, None) => {
+                return Err(unsupported(span, "internal error: a choice without an arm"));
+            }
+        };
+        if arms.is_empty() {
+            return self.go_to(last, span);
+        }
+        let held = self.writer.tag_at(found, span)?;
+        let ty = self.writer.values.ty(held);
+        for (place, arm) in arms.iter().enumerate() {
+            let tag = self.writer.tag(owned, arm.variant, span)?;
+            let tag = self.writer.tag_value(ty, tag, span);
+            let is_held = self.writer.made(BackendValueType::Bool, |result| {
+                BackendInstruction::IntegerCompare {
+                    result,
+                    operation: BackendIntegerCompareOp::Equals,
+                    left: held,
+                    right: tag,
+                    signed: false,
+                    span,
+                }
+            });
+            let then = (backend_id(arm.block), self.way(arm.block, span)?);
+            if place + 1 == arms.len() {
+                let other = (backend_id(last), self.way(last, span)?);
+                self.writer.branch(is_held, then, other, span);
+            } else {
+                let next = self.writer.new_block();
+                self.writer.branch(is_held, then, (next, Vec::new()), span);
+                self.writer.begin(next, &[], span);
+            }
+        }
+        Ok(())
+    }
+}
+
+impl FunctionWriter<'_> {
     /// Writes `parts`, and the tag of `variant`, at `place`. No byte of a new value stays as it
     /// was there before, so bytes that no part covers are zero.
     /// REQ-CG-0123
@@ -185,7 +238,7 @@ impl BodyLowering<'_> {
             self.store(place, (tag, access), span);
         }
         for (slot, made) in parts {
-            let found = self.step(whole(), &slot, span)?;
+            let found = self.part(whole(), &slot, span)?;
             match (made, found.stored) {
                 (Made::Word(address), Stored::View(_)) => self.put_word(&found, address, span)?,
                 (made, _) => self.put(found, made, span)?,
@@ -212,54 +265,6 @@ impl BodyLowering<'_> {
     fn tag_value(&mut self, ty: BackendValueType, tag: u32, span: SourceSpan) -> BackendValueId {
         let value = u64::from(tag);
         self.made(ty, |result| BackendInstruction::Constant { result, ty, value, span })
-    }
-
-    /// Goes on in the block of the variant that the enum at `subject` holds. Where the arms name
-    /// every variant, the last one needs no question.
-    pub(super) fn choice_by_variant(
-        &mut self,
-        subject: &Place,
-        (arms, otherwise): (&[TagArm], Option<BlockId>),
-        span: SourceSpan,
-    ) -> Result<(), BackendContractError> {
-        let found = self.find(subject, span)?;
-        let found = self.reached(found, span)?;
-        let owned = found.held.owned();
-        let (arms, last) = match (otherwise, arms.split_last()) {
-            (Some(otherwise), _) => (arms, otherwise),
-            (None, Some((last, arms))) => (arms, last.block),
-            (None, None) => {
-                return Err(unsupported(span, "internal error: a choice without an arm"));
-            }
-        };
-        if arms.is_empty() {
-            return self.go_to(last, span);
-        }
-        let held = self.tag_at(found, span)?;
-        let ty = self.values.ty(held);
-        for (place, arm) in arms.iter().enumerate() {
-            let tag = self.tag(owned, arm.variant, span)?;
-            let tag = self.tag_value(ty, tag, span);
-            let is_held =
-                self.made(BackendValueType::Bool, |result| BackendInstruction::IntegerCompare {
-                    result,
-                    operation: BackendIntegerCompareOp::Equals,
-                    left: held,
-                    right: tag,
-                    signed: false,
-                    span,
-                });
-            let then = (backend_id(arm.block), self.way(arm.block, span)?);
-            if place + 1 == arms.len() {
-                let other = (backend_id(last), self.way(last, span)?);
-                self.branch(is_held, then, other, span);
-            } else {
-                let next = self.new_block();
-                self.branch(is_held, then, (next, Vec::new()), span);
-                self.begin(next, &[], span);
-            }
-        }
-        Ok(())
     }
 
     /// The tag of the variant that the enum at `found` holds.

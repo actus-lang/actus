@@ -6,7 +6,7 @@ use crate::codegen::{
 use crate::lexer::SourceSpan;
 
 use super::super::errors::unsupported;
-use super::blocks::BodyLowering;
+use super::writer::FunctionWriter;
 
 /// `size` bytes in the storage at `base`.
 #[derive(Clone, Copy)]
@@ -52,7 +52,7 @@ impl Address {
     }
 }
 
-impl BodyLowering<'_> {
+impl FunctionWriter<'_> {
     /// The address as a value.
     pub(super) fn pointer(&mut self, address: Address, span: SourceSpan) -> BackendValueId {
         let Address { base, offset, size, .. } = address;

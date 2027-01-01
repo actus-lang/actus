@@ -19,6 +19,7 @@ use super::homes::Stored;
 use super::places::Spot;
 use super::storage::{Beside, ResultPlace};
 use super::transfers::Made;
+use super::writer::FunctionWriter;
 
 /// What a call gives back.
 enum Given {
@@ -57,7 +58,7 @@ impl BodyLowering<'_> {
         };
         let Some(result) = result else { return Ok(()) };
         let found = self.find(result, span)?;
-        self.put(found, Made::Word(given), span)
+        self.writer.put(found, Made::Word(given), span)
     }
 
     /// Calls the function of `callable`, and puts what it gives at `result`.
@@ -95,23 +96,23 @@ impl BodyLowering<'_> {
         }
         let values = handed.iter().map(|handed| handed.value).collect();
         let given = self.called(callee, values, place, span)?;
-        handed.into_iter().try_for_each(|handed| self.comes_back(handed, span))?;
+        handed.into_iter().try_for_each(|handed| self.writer.comes_back(handed, span))?;
         match (given, result) {
             (Given::Beside(beside), result) => {
                 if let Some(result) = result {
                     let found = self.find(result, span)?;
-                    self.put(found, Made::Bytes(beside.place), span)?;
+                    self.writer.put(found, Made::Bytes(beside.place), span)?;
                 }
-                self.leave(beside, span)
+                self.writer.leave(beside, span)
             }
             (Given::Nothing, _) | (_, None) => Ok(()),
             (Given::Word(value), Some(result)) => {
                 let found = self.find(result, span)?;
-                self.put(found, Made::Word(value), span)
+                self.writer.put(found, Made::Word(value), span)
             }
             (Given::View(value), Some(result)) => {
                 let found = self.find(result, span)?;
-                self.put_word(&found, value, span)
+                self.writer.put_word(&found, value, span)
             }
         }
     }
@@ -121,7 +122,7 @@ impl BodyLowering<'_> {
         let given = gives.type_name.as_ref();
         let given = given.map(|given| TypeName { reference_role: None, ..given.clone() });
         gives.passing == BackendReturnMode::View
-            || given.is_some_and(|given| self.types.layouts.holds_view(&given))
+            || given.is_some_and(|given| self.writer.types.layouts.holds_view(&given))
     }
 
     /// Calls `callee` with `values`. A result that is no word goes to `place`.
@@ -141,11 +142,11 @@ impl BodyLowering<'_> {
             (None, false) => gives.ty,
         };
         if let Some(place) = &place {
-            values.insert(0, self.pointer(place.address(), span));
+            values.insert(0, self.writer.pointer(place.address(), span));
         }
-        let result = ty.map(|ty| self.values.allocate(ty));
+        let result = ty.map(|ty| self.writer.values.allocate(ty));
         let (callee, arguments) = (callee.symbol.clone(), values);
-        self.instructions.push(BackendInstruction::Call { callee, arguments, result, span });
+        self.writer.instructions.push(BackendInstruction::Call { callee, arguments, result, span });
         Ok(match (place, result) {
             (Some(ResultPlace::Beside(beside)), _) => Given::Beside(beside),
             (_, Some(address)) if is_view => Given::View(address),
@@ -166,7 +167,7 @@ impl BodyLowering<'_> {
         let (Some(observed), Some(result)) = (arguments.first(), result) else { return Ok(()) };
         let made = self.participant(&observed.operand, span)?;
         let found = self.find(result, span)?;
-        self.put(found, made, span)
+        self.writer.put(found, made, span)
     }
 
     /// An array whose bytes are all zero.
@@ -178,17 +179,17 @@ impl BodyLowering<'_> {
     ) -> Result<(), BackendContractError> {
         let Some(result) = result else { return Ok(()) };
         let found = self.find(result, span)?;
-        let found = self.reached(found, span)?;
+        let found = self.writer.reached(found, span)?;
         match (&found.spot, found.stored) {
             (Spot::Memory(place), _) => {
-                self.zero(*place, span);
+                self.writer.zero(*place, span);
                 Ok(())
             }
             (Spot::Nothing, _) => Ok(()),
             (_, Stored::Bytes(layout)) => {
-                let beside = self.frame_slot(layout, span);
-                self.zero(beside, span);
-                self.put(found, Made::Bytes(beside), span)
+                let beside = self.writer.frame_slot(layout, span);
+                self.writer.zero(beside, span);
+                self.writer.put(found, Made::Bytes(beside), span)
             }
             _ => Err(unsupported(span, "internal error: an array that is a word")),
         }
@@ -205,11 +206,13 @@ impl BodyLowering<'_> {
                 self.printed(ConsoleCall { stream, newline, form }, arguments, span)
             }
             LanguageAction::Flush => {
-                self.runtime_call(crate::runtime::FLUSH_STDOUT_SYMBOL, Vec::new(), span)
+                self.writer.runtime_call(crate::runtime::FLUSH_STDOUT_SYMBOL, Vec::new(), span)
             }
-            LanguageAction::SizeOf(measured) => self.measure(measured, |layout| layout.size, span),
+            LanguageAction::SizeOf(measured) => {
+                self.writer.measure(measured, |layout| layout.size, span)
+            }
             LanguageAction::AlignOf(measured) => {
-                self.measure(measured, |layout| layout.alignment, span)
+                self.writer.measure(measured, |layout| layout.alignment, span)
             }
             _ => Err(not_lowered(span, "an action on a buffer, a box or an arena")),
         }
@@ -229,17 +232,20 @@ impl BodyLowering<'_> {
         let (value, argument) =
             written.ok_or_else(|| unsupported(span, "print requires one value"))?;
         let function = self
+            .writer
             .console_value(value, argument.parameter.ty)
             .and_then(|written| console.function(written));
         let (symbol, parameter) =
             function.ok_or_else(|| unsupported(span, "print of an integer wider than 64 bits"))?;
         values.push(match parameter {
-            Some(parameter) => self.converted(value, parameter, span),
+            Some(parameter) => self.writer.converted(value, parameter, span),
             None => value,
         });
-        self.runtime_call(symbol, values, span)
+        self.writer.runtime_call(symbol, values, span)
     }
+}
 
+impl FunctionWriter<'_> {
     fn console_value(&self, value: BackendValueId, ty: TypeId) -> Option<ConsoleValue> {
         match self.values.ty(value) {
             BackendValueType::Bool => Some(ConsoleValue::Bool),

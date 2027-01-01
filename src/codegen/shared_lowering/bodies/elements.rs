@@ -9,9 +9,9 @@ use crate::lexer::SourceSpan;
 use super::super::errors::unsupported;
 use super::super::scalar_types::backend_value_type;
 use super::bits::BitRun;
-use super::blocks::BodyLowering;
 use super::homes::{NewValues, UnitTypes};
 use super::memory::Address;
+use super::writer::FunctionWriter;
 
 pub(super) struct PackedElements {
     base: BackendValueId,
@@ -75,7 +75,7 @@ impl PackedElements {
     }
 }
 
-impl BodyLowering<'_> {
+impl FunctionWriter<'_> {
     /// The elements in an array of its own, in the frame.
     /// REQ-CG-0076
     pub(super) fn copied_out(&mut self, elements: &PackedElements) -> Address {

@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::codegen::{
-    BackendBlock, BackendBlockId, BackendBlockParameter, BackendContractError, BackendEdgeArgument,
-    BackendInstruction, BackendSignature, BackendValueId, BackendValueType,
+    BackendBlock, BackendBlockId, BackendContractError, BackendInstruction, BackendSignature,
+    BackendValueId, BackendValueType,
 };
 use crate::lexer::SourceSpan;
 use crate::mira::{
@@ -14,13 +14,11 @@ use crate::mira::{
 use super::super::errors::unsupported;
 use super::super::lowered_callees::LoweredCallees;
 use super::functions::not_lowered;
-use super::homes::{Home, Stored, UnitTypes, Values, required_word};
+use super::homes::{Home, Stored, UnitTypes, required_word};
 use super::liveness::Liveness;
 use super::storage::{Occupied, occupied_before};
 use super::transfers::Made;
-
-/// The word that each participant holds, of those that are one.
-type Held = BTreeMap<LocalId, BackendValueId>;
+use super::writer::{FunctionWriter, Held};
 
 /// A parameter that is lent a word and changes it: the place that the caller lends.
 pub(super) struct LentWord {
@@ -31,28 +29,17 @@ pub(super) struct LentWord {
 /// A body while its instructions are written.
 pub(super) struct BodyLowering<'a> {
     pub(super) body: &'a Body,
-    pub(super) types: &'a UnitTypes<'a>,
+    pub(super) writer: FunctionWriter<'a>,
     pub(super) callees: &'a LoweredCallees,
     /// The home of each participant, and the address of those that have a place.
     pub(super) homes: &'a [Home],
     pub(super) addresses: Held,
-    pub(super) values: Values,
     pub(super) lent: BTreeMap<LocalId, LentWord>,
     liveness: Liveness,
     occupied_before: Vec<BTreeSet<LocalId>>,
-    /// What the participants hold where control is.
-    pub(super) held: Held,
     pub(super) occupied: Occupied<'a>,
     /// What the participants hold where control goes on in a block that one way reaches.
     arriving: BTreeMap<BlockId, Held>,
-    /// The instructions that give the places of the frame their addresses.
-    pub(super) frame: Vec<BackendInstruction>,
-    /// The block that is written, and its instructions.
-    current: (BackendBlockId, Vec<BackendBlockParameter>),
-    pub(super) instructions: Vec<BackendInstruction>,
-    written: Vec<BackendBlock>,
-    /// The number of the next block that no block of the body stands for.
-    next_block: u32,
 }
 
 impl<'a> BodyLowering<'a> {
@@ -63,22 +50,15 @@ impl<'a> BodyLowering<'a> {
     ) -> Self {
         Self {
             body,
-            types,
+            writer: FunctionWriter::new(types, body.blocks.len() as u32),
             callees,
             homes,
             addresses: Held::new(),
-            values: Values::default(),
             lent: BTreeMap::new(),
             liveness,
             occupied_before: occupied_before(body, homes),
-            held: Held::new(),
             occupied: Occupied::of(homes, BTreeSet::new()),
             arriving: BTreeMap::new(),
-            frame: Vec::new(),
-            current: (backend_id(Body::ENTRY), Vec::new()),
-            instructions: Vec::new(),
-            written: Vec::new(),
-            next_block: body.blocks.len() as u32,
         }
     }
 
@@ -99,11 +79,7 @@ impl<'a> BodyLowering<'a> {
             self.enter(block)?;
             self.write(block)?;
         }
-        self.finish();
-        if let Some(first) = self.written.first_mut() {
-            first.instructions.splice(0..0, self.frame);
-        }
-        Ok(self.written)
+        Ok(self.writer.blocks())
     }
 
     /// Whether `block` only goes on with the actions of the block before it.
@@ -122,47 +98,16 @@ impl<'a> BodyLowering<'a> {
             return Ok(());
         }
         if let Some(held) = self.arriving.remove(&block) {
-            self.held = held;
-            self.begin(backend_id(block), &[], self.span_of(block));
+            self.writer.held = held;
+            self.writer.begin(backend_id(block), &[], self.span_of(block));
             return Ok(());
         }
         let needed = self.liveness.needed[block.0].iter().copied().collect::<Vec<_>>();
         let types = needed.iter().map(|local| self.word_of(*local));
         let types = types.collect::<Result<Vec<_>, _>>()?;
-        let brought = self.begin(backend_id(block), &types, self.span_of(block));
-        self.held = needed.into_iter().zip(brought).collect();
+        let brought = self.writer.begin(backend_id(block), &types, self.span_of(block));
+        self.writer.held = needed.into_iter().zip(brought).collect();
         Ok(())
-    }
-
-    /// A block that stands for no block of the body.
-    pub(super) fn new_block(&mut self) -> BackendBlockId {
-        self.next_block += 1;
-        BackendBlockId(self.next_block - 1)
-    }
-
-    /// Goes on in `block`, to which each way brings values of the types `types`.
-    pub(super) fn begin(
-        &mut self,
-        block: BackendBlockId,
-        types: &[BackendValueType],
-        span: SourceSpan,
-    ) -> Vec<BackendValueId> {
-        self.finish();
-        let values = types.iter().map(|ty| self.values.allocate(*ty)).collect::<Vec<_>>();
-        let parameters = values.iter().zip(types);
-        let parameters =
-            parameters.map(|(value, ty)| BackendBlockParameter { value: *value, ty: *ty, span });
-        self.current = (block, parameters.collect());
-        values
-    }
-
-    /// The block that is written has all its instructions.
-    fn finish(&mut self) {
-        let instructions = std::mem::take(&mut self.instructions);
-        if !instructions.is_empty() {
-            let (id, parameters) = self.current.clone();
-            self.written.push(BackendBlock { id, parameters, instructions });
-        }
     }
 
     /// Writes the actions of `block` and of the blocks that only go on with them.
@@ -231,17 +176,7 @@ impl<'a> BodyLowering<'a> {
             Rvalue::Cast { operand, target } => self.cast(operand, *target, span)?,
         };
         let found = self.find(target, span)?;
-        self.put(found, Made::Word(word), span)
-    }
-
-    /// The word that the participant `local` holds.
-    pub(super) fn held_by(
-        &self,
-        local: LocalId,
-        span: SourceSpan,
-    ) -> Result<BackendValueId, BackendContractError> {
-        let held = self.held.get(&local).copied();
-        held.ok_or_else(|| unsupported(span, "internal error: a participant without a value"))
+        self.writer.put(found, Made::Word(word), span)
     }
 
     /// The type of the word that the ways between the blocks carry for `local`.
@@ -250,17 +185,6 @@ impl<'a> BodyLowering<'a> {
             Home::Block(_) => Ok(BackendValueType::Pointer),
             home => required_word(home.stored(), self.body.span),
         }
-    }
-
-    /// The instruction that makes a value of the type `ty`.
-    pub(super) fn made(
-        &mut self,
-        ty: BackendValueType,
-        instruction: impl FnOnce(BackendValueId) -> BackendInstruction,
-    ) -> BackendValueId {
-        let result = self.values.allocate(ty);
-        self.instructions.push(instruction(result));
-        result
     }
 
     fn choice(
@@ -272,7 +196,7 @@ impl<'a> BodyLowering<'a> {
         let condition = self.operand(condition, span)?;
         let then = (backend_id(then), self.way(then, span)?);
         let otherwise = (backend_id(otherwise), self.way(otherwise, span)?);
-        self.branch(condition, then, otherwise, span);
+        self.writer.branch(condition, then, otherwise, span);
         Ok(())
     }
 
@@ -283,43 +207,8 @@ impl<'a> BodyLowering<'a> {
         span: SourceSpan,
     ) -> Result<(), BackendContractError> {
         let brought = self.way(next, span)?;
-        self.jump(backend_id(next), brought, span);
+        self.writer.jump(backend_id(next), brought, span);
         Ok(())
-    }
-
-    pub(super) fn jump(
-        &mut self,
-        target: BackendBlockId,
-        brought: Vec<BackendValueId>,
-        span: SourceSpan,
-    ) {
-        let arguments = self.edge(brought, span);
-        self.instructions.push(BackendInstruction::Jump { target, arguments, span });
-    }
-
-    pub(super) fn branch(
-        &mut self,
-        condition: BackendValueId,
-        (then_block, then): (BackendBlockId, Vec<BackendValueId>),
-        (else_block, otherwise): (BackendBlockId, Vec<BackendValueId>),
-        span: SourceSpan,
-    ) {
-        let (then_arguments, else_arguments) = (self.edge(then, span), self.edge(otherwise, span));
-        self.instructions.push(BackendInstruction::Branch {
-            condition,
-            then_block,
-            else_block,
-            then_arguments,
-            else_arguments,
-            span,
-        });
-    }
-
-    fn edge(&self, brought: Vec<BackendValueId>, span: SourceSpan) -> Vec<BackendEdgeArgument> {
-        let brought = brought.into_iter();
-        brought
-            .map(|value| BackendEdgeArgument { value, ty: self.values.ty(value), span })
-            .collect()
     }
 
     /// What this way brings to `next`. A block that no other way reaches goes on with what the
@@ -332,19 +221,19 @@ impl<'a> BodyLowering<'a> {
     ) -> Result<Vec<BackendValueId>, BackendContractError> {
         let needed = &self.liveness.needed[next.0];
         if self.liveness.before[next.0].len() == 1 {
-            let held = self.held.iter().filter(|(local, _)| needed.contains(local));
+            let held = self.writer.held.iter().filter(|(local, _)| needed.contains(local));
             self.arriving.insert(next, held.map(|(local, value)| (*local, *value)).collect());
             return Ok(Vec::new());
         }
-        needed.iter().map(|local| self.held_by(*local, span)).collect()
+        needed.iter().map(|local| self.writer.held_by(*local, span)).collect()
     }
 
     /// What was lent goes back to its place, and the result to the caller.
     /// REQ-CG-0119
     fn returned(&mut self, span: SourceSpan) -> Result<(), BackendContractError> {
         for (local, LentWord { address, ty }) in &self.lent {
-            let (address, ty, value) = (*address, *ty, self.held_by(*local, span)?);
-            self.instructions.push(BackendInstruction::ScalarLoanStore {
+            let (address, ty, value) = (*address, *ty, self.writer.held_by(*local, span)?);
+            self.writer.instructions.push(BackendInstruction::ScalarLoanStore {
                 address,
                 value,
                 ty,
@@ -352,7 +241,7 @@ impl<'a> BodyLowering<'a> {
             });
         }
         let value = self.result(span)?;
-        self.instructions.push(BackendInstruction::Return { value, span });
+        self.writer.instructions.push(BackendInstruction::Return { value, span });
         Ok(())
     }
 
@@ -364,7 +253,7 @@ impl<'a> BodyLowering<'a> {
             Stored::Nothing | Stored::Bytes(_) => Ok(None),
             Stored::Word(_) | Stored::View(_) => {
                 let found = self.home(result, span)?;
-                self.word_at(&found, span).map(Some)
+                self.writer.word_at(&found, span).map(Some)
             }
         }
     }

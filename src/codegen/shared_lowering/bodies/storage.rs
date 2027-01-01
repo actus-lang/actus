@@ -17,6 +17,7 @@ use super::super::errors::unsupported;
 use super::blocks::{BodyLowering, LentWord};
 use super::homes::{Home, Stored, is_parameter, required_word};
 use super::memory::Address;
+use super::writer::FunctionWriter;
 
 impl BodyLowering<'_> {
     /// Gives every participant that has one place for the whole body that place, and takes what
@@ -35,7 +36,7 @@ impl BodyLowering<'_> {
             );
             let is_address = is_bytes || parameter.passing.lent_word(parameter.ty).is_some();
             let ty = if is_address { BackendValueType::Pointer } else { parameter.ty };
-            (self.values.allocate(ty), parameter)
+            (self.writer.values.allocate(ty), parameter)
         });
         let mut given = given.collect::<Vec<_>>().into_iter();
         for (place, local) in body.locals.iter().enumerate() {
@@ -50,14 +51,16 @@ impl BodyLowering<'_> {
                 let mode = &signature.return_value.passing;
                 let address = match mode {
                     BackendReturnMode::ReturnSlot { .. } if is_result => {
-                        let result = self.values.allocate(BackendValueType::Pointer);
+                        let result = self.writer.values.allocate(BackendValueType::Pointer);
                         let span = local.span;
-                        self.frame.push(BackendInstruction::ReturnSlotAddress { result, span });
+                        self.writer
+                            .frame
+                            .push(BackendInstruction::ReturnSlotAddress { result, span });
                         result
                     }
                     _ => {
-                        let slot = self.frame_slot(layout, local.span);
-                        self.pointer(slot, local.span)
+                        let slot = self.writer.frame_slot(layout, local.span);
+                        self.writer.pointer(slot, local.span)
                     }
                 };
                 self.addresses.insert(id, address);
@@ -78,27 +81,27 @@ impl BodyLowering<'_> {
         match (home, lent) {
             (Home::Nothing, _) => {}
             (Home::Word(stored, _), None) => {
-                if self.values.ty(given) != required_word(stored, span)? {
+                if self.writer.values.ty(given) != required_word(stored, span)? {
                     return Err(unsupported(span, "internal error: a parameter of another type"));
                 }
-                self.held.insert(id, given);
+                self.writer.held.insert(id, given);
             }
             (Home::Word(..), Some(ty)) => {
-                let value = self.made(ty, |result| BackendInstruction::ScalarLoanLoad {
+                let value = self.writer.made(ty, |result| BackendInstruction::ScalarLoanLoad {
                     result,
                     address: given,
                     ty,
                     span,
                 });
-                self.held.insert(id, value);
+                self.writer.held.insert(id, value);
                 if parameter.role == crate::ast::Role::Ins {
                     self.lent.insert(id, LentWord { address: given, ty });
                 }
             }
             (Home::Place(Stored::Word(_), layout), None) => {
-                let slot = self.frame_slot(layout, span);
-                self.store(slot, (given, layout), span);
-                let address = self.pointer(slot, span);
+                let slot = self.writer.frame_slot(layout, span);
+                self.writer.store(slot, (given, layout), span);
+                let address = self.writer.pointer(slot, span);
                 self.addresses.insert(id, address);
             }
             (Home::Place(..), _) => {
@@ -118,8 +121,8 @@ impl BodyLowering<'_> {
         span: SourceSpan,
     ) -> Result<(), BackendContractError> {
         if let Some(Home::Block(layout)) = self.homes.get(local.0).copied() {
-            let block = self.new_storage(layout, span)?;
-            self.held.insert(local, block);
+            let block = self.writer.new_storage(layout, span)?;
+            self.writer.held.insert(local, block);
         }
         Ok(())
     }
@@ -130,13 +133,46 @@ impl BodyLowering<'_> {
         span: SourceSpan,
     ) -> Result<(), BackendContractError> {
         if let Some(Home::Block(layout)) = self.homes.get(local.0).copied() {
-            let block = self.held_by(local, span)?;
-            self.held.remove(&local);
-            self.free_storage(block, layout, span)?;
+            let block = self.writer.held_by(local, span)?;
+            self.writer.held.remove(&local);
+            self.writer.free_storage(block, layout, span)?;
         }
         Ok(())
     }
 
+    /// The place where a callee with the participants `arguments` leaves the result of `layout`
+    /// for `target`: the target itself, when it has storage of its own that holds nothing yet and
+    /// no participant of the call lies there. Another result gets a place beside it.
+    /// REQ-CG-0122
+    pub(super) fn place_of_result(
+        &mut self,
+        target: Option<&Place>,
+        arguments: &[Argument],
+        layout: BackendLayout,
+        span: SourceSpan,
+    ) -> Result<ResultPlace, BackendContractError> {
+        let is_free = |target: &&Place| {
+            let mut places = arguments.iter().filter_map(|argument| argument.operand.place());
+            target.path.is_empty()
+                && !places.any(|place| place.local == target.local)
+                && !self.occupied.locals.contains(&target.local)
+        };
+        let target = target.filter(is_free);
+        let address = match target.and_then(|target| self.homes.get(target.local.0)) {
+            Some(Home::Place(Stored::Bytes(_), _)) => {
+                target.and_then(|target| self.addresses.get(&target.local))
+            }
+            Some(Home::Block(_)) => target.and_then(|target| self.writer.held.get(&target.local)),
+            _ => None,
+        };
+        match address {
+            Some(address) => Ok(ResultPlace::Target(Address::of(*address, layout))),
+            None => self.writer.beside(layout, span).map(ResultPlace::Beside),
+        }
+    }
+}
+
+impl FunctionWriter<'_> {
     /// A place for a value between two actions. A large one gets a block, like a participant.
     pub(super) fn beside(
         &mut self,
@@ -208,37 +244,6 @@ impl BodyLowering<'_> {
         let ty = BackendValueType::Integer { signed: false, width: (word.size * 8) as u8 };
         let value = u64::from(number);
         Ok(self.made(ty, |result| BackendInstruction::Constant { result, ty, value, span }))
-    }
-
-    /// The place where a callee with the participants `arguments` leaves the result of `layout`
-    /// for `target`: the target itself, when it has storage of its own that holds nothing yet and
-    /// no participant of the call lies there. Another result gets a place beside it.
-    /// REQ-CG-0122
-    pub(super) fn place_of_result(
-        &mut self,
-        target: Option<&Place>,
-        arguments: &[Argument],
-        layout: BackendLayout,
-        span: SourceSpan,
-    ) -> Result<ResultPlace, BackendContractError> {
-        let is_free = |target: &&Place| {
-            let mut places = arguments.iter().filter_map(|argument| argument.operand.place());
-            target.path.is_empty()
-                && !places.any(|place| place.local == target.local)
-                && !self.occupied.locals.contains(&target.local)
-        };
-        let target = target.filter(is_free);
-        let address = match target.and_then(|target| self.homes.get(target.local.0)) {
-            Some(Home::Place(Stored::Bytes(_), _)) => {
-                target.and_then(|target| self.addresses.get(&target.local))
-            }
-            Some(Home::Block(_)) => target.and_then(|target| self.held.get(&target.local)),
-            _ => None,
-        };
-        match address {
-            Some(address) => Ok(ResultPlace::Target(Address::of(*address, layout))),
-            None => self.beside(layout, span).map(ResultPlace::Beside),
-        }
     }
 }
 
