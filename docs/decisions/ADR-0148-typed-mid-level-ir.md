@@ -1304,6 +1304,13 @@ only.
   that a verb returns is made in that place from the beginning.
 - [REQ-CG-0123] No byte of a new value stays as it was at its place before: the bytes that
   no part covers are zero. Each element of a new array is zero.
+- [REQ-CG-0124] An arena of `N` bytes is a place of the frame: `N` bytes that are aligned
+  for 16, and behind them the number of bytes that are given away. `place` takes the next
+  bytes that are aligned for the type of the value, writes the value there, and stops the
+  program where the rest of the arena is too small. A participant that gets every value
+  from a placement has no storage of its own: it is the value in the arena. An arena that
+  is given to a place which holds one empties that arena, whose storage stays
+  (REQ-CLEAN-0068 in ADR-0030).
 
 ## Programs that change
 

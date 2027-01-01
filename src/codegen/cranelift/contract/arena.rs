@@ -44,7 +44,8 @@ fn lower_construct(
     let slot = builder.func.create_sized_stack_slot(cranelift_codegen::ir::StackSlotData::new(
         cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
         size,
-        pointer_type.bytes().trailing_zeros() as u8,
+        // A value of the type `i128` is placed at an address that 16 divides.
+        4,
     ));
     let address = builder.ins().stack_addr(pointer_type, slot, 0);
     let offset_address = builder.ins().iadd_imm_s(address, i64::from(*capacity));

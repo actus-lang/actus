@@ -55,7 +55,8 @@ fn emit_construct(
     let byte_type = unsafe { LLVMInt8TypeInContext(context) };
     let storage_type = unsafe { LLVMArrayType2(byte_type, u64::from(total)) };
     let address = super::memory::entry_slot(builder, storage_type, c"arena")?;
-    unsafe { LLVMSetAlignment(address, *width as u32) };
+    // A value of the type `i128` is placed at an address that 16 divides.
+    unsafe { LLVMSetAlignment(address, 16) };
     let offset_address = byte_address(context, builder, address, *capacity)?;
     let offset_type = pointer_integer_type(context, *width)?;
     let zero = unsafe { LLVMConstInt(offset_type, 0, 0) };
