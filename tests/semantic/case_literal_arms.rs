@@ -212,6 +212,96 @@ fn a_float_literal_of_an_arm_takes_the_type_of_the_place() {
     }
 }
 
+/// The places that receive a value of the integer type `T`, with `VALUE` for the value.
+const INTEGER_PLACES: [&str; 9] = [
+    "erg f: T = VALUE; return 0;",
+    "erg f: T = w; f = VALUE; return 0;",
+    "erg f: T = w; f += VALUE; return 0;",
+    "return take(v: VALUE);",
+    "erg f: T = give(k: k); return 0;",
+    "erg h = Held { v: VALUE, }; return 0;",
+    "erg h = Held { v: w, }; h.v = VALUE; return 0;",
+    "erg o = Option[T].Some(VALUE); drop(o); return 0;",
+    "erg a = Array[T, 2](); a[0] = VALUE; return 0;",
+];
+
+/// Every form of a conditional whose arms hand over `A` and `B`, with an arm that acts first.
+const INTEGER_CHOICES: [&str; 8] = [
+    "if k == 0 { A } else { B }",
+    "if k == 0 { println(int: k); A } else if k == 1 { B } else { A }",
+    "if k == 0 { if k == 1 { A } else { B } } else { A }",
+    "case k { 0 => A, _ => B, }",
+    "case k { 0 => { A; }, _ => { println(int: k); B; }, }",
+    "case k { 0 => { if k == 1 { A; } else { B; } }, _ => A, }",
+    "case k { 0 => if k == 1 { A } else { B }, _ => { case k { 1 => { A; }, _ => B, }; }, }",
+    "case k { 0 => { return 7; }, _ => { A; }, }",
+];
+
+/// The code and the message for `choice` of `first` and 1 at `place`, which is of the type `ty`.
+fn integer_error(ty: &str, place: &str, choice: &str, first: &str) -> Option<(String, String)> {
+    let value = choice.replace('A', first).replace('B', "1");
+    let given = if place.contains("give") { &value } else { "1" };
+    let statements = place.replace("VALUE", &value).replace(": T", &format!(": {ty}"));
+    let statements = statements.replace("[T", &format!("[{ty}"));
+    let source = format!(
+        "struct Held {{ v: {ty}, }} verb take(erg v: {ty}) -> Int {{ return 0; }} \
+verb give(erg k: Int) -> {ty} {{ return {given}; }} \
+verb run(erg k: Int, erg w: {ty}) -> Int {{ {statements} }} \
+verb main() -> Int {{ return run(k: 0, w: 1); }}"
+    );
+    let (tokens, errors) = scan(&source);
+    assert!(errors.is_empty(), "{source}: {errors:?}");
+    let program = parse(tokens).unwrap_or_else(|error| panic!("{source}: {error:?}"));
+    analyze(&program).err().map(|error| {
+        let rendered = actus::diagnostics::semantic_diagnostic(&error);
+        (rendered.code().to_owned(), rendered.message().to_owned())
+    })
+}
+
+/// A literal that no `Int` holds takes the type of the place in every form of an arm, and one that
+/// the place cannot hold is reported against the type of the place.
+///
+/// REQ-TYPE-0056
+#[test]
+fn an_integer_literal_that_ends_an_arm_is_judged_by_the_type_of_the_place() {
+    for (ty, held, outside) in [
+        ("u32", "4294967295", "4294967296"),
+        ("u64", "18446744073709551615", "18446744073709551616"),
+        ("i64", "-9223372036854775808", "9223372036854775808"),
+        ("Usize", "4294967296", "-1"),
+    ] {
+        for place in INTEGER_PLACES {
+            for choice in INTEGER_CHOICES {
+                let found = integer_error(ty, place, choice, held);
+                assert_eq!(found, None, "{ty}: {place}: {choice}");
+                let message = format!("literal `{outside}` is outside the range of `{ty}`");
+                let found = integer_error(ty, place, choice, outside);
+                let expected = Some(("E1068".to_owned(), message));
+                assert_eq!(found, expected, "{ty}: {place}: {choice}");
+            }
+        }
+    }
+}
+
+/// A literal that no place receives is an `Int`: one that ends an arm of an inferred owner or of a
+/// statement, and one that stands before the value of its arm.
+///
+/// REQ-TYPE-0056, REQ-CG-0055
+#[test]
+fn a_literal_that_no_place_receives_is_an_int() {
+    for body in [
+        "erg n = if c == 0 { 4294967295 } else { 1 };",
+        "erg n = case c { 0 => { 4294967295; }, _ => 1, };",
+        "case c { 0 => { 4294967295; }, _ => { 1; }, };",
+        "if c == 0 { 4294967295; } else { 1; }",
+        "erg n: u32 = if c == 0 { 4294967295; 2 } else { 1 };",
+        "erg n: u32 = case c { 0 => { 4294967295; 2; }, _ => 1, };",
+    ] {
+        let message = "literal `4294967295` is outside the range of `Int`".to_owned();
+        assert_eq!(literal_error(body), Some(("E1068".to_owned(), message)), "{body}");
+    }
+}
+
 /// A suffixed literal keeps its own type, and so does a value of another floating type.
 ///
 /// REQ-TYPE-0064

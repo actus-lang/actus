@@ -9,7 +9,6 @@ use super::Analyzer;
 use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::JudgedNode;
 use crate::semantic::analyzer::validation::expression_span;
-use crate::semantic::calls::shapes::literal_takes_type;
 use crate::semantic::expression_types::agreed_yield;
 use crate::semantic::views::ConditionalOrigin;
 
@@ -37,7 +36,6 @@ impl Analyzer {
             });
         }
         self.visit_if_branches(expression, then_branch, else_branch.as_ref())?;
-        self.validate_arm_literals(expression, then_branch, else_branch.as_ref())?;
         // A statement `if` has no unterminated tail (the parser requires `;`),
         // so this only rejects the value of an `if` expression.
         self.reject_void_block_value(then_branch)?;
@@ -378,34 +376,6 @@ impl Analyzer {
             }
             _ => Ok(()),
         }
-    }
-
-    /// REQ-TYPE-0056: an unsuffixed literal that ends an arm of the `if` `conditional` takes the
-    /// numeric type that the receiving place expects and has to fit it (E1068). Where every arm
-    /// leaves, nothing arrives there.
-    fn validate_arm_literals(
-        &self,
-        conditional: &Expr,
-        then_branch: &crate::ast::Block,
-        else_branch: Option<&IfBranch>,
-    ) -> Result<(), SemanticError> {
-        let expected = self.expected_expression_type.as_ref();
-        let Some(expected) = expected.filter(|_| !conditional.arms_always_leave()) else {
-            return Ok(());
-        };
-        let name = canonical_type_name(expected);
-        let otherwise = else_branch.and_then(|branch| match branch {
-            IfBranch::Block(block) => Some(block),
-            IfBranch::ElseIf(_) => None,
-        });
-        for arm in std::iter::once(then_branch).chain(otherwise) {
-            if let Some(Stmt::Expression { expression: tail, .. }) = arm.statements.last()
-                && literal_takes_type(&name, tail)
-            {
-                self.validate_expected_literal(tail, expected)?;
-            }
-        }
-        Ok(())
     }
 
     /// How a message and the editor name the type that an arm hands over.

@@ -631,7 +631,7 @@ no control at all, when every path leaves. A record says which.
   case c { 0 => { if a { "text"; } else { 2; } }, _ => 3, };` passed the
   check.
 - [REQ-TYPE-0056] An unsuffixed integer literal that is the value of an arm of
-  a `case` that a place receives is settled by that place (REQ-CG-0055): a
+  an `if` or a `case` that a place receives is settled by that place (REQ-CG-0055): a
   literal outside the range of the type of the place is `E1068` at the
   literal. A place that an assignment gives a value, compound or not, is such a
   place, also when an arm takes its value out of a `?` (GitHub issue #338). The
@@ -640,26 +640,17 @@ no control at all, when every path leaves. A record says which.
   `if` statement that ends the block, at every depth. The literal is a value
   and has no role (ADR-0126); the action that receives it gives it its type,
   and a value that the type cannot hold is not handed over. A literal that is
-  not the value of an arm, and a literal in a `case` whose value nobody
+  not the value of an arm, and a literal in a conditional whose value nobody
   takes, is `Int` as before. Before, `erg x: u8 = case c { 0 => { 300; },
   _ => 3, };` and the same literal at the end of an `if` that ends the arm
   passed the check.
 
-  The rule does not hold yet for every type that is wider than `Int`. For a
-  place of the type `u32`, `u64`, `i64` or `Usize` and an unsuffixed literal
-  that fits the place and does not fit `Int`, the compiler does this:
-
-  | Form that hands the literal over | Behaviour |
-  |---|---|
-  | written in the place itself (`erg n: u32 = 4294967295;`) | the literal has the type of the place |
-  | `return case c { 0 => 4294967295, _ => 1, };` | the literal has the type of the place |
-  | an arm of a `case` that is one expression, also nested, in a binding or an argument | the literal has the type of the place (REQ-CG-0061); in release 0.8.0 the constant was built as an `Int`, and the program aborted at run time or computed with a wrong value |
-  | a block arm, an arm of an `if`, an `if` that ends a block arm | `E1068` against `Int`, although the place can hold the value |
-
-  A literal that fits `Int` is right in every form, and so is a suffixed
-  literal when every arm is one (`4294967295u32`). Step M2 owes the last row:
-  the check of those forms compares the literal with the type of the place and
-  not with `Int`. Until then a program writes the suffix on every arm there.
+  The literal is judged once, where it stands, by the type of the place, also
+  where its arm has left before it. Until step M2 a literal that is written as
+  the last statement of a block, or that ends an arm of an `if`, was judged as
+  an `Int` first, so `erg n: u32 = if k == 1 { 4294967295 } else { 1 };` was
+  `E1068` although the place can hold the value, and a program wrote the
+  suffix there.
 - [REQ-TYPE-0059] A `case` that hands over a value has the type that its arms
   agree on, like an `if`, and the place that receives it judges that type as
   it judges the type of every expression. A place reports its own code, the
@@ -1947,6 +1938,18 @@ element beside a field, a payload, an element of an owner or the view that a ver
   the doc comments move with the code.
 
 ## What existing programs feel
+
+### Step M2
+
+**Accepted now, refused before, by the type of the place** (REQ-TYPE-0056).
+`erg n: u32 = if k == 1 { 4294967295 } else { 1 };` was `E1068`, and so was the same
+literal at the end of a block arm of a `case`, for every type that holds more than an
+`Int`.
+
+**Rejected now, accepted before** (REQ-TYPE-0056). A literal that the place cannot hold
+at the end of an arm of an `if` that has left before it:
+`erg x: u8 = if a { return 1; 300 } else { return 2; 3 };` is `E1068`, as it was in a
+`case` and where one arm only leaves. No path reaches the literal.
 
 Nothing in their source. The standard library and the largest downstream
 programs are part of the parity corpus: the std strict suite and their builds

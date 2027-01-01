@@ -2,7 +2,9 @@ use crate::ast::{Block, Expr, HeldType, Holding, Place, Stmt, TypeName};
 use crate::lexer::SourceSpan;
 use crate::parser::expression_span;
 use crate::semantic::OwnershipCause;
+use crate::semantic::calls::shapes::literal_takes_type;
 use crate::semantic::resolutions::LanguageAction;
+use crate::semantic::types::canonical_type_name;
 use crate::semantic::views::branch_arms;
 
 use super::super::errors::{RealtimeError, SemanticError, SemanticErrorKind};
@@ -322,6 +324,22 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Judges the literal that a statement is. One that ends an arm as its value (`ends_arm`) takes
+    /// the numeric type of the place that receives the conditional and has to fit it (E1068); any
+    /// other one is an `Int`. `visit_block` gives the type of the place to no other statement.
+    /// REQ-TYPE-0056, REQ-TYPE-0064
+    fn validate_statement_literal(
+        &self,
+        statement: &Expr,
+        ends_arm: bool,
+    ) -> Result<(), SemanticError> {
+        let received = self.expected_expression_type.as_ref().filter(|_| ends_arm);
+        match received.filter(|place| literal_takes_type(&canonical_type_name(place), statement)) {
+            Some(place) => self.validate_expected_literal(statement, place),
+            None => self.validate_default_integer_literal(statement),
+        }
+    }
+
     /// REQ-CG-0055: a literal that is a statement is received by no place and is recorded as an `Int`.
     /// REQ-OWN-0118, REQ-DIAG-0033: a statement that ends an arm as the value of that arm is
     /// handed on by the conditional when its value is taken: a place of the type `Void` is
@@ -346,8 +364,7 @@ impl Analyzer {
             self.reject_void_place_read(expression, false)?;
         }
         self.reject_discarded_unhandled(expression)?;
-        // A bare literal statement, such as the tail of an `if` branch, is an `Int`.
-        self.validate_default_integer_literal(expression)?;
+        self.validate_statement_literal(expression, ends_arm)?;
         if !ends_arm {
             // No place receives the literal. The conditional records the value of an arm.
             self.settle_literal(expression, None);
