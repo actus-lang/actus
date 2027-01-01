@@ -18,9 +18,9 @@ pub(super) fn code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::PackLayout(PackLayoutError::PackUncoveredBits { .. }) => {
             DiagnosticCode::PACK_UNCOVERED_BITS
         }
-        SemanticErrorKind::PackLayout(PackLayoutError::KeptBits { .. }) => {
-            DiagnosticCode::KEPT_PACK_BITS
-        }
+        SemanticErrorKind::PackLayout(
+            PackLayoutError::KeptBits { .. } | PackLayoutError::KeptUnalignedPart { .. },
+        ) => DiagnosticCode::KEPT_PACK_BITS,
         _ => return None,
     })
 }
@@ -67,6 +67,11 @@ pub(super) fn message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::PackLayout(PackLayoutError::KeptBits { pack, field }) => {
             format!(
                 "the elements of `{field}` are bits of the pack `{pack}`, not an array in its storage, so no view of `{field}` can be kept; give it to the verb that observes it, keep a view of the pack, or keep a copy (`copy`)"
+            )
+        }
+        SemanticErrorKind::PackLayout(PackLayoutError::KeptUnalignedPart { owner, part }) => {
+            format!(
+                "the parts of the packed struct `{owner}` follow one another without a gap, so its part of type `{part}` can lie where no `{part}` can be observed as one, and no view of it can be kept; give it to the verb that observes it, keep a view of the whole `{owner}`, or keep a copy (`copy`)"
             )
         }
         _ => return None,

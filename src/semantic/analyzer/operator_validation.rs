@@ -194,7 +194,7 @@ impl Analyzer {
         }
     }
 
-    fn is_payload_free_enum(&self, held: HeldType) -> bool {
+    pub(in crate::semantic) fn is_payload_free_enum(&self, held: HeldType) -> bool {
         let type_name = self.spelled(held, SourceSpan::new(0, 0));
         self.named_enum(&type_name).is_some_and(|definition| {
             definition.variants.iter().all(|variant| matches!(variant.payload, EnumPayload::Unit))

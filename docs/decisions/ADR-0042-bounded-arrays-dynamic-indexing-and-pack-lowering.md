@@ -416,8 +416,11 @@ longer than the call.
 
 [REQ-VIEW-0120] The elements of an array field lie as those of an array when each
 has 8, 16, 32, 64 or 128 bits and begins at a whole byte, when its bytes are in
-the order of a number (`layout little`, or elements of 8 bits) and, for 128 bits,
-when the storage is one number. The elements of every other array field are bits
+the order of a number (`layout little`, or elements of 8 bits), and when the
+address of each is aligned for its type wherever the pack lies: the storage is a
+number that is at least as wide, and the first element begins at a multiple of its
+own width. In a storage of bytes, which can lie at any address, this is so for
+elements of 8 bits only. The elements of every other array field are bits
 of the storage. A view observes a participant where it is, and such a field is
 nowhere as an array: only a call can observe it, for as long as it runs. Nothing
 keeps a view of it (`E1174`): no `abs` binding, no `abs` field or payload, no `-> abs`
@@ -425,3 +428,12 @@ result and no `case` of the field, and it is no `abs` or `ins` participant of a 
 whose result is a view or can hold one. An `if` or a `case` that yields the field
 in an arm is judged as the field. The pack itself is a participant with a place, so
 a view of the pack is kept as any other.
+
+A part of a `repr(packed)` struct is judged by the same rule. The parts of such a
+struct follow one another without a gap, so a part at any depth in it can lie at an
+address that is not aligned for its type. Who holds a view reads the value as one of
+its type, and a machine can stop the program there: a Cortex-M4 does, for a pair of
+numbers. Nothing keeps a view of such a part (`E1174`), and a call that observes or
+borrows it gets the value at an aligned place for as long as it runs (REQ-CG-0119).
+The struct as a whole, a part whose own parts are all single bytes, and a part that
+is one word, which is a value, are viewed as any other.

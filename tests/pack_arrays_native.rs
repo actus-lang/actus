@@ -195,12 +195,12 @@ fn a_kept_view_of_an_array_field_is_never_a_copy() {
     let program = |width: u32| {
         format!(
             "struct Seen {{ abs part: Array[u{width}, 2], }}
-pack Q {{ erg storage: Array[u8, 16]; layout little; fields {{
+pack Q {{ erg storage: u128; layout little; fields {{
     erg part: Array[u{width}, 2] at 0; erg rest: u64 at {}; erg last: u{} at {};
 }} }}
 verb see(abs q: Q) -> Seen {{ return Seen {{ part: q.part, }}; }}
 verb main() -> Int {{
-    erg q = Q {{ storage: Array[u8, 16](), }};
+    erg q = Q {{ storage: 0, }};
     q.part[1] = 6;
     erg seen = see(q: abs q);
     println(int: seen.part[1] as Int);
