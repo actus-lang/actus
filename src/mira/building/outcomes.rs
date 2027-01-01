@@ -1,11 +1,11 @@
 //! What a `?` means: the `Ok` of an outcome is taken out of it, and an `Err` leaves the verb.
 
-use crate::ast::{Expr, HeldType};
+use crate::ast::Expr;
 use crate::lexer::SourceSpan;
 use crate::mira::action::{Operand, Origin, Rvalue, StatementKind, TagArm, TerminatorKind};
 use crate::mira::place::{Part, Place};
 
-use super::bodies::{BodyBuilder, Stop, Unbuilt};
+use super::bodies::{BodyBuilder, MissingRecord, Stop};
 use super::operands::Taking;
 
 impl BodyBuilder<'_> {
@@ -18,7 +18,7 @@ impl BodyBuilder<'_> {
         expression: &Expr,
         span: SourceSpan,
     ) -> Result<Option<Place>, Stop> {
-        let no_outcome = Unbuilt { form: "a `?` of no outcome", span };
+        let no_outcome = MissingRecord { what: "the outcome of a `?`", span };
         let outcome = Place::whole(self.temporary_value(expression, Taking::Whole)?);
         let held = outcome.slot(&self.body).ok_or(no_outcome)?;
         let [taken, left] = ["Ok", "Err"].map(|name| self.declarations.variant(held.ty, name));
@@ -48,7 +48,7 @@ impl BodyBuilder<'_> {
         let ty = place.slot(&self.body)?.ty;
         let held = self.declarations.payload(ty, variant, 0)?;
         let part = Part::Payload { variant, slot: 0 };
-        (!holds_nothing(held)).then(|| place.clone().then(part, held))
+        (!held.holds_nothing()).then(|| place.clone().then(part, held))
     }
 
     /// Makes the result of the body: the variant `name` of its outcome, with what lies at
@@ -60,7 +60,7 @@ impl BodyBuilder<'_> {
         payload: Option<Place>,
         span: SourceSpan,
     ) -> Result<(), Stop> {
-        let no_outcome = Unbuilt { form: "a `?` in a verb without an outcome", span };
+        let no_outcome = MissingRecord { what: "the outcome that a `?` returns", span };
         let target = self.body.result().map(Place::whole).ok_or(no_outcome)?;
         let ty = target.slot(&self.body).ok_or(no_outcome)?.ty;
         let variant = self.declarations.variant(ty, name).ok_or(no_outcome)?;
@@ -75,9 +75,4 @@ impl BodyBuilder<'_> {
         self.act(StatementKind::Assign { target, value }, span, Origin::Try(span));
         Ok(())
     }
-}
-
-/// Whether a slot of this type holds nothing.
-fn holds_nothing(held: HeldType) -> bool {
-    held.language_name() == Some("Void")
 }

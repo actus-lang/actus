@@ -264,7 +264,7 @@ that changes its check result is shown to the owner before the step lands.
 | --- | --- | --- | --- |
 | M0 (0.8.0) | adopt this ADR | none | docs only |
 | M1 (done on 2026-12-28) | node ids on expressions and statements; the type checker records the type of every expression, the resolved callee of every call and the resolved constructor type; interned type ids next to `TypeName` | a test asserts every expression of the corpus has a type | +1 200 lines |
-| M2 (in progress) | MIRA types, builder from (AST, typed table, `SemanticModel`), validator (typed locals, terminated blocks, spans present), printer for tests | every program of the corpus builds valid MIRA; ~40 MIRA snapshot tests | +3 000 lines |
+| M2 (done on 2027-01-01) | MIRA types, builder from (AST, typed table, `SemanticModel`), validator (typed locals, terminated blocks, spans present), printer for tests | every program of the corpus builds valid MIRA (REQ-CG-0114); ~40 MIRA snapshot tests | +3 000 lines |
 | M3 | MIRA to `BackendModule`; both lowerings run side by side; switch when outputs agree; delete the AST lowering, hoisting and `result_constructors` | every native test runs both pipelines on both back ends and compares exit status and output; then the old path is deleted | +7 000, -13 000 lines |
 | M4 | ownership, views, loans and cleanup as MIRA dataflow, in shadow mode; then authoritative | diagnostics (code and span) and exit lists equal on the whole corpus, std and the downstream corpus; deviations listed for the owner | +9 000, -11 000 lines |
 | M5 | delete the rewrites before analysis (`?`, arms; the generated locals for `abs` arguments went in M1) | as M4 | -3 000 lines |
@@ -283,6 +283,10 @@ that were repaired on the way and the files that moved, `src` differs from relea
 | M1b | a record for every node of an accepted owner, checked against the forms | done |
 | M1c | every rule of the analysis asks the record; the functions that worked a type out again are deleted | done |
 | M1d | one record of what every call, constructor and pattern names; the analysis, code generation, the call graph and the editor read it | done |
+
+M2 has six parts (see "M2: MIRA"). `src/mira` has 4 900 lines and 158 tests in
+5 700 more, over the estimate because the body also holds the end of every owner
+on every path, which M3 lowers and M4 judges.
 
 In total roughly +23 000 and -31 000 lines. M3 and M4 carry the risk; each is
 split into sub-steps by construct (straight-line code, calls, conditionals,
@@ -1070,7 +1074,7 @@ of a body. The module depends on `ast` and `semantic` and on no back end.
 | M2c | calls: verbs, methods, `dynamic`, C functions, actions of the language | done |
 | M2d | `if`, `case`, loops, `&&` and `\|\|`, `?`, `break`, `continue` | done |
 | M2e | the ends of owners on every path, and how long a temporary stays | done |
-| M2f | the gate on every corpus, the snapshots, the last debt of M1 | open |
+| M2f | the gate on every corpus and on every instance, the last debt of M1 | done |
 
 In M2 bodies are built and checked, and programs are still lowered from the AST.
 
@@ -1084,9 +1088,13 @@ In M2 bodies are built and checked, and programs are still lowered from the AST.
   result of the body, or a temporary that holds the value of an expression. An
   owner, a view and a loan have a role. A scalar, a `String` (REQ-COPY-0034) and a value
   of a type parameter that only a number is given for (REQ-COPY-0032) are values and
-  have none, unless they are lent (`ins`). A temporary has no name, so no made name reaches a reader.
+  have none, unless they are lent (`ins`). A participant of the type `Void`,
+  which only the instance of a generic verb has, is a value without bytes (REQ-CG-0057 in
+  ADR-0154): a body writes `nothing: Void` where it is made, and no call, payload or `?`
+  gives one. A temporary has no name, so no made name reaches a reader.
 - [REQ-CG-0099] Every operand says how its participant takes part: a value is read,
-  and any other participant is handed over, observed or lent. What a place only
+  and any other participant is handed over, observed or lent. An enum without a payload
+  may also be read (REQ-CG-0116). What a place only
   observes is neither handed over nor lent, and what it is only lent is not handed
   over; this holds for every part of it too, whatever the slot of the part owns. An
   argument takes part as the role of its parameter says, and a value has
@@ -1119,16 +1127,30 @@ In M2 bodies are built and checked, and programs are still lowered from the AST.
   that owns is handed its value, a place that observes gets a view, and a scalar is
   read. What a place observes and an action makes has an owner of its own, a temporary
   (REQ-CG-0113). The body of an accepted program keeps every rule of a body.
+- [REQ-CG-0114] Every callable that the analysis judges has a body. A build of the
+  compiler with debug assertions makes the bodies of each program that it accepts and of
+  each program that it lowers, with the instances of its generic verbs, and stops at a
+  body that breaks a rule or that misses a record. The message names the callable, the
+  rule and the place. So every program that a test of the repository checks, builds or
+  runs with the command line proves its bodies.
 - [REQ-CG-0106] The parts of an action are evaluated in the order they are written,
-  each once, and all of them before the action. A part that reads a place stays a read
-  of the place only while no later part can change it, and an element is read before a
-  later part that can stop the program. Otherwise the part is settled first, in a
-  temporary that takes it the way the action would; what is lent is there a loan of
-  the same place. The first part of a compound assignment is what it changes, so
+  each once, and all of them before the action. A part that reads a value of a place
+  stays a read of the place only while no later part can change the place or take its
+  participant over, on any path and in any form, and an element is read before a
+  later part that can stop the program. Otherwise the value is settled first, in a
+  temporary. What a field or a payload takes over is settled in the same way. A participant
+  that an argument names waits for the action (REQ-CG-0039 in ADR-0133): only the numbers of
+  the elements on the way to it are evaluated in its turn, and the call takes what the later
+  parts left. The first part of a compound assignment is what it changes, so
   `number += grow(number: ins number)` adds to the number that was there before the
   call. A plain assignment reads nothing from its target; the numbers of the elements
   on the way to it are evaluated first, and an element that is not there stops the
   program when the value is ready.
+- [REQ-CG-0116] An enum in which no variant has a payload is one word. Where a comparison
+  reads it, or an argument names it, it is read in its turn if a later part may change
+  it (REQ-CG-0071 and the table in ADR-0133), and the action takes what was read. The
+  participant stays where it is; when the argument hands it over, it leaves when the
+  call acts. No other participant is read.
 - [REQ-CG-0107] A call performs its callee when every participant is ready. They are
   evaluated in the order in which they are written, and take part in the order in
   which the callee declares its parameters (REQ-CG-0090). Each one has the role and
@@ -1149,8 +1171,8 @@ In M2 bodies are built and checked, and programs are still lowered from the AST.
   that observes a choice observes what its arms name; what its arms make has one
   owner, a temporary that lives as long as the place. Where nothing takes the value of
   a choice, what its arms name stays where it is; only the arm of an `if` that is the
-  value of an arm hands it over, and it ends there (REQ-CLEAN-0098). Where control leaves on every
-  path through a part of an action, the parts before it are evaluated and the action
+  value of an arm hands over what the body owns, and it ends there (REQ-CLEAN-0098); what is
+  only lent or observed stays with its owner. Where control leaves on every path through a part of an action, the parts before it are evaluated and the action
   never happens.
 - [REQ-CG-0109] A `case` evaluates its subject once and goes on in the first arm that
   matches it. An enum is asked for its variant once; a number is compared with one
@@ -1193,11 +1215,18 @@ step M4 removes them.
   end acts: it owns storage of the language, a drop contract is performed for its type,
   or a part that it owns has such an end; a value of a type parameter is judged as one.
   Where paths meet, they agree on what is left, so no flag says at run time whether an
-  end acts (REQ-CLEAN-0024). Storage of an owner that still holds something never ends,
+  end acts (REQ-CLEAN-0024). A view has nothing to end, so a path that makes one and a
+  path that does not agree. Storage of an owner that still holds something never ends,
   and nothing is put over it: a body that does so is a fault of the compiler. A place
   that takes another value gets it when the value is ready and the old one has ended
   (REQ-CLEAN-0036), so the new value waits in a temporary. What was lent is whole again
   where the body returns.
+- [REQ-CG-0115] A part of the contents of a box may leave the box and come back
+  (REQ-STD-0023 in ADR-0147). A box that lacks a part has no end as one value: what is
+  still in it ends, the part that is declared last first, and then the action `free`
+  releases its block. `free` stands only where a part has left the box and nothing that
+  has to end is in it. The contents never leave as a whole (REQ-STD-0021), and no element
+  of an array leaves alone (REQ-CLEAN-0039).
 - [REQ-CG-0113] A temporary stays until the action that takes it has acted, and what
   it still holds ends there, the last one that was made first (REQ-CLEAN-0040,
   REQ-CLEAN-0101). A scalar or an owner that is read out of a value which nothing
@@ -1910,6 +1939,24 @@ element beside a field, a payload, an element of an owner or the view that a ver
   ``E1052 type parameter `X` of `id` cannot be inferred`` and is
   ``E1053 wrong number of type arguments for `Map`: expected 0, found 2``.
 
+### Step M2
+
+**Accepted now, refused before, by the type of the place** (REQ-TYPE-0056).
+`erg n: u32 = if k == 1 { 4294967295 } else { 1 };` was `E1068`, and so was the same
+literal at the end of a block arm of a `case`, for every type that holds more than an
+`Int`.
+
+**Rejected now, accepted before** (REQ-TYPE-0056). A literal that the place cannot hold
+at the end of an arm of an `if` that has left before it:
+`erg x: u8 = if a { return 1; 300 } else { return 2; 3 };` is `E1068`, as it was in a
+`case` and where one arm only leaves. No path reaches the literal.
+
+**To settle with step M3.** The place of an argument is an element that is not there,
+and a later argument prints: `see(page: abs pages[9], n: shout())`. MIRA takes the
+participant when the call acts (REQ-CG-0039), so `shout` prints first and the program
+stops then. The pipeline of today does so when the later argument is an `if`, and
+stops before `shout` when it is a plain call. Both programs stop with the same error.
+
 ## What changes besides code
 
 - **Unit tests of M1.** Tests that asked a deleted function, built the value of an
@@ -1938,18 +1985,6 @@ element beside a field, a payload, an element of an owner or the view that a ver
   the doc comments move with the code.
 
 ## What existing programs feel
-
-### Step M2
-
-**Accepted now, refused before, by the type of the place** (REQ-TYPE-0056).
-`erg n: u32 = if k == 1 { 4294967295 } else { 1 };` was `E1068`, and so was the same
-literal at the end of a block arm of a `case`, for every type that holds more than an
-`Int`.
-
-**Rejected now, accepted before** (REQ-TYPE-0056). A literal that the place cannot hold
-at the end of an arm of an `if` that has left before it:
-`erg x: u8 = if a { return 1; 300 } else { return 2; 3 };` is `E1068`, as it was in a
-`case` and where one arm only leaves. No path reaches the literal.
 
 Nothing in their source. The standard library and the largest downstream
 programs are part of the parity corpus: the std strict suite and their builds

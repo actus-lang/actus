@@ -15,8 +15,8 @@ use std::collections::BTreeSet;
 use crate::lexer::SourceSpan;
 
 use super::{
-    Argument, BinaryOp, Block, CaseBody, Expr, IfBranch, NodeId, NodeIds, Place, Role, Stmt,
-    UnaryOp, WrittenValue,
+    Argument, BinaryOp, Block, CaseBody, CaseBranch, CaseMode, Expr, IfBranch, Node, NodeId,
+    NodeIds, Place, Role, Stmt, UnaryOp, WrittenValue,
 };
 
 impl Expr {
@@ -219,6 +219,43 @@ impl Expr {
         let mut changed = BTreeSet::new();
         expression_changes(self, &mut changed);
         changed
+    }
+
+    /// The bindings that the evaluation of the expression may leave without the value that they
+    /// have now: those that it changes, and those that it hands over, or a part of them, where no
+    /// role is written. A field, a payload, a binding, an assigned place, the caller and the place
+    /// that a conditional value goes to take a participant over like that, on any path.
+    /// REQ-CG-0038
+    pub(crate) fn bindings_not_kept(&self) -> BTreeSet<String> {
+        let mut roots = self.changed_bindings();
+        self.for_each_node(|node| {
+            let taken = taken_over(node).into_iter().filter_map(Expr::place_root);
+            roots.extend(taken.map(str::to_owned));
+        });
+        roots
+    }
+}
+
+/// The values that `node` itself takes over, or passes on to a place that does.
+fn taken_over(node: Node<'_>) -> Vec<&Expr> {
+    match node {
+        Node::Expression(Expr::StructLit { fields, .. }) => {
+            fields.iter().map(|field| &field.value).collect()
+        }
+        Node::Expression(Expr::Constructor { arguments, .. } | Expr::Call { arguments, .. }) => {
+            let taken = arguments.iter().filter(|argument| argument.role != Some(Role::Abs));
+            taken.map(|argument| &argument.expression).collect()
+        }
+        Node::Expression(Expr::Try { expression: value, .. })
+        | Node::Expression(Expr::Case { mode: CaseMode::Dat, subject: value, .. }) => vec![value],
+        Node::Statement(
+            Stmt::OwnerDecl { initializer: value, .. }
+            | Stmt::Assignment { value, .. }
+            | Stmt::Expression { expression: value, .. }
+            | Stmt::Return { value, .. },
+        ) => vec![value],
+        Node::Branch(CaseBranch { body: CaseBody::Expression(value), .. }) => vec![value],
+        _ => Vec::new(),
     }
 }
 

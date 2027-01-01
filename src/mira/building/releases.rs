@@ -5,15 +5,14 @@
 use crate::mira::action::{Origin, Source, Statement, StatementKind, TerminatorKind};
 use crate::mira::body::{Body, LocalId, LocalKind};
 use crate::mira::declarations::Declarations;
-use crate::mira::ends::Ends;
+use crate::mira::ends::{Ending, Ends};
 use crate::mira::holdings::{Walk, at_entries};
-use crate::mira::place::Place;
 
 /// `body` with an end for every owner that still holds something where its storage ends, where its
 /// place takes another value, or where the body returns. The one that came last ends first.
 /// REQ-CG-0112
 pub(super) fn with_ends(body: Body, types: &Declarations<'_>) -> Body {
-    let ends = Ends { types, body: &body };
+    let ends = Ends::of(types, &body);
     let mut blocks = body.blocks.clone();
     for (block, entry) in blocks.iter_mut().zip(at_entries(&ends)) {
         let Some(locals) = entry else { continue };
@@ -28,9 +27,9 @@ pub(super) fn with_ends(body: Body, types: &Declarations<'_>) -> Body {
                     Some(parts) => (parts, false),
                     None => (Vec::new(), true),
                 },
-                StatementKind::StorageLive(_) => (Vec::new(), true),
+                StatementKind::StorageLive(_) | StatementKind::Free(_) => (Vec::new(), true),
             };
-            statements.extend(ending.into_iter().map(|place| ended(place, *source)));
+            statements.extend(ending.into_iter().map(|ending| ended(ending, *source)));
             walk.statement(kind);
             if stands {
                 statements.push(statement);
@@ -44,13 +43,17 @@ pub(super) fn with_ends(body: Body, types: &Declarations<'_>) -> Body {
             let parameters = parameters
                 .filter(|(_, local)| matches!(local.kind, LocalKind::Parameter { .. }))
                 .flat_map(|(place, _)| walk.owned_by(LocalId(place)));
-            statements.extend(parameters.map(|place| ended(place, source)));
+            statements.extend(parameters.map(|ending| ended(ending, source)));
         }
         block.statements = statements;
     }
     Body { blocks, ..body }
 }
 
-fn ended(place: Place, source: Source) -> Statement {
-    Statement { kind: StatementKind::End(place), source }
+fn ended(ending: Ending, source: Source) -> Statement {
+    let kind = match ending {
+        Ending::Value(place) => StatementKind::End(place),
+        Ending::Block(place) => StatementKind::Free(place),
+    };
+    Statement { kind, source }
 }

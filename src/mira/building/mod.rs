@@ -5,6 +5,8 @@
 
 mod actions;
 mod bodies;
+#[cfg(test)]
+mod boxes_tests;
 mod calls;
 #[cfg(test)]
 mod calls_tests;
@@ -43,5 +45,10 @@ mod statements;
 mod temporaries_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod views_tests;
+#[cfg(test)]
+mod waiting_tests;
 
-pub use bodies::{BuiltBody, Unbuilt, bodies_of};
+pub(crate) use bodies::assert_bodies_hold;
+pub use bodies::{BuiltBody, MissingRecord, bodies_of};

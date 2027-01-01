@@ -134,7 +134,7 @@ impl StatementKind {
                 let operands = value.operands().into_iter();
                 operands.filter_map(|operand| operand.place()).chain([target]).collect()
             }
-            Self::End(place) => vec![place],
+            Self::End(place) | Self::Free(place) => vec![place],
             Self::StorageLive(_) | Self::StorageDead(_) => Vec::new(),
         }
     }
@@ -143,7 +143,7 @@ impl StatementKind {
     fn whole_local(&self) -> Option<LocalId> {
         match self {
             Self::StorageLive(local) | Self::StorageDead(local) => Some(*local),
-            Self::Assign { .. } | Self::End(_) => None,
+            Self::Assign { .. } | Self::End(_) | Self::Free(_) => None,
         }
     }
 }

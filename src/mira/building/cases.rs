@@ -10,7 +10,7 @@ use crate::mira::body::{LocalId, LocalKind};
 use crate::mira::place::{Part, Place};
 use crate::semantic::{NodeYield, parse_integer_magnitude, sub_patterns};
 
-use super::bodies::{BodyBuilder, Stop, Unbuilt};
+use super::bodies::{BodyBuilder, MissingRecord, Stop};
 use super::choices::{Label, Receiver};
 use super::operands::Taking;
 use super::places::is_place;
@@ -105,7 +105,8 @@ impl BodyBuilder<'_> {
             Pattern::Literal { value: LiteralPattern::Integer { value, .. }, span, .. } => {
                 let digits = value.trim_start_matches('-');
                 let magnitude = parse_integer_magnitude(digits);
-                let magnitude = magnitude.ok_or(Unbuilt { form: "a number", span: *span })?;
+                let magnitude = magnitude
+                    .ok_or(MissingRecord { what: "the number of a pattern", span: *span })?;
                 let negative = digits.len() < value.len() && magnitude != 0;
                 let ty = self.held_by(subject.id(), subject.span())?.ty;
                 Asked::Integer(Constant::Integer { magnitude, negative, ty })
@@ -173,7 +174,9 @@ impl BodyBuilder<'_> {
             }
         }
         match self.open {
-            Some(_) => Err(Unbuilt { form: "a `case` without an arm", span: arms.span }.into()),
+            Some(_) => {
+                Err(MissingRecord { what: "the arm that a `case` ends in", span: arms.span }.into())
+            }
             None => Ok(()),
         }
     }
@@ -267,7 +270,10 @@ impl BodyBuilder<'_> {
                     Asked::Nothing => self.decide(subject, arms, place + 1)?,
                     known => {
                         let next = arms.first(place + 1, &known);
-                        let next = next.ok_or(Unbuilt { form: "a guard", span: branch.span })?;
+                        let next = next.ok_or(MissingRecord {
+                            what: "the arm behind a guard",
+                            span: branch.span,
+                        })?;
                         self.go_to(&mut arms.entries[next], arms.span);
                     }
                 }
@@ -277,8 +283,8 @@ impl BodyBuilder<'_> {
     }
 
     /// Binds what `pattern` names of the payload. The arm takes it as its bindings say (`takes`),
-    /// and a guard observes it.
-    /// REQ-CG-0052, REQ-CG-0109
+    /// and a guard observes it. Nothing is read for a slot that holds nothing.
+    /// REQ-CG-0052, REQ-CG-0109, REQ-CG-0057
     fn bind_payload(
         &mut self,
         pattern: &Pattern,
@@ -291,7 +297,7 @@ impl BodyBuilder<'_> {
             return Ok(());
         };
         let named = self.variant_of(*id, *span)?.clone();
-        let unknown = Unbuilt { form: "a slot that no declaration has", span: *span };
+        let unknown = MissingRecord { what: "the declaration of a slot", span: *span };
         let ty = subject.slot(&self.body).ok_or(unknown)?.ty;
         for (written, slot) in sub_patterns(payload).into_iter().zip(named.slots) {
             let binding = written.binding;
@@ -305,7 +311,10 @@ impl BodyBuilder<'_> {
                 Taking::Owned if takes => (Role::Dat, Taking::Owned),
                 _ => (Role::Abs, Taking::Observed(Some(held.ty))),
             };
-            let value = Rvalue::Use(self.taken(subject.clone().then(part, declared), taking));
+            let value = Rvalue::Use(match declared.holds_nothing() {
+                true => Operand::Constant(Constant::nothing()),
+                false => self.taken(subject.clone().then(part, declared), taking),
+            });
             let kind = LocalKind::Binding { name: binding.name.clone() };
             let local = self.local(kind, (held.ty, role), binding.span);
             let target = Place::whole(local);
@@ -322,7 +331,7 @@ impl BodyBuilder<'_> {
     /// REQ-CG-0109, REQ-CG-0112, REQ-CLEAN-0001
     fn take_rest(&mut self, branch: &CaseBranch, subject: &Subject) -> Result<(), Stop> {
         let Subject::Enum(subject) = subject else { return Ok(()) };
-        let unknown = Unbuilt { form: "a subject without a type", span: branch.span };
+        let unknown = MissingRecord { what: "the type of a subject", span: branch.span };
         let held = subject.slot(&self.body).ok_or(unknown)?;
         if !self.ends_by_action(held.ty) {
             return Ok(());

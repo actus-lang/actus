@@ -1,10 +1,12 @@
 //! The place that an expression names: a participant, and the way to a part of it.
 
-use crate::ast::{BOXED_TYPE_NAME, Expr, HeldType, Role};
+use crate::ast::{Expr, HeldType, Role};
+use crate::lexer::SourceSpan;
+use crate::mira::action::{Constant, Operand, Origin, Rvalue, StatementKind};
 use crate::mira::body::LocalId;
-use crate::mira::place::{Part, Place};
+use crate::mira::place::{Part, Place, contents};
 
-use super::bodies::{BodyBuilder, Stop, Unbuilt};
+use super::bodies::{BodyBuilder, MissingRecord, Stop};
 use super::operands::Taking;
 use super::scopes::Stay;
 
@@ -26,28 +28,30 @@ impl BodyBuilder<'_> {
     /// `stay` says.
     /// REQ-CG-0083, REQ-CLEAN-0093
     pub(super) fn place_staying(&mut self, expression: &Expr, stay: Stay) -> Result<Place, Stop> {
-        let unknown = |form| Unbuilt { form, span: expression.span() };
+        let missing = |what| MissingRecord { what, span: expression.span() };
         match expression {
-            Expr::Identifier { name, .. } => {
-                self.named(name).map(Place::whole).ok_or(unknown("a name of no participant").into())
-            }
+            Expr::Identifier { name, .. } => self
+                .named(name)
+                .map(Place::whole)
+                .ok_or(missing("the participant of a name").into()),
+            Expr::Borrow { expression, .. } => self.place_staying(expression, stay),
             Expr::FieldAccess { object, field, .. } => {
                 let object = self.place_staying(object, stay)?;
                 let object = self.opened(object);
-                let owner = object.slot(&self.body).ok_or(unknown("an object without a type"))?;
+                let owner = object.slot(&self.body).ok_or(missing("the type of an object"))?;
                 let held = self.declarations.field(owner.ty, field);
-                let held = held.ok_or(unknown("a field that no declaration has"))?;
+                let held = held.ok_or(missing("the declaration of a field"))?;
                 Ok(object.then(Part::Field { name: field.clone() }, held))
             }
             Expr::Try { expression, span, .. } => {
                 let taken = self.tried(expression, *span)?;
-                taken.ok_or(unknown("a `?` that gives nothing").into())
+                Ok(taken.unwrap_or_else(|| self.made_nothing(*span)))
             }
             Expr::Index { target, index, id, span } => {
                 let target = self.place_staying(target, stay)?;
                 let target = self.opened(target);
                 let index = self.temporary_value(index, Taking::Owned)?;
-                let array = target.slot(&self.body).ok_or(unknown("an array without a type"))?;
+                let array = target.slot(&self.body).ok_or(missing("the type of an array"))?;
                 let element = array.ty.arguments().first().copied();
                 let element = element.map_or_else(|| self.held_by(*id, *span), Ok)?;
                 Ok(target.then(Part::Element { index }, element))
@@ -64,6 +68,16 @@ impl BodyBuilder<'_> {
             Some(contents) => place.then(Part::Contents, contents),
             None => place,
         }
+    }
+
+    /// A temporary that holds the value without bytes, where nothing is read for it.
+    /// REQ-CG-0057
+    fn made_nothing(&mut self, span: SourceSpan) -> Place {
+        let held = (HeldType::owned_void().ty, Role::Erg);
+        let made = Place::whole(self.temporary(Stay::Scope, held, span));
+        let value = Rvalue::Use(Operand::Constant(Constant::nothing()));
+        self.act(StatementKind::Assign { target: made.clone(), value }, span, Origin::Written);
+        made
     }
 
     /// A temporary that holds the value of `expression`, for an action that takes it as `taking`
@@ -94,9 +108,4 @@ impl BodyBuilder<'_> {
         self.give(Place::whole(local), (expression, taking), expression.span())?;
         Ok(local)
     }
-}
-
-/// What a box holds; `None` for a value that is no box.
-pub(super) fn contents(held: HeldType) -> Option<HeldType> {
-    (held.language_name() == Some(BOXED_TYPE_NAME)).then(|| held.ty.arguments().first().copied())?
 }

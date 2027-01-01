@@ -119,6 +119,15 @@ impl<'p> Declarations<'p> {
         self.enumeration(ty).is_some()
     }
 
+    /// Whether `ty` is an enum in which no variant has a payload. Its value is one word, which is
+    /// read like a scalar where a comparison or a call needs it before a later part changes it.
+    /// REQ-CG-0116
+    pub(super) fn is_plain_enum(&self, ty: TypeId) -> bool {
+        self.enumeration(ty).is_some_and(|declaration| {
+            declaration.variants.iter().all(|variant| matches!(variant.payload, EnumPayload::Unit))
+        })
+    }
+
     fn enumeration(&self, owner: TypeId) -> Option<&EnumDef> {
         match owner.declaration().identity() {
             DeclarationIdentity::Builtin { name } => {

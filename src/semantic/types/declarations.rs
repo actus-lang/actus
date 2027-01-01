@@ -46,6 +46,19 @@ impl HeldType {
         Self::of_language("Bool")
     }
 
+    /// The value without bytes: what the instance of a generic verb that gives `Void` to a type
+    /// parameter has of the type of that parameter.
+    /// REQ-CG-0057
+    pub(crate) fn owned_void() -> Self {
+        Self::of_language("Void")
+    }
+
+    /// Whether the type is the `Void` of the language.
+    /// REQ-CG-0056
+    pub(crate) fn holds_nothing(self) -> bool {
+        self.is_language_type("Void")
+    }
+
     /// An owned value of the type `name` of the language, which has no type arguments.
     /// REQ-CG-0052
     pub(crate) fn of_language(name: &str) -> Self {

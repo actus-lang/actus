@@ -3,14 +3,16 @@
 use crate::ast::{BinaryOp, DispatchMode, HeldType, Holding, Role, UnaryOp};
 use crate::mira::action::{Argument, Operand, Parameter, Rvalue, StatementKind, TerminatorKind};
 use crate::mira::body::{BlockId, Body, LocalId};
+use crate::mira::declarations::Declarations;
 use crate::mira::place::{Part, Place};
 
 use super::faults::{BodyFault, BodyFaultKind, Site};
 
 impl Body {
     /// REQ-CG-0098, REQ-CG-0099
-    pub(super) fn participant_faults(&self) -> Vec<BodyFault> {
-        let mut check = ParticipantCheck { body: self, site: Site::Body, faults: Vec::new() };
+    pub(super) fn participant_faults(&self, types: &Declarations<'_>) -> Vec<BodyFault> {
+        let mut check =
+            ParticipantCheck { body: self, types, site: Site::Body, faults: Vec::new() };
         for (place, local) in self.locals.iter().enumerate() {
             check.site = Site::Local(LocalId(place));
             let is_value = self.is_value(local.ty);
@@ -34,6 +36,7 @@ impl Body {
 
 struct ParticipantCheck<'b> {
     body: &'b Body,
+    types: &'b Declarations<'b>,
     site: Site,
     faults: Vec<BodyFault>,
 }
@@ -60,7 +63,7 @@ impl ParticipantCheck<'_> {
                     self.agree(if lent { slot.owned() } else { slot }, found);
                 }
             }
-            StatementKind::End(place) => {
+            StatementKind::End(place) | StatementKind::Free(place) => {
                 if let Some(held) = self.place(place) {
                     self.require(!self.body.is_value(held.ty), BodyFaultKind::ValueInRole(held));
                     // What is lent may end when a new value follows it, as in its owner.
@@ -119,7 +122,8 @@ impl ParticipantCheck<'_> {
         let is_value = self.body.is_value(held.ty);
         let holding = match operand {
             Operand::Constant(_) | Operand::Read(_) => {
-                self.require(is_value, BodyFaultKind::ReadOfParticipant(held));
+                let is_read = is_value || self.types.is_plain_enum(held.ty);
+                self.require(is_read, BodyFaultKind::ReadOfParticipant(held));
                 Holding::Owned
             }
             Operand::HandedOver(_) => {

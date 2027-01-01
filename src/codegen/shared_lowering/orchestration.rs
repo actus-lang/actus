@@ -94,17 +94,7 @@ pub(crate) fn lower_program_to_backend_module_for_target_with_context(
     program.assert_node_identities("before lowering");
     let pointer_width = target.pointer_width;
     let layouts = ProgramLayouts::new(program, namespace, package, module_path, pointer_width);
-    let analysis = crate::semantic::analyze_accepted(program, bodies).map_err(|error| {
-        let diagnostic = crate::diagnostics::semantic_diagnostic(&error);
-        unsupported(
-            crate::lexer::SourceSpan::new(0, 0),
-            format!(
-                "internal compiler error: semantic validation invariant violated: {} {}",
-                diagnostic.code(),
-                diagnostic.message()
-            ),
-        )
-    })?;
+    let analysis = analyze_after_validation(program, bodies)?;
     let semantic = &analysis.model;
     reject_floating_point_on_freestanding(program, semantic, target, entry_contract)?;
     reject_implicit_large_aggregate_allocation(semantic, &layouts, target, entry_contract)?;
@@ -325,12 +315,13 @@ fn append_runtime_externals(
 }
 
 /// REQ-CG-0053, REQ-OWN-0112: the program that is lowered is the one the analysis judged, which
-/// holds the `drop` statements of the short form of a conditional (ADR-0153).
+/// holds the `drop` statements of the short form of a conditional (ADR-0153). REQ-CG-0114: its
+/// bodies and those of its instances are built in MIRA.
 fn analyze_after_validation(
     program: &Program,
     bodies: &JudgedBodies,
 ) -> Result<Analysis, BackendContractError> {
-    crate::semantic::analyze_accepted(program, bodies).map_err(|error| {
+    let analysis = crate::semantic::analyze_accepted(program, bodies).map_err(|error| {
         let diagnostic = crate::diagnostics::semantic_diagnostic(&error);
         unsupported(
             crate::lexer::SourceSpan::new(0, 0),
@@ -340,7 +331,9 @@ fn analyze_after_validation(
                 diagnostic.message()
             ),
         )
-    })
+    })?;
+    crate::mira::assert_bodies_hold(&analysis);
+    Ok(analysis)
 }
 
 fn remove_defined_function_externals(module: &mut BackendModule) {

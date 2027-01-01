@@ -126,6 +126,131 @@ fn an_instance_keeps_the_slot_that_its_verb_writes_for() {
     }
 }
 
+/// The text of the MIRA body of each callable of `source` that `names` names, with the instances in
+/// place of the generic verbs.
+fn bodies_of_instances(names: &[&str], source: &str) -> String {
+    let made = accepted(&judged_instances(source));
+    crate::mira::assert_bodies_hold(&made);
+    let bodies = crate::mira::bodies_of(&made).into_iter().map(|(_, body)| body.expect("a body"));
+    let named = bodies.filter(|body| names.contains(&body.name.as_str()));
+    named.map(|body| body.to_string()).collect()
+}
+
+/// A participant of the type `Void` is a value without bytes: an instance binds it and hands it on,
+/// reads nothing of the subject for it, stores nothing of it, and the caller makes the value that
+/// the callee hands over.
+/// REQ-CG-0057, REQ-CG-0105, REQ-CG-0114
+#[test]
+fn an_instance_has_a_value_without_bytes_for_each_participant_of_void() {
+    let source = r#"
+verb same[T](dat x: T) -> T { return x; }
+verb kept[T](dat o: Option[T]) -> Option[T] {
+    return case dat o {
+        Option.Some(v) => { erg w = same[T](x: dat v); Option[T].Some(w); },
+        Option.None => Option[T].None,
+    };
+}
+verb told(erg o: Option[Void]) -> Int { return case o { Option.Some() => 1, Option.None => 0, }; }
+verb main() -> Int { return told(o: kept[Void](o: dat Option[Void].Some())); }
+"#;
+    assert_eq!(
+        bodies_of_instances(&["same%Void", "kept%Void"], source),
+        r#"
+body same%Void
+    _0: parameter x, Void
+    _1: temporary, Void
+block 0:
+    storage _1
+    _1 = _0
+    no storage _1    # of the end of a scope
+    return
+body kept%Void
+    _0: result, erg Option[Void]
+    _1: parameter o, dat Option[Void]
+    _2: binding v, Void
+    _3: binding w, Void
+block 0:
+    case _1, variant 0 go to block 1, variant 1 go to block 2    # of a choice
+block 1:
+    storage _2
+    _2 = nothing: Void
+    storage _3
+    call <root>::same[Void](_2), go to block 3
+block 2:
+    _0 = Option[Void] variant 1()
+    return
+block 3:
+    _3 = nothing: Void
+    _0 = Option[Void] variant 0()
+    no storage _3    # of the end of a scope
+    no storage _2    # of the end of a scope
+    return
+"#
+        .trim_start()
+    );
+}
+
+/// A `?` that takes a value without bytes out of an outcome reads nothing of it.
+/// REQ-CG-0057, REQ-CG-0111
+#[test]
+fn a_try_in_an_instance_makes_the_value_without_bytes() {
+    let source = r#"
+verb tried[T](dat r: Result[T, Int], erg n: Int) -> Result[T, Int] {
+    erg x = r?;
+    return Result[T, Int].Ok(if n == 1 { x } else { x });
+}
+verb told(erg r: Result[Void, Int]) -> Int { return case r { Result.Ok() => 1, Result.Err(n) => n, }; }
+verb main() -> Int { return told(r: tried[Void](r: dat Result[Void, Int].Ok(), n: 1)); }
+"#;
+    assert_eq!(
+        bodies_of_instances(&["tried%Void"], source),
+        r#"
+body tried%Void
+    _0: result, erg Result[Void, Int]
+    _1: parameter r, dat Result[Void, Int]
+    _2: parameter n, Int
+    _3: binding x, Void
+    _4: temporary, erg Result[Void, Int]
+    _5: temporary, Void
+    _6: temporary, Void
+    _7: temporary, Bool
+block 0:
+    storage _3
+    storage _4
+    _4 = hand over _1
+    case _4, variant 0 go to block 1, variant 1 go to block 2    # of `?`
+block 1:
+    storage _5
+    _5 = nothing: Void
+    _3 = _5
+    no storage _5    # of the end of a scope
+    no storage _4    # of the end of a scope
+    storage _6
+    storage _7
+    _7 = _2 == 1: Int
+    if _7 go to block 3, otherwise block 4    # of a choice
+block 2:
+    _0 = Result[Void, Int] variant 1(0: _4.(variant 1, slot 0))    # of `?`
+    no storage _4    # of the end of a scope
+    no storage _3    # of the end of a scope
+    return    # of `?`
+block 3:
+    _6 = _3
+    go to block 5    # of a choice
+block 4:
+    _6 = _3
+    go to block 5    # of a choice
+block 5:
+    no storage _7    # of the end of a scope
+    _0 = Result[Void, Int] variant 0()
+    no storage _6    # of the end of a scope
+    no storage _3    # of the end of a scope
+    return
+"#
+        .trim_start()
+    );
+}
+
 /// REQ-CG-0054, REQ-CG-0057
 #[test]
 fn an_instance_keeps_the_nodes_of_a_type_parameter_that_it_gives_void() {

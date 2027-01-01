@@ -4,13 +4,12 @@ use crate::ast::{BinaryOp, Block, DeclarationIdentity, Expr, ForBinding, HeldTyp
 use crate::lexer::SourceSpan;
 use crate::mira::action::{Constant, Operand, Origin, Rvalue, StatementKind, TerminatorKind};
 use crate::mira::body::{LocalId, LocalKind};
-use crate::mira::place::Place;
+use crate::mira::place::{Place, contents};
 use crate::semantic::parse_integer_magnitude;
 
-use super::bodies::{BodyBuilder, Stop, Unbuilt};
+use super::bodies::{BodyBuilder, MissingRecord, Stop};
 use super::choices::Label;
 use super::operands::Taking;
-use super::places::contents;
 
 /// A loop that is open.
 pub(super) struct OpenLoop {
@@ -144,12 +143,13 @@ impl BodyBuilder<'_> {
         let name = match capacity {
             Some(DeclarationIdentity::Const { value }) => {
                 let last = parse_integer_magnitude(value).and_then(|number| number.checked_sub(1));
-                let magnitude = last.ok_or(Unbuilt { form: "an array of no element", span })?;
+                let magnitude =
+                    last.ok_or(MissingRecord { what: "the last element of an array", span })?;
                 let last = Constant::Integer { magnitude, negative: false, ty };
                 return Ok(Operand::Constant(last));
             }
             Some(DeclarationIdentity::GenericParameter { name, .. }) => name.clone(),
-            _ => return Err(Unbuilt { form: "an array without a capacity", span }.into()),
+            _ => return Err(MissingRecord { what: "the capacity of an array", span }.into()),
         };
         let origin = Origin::Loop(span);
         let size = HeldType::of_language("Usize").ty;
@@ -223,13 +223,13 @@ impl BodyBuilder<'_> {
         let built = self.block(body);
         let left = self.loops.pop();
         built?;
-        left.ok_or(Unbuilt { form: "a loop without a turn", span: body.span }.into())
+        left.ok_or(MissingRecord { what: "the loop of a turn", span: body.span }.into())
     }
 
     /// Leaves a turn of the innermost loop. The storage of every scope of the turn ends on the way.
     /// REQ-CG-0103, REQ-CG-0110
     pub(super) fn leave_turn(&mut self, leaving: Leaving, span: SourceSpan) -> Result<(), Stop> {
-        let outside = Unbuilt { form: "a path that leaves no loop", span };
+        let outside = MissingRecord { what: "the loop that a path leaves", span };
         let mut innermost = self.loops.pop().ok_or(outside)?;
         self.leave_scopes(innermost.scopes);
         let target = match leaving {

@@ -1,5 +1,7 @@
 //! One body for each callable of a program.
 
+use std::fmt;
+
 use crate::ast::{
     Expr, HeldType, Holding, NodeId, Owner, OwnerBody, ReturnAccess, Role, TypeId, VerbDecl,
     returns_value,
@@ -20,11 +22,21 @@ use super::loops::OpenLoop;
 use super::releases::with_ends;
 use super::scopes::{Scope, Turn};
 
-/// A form that has no actions yet.
+/// Something that the builder needs and that the records of an accepted program always give. That
+/// it is not there is a fault of the compiler and never of the program.
+/// REQ-CG-0105
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Unbuilt {
-    pub form: &'static str,
+pub struct MissingRecord {
+    /// What is not there, as a report names it.
+    pub what: &'static str,
     pub span: SourceSpan,
+}
+
+impl fmt::Display for MissingRecord {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { what, span } = self;
+        write!(formatter, "{what} is missing at {}..{}", span.start, span.end)
+    }
 }
 
 /// Why the value of an expression is not there.
@@ -33,54 +45,93 @@ pub(super) enum Stop {
     /// Control has left the expression on every path, and its actions until there are written.
     /// REQ-CG-0051
     Left,
-    Unbuilt(Unbuilt),
+    Missing(MissingRecord),
 }
 
-impl From<Unbuilt> for Stop {
-    fn from(unbuilt: Unbuilt) -> Self {
-        Self::Unbuilt(unbuilt)
+impl From<MissingRecord> for Stop {
+    fn from(missing: MissingRecord) -> Self {
+        Self::Missing(missing)
     }
 }
 
 /// A callable of a program, as a report names it, and its body.
-pub type BuiltBody = (String, Result<Body, Unbuilt>);
+pub type BuiltBody = (String, Result<Body, MissingRecord>);
 
 /// The bodies of the callables that `analysis` judged, in the order of the program.
-/// REQ-CG-0097, REQ-CG-0105
+/// REQ-CG-0097, REQ-CG-0105, REQ-CG-0114
 pub fn bodies_of(analysis: &Analysis) -> Vec<BuiltBody> {
     let declarations = Declarations::of(analysis);
-    let owners = analysis.program.owners();
-    owners.filter_map(|owner| body_of(analysis, &declarations, &owner)).collect()
+    let mut bodies = Vec::new();
+    for owner in analysis.program.owners() {
+        if let Some(verb) = callable_of(&owner) {
+            let name = format!("{} ({})", owner.name, owner.id);
+            bodies.push((name, body_of(analysis, &declarations, (&owner, verb))));
+        }
+    }
+    bodies
 }
 
-/// The body of `owner`; `None` for a constant, for a pack, and for a method of another module,
-/// which is judged with that module.
-fn body_of(
-    analysis: &Analysis,
-    declarations: &Declarations<'_>,
-    owner: &Owner<'_>,
-) -> Option<BuiltBody> {
-    let verb = match owner.body {
-        OwnerBody::Verb(verb) => verb,
-        OwnerBody::Method { perform, method } if !perform.module_import => method,
-        OwnerBody::Method { .. } | OwnerBody::Constant(_) | OwnerBody::Pack(_) => return None,
-    };
-    let callable = analysis.bodies.get(&owner.id)?.clone();
-    let types = analysis.types.body(owner.id)?;
-    let named = analysis.resolutions.body(owner.id)?;
+/// The gate of the bodies. The body of every callable of an accepted program is built and keeps
+/// every rule of a body; anything else is a fault of the compiler, and a build with debug
+/// assertions stops at it.
+/// REQ-CG-0102, REQ-CG-0114
+pub(crate) fn assert_bodies_hold(analysis: &Analysis) {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    let declarations = Declarations::of(analysis);
+    let mut faults = Vec::new();
+    for (name, built) in bodies_of(analysis) {
+        match built {
+            Ok(body) => {
+                let broken = body.faults(&declarations);
+                faults.extend(broken.iter().map(|fault| format!("{name}: {fault}\n{body}")));
+            }
+            Err(missing) => faults.push(format!("{name}: {missing}")),
+        }
+    }
+    assert!(
+        faults.is_empty(),
+        "internal compiler error: the bodies break their rules (REQ-CG-0114):\n{}",
+        faults.join("\n")
+    );
+}
+
+/// The callable that `owner` is; `None` for a constant, for a pack, and for a method of another
+/// module, which is judged with that module.
+fn callable_of<'a>(owner: &Owner<'a>) -> Option<&'a VerbDecl> {
+    match owner.body {
+        OwnerBody::Verb(verb) => Some(verb),
+        OwnerBody::Method { perform, method } if !perform.module_import => Some(method),
+        OwnerBody::Method { .. } | OwnerBody::Constant(_) | OwnerBody::Pack(_) => None,
+    }
+}
+
+/// The body of the callable `owner`, which is declared as `verb`.
+fn body_of<'a>(
+    analysis: &'a Analysis,
+    declarations: &'a Declarations<'a>,
+    (owner, verb): (&Owner<'_>, &'a VerbDecl),
+) -> Result<Body, MissingRecord> {
+    let missing = |what| MissingRecord { what, span: verb.span };
+    let callable = analysis.bodies.get(&owner.id).ok_or(missing("the identity of a callable"))?;
+    let types = analysis.types.body(owner.id).ok_or(missing("what the nodes hand over"))?;
+    let named = analysis.resolutions.body(owner.id).ok_or(missing("what the nodes name"))?;
+    let declared = declared_body(callable.clone(), owner.name.to_string(), verb);
     let builder = BodyBuilder {
         declarations,
         callees: &analysis.callees,
+        verb,
         types,
         named,
-        body: declared_body(callable, owner.name.to_string(), verb)?,
+        body: declared.ok_or(missing("the type of a parameter or of the result"))?,
         blocks: Vec::new(),
         open: None,
         scopes: Vec::new(),
         turns: Vec::new(),
         loops: Vec::new(),
     };
-    Some((format!("{} ({})", owner.name, owner.id), builder.built(verb)))
+    builder.built()
 }
 
 /// The body of `verb` with its result and its parameters and without an action.
@@ -128,6 +179,8 @@ pub(super) struct BodyBuilder<'a> {
     pub(super) declarations: &'a Declarations<'a>,
     /// What the callees of the program declare (REQ-CG-0091).
     pub(super) callees: &'a DeclaredCallees,
+    /// The callable as it is declared.
+    verb: &'a VerbDecl,
     /// What the nodes of the callable hand over (REQ-CG-0050).
     types: &'a BodyTypes,
     /// What the calls and the variants of the callable name (REQ-CG-0090, REQ-CG-0092).
@@ -146,8 +199,9 @@ pub(super) struct BodyBuilder<'a> {
 }
 
 impl BodyBuilder<'_> {
-    /// Writes the actions of `verb`. A body that control leaves at its end returns there.
-    fn built(mut self, verb: &VerbDecl) -> Result<Body, Unbuilt> {
+    /// Writes the actions of the verb. A body that control leaves at its end returns there.
+    fn built(mut self) -> Result<Body, MissingRecord> {
+        let verb = self.verb;
         let parameters = self.body.locals.iter().enumerate().filter_map(|(place, local)| {
             local.kind.name().map(|name| (name.to_owned(), LocalId(place)))
         });
@@ -157,7 +211,7 @@ impl BodyBuilder<'_> {
         self.enter(entry);
         match self.block(&verb.body) {
             Ok(()) | Err(Stop::Left) => {}
-            Err(Stop::Unbuilt(unbuilt)) => return Err(unbuilt),
+            Err(Stop::Missing(missing)) => return Err(missing),
         }
         if self.open.is_some() {
             let end = SourceSpan::new(verb.body.span.end, verb.body.span.end);
@@ -165,7 +219,7 @@ impl BodyBuilder<'_> {
         }
         let blocks = self.blocks.into_iter().collect::<Option<Vec<_>>>();
         let mut blocks =
-            blocks.ok_or(Unbuilt { form: "a block without an end", span: verb.span })?;
+            blocks.ok_or(MissingRecord { what: "the end of a block", span: verb.span })?;
         Turn::write_storage(&self.turns, &self.body.locals, &mut blocks);
         Ok(with_ends(Body { blocks, ..self.body }, self.declarations))
     }
@@ -173,20 +227,26 @@ impl BodyBuilder<'_> {
     /// Whether the end of an owner of the type `ty` acts.
     /// REQ-CG-0112
     pub(super) fn ends_by_action(&self, ty: TypeId) -> bool {
-        let ends = Ends { types: self.declarations, body: &self.body };
+        let ends = Ends::of(self.declarations, &self.body);
         ends.act(HeldType { ty, holding: Holding::Owned })
     }
 
     /// Whether a drop contract ends an owner of the type `ty`.
     /// REQ-CLEAN-0107
     pub(super) fn ends_by_contract(&self, ty: TypeId) -> bool {
-        Ends { types: self.declarations, body: &self.body }.by_contract(ty)
+        Ends::of(self.declarations, &self.body).by_contract(ty)
     }
 
-    /// What `node` hands over, as its record says.
-    /// REQ-CG-0050
+    /// What `node` hands over, as its record says. Where the instance of a generic verb gives `Void`
+    /// to a type parameter, a value of that parameter is one without bytes.
+    /// REQ-CG-0050, REQ-CG-0057
     pub(super) fn handed(&self, node: NodeId) -> NodeYield {
-        self.types.yield_of(node)
+        match self.types.yield_of(node) {
+            NodeYield::Nothing if self.verb.hands_over_void_at(node) => {
+                NodeYield::Value(HeldType::owned_void())
+            }
+            handed => handed,
+        }
     }
 
     /// The variant that the constructor or the pattern `node` names.
@@ -198,7 +258,10 @@ impl BodyBuilder<'_> {
     ) -> Result<&ResolvedVariant, Stop> {
         match self.named.of_node(node) {
             Some(Resolution::Variant(named)) => Ok(named),
-            _ => Err(Unbuilt { form: "a variant without a record", span }.into()),
+            _ => {
+                Err(MissingRecord { what: "the variant of a constructor or a pattern", span }
+                    .into())
+            }
         }
     }
 
@@ -208,7 +271,7 @@ impl BodyBuilder<'_> {
         match self.handed(node) {
             NodeYield::Value(held) => Ok(held),
             NodeYield::Nothing | NodeYield::Leaves { .. } => {
-                Err(Unbuilt { form: "a participant without a value", span }.into())
+                Err(MissingRecord { what: "the value of a participant", span }.into())
             }
         }
     }
@@ -221,7 +284,7 @@ impl BodyBuilder<'_> {
         match self.handed(expression.id()) {
             NodeYield::Value(held) => return Ok(held),
             NodeYield::Nothing => {
-                return Err(Unbuilt { form: "a node that hands over nothing", span }.into());
+                return Err(MissingRecord { what: "the value of an expression", span }.into());
             }
             NodeYield::Leaves { .. } => {}
         }
@@ -233,6 +296,6 @@ impl BodyBuilder<'_> {
                 self.unread(part)?;
             }
         }
-        Err(Unbuilt { form: "a node that control does not leave", span }.into())
+        Err(MissingRecord { what: "the part of an expression that leaves", span }.into())
     }
 }

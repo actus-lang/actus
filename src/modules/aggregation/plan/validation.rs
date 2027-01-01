@@ -145,12 +145,13 @@ fn filter_program(program: &Program, target: &TargetSpec) -> Result<Program, Mod
 
 /// The plan already annotated `program` (ADR-0108); normalization preserves
 /// the annotation, so validation analyzes it without resolving again. What its bodies name is given
-/// with the model, for the next judgement of the same bodies.
-/// REQ-CG-0096
+/// with the model, for the next judgement of the same bodies. Each body is built in MIRA.
+/// REQ-CG-0096, REQ-CG-0114
 fn validate_program(program: &Program) -> Result<(SemanticModel, JudgedBodies), ModuleError> {
     let normalized = crate::codegen::normalize_program(program);
     let analysis = crate::semantic::analyze_resolved(&normalized)
         .map_err(|error| ModuleError::Semantic(Box::new(error)))?;
+    crate::mira::assert_bodies_hold(&analysis);
     let bodies = analysis.judged_bodies(&normalized);
     Ok((analysis.model, bodies))
 }

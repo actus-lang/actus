@@ -83,11 +83,12 @@ impl Body {
     }
 
     /// Whether the type `ty` is the type of a value in this body: a scalar or a `String`, which
-    /// takes part in no role (ADR-0126, ADR-0156).
-    /// REQ-CG-0098, REQ-COPY-0034
+    /// takes part in no role (ADR-0126, ADR-0156). So is a participant of the type `Void`, which only
+    /// the instance of a generic verb has: a value without bytes (ADR-0154).
+    /// REQ-CG-0098, REQ-COPY-0034, REQ-CG-0057
     pub fn is_value(&self, ty: TypeId) -> bool {
         match ty.declaration().identity() {
-            DeclarationIdentity::Builtin { name } => names_value_type(name),
+            DeclarationIdentity::Builtin { name } => name == "Void" || names_value_type(name),
             DeclarationIdentity::GenericParameter { name, .. } => {
                 self.numeric_parameters.contains(name)
             }

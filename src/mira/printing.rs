@@ -80,6 +80,7 @@ impl Display for StatementKind {
             Self::StorageLive(local) => write!(formatter, "storage {local}"),
             Self::StorageDead(local) => write!(formatter, "no storage {local}"),
             Self::End(place) => write!(formatter, "end {place}"),
+            Self::Free(place) => write!(formatter, "free {place}"),
         }
     }
 }
@@ -144,6 +145,7 @@ impl Display for Constant {
                 write!(formatter, "{}{magnitude}: ", if *negative { "-" } else { "" })?;
             }
             Self::Parameter { name, .. } => write!(formatter, "{name}: ")?,
+            Self::Nothing { .. } => write!(formatter, "nothing: ")?,
             Self::Float { bits, .. } => write!(formatter, "{:?}: ", f64::from_bits(*bits))?,
             Self::Bool { value, .. } => write!(formatter, "{value}: ")?,
             Self::String { value, .. } => write!(formatter, "{value:?}: ")?,

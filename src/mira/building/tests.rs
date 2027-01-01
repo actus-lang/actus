@@ -1,9 +1,9 @@
 //! The bodies that programs of straight-line code mean, by their text.
 
 use crate::mira::declarations::Declarations;
-use crate::semantic::analyze_program;
+use crate::semantic::{Analysis, analyze_program};
 
-use super::bodies_of;
+use super::{assert_bodies_hold, bodies_of};
 
 /// The text of the bodies of `source`, which is accepted. Every body is valid.
 /// REQ-CG-0102
@@ -26,7 +26,7 @@ fn texts(source: &str) -> Vec<(String, String)> {
     let analysis = analyze_program(&program).expect("the program is accepted");
     let declarations = Declarations::of(&analysis);
     let bodies = bodies_of(&analysis).into_iter().map(|(name, body)| {
-        let body = body.unwrap_or_else(|unbuilt| panic!("{name}: {unbuilt:?}"));
+        let body = body.unwrap_or_else(|missing| panic!("{name}: {missing}"));
         assert_eq!(body.faults(&declarations), [], "{body}");
         (body.name.clone(), body.to_string())
     });
@@ -419,4 +419,48 @@ block 0:
     return
 "#;
     assert_eq!(text(source), expected.trim_start());
+}
+
+/// The analysis of a program with a verb, a method, a constant and a pack.
+fn judged() -> Analysis {
+    let source = "const LIMIT: Int = 3; role Sized { verb size(abs self: Self) -> Int; } \
+struct Page { size: Int, } \
+perform Sized for Page { verb size(abs self: Page) -> Int { return self.size; } } \
+verb main() -> Int { erg page = Page { size: LIMIT, }; return size(self: abs page); }";
+    let (tokens, _) = crate::lexer::scan(source);
+    let program = crate::parser::parse(tokens).expect("the program parses");
+    analyze_program(&program).expect("the program is accepted")
+}
+
+/// REQ-CG-0114
+#[test]
+fn every_callable_of_an_accepted_program_has_a_body() {
+    let analysis = judged();
+    assert_bodies_hold(&analysis);
+    let bodies = bodies_of(&analysis).into_iter().map(|(_, body)| body.expect("it is built").name);
+    assert_eq!(bodies.collect::<Vec<_>>(), ["Sized for Page::size", "main"]);
+}
+
+/// REQ-CG-0114
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "the identity of a callable is missing at ")]
+fn a_callable_without_its_record_stops_the_compiler() {
+    let mut analysis = judged();
+    analysis.bodies.clear();
+    assert_bodies_hold(&analysis);
+}
+
+/// REQ-CG-0114, REQ-CG-0102
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "the bodies break their rules (REQ-CG-0114)")]
+fn a_body_that_breaks_a_rule_stops_the_compiler() {
+    let mut analysis = judged();
+    for declaration in &mut analysis.program.declarations {
+        if let crate::ast::TopLevelDecl::Verb(verb) = declaration {
+            verb.span = crate::lexer::SourceSpan::new(0, 1);
+        }
+    }
+    assert_bodies_hold(&analysis);
 }

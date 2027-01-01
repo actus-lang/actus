@@ -1,8 +1,10 @@
 //! The actions that a body gets, in the order in which they happen.
 
+use crate::ast::HeldType;
 use crate::lexer::SourceSpan;
 use crate::mira::action::{
-    Argument, Origin, Rvalue, Source, Statement, StatementKind, Terminator, TerminatorKind,
+    Argument, Constant, Operand, Origin, Rvalue, Source, Statement, StatementKind, Terminator,
+    TerminatorKind,
 };
 use crate::mira::body::{Block, BlockId};
 use crate::mira::place::Place;
@@ -39,10 +41,16 @@ impl BodyBuilder<'_> {
     }
 
     /// Performs `making` and puts what it gives at `target`. A call ends its block, and control
-    /// goes on in a new one.
-    /// REQ-CG-0100
+    /// goes on in a new one. A callee gives no value without bytes: the value is made where the
+    /// caller takes it.
+    /// REQ-CG-0100, REQ-CG-0057
     pub(super) fn put(&mut self, target: Option<Place>, making: Making, span: SourceSpan) {
         match (making, target) {
+            (call @ Making::Call { .. }, Some(target)) if self.takes_nothing(&target) => {
+                self.put(None, call, span);
+                let value = Rvalue::Use(Operand::Constant(Constant::nothing()));
+                self.act(StatementKind::Assign { target, value }, span, Origin::Written);
+            }
             (Making::Value(value), Some(target)) => {
                 self.act(StatementKind::Assign { target, value }, span, Origin::Written);
             }
@@ -55,6 +63,12 @@ impl BodyBuilder<'_> {
             }
             (Making::Call { .. }, _) => {}
         }
+    }
+
+    /// Whether the place `target` takes a value without bytes.
+    /// REQ-CG-0057
+    fn takes_nothing(&self, target: &Place) -> bool {
+        target.slot(&self.body).is_some_and(HeldType::holds_nothing)
     }
 
     /// A new block, which gets its actions when it is entered.

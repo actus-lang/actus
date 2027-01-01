@@ -2,7 +2,7 @@
 //! that stay meet again.
 
 use crate::ast::{
-    BinaryOp, Block, CaseBody, CaseMode, Expr, HeldType, IfBranch, Role, Stmt, UnaryOp,
+    BinaryOp, Block, CaseBody, CaseMode, Expr, HeldType, Holding, IfBranch, Role, Stmt, UnaryOp,
 };
 use crate::lexer::SourceSpan;
 use crate::mira::action::{Constant, Operand, Origin, Rvalue, StatementKind, TerminatorKind};
@@ -10,7 +10,7 @@ use crate::mira::body::{BlockId, LocalId, LocalKind};
 use crate::mira::place::Place;
 use crate::semantic::NodeYield;
 
-use super::bodies::{BodyBuilder, Stop, Unbuilt};
+use super::bodies::{BodyBuilder, MissingRecord, Stop};
 use super::observed_choices::Kept;
 use super::operands::Taking;
 use super::places::is_place;
@@ -57,16 +57,23 @@ impl BodyBuilder<'_> {
             Receiver::Caller => self.returned(expression, span),
             Receiver::Nobody => self.unread(expression),
             Receiver::Released if is_choice(expression) => self.choice(expression, receiver),
-            // A part of a value that an action makes has no owner to leave: the value ends whole.
             Receiver::Released => match self.handed(expression.id()) {
-                NodeYield::Value(_)
-                    if !is_place(expression) || expression.place_root().is_some() =>
-                {
+                NodeYield::Value(_) if !is_place(expression) || self.is_of_an_owner(expression) => {
                     self.made_value(expression, Stay::Scope).map(|_| ())
                 }
                 _ => self.unread(expression),
             },
         }
+    }
+
+    /// Whether an owner of the body can hand over what the place `expression` names. What is lent or
+    /// observed stays with its owner. So does a part of a value that an action makes: the value
+    /// ends whole.
+    /// REQ-CG-0108
+    fn is_of_an_owner(&self, expression: &Expr) -> bool {
+        let root = expression.place_root().and_then(|name| self.named(name));
+        let held = root.and_then(|root| Place::whole(root).held(&self.body));
+        held.is_some_and(|held| held.holding == Holding::Owned)
     }
 
     /// Evaluates the `if` or the `case` `expression`. The arm that is taken hands its value to
@@ -89,7 +96,7 @@ impl BodyBuilder<'_> {
                     builder.case((subject, branches), (receiver, takes), span)
                 })?;
             }
-            _ => return Err(Unbuilt { form: "a choice of another form", span }.into()),
+            _ => return Err(MissingRecord { what: "the arms of a choice", span }.into()),
         }
         if self.open.is_some() { Ok(()) } else { Err(Stop::Left) }
     }

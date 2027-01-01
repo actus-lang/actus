@@ -104,8 +104,8 @@ impl Body {
         if !faults.is_empty() {
             return faults;
         }
-        let mut faults = self.participant_faults();
-        faults.extend(self.storage_faults(&Ends { types, body: self }));
+        let mut faults = self.participant_faults(types);
+        faults.extend(self.storage_faults(&Ends::of(types, self)));
         faults
     }
 }

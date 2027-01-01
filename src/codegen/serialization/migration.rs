@@ -4,7 +4,7 @@ use crate::ast::{
 };
 use crate::lexer::SourceSpan;
 
-use super::generated_values::{parameter, statement_span};
+use super::generated_values::{parameter, statement_span, verb_span};
 use super::migration_values::*;
 
 const GENERATED_DOC: &str = "Compiler-generated fixed-frame serialization wrapper.";
@@ -67,8 +67,8 @@ fn generated_migration(contract: &SerializeDecl, capacity: u64, span: SourceSpan
             parameter(Role::Ins, "output", type_name("Buffer", span), span),
         ],
         return_type: Some(ReturnType { access: ReturnAccess::Owned, ty: result_type(span), span }),
-        body: Block { statements, span, id: ids.fresh() },
-        span,
+        span: verb_span(span, &statements),
+        body: Block { span: verb_span(span, &statements), statements, id: ids.fresh() },
         identity,
         node_ids,
     }

@@ -195,3 +195,75 @@ fn a_view_takes_another_value_without_an_end() {
     });
     assert_eq!(again, []);
 }
+
+/// REQ-CG-0115, REQ-STD-0023
+#[test]
+fn a_block_is_freed_when_nothing_is_left_in_its_box() {
+    let source = "verb tried(dat pair: Boxed[Pair]) -> Page { return pair.left; }";
+    let pair = LocalId(1);
+    let taken = faults_after(source, without_end);
+    let [(site, BodyFaultKind::StillHeld(left))] = taken.as_slice() else {
+        panic!("the other page is left: {taken:?}")
+    };
+    let freed = Site::Statement(BlockId(0), 1);
+    assert_eq!((*site, left.to_string()), (freed, "_1.contents.right".to_owned()));
+
+    let kept = faults_after(source, |body| {
+        body.blocks[0].statements.retain(|action| !matches!(action.kind, StatementKind::Free(_)));
+    });
+    let returned = Site::Terminator(BlockId(0));
+    assert_eq!(kept, [(returned, BodyFaultKind::StillHeld(Place::whole(pair)))]);
+
+    let whole = faults_after(source, |body| {
+        body.blocks[0].statements[2].kind = StatementKind::End(Place::whole(pair));
+    });
+    assert_eq!(whole, [(Site::Statement(BlockId(0), 2), BodyFaultKind::NoValue(pair))]);
+}
+
+/// REQ-CG-0115, REQ-STD-0021
+#[test]
+fn a_box_that_is_whole_is_not_freed_and_its_contents_never_leave() {
+    let source = "verb tried(dat pair: Boxed[Pair]) { println(int: pair.left.size); }";
+    let pair = LocalId(0);
+    let whole = faults_after(source, |body| {
+        let (block, place, _) = ends_of(body).remove(0);
+        body.blocks[block].statements[place].kind = StatementKind::Free(Place::whole(pair));
+    });
+    let ended = Site::Statement(BlockId(1), 0);
+    assert_eq!(whole, [(ended, BodyFaultKind::NoValue(pair))]);
+
+    let source = "verb tried(dat pair: Boxed[Pair]) -> Page { return pair.left; }";
+    let faults = faults_after(source, |body| {
+        let StatementKind::Assign { value: Rvalue::Use(operand), .. } =
+            &mut body.blocks[0].statements[0].kind
+        else {
+            panic!("the first action takes the page")
+        };
+        let Operand::HandedOver(place) = operand else { panic!("the page is handed over") };
+        place.path.pop();
+    });
+    let taken = Site::Statement(BlockId(0), 0);
+    let kept = |fault: &(Site, BodyFaultKind)| matches!(fault, (site, BodyFaultKind::NotHeldFor(_)) if *site == taken);
+    assert!(faults.iter().any(kept), "{faults:?}");
+}
+
+/// REQ-CG-0116
+#[test]
+fn only_an_enum_without_a_payload_is_read() {
+    let read = |body: &mut Body| {
+        let StatementKind::Assign { value: Rvalue::Use(operand), .. } =
+            &mut body.blocks[0].statements[0].kind
+        else {
+            panic!("the first action takes the shape")
+        };
+        *operand = Operand::Read(Place::whole(LocalId(1)));
+    };
+    let plain = "enum Side { Left, Right } verb tried(dat side: Side) -> Side { return side; }";
+    assert_eq!(faults_after(plain, read), []);
+
+    let source = "verb tried(dat shape: Shape) -> Shape { return shape; }";
+    let faults = faults_after(source, read);
+    let taken = Site::Statement(BlockId(0), 0);
+    let refused = |fault: &(Site, BodyFaultKind)| matches!(fault, (site, BodyFaultKind::ReadOfParticipant(_)) if *site == taken);
+    assert!(faults.iter().any(refused), "{faults:?}");
+}

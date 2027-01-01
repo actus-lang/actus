@@ -10,7 +10,7 @@ use crate::mira::place::Place;
 use crate::semantic::NodeYield;
 
 use super::actions::Making;
-use super::bodies::{BodyBuilder, Stop, Unbuilt};
+use super::bodies::{BodyBuilder, MissingRecord, Stop};
 use super::choices::{Receiver, is_choice};
 use super::expressions::makes_in_steps;
 use super::loops::Leaving;
@@ -41,6 +41,12 @@ impl BodyBuilder<'_> {
                     true => LocalKind::Temporary,
                     false => LocalKind::Binding { name: name.clone() },
                 };
+                if *origin == BindingOrigin::Read {
+                    let read = self.local(kind, (held.ty, Role::Erg), *span);
+                    self.give(Place::whole(read), (initializer, Taking::Read), *span)?;
+                    self.name(name, read);
+                    return Ok(());
+                }
                 let role = self.declared_role(role, origin, initializer);
                 self.binding((kind, name), (role, held), initializer, *span)
             }
@@ -133,7 +139,7 @@ impl BodyBuilder<'_> {
     ) -> Result<(), Stop> {
         let target = self.place(&target.to_expr())?;
         let slot = target.slot(&self.body);
-        let slot = slot.ok_or(Unbuilt { form: "a target without a type", span })?;
+        let slot = slot.ok_or(MissingRecord { what: "the type of a target", span })?;
         if !self.ends_by_action(slot.ty) {
             return self.give(target, (value, Taking::of(slot)), span);
         }
@@ -156,7 +162,7 @@ impl BodyBuilder<'_> {
         let mut left = Operand::Read(target.clone());
         if self.is_unsettled(&written, &[value]) {
             let slot = target.slot(&self.body);
-            let slot = slot.ok_or(Unbuilt { form: "a target without a type", span })?;
+            let slot = slot.ok_or(MissingRecord { what: "the type of a target", span })?;
             let read = self.local(LocalKind::Temporary, (slot.ty, Role::Erg), written.span());
             let read = Place::whole(read);
             self.put(Some(read.clone()), Making::Value(Rvalue::Use(left)), written.span());
@@ -169,16 +175,24 @@ impl BodyBuilder<'_> {
 
     /// Hands `value` to the caller. The storage of every scope ends on the way out. Each arm of a
     /// choice leaves by itself, and the `Ok` that a `?` takes out is handed on in an `Ok`
-    /// (REQ-OWN-0121).
-    /// REQ-CG-0103, REQ-CG-0108, REQ-CG-0111
+    /// (REQ-OWN-0121). A value without bytes is evaluated, and the caller makes its own.
+    /// REQ-CG-0103, REQ-CG-0108, REQ-CG-0111, REQ-CG-0057
     pub(super) fn returned(&mut self, value: &Expr, span: SourceSpan) -> Result<(), Stop> {
         self.in_scope(span, |builder| {
-            let unknown = Unbuilt { form: "a value that no result takes", span };
+            if is_choice(value) {
+                return builder.choice(value, &Receiver::Caller);
+            }
+            if builder.body.result().is_none() {
+                builder.unread(value)?;
+                builder.leave_scopes(0);
+                builder.terminate(TerminatorKind::Return, span, Origin::Written);
+                return Ok(());
+            }
+            let unknown = MissingRecord { what: "the result that takes a value", span };
             let result = builder.body.result().map(Place::whole).ok_or(unknown)?;
             let slot = result.slot(&builder.body).ok_or(unknown)?;
             let wrapped = builder.handed(value.id()) != NodeYield::Value(slot.owned());
             match value {
-                _ if is_choice(value) => return builder.choice(value, &Receiver::Caller),
                 Expr::Try { expression, span, .. } if wrapped => {
                     let taken = builder.tried(expression, *span)?;
                     builder.returned_outcome("Ok", taken, *span)?;
@@ -193,7 +207,7 @@ impl BodyBuilder<'_> {
 
     /// Ends the owner `name`. A value has nothing to end.
     fn dropped(&mut self, name: &str, span: SourceSpan) -> Result<(), Stop> {
-        let unknown = Unbuilt { form: "a `drop` of no participant", span };
+        let unknown = MissingRecord { what: "the participant of a `drop`", span };
         let place = self.named(name).map(Place::whole).ok_or(unknown)?;
         self.ended(place, span)
     }

@@ -8,7 +8,7 @@ use crate::mira::place::Place;
 use crate::semantic::{Callee, LanguageAction, NodeYield, Resolution, ResolvedCall};
 
 use super::actions::Making;
-use super::bodies::{BodyBuilder, Stop, Unbuilt, role_of};
+use super::bodies::{BodyBuilder, MissingRecord, Stop, role_of};
 use super::choices::{Receiver, is_choice};
 use super::operands::Taking;
 use super::places::is_place;
@@ -25,17 +25,19 @@ impl BodyBuilder<'_> {
     ) -> Result<Making, Stop> {
         let Some(Resolution::Call(ResolvedCall { callee, parameters })) = self.named.of_node(node)
         else {
-            return Err(Unbuilt { form: "a call without a record", span }.into());
+            return Err(MissingRecord { what: "the callee of a call", span }.into());
         };
         let mut declared = Vec::new();
         for (argument, place) in written.iter().zip(parameters) {
             let given = self.value_of(&argument.expression)?;
             let parameter = self.parameter(callee, *place, given);
-            declared.push(parameter.ok_or(Unbuilt { form: "an argument of no parameter", span })?);
+            declared.push(
+                parameter.ok_or(MissingRecord { what: "the parameter of an argument", span })?,
+            );
         }
         let takings = declared.iter().map(Taking::of_parameter);
         let parts = written.iter().map(|argument| &argument.expression).zip(takings);
-        let operands = self.operands(&parts.collect::<Vec<_>>())?;
+        let operands = self.arguments(&parts.collect::<Vec<_>>())?;
         let arguments = operands.into_iter().zip(declared);
         let arguments = arguments.map(|(operand, parameter)| Argument { operand, parameter });
         let mut arguments = parameters.iter().zip(arguments).collect::<Vec<_>>();
@@ -74,7 +76,8 @@ impl BodyBuilder<'_> {
         if self.handed(expression.id()) == NodeYield::Nothing {
             return self.performed(expression);
         }
-        let taking = if is_place(expression) { Taking::Observed(None) } else { Taking::Whole };
+        let stays = is_place(expression) || matches!(expression, Expr::Borrow { .. });
+        let taking = if stays { Taking::Observed(None) } else { Taking::Whole };
         self.temporary_value(expression, taking).map(|_| ())
     }
 
@@ -87,7 +90,7 @@ impl BodyBuilder<'_> {
             }
             _ => {
                 let span = expression.span();
-                return Err(Unbuilt { form: "an action that hands nothing over", span }.into());
+                return Err(MissingRecord { what: "the action of an expression", span }.into());
             }
         };
         let named = self.named.of_node(*id);
@@ -107,7 +110,8 @@ impl BodyBuilder<'_> {
 
     /// Ends the owner at `place`. A value has nothing to end.
     pub(super) fn ended(&mut self, place: Place, span: SourceSpan) -> Result<(), Stop> {
-        let held = place.held(&self.body).ok_or(Unbuilt { form: "an end of no value", span })?;
+        let held =
+            place.held(&self.body).ok_or(MissingRecord { what: "the value that ends", span })?;
         if !self.body.is_value(held.ty) {
             self.act(StatementKind::End(place), span, Origin::Written);
         }

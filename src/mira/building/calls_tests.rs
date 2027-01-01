@@ -31,7 +31,7 @@ block 2:
 
 /// REQ-CG-0106
 #[test]
-fn a_loan_of_an_element_is_made_before_a_later_part_can_stop_the_program() {
+fn a_participant_waits_for_the_action_with_the_number_of_its_element() {
     let source = r#"
 verb set(ins number: Int, erg to: Int) { number = to; }
 verb share(ins cells: Array[Int, 4], erg by: Int) { set(number: ins cells[by], to: 1 / by); }
@@ -40,19 +40,15 @@ verb share(ins cells: Array[Int, 4], erg by: Int) { set(number: ins cells[by], t
 body share
     _0: parameter cells, ins Array[Int, 4]
     _1: parameter by, Int
-    _2: temporary, ins Int
+    _2: temporary, Int
     _3: temporary, Int
-    _4: temporary, Int
 block 0:
     storage _2
+    _2 = _1
     storage _3
-    _3 = _1
-    _2 = lend _0[_3]
-    storage _4
-    _4 = 1: Int / _1
-    call <root>::set(ins lend _2, _4), go to block 1
+    _3 = 1: Int / _1
+    call <root>::set(ins lend _0[_2], _3), go to block 1
 block 1:
-    no storage _4    # of the end of a scope
     no storage _3    # of the end of a scope
     no storage _2    # of the end of a scope
     return    # of the end of a scope

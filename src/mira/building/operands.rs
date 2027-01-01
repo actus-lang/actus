@@ -1,13 +1,15 @@
 //! How the parts of an action take part in it.
 
 use crate::ast::{DispatchMode, Expr, HeldType, Holding, Role, TypeId, UnaryOp};
-use crate::mira::action::{Constant, Operand, Parameter};
-use crate::mira::place::{Part, Place};
+use crate::mira::action::{Constant, Operand, Parameter, Rvalue};
+use crate::mira::body::LocalKind;
+use crate::mira::place::{Part, Place, contents};
 use crate::semantic::{NodeYield, parse_integer_magnitude};
 
+use super::actions::Making;
 use super::bodies::{BodyBuilder, Stop};
 use super::choices::is_choice;
-use super::places::{contents, is_place};
+use super::places::is_place;
 use super::scopes::Stay;
 
 /// How a place takes the value that an expression hands over. A value is read in every one of
@@ -27,6 +29,9 @@ pub(super) enum Taking {
     Lent(Option<TypeId>),
     /// The value is held the way that the expression hands it over.
     Whole,
+    /// The place gets what is read where the value lies, and the value stays there.
+    /// REQ-CG-0116
+    Read,
 }
 
 impl Taking {
@@ -60,7 +65,7 @@ impl Taking {
     fn expected(self) -> Option<TypeId> {
         match self {
             Self::Observed(ty) | Self::Kept(ty) | Self::Lent(ty) => ty,
-            Self::Owned | Self::Whole => None,
+            Self::Owned | Self::Whole | Self::Read => None,
         }
     }
 
@@ -86,7 +91,7 @@ impl Taking {
     /// How a temporary holds a value that is handed over as `held`, and how it takes it.
     pub(super) fn settled(self, held: HeldType) -> (HeldType, Self) {
         match self {
-            Self::Owned => (held.owned(), self),
+            Self::Owned | Self::Read => (held.owned(), self),
             Self::Observed(ty) | Self::Kept(ty) => {
                 let ty = ty.unwrap_or(held.ty);
                 (HeldType { ty, holding: Holding::Observed }, self)
@@ -102,15 +107,17 @@ impl Taking {
 }
 
 impl BodyBuilder<'_> {
-    /// The operands of one action, which takes `parts` in the order they are written. What a later
-    /// part may change is settled before it.
+    /// The operands of the action that makes one value of `parts`, in the order they are written.
+    /// What a later part may change is settled before it.
     /// REQ-CG-0106
     pub(super) fn operands(&mut self, parts: &[(&Expr, Taking)]) -> Result<Vec<Operand>, Stop> {
         let mut operands = Vec::new();
         for (position, (part, taking)) in parts.iter().enumerate() {
-            let later = parts[position + 1..].iter().map(|(later, _)| *later);
-            let settled = self.is_unsettled(part, &later.collect::<Vec<_>>());
-            operands.push(match settled {
+            operands.push(match self.is_unsettled(part, &written_after(parts, position)) {
+                true if matches!(taking, Taking::Observed(_)) && self.is_plain(part) => {
+                    let read = self.temporary_value(part, Taking::Read)?;
+                    self.taken(Place::whole(read), *taking)
+                }
                 true => {
                     let local = self.temporary_value(part, *taking)?;
                     self.taken(Place::whole(local), *taking)
@@ -121,12 +128,56 @@ impl BodyBuilder<'_> {
         Ok(operands)
     }
 
+    /// The operands of a call with the arguments `parts`, in the order they are written. A value
+    /// that a later part may change is settled before it. The place of a participant is settled,
+    /// with the numbers of its elements, and the participant waits for the action.
+    /// REQ-CG-0106, REQ-CG-0107, REQ-CG-0116
+    pub(super) fn arguments(&mut self, parts: &[(&Expr, Taking)]) -> Result<Vec<Operand>, Stop> {
+        let mut operands = Vec::new();
+        let mut leaving = Vec::new();
+        for (position, (part, taking)) in parts.iter().enumerate() {
+            let held = self.value_of(part)?;
+            let is_read = self.body.is_value(held.ty) || self.is_plain(part);
+            let waits = matches!(taking, Taking::Lent(_)) || !is_read;
+            if waits || !self.is_unsettled(part, &written_after(parts, position)) {
+                operands.push(self.operand(part, *taking)?);
+                continue;
+            }
+            if self.body.is_value(held.ty) {
+                let local = self.temporary_value(part, *taking)?;
+                operands.push(self.taken(Place::whole(local), *taking));
+                continue;
+            }
+            let place = self.place(part)?;
+            let read = self.local(LocalKind::Temporary, (held.ty, Role::Erg), part.span());
+            let value = Making::Value(Rvalue::Use(Operand::Read(place.clone())));
+            self.put(Some(Place::whole(read)), value, part.span());
+            operands.push(self.taken(Place::whole(read), *taking));
+            if !taking.reaches() {
+                leaving.push((place, held.ty, part.span()));
+            }
+        }
+        for (place, ty, span) in leaving {
+            let left = self.local(LocalKind::Temporary, (ty, Role::Erg), span);
+            let value = Making::Value(Rvalue::Use(Operand::HandedOver(place)));
+            self.put(Some(Place::whole(left)), value, span);
+        }
+        Ok(operands)
+    }
+
+    /// Whether `part` hands over an enum without a payload, which is read like a value.
+    /// REQ-CG-0116
+    fn is_plain(&self, part: &Expr) -> bool {
+        matches!(self.handed(part.id()), NodeYield::Value(held)
+            if self.declarations.is_plain_enum(held.ty))
+    }
+
     /// Whether the place that `part` reads has to be read before the parts `later` are evaluated:
-    /// one of them may change it, or stop the program before the place does.
+    /// one of them may change it or take it over, or stop the program before the place does.
     /// REQ-CG-0106
     pub(super) fn is_unsettled(&self, part: &Expr, later: &[&Expr]) -> bool {
         let changed =
-            |root: &str| later.iter().any(|later| later.changed_bindings().contains(root));
+            |root: &str| later.iter().any(|later| later.bindings_not_kept().contains(root));
         is_place(part)
             && self.constant(part).is_none()
             && (part.place_root().is_some_and(changed)
@@ -195,6 +246,7 @@ impl BodyBuilder<'_> {
         let is_value = place.slot(&self.body).is_some_and(|slot| self.body.is_value(slot.ty));
         let holding = place.held(&self.body).map(|held| held.holding);
         match taking {
+            Taking::Read => Operand::Read(place),
             Taking::Lent(_) => Operand::Lent(place),
             _ if is_value => Operand::Read(place),
             Taking::Observed(_) | Taking::Kept(_) => Operand::Observed(place),
@@ -245,4 +297,9 @@ impl BodyBuilder<'_> {
             _ => None,
         }
     }
+}
+
+/// The parts that are written after the one at `position`.
+fn written_after<'e>(parts: &[(&'e Expr, Taking)], position: usize) -> Vec<&'e Expr> {
+    parts[position + 1..].iter().map(|(later, _)| *later).collect()
 }

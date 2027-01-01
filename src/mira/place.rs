@@ -1,6 +1,6 @@
 //! Where a value lies: a participant, or a part of the value of one.
 
-use crate::ast::{HeldType, Holding};
+use crate::ast::{BOXED_TYPE_NAME, HeldType, Holding};
 
 use super::body::{Body, Local, LocalId};
 
@@ -74,4 +74,9 @@ impl Place {
         });
         Some(HeldType { ty: self.slot(body)?.ty, holding })
     }
+}
+
+/// What a box holds; `None` for a value that is no box.
+pub(super) fn contents(held: HeldType) -> Option<HeldType> {
+    (held.language_name() == Some(BOXED_TYPE_NAME)).then(|| held.ty.arguments().first().copied())?
 }

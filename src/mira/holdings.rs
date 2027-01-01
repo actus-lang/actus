@@ -7,7 +7,7 @@ use crate::ast::{Holding, Role};
 
 use super::action::{Operand, StatementKind, TerminatorKind};
 use super::body::{BlockId, Body, Local, LocalId, LocalKind};
-use super::ends::Ends;
+use super::ends::{Ending, Ends};
 use super::place::{Part, Place};
 use super::validation::BodyFaultKind;
 
@@ -167,9 +167,11 @@ impl Walk<'_> {
             }
             StatementKind::End(place) => {
                 self.require_value(place);
-                if let Some(held) = self.locals.get_mut(&place.local) {
-                    held.leave(place);
-                }
+                self.leave(place);
+            }
+            StatementKind::Free(place) => {
+                self.require_emptied(place);
+                self.leave(place);
             }
         }
     }
@@ -250,23 +252,22 @@ impl Walk<'_> {
                 self.faults.push(BodyFaultKind::NoValue(place.local));
             }
         }
-        if let Some(left) = self.replaced(place).first() {
-            self.faults.push(BodyFaultKind::StillHeld(left.clone()));
-        }
+        self.require_ended(self.replaced(place));
         if let Some(held) = self.locals.get_mut(&place.local) {
             held.fill(place);
         }
     }
 
-    /// The value at `place` is handed over. A part of an array or of a box whose end acts never
-    /// leaves alone: nothing says which element has left, and a box ends with its contents.
-    /// REQ-CLEAN-0039, REQ-STD-0021
+    /// The value at `place` is handed over. An element of an array whose end acts never leaves
+    /// alone, because nothing says which one has left. Nor do the contents of a box as a whole: a
+    /// box is never without them. A part of the contents may leave.
+    /// REQ-CLEAN-0039, REQ-STD-0021, REQ-STD-0023
     fn hand_over(&mut self, place: &Place) {
-        let is_inner = |part: &Part| matches!(part, Part::Element { .. } | Part::Contents);
-        if !place.path.iter().any(|projection| is_inner(&projection.part)) {
-            if let Some(held) = self.locals.get_mut(&place.local) {
-                held.leave(place);
-            }
+        let mut parts = place.path.iter().map(|projection| &projection.part);
+        let stays = parts.any(|part| matches!(part, Part::Element { .. }))
+            || place.path.last().is_some_and(|last| last.part == Part::Contents);
+        if !stays {
+            self.leave(place);
         } else if let Some(held) = place.slot(self.body).filter(|held| self.ends.act(*held)) {
             self.faults.push(BodyFaultKind::NotHeldFor(held));
         }
@@ -274,7 +275,7 @@ impl Walk<'_> {
 
     /// The places that end before a new value is put at `place`.
     /// REQ-CG-0112, REQ-CLEAN-0036, REQ-CLEAN-0089
-    pub(super) fn replaced(&self, place: &Place) -> Vec<Place> {
+    pub(super) fn replaced(&self, place: &Place) -> Vec<Ending> {
         let Some(held) = self.locals.get(&place.local) else { return Vec::new() };
         let owns = match place.path.last() {
             Some(projection) => projection.held.holding == Holding::Owned,
@@ -286,7 +287,7 @@ impl Walk<'_> {
     /// The parts that the end of what lies at `place` ends, where some of its parts have left;
     /// `None` when all of them are there, or the value itself is not.
     /// REQ-CG-0112, REQ-CLEAN-0019
-    pub(super) fn parts_of_end(&self, place: &Place) -> Option<Vec<Place>> {
+    pub(super) fn parts_of_end(&self, place: &Place) -> Option<Vec<Ending>> {
         let held = self.locals.get(&place.local)?;
         let in_parts = !held.is_whole(place) && !held.lacks(place);
         in_parts.then(|| self.ends.left_at(place, held))
@@ -294,7 +295,7 @@ impl Walk<'_> {
 
     /// The places that `local` still owns and that have to end before its storage does.
     /// REQ-CG-0112
-    pub(super) fn owned_by(&self, local: LocalId) -> Vec<Place> {
+    pub(super) fn owned_by(&self, local: LocalId) -> Vec<Ending> {
         let owns =
             self.body.local(local).is_some_and(|local| local.held().holding == Holding::Owned);
         match self.locals.get(&local).filter(|_| owns) {
@@ -303,11 +304,38 @@ impl Walk<'_> {
         }
     }
 
+    fn leave(&mut self, place: &Place) {
+        if let Some(held) = self.locals.get_mut(&place.local) {
+            held.leave(place);
+        }
+    }
+
+    /// Nothing of `left` may still have to end.
+    fn require_ended(&mut self, left: Vec<Ending>) {
+        if let Some(left) = left.into_iter().next() {
+            self.faults.push(BodyFaultKind::StillHeld(left.into_place()));
+        }
+    }
+
+    /// The box at `place` is there, a part of its contents has left, and nothing that is still in
+    /// it has to end.
+    /// REQ-CG-0115
+    fn require_emptied(&mut self, place: &Place) {
+        place.indices().for_each(|index| self.require_value(&Place::whole(index)));
+        self.require_storage(place.local);
+        let Some(mut left) = self.parts_of_end(place) else {
+            self.faults.push(BodyFaultKind::NoValue(place.local));
+            return;
+        };
+        match left.pop() {
+            Some(Ending::Block(_)) => self.require_ended(left),
+            _ => self.faults.push(BodyFaultKind::NoValue(place.local)),
+        }
+    }
+
     /// An owner has ended or has left, and what was lent is whole.
     fn require_nothing_left(&mut self, local: LocalId) {
-        if let Some(left) = self.owned_by(local).first() {
-            self.faults.push(BodyFaultKind::StillHeld(left.clone()));
-        }
+        self.require_ended(self.owned_by(local));
         if self.body.local(local).is_some_and(|local| local.role == Some(Role::Ins))
             && self.locals.get(&local).is_some_and(|held| !held.left.is_empty())
         {
@@ -343,12 +371,16 @@ impl Walk<'_> {
     }
 
     /// Reports what this path brings to a block that begins with `entry` and another path does not.
+    /// A view has nothing to end, so the paths agree on it whether they made it or not.
     /// REQ-CG-0103, REQ-CG-0112, REQ-CLEAN-0024
     pub(super) fn differing(&mut self, arriving: &Locals, entry: &Locals) {
         for (local, held) in arriving {
             let whole = Place::whole(*local);
+            let observes =
+                self.body.local(*local).is_some_and(|local| local.role == Some(Role::Abs));
             match entry.get(local) {
                 None => self.faults.push(BodyFaultKind::StorageDiffers(*local)),
+                Some(_) if observes => {}
                 Some(met) => {
                     let met = self.ends.left_at(&whole, &held.known_as(met));
                     if met != self.ends.left_at(&whole, held) {

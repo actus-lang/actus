@@ -1,7 +1,7 @@
 //! What a body does: statements, after which control goes on, and terminators, which say where it
 //! goes.
 
-use crate::ast::{BinaryOp, DeclarationId, DispatchMode, Role, TypeId, UnaryOp};
+use crate::ast::{BinaryOp, DeclarationId, DispatchMode, HeldType, Role, TypeId, UnaryOp};
 use crate::lexer::SourceSpan;
 use crate::semantic::Callee;
 
@@ -50,6 +50,9 @@ pub enum StatementKind {
     /// Ends the owner at the place: its drop contract runs, and what it owns is released.
     /// REQ-CG-0112
     End(Place),
+    /// Frees the block of the box at the place. What the box held has ended or has left it.
+    /// REQ-CG-0115
+    Free(Place),
 }
 
 /// A participant or a value of an action, and how it takes part in it.
@@ -57,7 +60,8 @@ pub enum StatementKind {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Operand {
     Constant(Constant),
-    /// The value at the place is read: a scalar or a `String`. It stays where it is (ADR-0126).
+    /// The value at the place is read: a scalar, a `String`, or the variant of an enum without a
+    /// payload. It stays where it is (ADR-0126, REQ-CG-0116).
     Read(Place),
     /// The value at the place is handed over: the place holds none afterwards.
     HandedOver(Place),
@@ -97,6 +101,10 @@ pub enum Constant {
     /// The number that a caller gives for the type parameter `name`.
     Parameter {
         name: String,
+        ty: TypeId,
+    },
+    /// The value without bytes, of the type `Void` (REQ-CG-0057).
+    Nothing {
         ty: TypeId,
     },
 }
@@ -209,6 +217,12 @@ pub struct Parameter {
 }
 
 impl Constant {
+    /// The value without bytes.
+    /// REQ-CG-0057
+    pub fn nothing() -> Self {
+        Self::Nothing { ty: HeldType::owned_void().ty }
+    }
+
     pub fn ty(&self) -> TypeId {
         match self {
             Self::Integer { ty, .. }
@@ -216,7 +230,8 @@ impl Constant {
             | Self::Bool { ty, .. }
             | Self::String { ty, .. }
             | Self::Declared { ty, .. }
-            | Self::Parameter { ty, .. } => *ty,
+            | Self::Parameter { ty, .. }
+            | Self::Nothing { ty } => *ty,
         }
     }
 }
