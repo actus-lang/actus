@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 
 use crate::ast::{
     DispatchMode, ExternalVerbDecl, HeldType, LanguageEnum, Param, ReturnAccess, ReturnType, Role,
-    TypeName,
+    RoleId, TypeId, TypeName,
 };
-use crate::semantic::CallableId;
+use crate::semantic::{CallableId, MethodId};
 
 use super::declarations::{SharedDeclarations, is_c_function};
 use super::scalar_types::backend_value_type;
@@ -118,6 +118,13 @@ impl LoweredCallees {
     /// The callee `id`; `None` when the unit does not declare it.
     pub(crate) fn of(&self, id: &CallableId) -> Option<&LoweredCallee> {
         self.callables.get(id)
+    }
+
+    /// The drop contract that is performed for the type `ty`.
+    /// REQ-CLEAN-0102
+    pub(crate) fn drop_contract(&self, ty: TypeId) -> Option<&LoweredCallee> {
+        let method = MethodId { role: RoleId::Drop, name: "drop".to_owned() };
+        self.callables.get(&CallableId::Performed { method, target: ty })
     }
 
     /// What `box` gives back for contents of the type `contents`.

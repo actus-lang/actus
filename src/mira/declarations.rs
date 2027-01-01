@@ -59,8 +59,19 @@ impl<'p> Declarations<'p> {
 
     /// The types that a drop contract is performed for.
     /// REQ-CLEAN-0104
-    pub(super) fn contracts(&self) -> impl Iterator<Item = TypeId> + '_ {
+    pub(crate) fn contracts(&self) -> impl Iterator<Item = TypeId> + '_ {
         self.contracts.iter().copied()
+    }
+
+    /// Whether the storage of a value of the type `ty` holds only zeroes when the value has ended.
+    /// REQ-CLEAN-0078
+    pub(crate) fn is_zero_on_drop(&self, ty: TypeId) -> bool {
+        self.structs.get(&ty.declaration()).is_some_and(|declared| declared.is_zero_on_drop())
+    }
+
+    /// Whether the type `ty` is a pack, whose fields are bits of one number.
+    pub(super) fn is_pack(&self, ty: TypeId) -> bool {
+        self.packs.contains_key(&ty.declaration())
     }
 
     pub(super) fn constant(&self, name: &str) -> Option<DeclarationId> {
@@ -90,7 +101,7 @@ impl<'p> Declarations<'p> {
 
     /// The fields of a value of the type `owner`, or the payload slots of each of its variants, in
     /// the order of the declaration. An enum holds the slots of one variant at a time.
-    pub(super) fn slots(&self, owner: TypeId) -> Vec<Projection> {
+    pub(crate) fn slots(&self, owner: TypeId) -> Vec<Projection> {
         if let Some(declaration) = self.structs.get(&owner.declaration()) {
             let names = declaration.fields.iter().map(|field| &field.name);
             let slots = names.filter_map(|name| {
@@ -110,7 +121,7 @@ impl<'p> Declarations<'p> {
     }
 
     /// The place of the variant `name` in the declaration of the enum `owner`.
-    pub(super) fn variant(&self, owner: TypeId, name: &str) -> Option<usize> {
+    pub(crate) fn variant(&self, owner: TypeId, name: &str) -> Option<usize> {
         let variants = &self.enumeration(owner)?.variants;
         variants.iter().position(|variant| variant.name == name)
     }

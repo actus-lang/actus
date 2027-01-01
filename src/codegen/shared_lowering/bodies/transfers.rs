@@ -1,6 +1,6 @@
 //! Values that go from one place to another: what an action takes, and where it leaves it.
 
-use crate::ast::Holding;
+use crate::ast::{HeldType, Holding};
 use crate::codegen::{BackendContractError, BackendValueId};
 use crate::lexer::SourceSpan;
 use crate::mira::{Constant, Operand, Place};
@@ -92,8 +92,21 @@ impl BodyLowering<'_> {
             return self.writer.put_word(&found, address, span);
         }
         let made = self.participant(operand, span)?;
+        let left = self.left_by(operand, &made);
         let found = self.find(target, span)?;
-        self.writer.put(found, made, span)
+        self.writer.put(found, made, span)?;
+        left.map_or(Ok(()), |(held, place)| self.writer.vacated(held, place, span))
+    }
+
+    /// The place that the value of `operand` leaves when `made` goes somewhere else.
+    /// REQ-CLEAN-0108
+    pub(super) fn left_by(&self, operand: &Operand, made: &Made) -> Option<(HeldType, Address)> {
+        match (operand, made) {
+            (Operand::HandedOver(place), Made::Bytes(address)) => {
+                place.slot(self.body).map(|held| (held, *address))
+            }
+            _ => None,
+        }
     }
 
     /// A large value changes its participant without a copy: its block goes over, and the
@@ -157,7 +170,7 @@ impl FunctionWriter<'_> {
         let found = self.reached(found, span)?;
         Ok(match found.stored {
             Stored::Nothing => Made::Nothing,
-            Stored::Word(_) => Made::Word(self.word_at(&found, span)?),
+            Stored::Word(_) | Stored::Header(_) => Made::Word(self.word_at(&found, span)?),
             Stored::Bytes(_) => match found.spot {
                 Spot::Memory(address) => Made::Bytes(address),
                 Spot::Elements(elements) => match elements.plain {
@@ -181,6 +194,9 @@ impl FunctionWriter<'_> {
         match &found.spot {
             Spot::Held(local) => self.held_by(*local, span),
             Spot::Word(value) => Ok(*value),
+            Spot::Memory(address) if matches!(found.stored, Stored::Header(_)) => {
+                Ok(self.pointer(*address, span))
+            }
             Spot::Memory(address) => {
                 let ty = required_word(found.stored, span)?;
                 let layout = self.types.layout(found.held, span)?;
@@ -188,6 +204,7 @@ impl FunctionWriter<'_> {
             }
             Spot::Bits(number) => Ok(number.read(&mut self.values, &mut self.instructions)),
             Spot::Element(run) => Ok(run.read(&mut self.values, &mut self.instructions)),
+            Spot::Byte(byte) => self.read_byte(*byte, found.held, span),
             Spot::Nothing | Spot::Elements(_) => {
                 Err(unsupported(span, "internal error: a value that is no word"))
             }
@@ -208,14 +225,18 @@ impl FunctionWriter<'_> {
             Spot::Held(local) => {
                 self.held.insert(*local, value);
             }
-            Spot::Memory(address) => {
-                let layout = self.types.layout(found.held, span)?;
+            Spot::Memory(slot) => {
+                if let Stored::Header(layout) = found.stored {
+                    return self.copy(*slot, Address::of(value, layout), span);
+                }
+                let (address, layout) = (slot, self.types.layout(found.held, span)?);
                 self.store(*address, (value, layout), span);
             }
             Spot::Bits(number) => {
                 number.write(&mut self.values, value, &mut self.instructions);
             }
             Spot::Element(run) => run.write(&mut self.values, value, &mut self.instructions),
+            Spot::Byte(byte) => self.write_byte(*byte, value, span)?,
             Spot::Nothing | Spot::Word(_) | Spot::Elements(_) => {
                 return Err(unsupported(span, "internal error: a word without a place"));
             }

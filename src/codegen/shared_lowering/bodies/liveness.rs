@@ -88,6 +88,10 @@ impl Uses {
                 uses.operands(arguments.collect(), homes);
                 result.iter().for_each(|result| uses.give(result, false, homes));
             }
+            TerminatorKind::Box { value, result, .. } => {
+                uses.operands(value.operands(), homes);
+                uses.give(result, false, homes);
+            }
             TerminatorKind::Return => {
                 returned.iter().for_each(|local| uses.take(&Place::whole(*local), homes));
             }
@@ -115,7 +119,8 @@ impl Uses {
     fn give(&mut self, place: &Place, is_lent: bool, homes: &[Home]) {
         let is_replaced = match homes.get(place.local.0) {
             Some(Home::Word(Stored::View(_), holding)) => is_lent || *holding == Holding::Observed,
-            Some(Home::Word(..)) => true,
+            // Only a placement gives such a value, and each one is at another address.
+            Some(Home::Word(..) | Home::Arena(_)) => true,
             _ => false,
         };
         if is_replaced && place.path.is_empty() {

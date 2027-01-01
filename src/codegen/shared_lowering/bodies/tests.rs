@@ -10,7 +10,8 @@ use super::super::functions::verb_symbols;
 use super::super::layout::ProgramLayouts;
 use super::super::lowered_callees::LoweredCallees;
 use super::{BodyUnit, lower_bodies};
-use crate::codegen::BackendContractError;
+use crate::codegen::{BackendContractError, SymbolKind};
+use crate::runtime::{BUFFER_DROP_SYMBOL, SECURE_ZERO_SYMBOL};
 
 /// The functions of the verbs of `source`.
 fn functions(source: &str) -> Result<Vec<BackendFunction>, BackendContractError> {
@@ -28,7 +29,7 @@ fn functions(source: &str) -> Result<Vec<BackendFunction>, BackendContractError>
     let externals = scalar_external_symbols("unit", &externals.collect::<Vec<_>>(), None)?;
     let symbols = verb_symbols("unit", &declarations, None)?;
     let callees = LoweredCallees::of_declarations(&declarations, &symbols, &externals, &layouts);
-    let unit = BodyUnit { layouts: &layouts, callees: &callees };
+    let unit = BodyUnit { namespace: "unit", layouts: &layouts, callees: &callees };
     lower_bodies(&unit, &analysis, &declarations, symbols)
 }
 
@@ -212,4 +213,51 @@ verb turn(erg line: Line) -> i64 {
     let function = function(source);
     assert_eq!(count(&function, is_slot), 1, "a place beside the one of the caller");
     assert_eq!(count(&function, is_copy), 3, "two parts, and the whole value");
+}
+
+/// How many calls of the runtime function `symbol` are in `function`.
+fn calls_of(function: &BackendFunction, symbol: &str) -> usize {
+    count(
+        function,
+        |instruction| matches!(instruction, BackendInstruction::Call { callee, .. } if callee.as_str() == symbol),
+    )
+}
+
+/// REQ-CG-0125
+#[test]
+fn a_type_has_one_function_that_ends_its_values() {
+    let source = "struct Page { erg title: Buffer, erg body: Buffer, }
+struct Book { erg first: Page, erg last: Page, erg name: Buffer, }
+verb shelf(dat one: Book, dat other: Book, dat page: Page) { }
+verb lamp(dat book: Book) { }";
+    let functions = functions(source).expect("lower the verbs");
+    let ends = functions.iter().filter(|function| function.symbol.kind() == SymbolKind::Cleanup);
+    let ends = ends.map(|function| calls_of(function, BUFFER_DROP_SYMBOL)).collect::<Vec<_>>();
+    assert_eq!(ends, [2, 1], "a page has two buffers, and a book one beside its pages");
+    assert!(functions[..2].iter().all(|verb| calls_of(verb, BUFFER_DROP_SYMBOL) == 0));
+}
+
+/// REQ-CLEAN-0078, REQ-CLEAN-0108
+#[test]
+fn a_secret_is_wiped_wherever_it_leaves() {
+    let declared = "meta repr(C)
+meta zero_on_drop
+struct Key { a: u64, b: u64, }
+struct Holder { erg key: Key, erg n: Int, }
+verb key() -> Key { return Key { a: 1, b: 2, }; }
+";
+    let wiped = |body: &str| {
+        let functions = functions(&format!("{declared}{body}")).expect("lower the verbs");
+        functions.iter().map(|function| calls_of(function, SECURE_ZERO_SYMBOL)).sum::<usize>()
+    };
+    assert_eq!(wiped(""), 0, "the caller has the key");
+    assert_eq!(wiped("verb seen(abs key: Key) -> u64 { return key.a; }"), 0);
+    assert_eq!(wiped("verb ended(dat key: Key) { }"), 1);
+    assert_eq!(wiped("verb given(dat key: Key) -> Key { return key; }"), 1);
+    assert_eq!(
+        wiped("verb held(dat key: Key) -> Holder { return Holder { key: key, n: 1, }; }"),
+        1
+    );
+    assert_eq!(wiped("verb moved(dat key: Key) -> u64 { erg next = key; return next.b; }"), 2);
+    assert_eq!(wiped("verb kept(dat holder: Holder) { }"), 1);
 }

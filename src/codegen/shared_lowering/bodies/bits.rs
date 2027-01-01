@@ -204,6 +204,7 @@ impl Position {
 /// A field of a pack that is one number. Where the storage is one machine word, one access reads
 /// or writes it as a whole.
 /// REQ-CG-0070, REQ-CG-0075
+#[derive(Clone)]
 pub(in crate::codegen::shared_lowering) struct PackedNumber {
     pub(in crate::codegen::shared_lowering) base: BackendValueId,
     pub(in crate::codegen::shared_lowering) field: BackendPackedFieldLayout,

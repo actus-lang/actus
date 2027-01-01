@@ -2,8 +2,8 @@
 
 use crate::ast::{HeldType, Holding, TypeId};
 use crate::codegen::{
-    BackendContractError, BackendInstruction, BackendIntegerCompareOp, BackendLayout,
-    BackendValueId, BackendValueType,
+    BackendContractError, BackendEnumLayout, BackendInstruction, BackendIntegerCompareOp,
+    BackendLayout, BackendValueId, BackendValueType,
 };
 use crate::lexer::SourceSpan;
 use crate::mira::{BlockId, Operand, Part, Place, Projection, TagArm};
@@ -17,7 +17,7 @@ use super::transfers::Made;
 use super::writer::FunctionWriter;
 
 /// A part of a new value: the slot that it goes to, and what goes there.
-type NewPart<'o> = (Projection, &'o Operand);
+pub(super) type NewPart<'o> = (Projection, &'o Operand);
 
 /// What each part of a new value is, before the value has a place.
 type ReadyParts = Vec<(Projection, Made)>;
@@ -69,7 +69,7 @@ impl BodyLowering<'_> {
     /// The word that a variant is: the tag of an enum without payloads, or the address that an
     /// `Option` of one holds.
     /// REQ-CG-0032, REQ-CG-0069
-    fn variant_word(
+    pub(super) fn variant_word(
         &mut self,
         (owned, variant): (HeldType, usize),
         word: BackendValueType,
@@ -110,6 +110,19 @@ impl BodyLowering<'_> {
         }
     }
 
+    /// What `operand` is for `slot` of a new value.
+    pub(super) fn part_of_value(
+        &mut self,
+        slot: &Projection,
+        operand: &Operand,
+        span: SourceSpan,
+    ) -> Result<Made, BackendContractError> {
+        match self.writer.types.stored_in_slot(slot.held, span)? {
+            Stored::View(_) => self.reference(operand, span).map(Made::Word),
+            _ => self.participant(operand, span),
+        }
+    }
+
     /// Puts a value of the type `ty` with `parts` at `target`. The parts are ready before the
     /// place gets any of them, so the new value can take parts of the one that it replaces.
     /// REQ-CG-0121, REQ-CG-0123
@@ -124,15 +137,13 @@ impl BodyLowering<'_> {
             operand.place().is_some_and(|place| place.local == target.local)
         };
         let mut replaces_itself = false;
-        let mut ready = Vec::new();
+        let (mut ready, mut left) = (Vec::new(), Vec::new());
         for part in parts {
             let takes = takes_from_target(&part);
             let (slot, operand) = part;
-            let made = match self.writer.types.stored_in_slot(slot.held, span)? {
-                Stored::View(_) => Made::Word(self.reference(operand, span)?),
-                _ => self.participant(operand, span)?,
-            };
+            let made = self.part_of_value(&slot, operand, span)?;
             replaces_itself |= takes && matches!(made, Made::Bytes(_) | Made::Elements(_));
+            left.extend(self.left_by(operand, &made));
             ready.push((slot, made));
         }
         let found = self.find(target, span)?;
@@ -142,12 +153,24 @@ impl BodyLowering<'_> {
         };
         let owned = HeldType { ty, holding: Holding::Owned };
         if !replaces_itself {
-            return self.writer.filled((owned, variant), (*place, layout), ready, span);
+            self.writer.filled((owned, variant), (*place, layout), ready, span)?;
+            return self.all_vacated(left, span);
         }
-        let beside = self.writer.beside(layout, span)?;
+        let beside = self.writer.beside(layout, self.writer.ends.holds_secret(owned), span)?;
         self.writer.filled((owned, variant), (beside.place, layout), ready, span)?;
+        self.all_vacated(left, span)?;
         self.writer.copy(*place, beside.place, span)?;
         self.writer.leave(beside, span)
+    }
+
+    /// Every value of `left` has gone to another place.
+    /// REQ-CLEAN-0108
+    pub(super) fn all_vacated(
+        &mut self,
+        left: Vec<(HeldType, Address)>,
+        span: SourceSpan,
+    ) -> Result<(), BackendContractError> {
+        left.into_iter().try_for_each(|(held, place)| self.writer.vacated(held, place, span))
     }
 
     /// Goes on in the block of the variant that the enum at `subject` holds. Where the arms name
@@ -227,29 +250,52 @@ impl FunctionWriter<'_> {
             self.zero(place, span);
         }
         if let Some((variant, layout)) = variant.zip(tag_layout) {
-            let size = layout.discriminant_size;
-            let ty = BackendValueType::Integer { signed: false, width: size * 8 };
-            let tag = self.tag(owned, variant, span)?;
-            let tag = self.tag_value(ty, tag, span);
-            let access = BackendLayout { size: size.into(), alignment: size.into() };
-            let place = place.part(layout.discriminant_offset, access);
-            let place =
-                place.ok_or_else(|| unsupported(span, "internal error: a tag without a place"))?;
-            self.store(place, (tag, access), span);
+            self.put_tag((owned, variant), (place, layout), span)?;
         }
         for (slot, made) in parts {
             let found = self.part(whole(), &slot, span)?;
-            match (made, found.stored) {
-                (Made::Word(address), Stored::View(_)) => self.put_word(&found, address, span)?,
-                (made, _) => self.put(found, made, span)?,
-            }
+            self.put_part(found, made, span)?;
         }
         Ok(())
     }
 
+    /// Writes the tag of `variant` into the enum of the type `owned` at `place`.
+    /// REQ-CG-0032
+    pub(super) fn put_tag(
+        &mut self,
+        (owned, variant): (HeldType, usize),
+        (place, layout): (Address, BackendEnumLayout),
+        span: SourceSpan,
+    ) -> Result<(), BackendContractError> {
+        let size = layout.discriminant_size;
+        let ty = BackendValueType::Integer { signed: false, width: size * 8 };
+        let tag = self.tag(owned, variant, span)?;
+        let tag = self.tag_value(ty, tag, span);
+        let access = BackendLayout { size: size.into(), alignment: size.into() };
+        let place = place.part(layout.discriminant_offset, access);
+        let place =
+            place.ok_or_else(|| unsupported(span, "internal error: a tag without a place"))?;
+        self.store(place, (tag, access), span);
+        Ok(())
+    }
+
+    /// Writes the part `made` of a new value into its slot at `found`. A slot that observes a
+    /// value holds the address of it.
+    pub(super) fn put_part(
+        &mut self,
+        found: Found,
+        made: Made,
+        span: SourceSpan,
+    ) -> Result<(), BackendContractError> {
+        match (made, found.stored) {
+            (Made::Word(address), Stored::View(_)) => self.put_word(&found, address, span),
+            (made, _) => self.put(found, made, span),
+        }
+    }
+
     /// The tag of the variant `variant` of the enum `owned`.
     /// REQ-CG-0033
-    fn tag(
+    pub(super) fn tag(
         &self,
         owned: HeldType,
         variant: usize,
@@ -262,13 +308,18 @@ impl FunctionWriter<'_> {
             .ok_or_else(|| unsupported(span, "internal error: a variant without a tag"))
     }
 
-    fn tag_value(&mut self, ty: BackendValueType, tag: u32, span: SourceSpan) -> BackendValueId {
+    pub(super) fn tag_value(
+        &mut self,
+        ty: BackendValueType,
+        tag: u32,
+        span: SourceSpan,
+    ) -> BackendValueId {
         let value = u64::from(tag);
         self.made(ty, |result| BackendInstruction::Constant { result, ty, value, span })
     }
 
     /// The tag of the variant that the enum at `found` holds.
-    fn tag_at(
+    pub(super) fn tag_at(
         &mut self,
         found: Found,
         span: SourceSpan,

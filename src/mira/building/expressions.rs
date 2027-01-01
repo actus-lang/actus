@@ -4,6 +4,7 @@ use crate::ast::{Argument, Expr, NodeId, StructFieldInit, TypeId};
 use crate::lexer::SourceSpan;
 use crate::mira::action::Rvalue;
 use crate::mira::place::Place;
+use crate::semantic::{Callee, LanguageAction, Resolution, ResolvedCall};
 
 use super::actions::Making;
 use super::bodies::{BodyBuilder, MissingRecord, Stop};
@@ -74,7 +75,13 @@ impl BodyBuilder<'_> {
                 .map(|operand| Making::Value(Rvalue::Use(operand)));
         }
         match expression {
-            Expr::Call { arguments, span, id, .. } => self.call(*id, arguments, *span),
+            Expr::Call { arguments, span, id, .. } => match self.named.of_node(*id) {
+                Some(Resolution::Call(ResolvedCall {
+                    callee: Callee::Language(LanguageAction::Box(contents)),
+                    ..
+                })) => self.boxed(*contents, arguments, *span),
+                _ => self.call(*id, arguments, *span),
+            },
             _ => self.rvalue(expression, made.ty).map(Making::Value),
         }
     }

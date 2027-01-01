@@ -1268,7 +1268,7 @@ each participant lies, and which instructions perform an action there.
 | --- | --- | --- |
 | M3a | scalars and `String`: operators, casts, choices, loops, calls, words that are lent, the console | done |
 | M3b | structs, packs, enums, arrays, views and large values, handed over and given back in every role | done |
-| M3c | the end of owners: drop contracts, `Boxed`, `Buffer`, `Region`, `Arena` | |
+| M3c | the end of owners: drop contracts, `Boxed`, `Buffer`, `Region`, `Arena` | done |
 | M3d | dynamic participants, C functions, modules, serialization and instances of generic verbs; every native test passes through MIRA on both back ends | |
 | M3e | the speed of the compiler and of its programs is compared, the lowering of MIRA becomes the only one, the other one is deleted | |
 
@@ -1311,6 +1311,20 @@ only.
   from a placement has no storage of its own: it is the value in the arena. An arena that
   is given to a place which holds one empties that arena, whose storage stays
   (REQ-CLEAN-0068 in ADR-0030).
+- [REQ-CG-0125] The end of a value of several parts is the call of a function, one for
+  each type in a unit, that takes the address of the value. It runs the drop contract of
+  the type and then ends the parts, the one that is declared last first. An enum ends the
+  payload of the variant that it holds, an array its elements from the last one to the first
+  one, and a box its contents before its block is freed. A value that is one word, and a
+  type whose end is a single step, end where the action stands.
+
+**A box is built by a terminator.** Whether there is a block for the value is known only
+when the program runs, and the two answers leave different things behind: with a block the
+parts are in the box, and without one they still lie where they were and have to end
+(REQ-STD-0022 in ADR-0147). So `box` is no call. The terminator `box` names the value as a
+tree of its parts, because no place holds the whole value before the block does
+(REQ-STD-0019), and it has two ways out. On the way without a block the parts that were to
+be handed over are still there, and each one whose end acts ends there.
 
 ## Programs that change
 
@@ -2022,6 +2036,11 @@ stops before `shout` when it is a plain call. Both programs stop with the same e
 conversion, `crc32(buffer: abs b, start: 0, end: 4) as Int`, which stops it at a checksum
 above 2147483647. Before, the program stopped at the next call that took such an `Int`, and
 the console wrote a number that the type does not have.
+
+**Different bytes, the same results.** What a `zero_on_drop` value leaves behind is
+overwritten in every place (REQ-CLEAN-0108 in ADR-0102). An `i128` in an arena lies at an
+address that is aligned for 16 bytes (REQ-CG-0124). The LLVM back end stopped such a program
+with a segmentation fault, where the address was aligned for 8.
 
 ## What changes besides code
 

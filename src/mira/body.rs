@@ -83,23 +83,28 @@ impl Body {
         self.blocks.get(block.0)
     }
 
-    /// Whether the type `ty` is the type of a value in this body: a scalar or a `String`, which
-    /// takes part in no role (ADR-0126, ADR-0156). So is a participant of the type `Void`, which only
-    /// the instance of a generic verb has: a value without bytes (ADR-0154).
-    /// REQ-CG-0098, REQ-COPY-0034, REQ-CG-0057
+    /// Whether the type `ty` is the type of a value in this body.
+    /// REQ-CG-0098
     pub fn is_value(&self, ty: TypeId) -> bool {
-        match ty.declaration().identity() {
-            DeclarationIdentity::Builtin { name } => name == "Void" || names_value_type(name),
-            DeclarationIdentity::GenericParameter { name, .. } => {
-                self.numeric_parameters.contains(name)
-            }
-            _ => false,
-        }
+        is_value(ty, &self.numeric_parameters)
     }
 
     /// What the body gives to the caller; `None` for a verb without a result.
     pub fn result(&self) -> Option<LocalId> {
         self.locals.iter().position(|local| local.kind == LocalKind::Result).map(LocalId)
+    }
+}
+
+/// Whether the type `ty` is the type of a value, where only a number can be given for the type
+/// parameters `numeric_parameters`: a scalar or a `String`, which takes part in no role (ADR-0126,
+/// ADR-0156). So is a participant of the type `Void`, which only the instance of a generic verb
+/// has: a value without bytes (ADR-0154).
+/// REQ-CG-0098, REQ-COPY-0034, REQ-CG-0057
+pub(super) fn is_value(ty: TypeId, numeric_parameters: &[String]) -> bool {
+    match ty.declaration().identity() {
+        DeclarationIdentity::Builtin { name } => name == "Void" || names_value_type(name),
+        DeclarationIdentity::GenericParameter { name, .. } => numeric_parameters.contains(name),
+        _ => false,
     }
 }
 

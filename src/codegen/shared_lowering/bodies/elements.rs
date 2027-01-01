@@ -13,6 +13,7 @@ use super::homes::{NewValues, UnitTypes};
 use super::memory::Address;
 use super::writer::FunctionWriter;
 
+#[derive(Clone)]
 pub(super) struct PackedElements {
     base: BackendValueId,
     field: BackendPackedFieldLayout,

@@ -35,6 +35,15 @@ The initial contract has these boundaries:
 - [REQ-CLEAN-0080] the compiler must emit the zeroing operation after any nested cleanup and
   before the storage becomes unreachable or is released.
 
+[REQ-CLEAN-0108] No secret stays behind where a value has left. A `zero_on_drop` value
+that is handed over goes to another place, and its owner changes. The bytes at the place
+that it left are no value any more, so no cleanup ever reaches them, and they are
+overwritten with zeroes when the value is at its new place. The same holds for the place
+beside an action where a value waits, for a part of a struct, a payload of an enum, an
+element of an array, and the contents of a box whose block is freed. A value of any other
+type that has a `zero_on_drop` part is overwritten where it leaves, and where it ends each
+such part is overwritten.
+
 [REQ-CLEAN-0081] The contract is fail-closed. An unsupported representation,
 target, backend, or cleanup shape is a compilation error; the compiler must not
 silently omit the clearing operation.

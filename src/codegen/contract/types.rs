@@ -326,11 +326,11 @@ fn validate_signature(
 }
 
 fn validate_function_symbol(symbol: &SymbolIdentity) -> Result<(), BackendContractError> {
-    if matches!(symbol.kind(), SymbolKind::Verb | SymbolKind::External | SymbolKind::Performance) {
-        Ok(())
-    } else {
-        Err(BackendContractError::InvalidFunctionSymbol)
-    }
+    let has_body = matches!(
+        symbol.kind(),
+        SymbolKind::Verb | SymbolKind::External | SymbolKind::Performance | SymbolKind::Cleanup
+    );
+    if has_body { Ok(()) } else { Err(BackendContractError::InvalidFunctionSymbol) }
 }
 
 fn validate_parameters(parameters: &[BackendParameter]) -> Result<(), BackendContractError> {

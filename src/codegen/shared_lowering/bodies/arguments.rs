@@ -58,16 +58,9 @@ impl BodyLowering<'_> {
         }
         let word = parameter.mode.lent_word(parameter.ty);
         let made = match (operand, word) {
-            (Operand::Lent(place), word) => {
+            (Operand::Lent(place), _) => {
                 let place = self.find(place, span)?;
-                let place = self.writer.reached(place, span)?;
-                match word {
-                    Some(ty) => return self.writer.lent_word(place, ty, span),
-                    None if self.writer.lies_apart(&place) => {
-                        return self.writer.lent_beside(place, span);
-                    }
-                    None => self.writer.value_at(place, span)?,
-                }
+                return self.writer.lent(place, parameter, span);
             }
             (_, Some(ty)) => {
                 let value = self.operand(operand, span)?;
@@ -75,31 +68,71 @@ impl BodyLowering<'_> {
             }
             (_, None) => self.participant(operand, span)?,
         };
-        match made {
-            Made::Word(value) => {
-                let takes_address =
-                    parameter.mode.layout().is_some() && parameter.ty != BackendValueType::Pointer;
-                if takes_address || self.writer.values.ty(value) != parameter.ty {
-                    return Err(unsupported(span, "internal error: an argument of another type"));
-                }
-                Ok(Handed::only(value))
-            }
-            Made::Bytes(address) => self.writer.aligned(address, parameter, span),
-            Made::Elements(elements) => {
-                let array = self.writer.copied_out(&elements);
-                Ok(Handed::only(self.writer.pointer(array, span)))
-            }
-            Made::Nothing => {
-                let nowhere = self.writer.frame_slot(BackendLayout::EMPTY, span);
-                Ok(Handed::only(self.writer.pointer(nowhere, span)))
-            }
+        let held = operand.place().and_then(|place| place.slot(self.body));
+        let is_secret = held.is_some_and(|held| self.writer.ends.holds_secret(held.owned()));
+        let left = self.left_by(operand, &made);
+        let handed = self.writer.given((made, is_secret), parameter, span)?;
+        if let Some((held, place)) = left.filter(|_| handed.is_apart()) {
+            self.writer.vacated(held, place, span)?;
         }
+        Ok(handed)
     }
 }
 
 impl FunctionWriter<'_> {
+    /// Lends the value at `place` to a callee that takes it for `parameter`.
+    /// REQ-CG-0119
+    pub(super) fn lent(
+        &mut self,
+        place: Found,
+        parameter: &LoweredParameter,
+        span: SourceSpan,
+    ) -> Result<Handed, BackendContractError> {
+        let place = self.reached(place, span)?;
+        if let Some(ty) = parameter.mode.lent_word(parameter.ty) {
+            return self.lent_word(place, ty, span);
+        }
+        if self.lies_apart(&place) {
+            return self.lent_beside(place, span);
+        }
+        let made = self.value_at(place, span)?;
+        self.given((made, false), parameter, span)
+    }
+
+    /// What a callee takes for `parameter` when it gets the value `made`.
+    fn given(
+        &mut self,
+        (made, is_secret): (Made, bool),
+        parameter: &LoweredParameter,
+        span: SourceSpan,
+    ) -> Result<Handed, BackendContractError> {
+        match made {
+            Made::Word(value) => {
+                // The descriptor of a region and the handle of a buffer are words themselves.
+                let is_word = matches!(
+                    parameter.ty,
+                    BackendValueType::Pointer | BackendValueType::Region { .. }
+                );
+                let takes_address = parameter.mode.layout().is_some() && !is_word;
+                if takes_address || self.values.ty(value) != parameter.ty {
+                    return Err(unsupported(span, "internal error: an argument of another type"));
+                }
+                Ok(Handed::only(value))
+            }
+            Made::Bytes(address) => self.aligned((address, is_secret), parameter, span),
+            Made::Elements(elements) => {
+                let array = self.copied_out(&elements);
+                Ok(Handed::only(self.pointer(array, span)))
+            }
+            Made::Nothing => {
+                let nowhere = self.frame_slot(BackendLayout::EMPTY, span);
+                Ok(Handed::only(self.pointer(nowhere, span)))
+            }
+        }
+    }
+
     /// Whether the bytes at `place` do not lie as a value of their type does.
-    fn lies_apart(&self, place: &Found) -> bool {
+    pub(super) fn lies_apart(&self, place: &Found) -> bool {
         match (&place.spot, place.stored) {
             (Spot::Elements(elements), _) => elements.plain.is_none(),
             (Spot::Memory(address), Stored::Bytes(layout)) => {
@@ -113,7 +146,7 @@ impl FunctionWriter<'_> {
     /// type. Bytes that are not aligned for that go to a place that is.
     fn aligned(
         &mut self,
-        address: Address,
+        (address, is_secret): (Address, bool),
         parameter: &LoweredParameter,
         span: SourceSpan,
     ) -> Result<Handed, BackendContractError> {
@@ -123,7 +156,7 @@ impl FunctionWriter<'_> {
         if address.alignment() >= layout.alignment {
             return Ok(Handed::only(self.pointer(address, span)));
         }
-        let beside = self.beside(layout, span)?;
+        let beside = self.beside(layout, is_secret, span)?;
         self.copy(beside.place, address, span)?;
         let value = self.pointer(beside.place, span);
         Ok(Handed { value, back: None, beside: Some(beside) })
@@ -176,7 +209,8 @@ impl FunctionWriter<'_> {
         let (source, beside) = match (&place.spot, place.stored) {
             (Spot::Elements(elements), _) => (self.copied_out(elements), None),
             (Spot::Memory(there), Stored::Bytes(layout)) => {
-                let beside = self.beside(layout, span)?;
+                let is_secret = self.ends.holds_secret(place.held.owned());
+                let beside = self.beside(layout, is_secret, span)?;
                 self.copy(beside.place, *there, span)?;
                 (beside.place, Some(beside))
             }

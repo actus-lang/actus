@@ -1,6 +1,6 @@
 //! How a part of the contents of a box leaves it, and what ends then.
 
-use super::tests::bodies_named;
+use super::tests::{bodies_named, library_body};
 
 const BOXES: &str = r#"
 struct Page { erg title: Buffer, erg body: Buffer, number: Int }
@@ -147,4 +147,73 @@ block 0:
     return
 "#,
     );
+}
+
+/// The declarations of `std::boxed`.
+const BUILDING: &str = r#"
+enum BoxedError { AllocationFailure, }
+meta effect("allocation")
+meta intrinsic("box")
+open verb box[T](dat value: T) -> Result[Boxed[T], BoxedError];
+"#;
+
+/// REQ-STD-0019, REQ-STD-0022
+#[test]
+fn the_parts_of_a_box_end_where_it_got_no_block() {
+    let source = format!(
+        "{BOXES}{BUILDING}struct Sheet {{ rows: Array[u8, 9], page: Page, last: Option[Buffer] }}
+meta effect(\"allocation\")
+verb built(dat last: Buffer, erg n: Int) -> Result[Boxed[Sheet], BoxedError] {{
+    return box(value: dat Sheet {{ last: Option[Buffer].Some(last), rows: Array[u8, 9](), \
+page: Page {{ number: n, title: made(), body: made() }} }});
+}}"
+    );
+    let expected = r#"
+body built
+    _0: result, erg Result[Boxed[<root>::Sheet], <root>::BoxedError]
+    _1: parameter last, dat Buffer
+    _2: parameter n, Int
+    _3: temporary, erg Buffer
+    _4: temporary, erg Buffer
+block 0:
+    storage _3
+    _3 = call <root>::made(), go to block 1
+block 1:
+    storage _4
+    _4 = call <root>::made(), go to block 2
+block 2:
+    _0 = box <root>::Sheet { last: Option[Buffer] variant 0(0: hand over _1), rows: Array[u8, 9] of zeroes, page: <root>::Page { number: _2, title: hand over _3, body: hand over _4 } }, go to block 3, without a block go to block 4
+block 3:
+    no storage _4    # of the end of a scope
+    no storage _3    # of the end of a scope
+    return
+block 4:
+    end _1
+    end _4
+    end _3
+    go to block 3
+"#;
+    assert_eq!(library_body("built", &source), expected.trim_start());
+}
+
+/// REQ-STD-0019
+#[test]
+fn a_box_of_numbers_has_one_way_on() {
+    let source = format!(
+        "{BOXES}{BUILDING}struct Point {{ x: Int, y: Int }}
+meta effect(\"allocation\")
+verb built(erg n: Int) -> Result[Boxed[Point], BoxedError] {{
+    return box(value: dat Point {{ y: n, x: 3 }});
+}}"
+    );
+    let expected = r#"
+body built
+    _0: result, erg Result[Boxed[<root>::Point], <root>::BoxedError]
+    _1: parameter n, Int
+block 0:
+    _0 = box <root>::Point { y: _1, x: 3: Int }, go to block 1
+block 1:
+    return
+"#;
+    assert_eq!(library_body("built", &source), expected.trim_start());
 }

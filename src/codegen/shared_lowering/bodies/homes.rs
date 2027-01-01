@@ -12,11 +12,10 @@ use crate::mira::{
     Body, Declarations, Local, LocalId, LocalKind, Operand, Part, Place, Rvalue, Statement,
     StatementKind, TerminatorKind,
 };
-use crate::semantic::Analysis;
+use crate::semantic::{Analysis, Callee, LanguageAction};
 
 use super::super::errors::unsupported;
 use super::super::scalar_types::backend_value_type;
-use super::functions::not_lowered;
 
 /// How a participant, or a slot of the value of one, holds what it is declared to hold.
 /// REQ-CG-0118, REQ-CG-0121
@@ -31,6 +30,10 @@ pub(super) enum Stored {
     Bytes(BackendLayout),
     /// The address of the place whose value is observed or lent.
     View(Viewed),
+    /// The view of a buffer in a slot, which is its header. The word of it is the address of the
+    /// slot.
+    /// REQ-CG-0021
+    Header(BackendLayout),
 }
 
 /// The value at the address that a view is.
@@ -52,6 +55,9 @@ pub(super) enum Home {
     /// A large value lies in a block of its own, which is there while the participant has its
     /// storage.
     Block(BackendLayout),
+    /// A value that only placements in an arena give lies there.
+    /// REQ-CG-0124
+    Arena(BackendLayout),
 }
 
 /// The types of a unit, as its layouts know them.
@@ -132,7 +138,7 @@ impl<'a> UnitTypes<'a> {
         span: SourceSpan,
     ) -> Result<Stored, BackendContractError> {
         if held.holding != Holding::Owned && held.language_name() == Some("Buffer") {
-            return Err(not_lowered(span, "the view of a buffer in a slot"));
+            return self.header(span).map(Stored::Header);
         }
         self.stored(held, span)
     }
@@ -188,6 +194,7 @@ fn names(program: &Program) -> BTreeMap<DeclarationId, &str> {
 /// The home of each participant of `body`.
 pub(super) fn homes(body: &Body, types: &UnitTypes<'_>) -> Result<Vec<Home>, BackendContractError> {
     let lent = participants_with_a_lent_part(body);
+    let placed = placed_participants(body);
     let homes = body.locals.iter().enumerate().map(|(place, local)| {
         let stored = types.stored(local.held(), local.span)?;
         Ok(match stored {
@@ -202,6 +209,7 @@ pub(super) fn homes(body: &Body, types: &UnitTypes<'_>) -> Result<Vec<Home>, Bac
                     false => Home::Word(Stored::Word(ty), Holding::Owned),
                 }
             }
+            Stored::Bytes(layout) if placed.contains(&LocalId(place)) => Home::Arena(layout),
             Stored::Bytes(layout)
                 if layout.size >= LARGE_AGGREGATE_THRESHOLD && !local.kind.is_of_the_caller() =>
             {
@@ -211,7 +219,9 @@ pub(super) fn homes(body: &Body, types: &UnitTypes<'_>) -> Result<Vec<Home>, Bac
             Stored::Word(_) if lent.contains(&LocalId(place)) => {
                 Home::Place(stored, types.layout(local.held(), local.span)?)
             }
-            Stored::Word(_) | Stored::View(_) => Home::Word(stored, local.held().holding),
+            Stored::Word(_) | Stored::View(_) | Stored::Header(_) => {
+                Home::Word(stored, local.held().holding)
+            }
         })
     });
     homes.collect()
@@ -236,16 +246,47 @@ fn participants_with_a_lent_part(body: &Body) -> BTreeSet<LocalId> {
             let part = Some(target).filter(|target| !target.path.is_empty());
             lent.extend(part.filter(in_storage).map(|place| place.local));
         }
-        if let TerminatorKind::Call { arguments, result, .. } = &block.terminator.kind {
-            let arguments = arguments.iter().filter_map(|argument| match &argument.operand {
-                Operand::Lent(place) => Some(place),
-                _ => None,
-            });
-            let parts = arguments.chain(result).filter(|place| !place.path.is_empty());
-            lent.extend(parts.filter(in_storage).map(|place| place.local));
-        }
+        // A call changes the place that it is lent, or the part that it gives a value.
+        let changed = match &block.terminator.kind {
+            TerminatorKind::Call { arguments, result, .. } => {
+                let arguments = arguments.iter().filter_map(|argument| match &argument.operand {
+                    Operand::Lent(place) => Some(place),
+                    _ => None,
+                });
+                let result = result.iter().filter(|result| !result.path.is_empty());
+                arguments.chain(result).collect()
+            }
+            TerminatorKind::Box { result, .. } if !result.path.is_empty() => vec![result],
+            _ => Vec::new(),
+        };
+        lent.extend(changed.into_iter().filter(in_storage).map(|place| place.local));
     }
     lent
+}
+
+/// The participants of the body that get every whole value from a placement in an arena.
+/// REQ-CG-0124
+fn placed_participants(body: &Body) -> BTreeSet<LocalId> {
+    let (mut placed, mut made) = (BTreeSet::new(), BTreeSet::new());
+    for block in &body.blocks {
+        for Statement { kind, .. } in &block.statements {
+            if let StatementKind::Assign { target, .. } = kind {
+                made.extend(target.path.is_empty().then_some(target.local));
+            }
+        }
+        let (givers, result) = match &block.terminator.kind {
+            TerminatorKind::Call { callee, result: Some(result), .. } => {
+                let is_placed = *callee == Callee::Language(LanguageAction::Place);
+                (if is_placed { &mut placed } else { &mut made }, result)
+            }
+            TerminatorKind::Box { result, .. } => (&mut made, result),
+            _ => continue,
+        };
+        givers.extend(result.path.is_empty().then_some(result.local));
+    }
+    let of_the_body =
+        |local: &LocalId| body.local(*local).is_some_and(|local| !local.kind.is_of_the_caller());
+    placed.difference(&made).copied().filter(of_the_body).collect()
 }
 
 /// Where new values of a function get their numbers.
@@ -287,7 +328,7 @@ impl Home {
         match self {
             Self::Nothing => Stored::Nothing,
             Self::Word(stored, _) | Self::Place(stored, _) => stored,
-            Self::Block(layout) => Stored::Bytes(layout),
+            Self::Block(layout) | Self::Arena(layout) => Stored::Bytes(layout),
         }
     }
 
@@ -295,7 +336,7 @@ impl Home {
     /// action to another one, so that the ways between the blocks carry it.
     /// REQ-CG-0118
     pub(super) fn is_carried(self) -> bool {
-        matches!(self, Self::Word(..) | Self::Block(_))
+        matches!(self, Self::Word(..) | Self::Block(_) | Self::Arena(_))
     }
 }
 
@@ -304,7 +345,7 @@ impl Stored {
     pub(super) fn word(self) -> Option<BackendValueType> {
         match self {
             Self::Word(ty) => Some(ty),
-            Self::View(_) => Some(BackendValueType::Pointer),
+            Self::View(_) | Self::Header(_) => Some(BackendValueType::Pointer),
             Self::Nothing | Self::Bytes(_) => None,
         }
     }

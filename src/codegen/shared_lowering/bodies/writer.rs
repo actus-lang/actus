@@ -11,6 +11,7 @@ use crate::lexer::SourceSpan;
 use crate::mira::LocalId;
 
 use super::super::errors::unsupported;
+use super::ends::EndFunctions;
 use super::homes::{UnitTypes, Values};
 
 /// The word that each participant holds, of those that are one.
@@ -19,6 +20,7 @@ pub(super) type Held = BTreeMap<LocalId, BackendValueId>;
 /// A function while its instructions are written.
 pub(super) struct FunctionWriter<'a> {
     pub(super) types: &'a UnitTypes<'a>,
+    pub(super) ends: &'a EndFunctions<'a>,
     pub(super) values: Values,
     /// What the participants of a body hold where control is.
     pub(super) held: Held,
@@ -35,9 +37,10 @@ pub(super) struct FunctionWriter<'a> {
 impl<'a> FunctionWriter<'a> {
     /// A function whose first block has the number 0. The blocks below `next_block` belong to a
     /// body.
-    pub(super) fn new(types: &'a UnitTypes<'a>, next_block: u32) -> Self {
+    pub(super) fn new(ends: &'a EndFunctions<'a>, next_block: u32) -> Self {
         Self {
-            types,
+            types: ends.types,
+            ends,
             values: Values::default(),
             held: Held::new(),
             frame: Vec::new(),

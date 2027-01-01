@@ -9,7 +9,7 @@ use crate::codegen::{
     BackendSignature, BackendValueId, BackendValueType, LARGE_AGGREGATE_THRESHOLD, SymbolIdentity,
 };
 use crate::lexer::SourceSpan;
-use crate::mira::{Argument, Body, Local, LocalId, LocalKind, Operand, Place};
+use crate::mira::{Body, Local, LocalId, LocalKind, Operand, Place};
 use crate::mira::{Statement, StatementKind, TerminatorKind};
 use crate::runtime::{AGGREGATE_ALLOCATE_SYMBOL, AGGREGATE_DROP_SYMBOL};
 
@@ -107,7 +107,7 @@ impl BodyLowering<'_> {
             (Home::Place(..), _) => {
                 self.addresses.insert(id, given);
             }
-            (Home::Block(_), _) => {
+            (Home::Block(_) | Home::Arena(_), _) => {
                 return Err(unsupported(span, "internal error: a parameter in a block"));
             }
         }
@@ -140,19 +140,21 @@ impl BodyLowering<'_> {
         Ok(())
     }
 
-    /// The place where a callee with the participants `arguments` leaves the result of `layout`
+    /// The place where a callee with the participants `operands` leaves the result of `layout`
     /// for `target`: the target itself, when it has storage of its own that holds nothing yet and
     /// no participant of the call lies there. Another result gets a place beside it.
     /// REQ-CG-0122
     pub(super) fn place_of_result(
         &mut self,
         target: Option<&Place>,
-        arguments: &[Argument],
+        operands: &[&Operand],
         layout: BackendLayout,
         span: SourceSpan,
     ) -> Result<ResultPlace, BackendContractError> {
+        let held = target.and_then(|target| target.slot(self.body));
+        let is_secret = held.is_some_and(|held| self.writer.ends.holds_secret(held));
         let is_free = |target: &&Place| {
-            let mut places = arguments.iter().filter_map(|argument| argument.operand.place());
+            let mut places = operands.iter().filter_map(|operand| operand.place());
             target.path.is_empty()
                 && !places.any(|place| place.local == target.local)
                 && !self.occupied.locals.contains(&target.local)
@@ -167,23 +169,26 @@ impl BodyLowering<'_> {
         };
         match address {
             Some(address) => Ok(ResultPlace::Target(Address::of(*address, layout))),
-            None => self.writer.beside(layout, span).map(ResultPlace::Beside),
+            None => self.writer.beside(layout, is_secret, span).map(ResultPlace::Beside),
         }
     }
 }
 
 impl FunctionWriter<'_> {
-    /// A place for a value between two actions. A large one gets a block, like a participant.
+    /// A place for a value between two actions. A large one gets a block, like a participant. The
+    /// place of a secret holds only zeroes when nothing needs it any more.
+    /// REQ-CG-0121, REQ-CLEAN-0108
     pub(super) fn beside(
         &mut self,
         layout: BackendLayout,
+        is_secret: bool,
         span: SourceSpan,
     ) -> Result<Beside, BackendContractError> {
         if layout.size < LARGE_AGGREGATE_THRESHOLD {
-            return Ok(Beside { place: self.frame_slot(layout, span), block: None });
+            return Ok(Beside { place: self.frame_slot(layout, span), block: None, is_secret });
         }
         let block = self.new_storage(layout, span)?;
-        Ok(Beside { place: Address::of(block, layout), block: Some((block, layout)) })
+        Ok(Beside { place: Address::of(block, layout), block: Some((block, layout)), is_secret })
     }
 
     /// Nothing needs the place any more.
@@ -192,6 +197,9 @@ impl FunctionWriter<'_> {
         beside: Beside,
         span: SourceSpan,
     ) -> Result<(), BackendContractError> {
+        if beside.is_secret {
+            self.wipe(beside.place, span)?;
+        }
         match beside.block {
             Some((block, layout)) => self.free_storage(block, layout, span),
             None => Ok(()),
@@ -228,13 +236,23 @@ impl FunctionWriter<'_> {
             self.storage_number(layout.size, span)?,
             self.storage_number(layout.alignment, span)?,
         ];
-        let callee = runtime_symbol(AGGREGATE_DROP_SYMBOL, span)?;
+        self.runtime_action(AGGREGATE_DROP_SYMBOL, arguments, span)
+    }
+
+    /// Calls the function `symbol` of the runtime, which gives nothing.
+    pub(super) fn runtime_action(
+        &mut self,
+        symbol: &str,
+        arguments: Vec<BackendValueId>,
+        span: SourceSpan,
+    ) -> Result<(), BackendContractError> {
+        let callee = runtime_symbol(symbol, span)?;
         self.instructions.push(BackendInstruction::Call { callee, arguments, result: None, span });
         Ok(())
     }
 
     /// A number of bytes, as wide as an address.
-    fn storage_number(
+    pub(super) fn storage_number(
         &mut self,
         number: u32,
         span: SourceSpan,
@@ -251,12 +269,16 @@ impl FunctionWriter<'_> {
 pub(super) enum ResultPlace {
     Target(Address),
     Beside(Beside),
+    /// The place of the header of a view.
+    Header(Address),
 }
 
 impl ResultPlace {
     pub(super) fn address(&self) -> Address {
         match self {
-            Self::Target(address) | Self::Beside(Beside { place: address, .. }) => *address,
+            Self::Target(address)
+            | Self::Header(address)
+            | Self::Beside(Beside { place: address, .. }) => *address,
         }
     }
 }
@@ -265,6 +287,7 @@ impl ResultPlace {
 pub(super) struct Beside {
     pub(super) place: Address,
     block: Option<(BackendValueId, BackendLayout)>,
+    is_secret: bool,
 }
 
 fn runtime_symbol(symbol: &str, span: SourceSpan) -> Result<SymbolIdentity, BackendContractError> {
@@ -295,9 +318,17 @@ impl<'a> Occupied<'a> {
         }
     }
 
-    pub(super) fn call(&mut self, arguments: &[Argument], result: Option<&Place>) {
-        arguments.iter().for_each(|argument| self.takes(&argument.operand));
-        result.into_iter().for_each(|result| self.gives(result));
+    /// The parts of a value that got no block are still there.
+    /// REQ-STD-0022
+    pub(super) fn terminator(&mut self, terminator: &TerminatorKind) {
+        match terminator {
+            TerminatorKind::Call { arguments, result, .. } => {
+                arguments.iter().for_each(|argument| self.takes(&argument.operand));
+                result.iter().for_each(|result| self.gives(result));
+            }
+            TerminatorKind::Box { result, .. } => self.gives(result),
+            _ => {}
+        }
     }
 
     fn takes(&mut self, operand: &Operand) {
@@ -334,9 +365,7 @@ pub(super) fn occupied_before(body: &Body, homes: &[Home]) -> Vec<BTreeSet<Local
         let Some(content) = body.block(block) else { continue };
         let mut occupied = Occupied::of(homes, before[block.0].clone().unwrap_or_default());
         content.statements.iter().for_each(|statement| occupied.statement(statement));
-        if let TerminatorKind::Call { arguments, result, .. } = &content.terminator.kind {
-            occupied.call(arguments, result.as_ref());
-        }
+        occupied.terminator(&content.terminator.kind);
         for next in content.terminator.kind.successors() {
             let arrives_more = match &mut before[next.0] {
                 Some(known) => {

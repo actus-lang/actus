@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::codegen::{
-    BackendBlock, BackendBlockId, BackendContractError, BackendInstruction, BackendSignature,
-    BackendValueId, BackendValueType,
+    BackendBlock, BackendBlockId, BackendContractError, BackendInstruction, BackendLayout,
+    BackendReturnMode, BackendSignature, BackendValueId, BackendValueType,
 };
 use crate::lexer::SourceSpan;
 use crate::mira::{
@@ -13,9 +13,10 @@ use crate::mira::{
 
 use super::super::errors::unsupported;
 use super::super::lowered_callees::LoweredCallees;
-use super::functions::not_lowered;
-use super::homes::{Home, Stored, UnitTypes, required_word};
+use super::ends::EndFunctions;
+use super::homes::{Home, Stored, required_word};
 use super::liveness::Liveness;
+use super::memory::Address;
 use super::storage::{Occupied, occupied_before};
 use super::transfers::Made;
 use super::writer::{FunctionWriter, Held};
@@ -35,6 +36,9 @@ pub(super) struct BodyLowering<'a> {
     pub(super) homes: &'a [Home],
     pub(super) addresses: Held,
     pub(super) lent: BTreeMap<LocalId, LentWord>,
+    /// The layout of the header that the body returns, when it returns the view of a buffer.
+    /// REQ-CG-0021
+    returned_header: Option<BackendLayout>,
     liveness: Liveness,
     occupied_before: Vec<BTreeSet<LocalId>>,
     pub(super) occupied: Occupied<'a>,
@@ -44,17 +48,18 @@ pub(super) struct BodyLowering<'a> {
 
 impl<'a> BodyLowering<'a> {
     pub(super) fn new(
-        (body, types, callees): (&'a Body, &'a UnitTypes<'a>, &'a LoweredCallees),
+        (body, ends, callees): (&'a Body, &'a EndFunctions<'a>, &'a LoweredCallees),
         homes: &'a [Home],
         liveness: Liveness,
     ) -> Self {
         Self {
             body,
-            writer: FunctionWriter::new(types, body.blocks.len() as u32),
+            writer: FunctionWriter::new(ends, body.blocks.len() as u32),
             callees,
             homes,
             addresses: Held::new(),
             lent: BTreeMap::new(),
+            returned_header: None,
             liveness,
             occupied_before: occupied_before(body, homes),
             occupied: Occupied::of(homes, BTreeSet::new()),
@@ -70,6 +75,12 @@ impl<'a> BodyLowering<'a> {
     ) -> Result<Vec<BackendBlock>, BackendContractError> {
         if !self.liveness.before[Body::ENTRY.0].is_empty() {
             return Err(unsupported(self.body.span, "internal error: a way to the first block"));
+        }
+        let gives = &signature.return_value;
+        if let (BackendReturnMode::ReturnSlot { layout }, BackendValueType::Pointer) =
+            (&gives.passing, gives.ty)
+        {
+            self.returned_header = Some(*layout);
         }
         self.open(signature)?;
         for block in in_order(self.body) {
@@ -126,7 +137,7 @@ impl<'a> BodyLowering<'a> {
                 TerminatorKind::Goto(next) => *next,
                 TerminatorKind::Call { callee, arguments, result, next } => {
                     self.call(callee, arguments, result.as_ref(), span)?;
-                    self.occupied.call(arguments, result.as_ref());
+                    self.occupied.terminator(&content.terminator.kind);
                     *next
                 }
                 TerminatorKind::SwitchBool { condition, then, otherwise } => {
@@ -134,6 +145,10 @@ impl<'a> BodyLowering<'a> {
                 }
                 TerminatorKind::SwitchTag { subject, arms, otherwise } => {
                     return self.choice_by_variant(subject, (arms, *otherwise), span);
+                }
+                TerminatorKind::Box { contents, value, result, built, refused } => {
+                    let ways = (*built, *refused);
+                    return self.boxed((*contents, value), result, ways, span);
                 }
                 TerminatorKind::Return => return self.returned(span),
             };
@@ -150,8 +165,13 @@ impl<'a> BodyLowering<'a> {
             StatementKind::Assign { target, value } => self.assign(target, value, span),
             StatementKind::StorageLive(local) => self.storage_begins(*local, span),
             StatementKind::StorageDead(local) => self.storage_ends(*local, span),
-            StatementKind::End(_) | StatementKind::Free(_) => {
-                Err(not_lowered(span, "the end of an owner"))
+            StatementKind::End(place) => {
+                let ended = self.find(place, span)?;
+                self.writer.end(ended, span)
+            }
+            StatementKind::Free(place) => {
+                let emptied = self.find(place, span)?;
+                self.writer.free(&emptied, span)
             }
         }
     }
@@ -168,7 +188,10 @@ impl<'a> BodyLowering<'a> {
             Rvalue::Variant { ty, variant, slots } => {
                 return self.variant(target, (*ty, *variant), slots, span);
             }
-            Rvalue::Buffer { .. } => return Err(not_lowered(span, "a new buffer")),
+            Rvalue::Buffer { length, .. } => {
+                let length = self.operand(length, span)?;
+                self.writer.new_buffer(length, span)?
+            }
             Rvalue::Unary { operator, operand } => self.unary(*operator, operand, span)?,
             Rvalue::Binary { operator, left, right } => {
                 self.binary(*operator, (left, right), span)?
@@ -182,7 +205,7 @@ impl<'a> BodyLowering<'a> {
     /// The type of the word that the ways between the blocks carry for `local`.
     fn word_of(&self, local: LocalId) -> Result<BackendValueType, BackendContractError> {
         match self.homes[local.0] {
-            Home::Block(_) => Ok(BackendValueType::Pointer),
+            Home::Block(_) | Home::Arena(_) => Ok(BackendValueType::Pointer),
             home => required_word(home.stored(), self.body.span),
         }
     }
@@ -249,13 +272,17 @@ impl<'a> BodyLowering<'a> {
     /// REQ-CG-0122
     fn result(&mut self, span: SourceSpan) -> Result<Option<BackendValueId>, BackendContractError> {
         let Some(result) = self.body.result() else { return Ok(None) };
-        match self.homes[result.0].stored() {
-            Stored::Nothing | Stored::Bytes(_) => Ok(None),
-            Stored::Word(_) | Stored::View(_) => {
-                let found = self.home(result, span)?;
-                self.writer.word_at(&found, span).map(Some)
-            }
+        if matches!(self.homes[result.0].stored(), Stored::Nothing | Stored::Bytes(_)) {
+            return Ok(None);
         }
+        let found = self.home(result, span)?;
+        let value = self.writer.word_at(&found, span)?;
+        let Some(layout) = self.returned_header else { return Ok(Some(value)) };
+        let slot = self.writer.made(BackendValueType::Pointer, |result| {
+            BackendInstruction::ReturnSlotAddress { result, span }
+        });
+        self.writer.copy(Address::of(slot, layout), Address::of(value, layout), span)?;
+        Ok(None)
     }
 
     fn span_of(&self, block: BlockId) -> SourceSpan {

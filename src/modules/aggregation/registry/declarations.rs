@@ -93,12 +93,13 @@ impl DeclarationRegistry {
     /// Resolves parser-only programs that have no manifest or module resolver.
     /// `standalone` is the documented package identity for this tooling path.
     pub(crate) fn resolve_standalone(program: &mut crate::ast::Program) -> Self {
+        Self::resolve_only_module(super::STANDALONE_PACKAGE_IDENTITY, program)
+    }
+
+    /// Resolves a program that is the only module of `package`.
+    pub(crate) fn resolve_only_module(package: &str, program: &mut crate::ast::Program) -> Self {
         let mut registry = Self::default();
-        registry.register_program(
-            super::STANDALONE_PACKAGE_IDENTITY,
-            super::ROOT_MODULE_PATH,
-            program,
-        );
+        registry.register_program(package, super::ROOT_MODULE_PATH, program);
         registry.annotate_program_headers(super::ROOT_MODULE_PATH, program);
         registry
     }

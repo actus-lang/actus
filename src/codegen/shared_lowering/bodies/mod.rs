@@ -4,14 +4,19 @@
 //! each action becomes the instructions that perform it, and each participant gets a home.
 //! REQ-CG-0117
 
+mod actions;
+mod arenas;
 mod arguments;
 mod bits;
 mod blocks;
+mod boxes;
+mod buffers;
 mod building;
 mod calls;
 mod console;
 mod constants;
 mod elements;
+mod ends;
 mod functions;
 mod homes;
 mod liveness;

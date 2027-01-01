@@ -2,11 +2,15 @@
 //! a place takes another value; what is still there then has to end first, and only the paths of
 //! the finished body say what that is.
 
-use crate::mira::action::{Origin, Source, Statement, StatementKind, TerminatorKind};
+use crate::ast::{DispatchMode, Role};
+use crate::mira::action::{
+    Argument, Operand, Origin, Parameter, Source, Statement, StatementKind, TerminatorKind,
+};
 use crate::mira::body::{Body, LocalId, LocalKind};
 use crate::mira::declarations::Declarations;
 use crate::mira::ends::{Ending, Ends};
 use crate::mira::holdings::{Walk, at_entries};
+use crate::semantic::{Callee, LanguageAction};
 
 /// `body` with an end for every owner that still holds something where its storage ends, where its
 /// place takes another value, or where the body returns. The one that came last ends first.
@@ -35,6 +39,9 @@ pub(super) fn with_ends(body: Body, types: &Declarations<'_>) -> Body {
                 statements.push(statement);
             }
         }
+        if let Some(emptied) = emptied_arena(&walk, &block.terminator.kind) {
+            block.terminator.kind = emptied;
+        }
         if block.terminator.kind == TerminatorKind::Return {
             let end = body.span;
             let source =
@@ -48,6 +55,28 @@ pub(super) fn with_ends(body: Body, types: &Declarations<'_>) -> Body {
         block.statements = statements;
     }
     Body { blocks, ..body }
+}
+
+/// The action that empties the arena at the place that takes a new one from `terminator`. Where
+/// the place holds no arena, it gets new storage.
+/// REQ-CLEAN-0068
+fn emptied_arena(walk: &Walk<'_>, terminator: &TerminatorKind) -> Option<TerminatorKind> {
+    let TerminatorKind::Call { callee, result: Some(place), next, .. } = terminator else {
+        return None;
+    };
+    let is_new = *callee == Callee::Language(LanguageAction::MakeArena);
+    if !is_new || walk.replaced(place).is_empty() {
+        return None;
+    }
+    let arena = place.slot(walk.body)?;
+    let parameter =
+        Parameter { role: Some(Role::Ins), ty: arena.ty, dispatch: DispatchMode::Static };
+    Some(TerminatorKind::Call {
+        callee: Callee::Language(LanguageAction::EmptyArena),
+        arguments: vec![Argument { operand: Operand::Lent(place.clone()), parameter }],
+        result: None,
+        next: *next,
+    })
 }
 
 fn ended(ending: Ending, source: Source) -> Statement {

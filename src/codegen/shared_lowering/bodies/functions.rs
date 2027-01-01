@@ -13,11 +13,14 @@ use super::super::declarations::SharedDeclarations;
 use super::super::errors::unsupported;
 use super::super::lowered_callees::LoweredCallees;
 use super::blocks::BodyLowering;
+use super::ends::EndFunctions;
 use super::homes::{Home, UnitTypes, homes, is_parameter};
 use super::liveness::Liveness;
 
 /// What every body of a unit is lowered beside.
 pub(in crate::codegen::shared_lowering) struct BodyUnit<'a> {
+    /// What the unit puts before the names of its functions.
+    pub(in crate::codegen::shared_lowering) namespace: &'a str,
     pub(in crate::codegen::shared_lowering) layouts: &'a dyn BackendLayoutProvider,
     pub(in crate::codegen::shared_lowering) callees: &'a LoweredCallees,
 }
@@ -35,8 +38,8 @@ pub(super) fn not_lowered(span: SourceSpan, what: &str) -> BackendContractError 
 }
 
 /// The functions of the callables that `analysis` judged: the verbs of `declarations`, which have
-/// the symbols `verb_symbols`, and the methods that the unit performs itself.
-/// REQ-CG-0117
+/// the symbols `verb_symbols`, and the methods that the unit performs itself. The functions that end their values stand behind them.
+/// REQ-CG-0117, REQ-CG-0125
 pub(in crate::codegen::shared_lowering) fn lower_bodies(
     unit: &BodyUnit<'_>,
     analysis: &Analysis,
@@ -44,6 +47,7 @@ pub(in crate::codegen::shared_lowering) fn lower_bodies(
     verb_symbols: Vec<SymbolIdentity>,
 ) -> Result<Vec<BackendFunction>, BackendContractError> {
     let types = UnitTypes::of(analysis, unit.layouts);
+    let ends = EndFunctions::of(&types, unit.callees, unit.namespace);
     let mut verbs = declarations.verbs.iter().map(|(_, signature)| signature).zip(verb_symbols);
     let methods = declarations.performances.iter();
     let mut methods = methods
@@ -59,20 +63,22 @@ pub(in crate::codegen::shared_lowering) fn lower_bodies(
         };
         let (signature, symbol) = declared
             .ok_or_else(|| unsupported(body.span, "internal error: a body without a signature"))?;
-        lower_body(&body, (&types, unit.callees), signature, symbol)
+        lower_body(&body, (&ends, unit.callees), signature, symbol)
     });
-    functions.collect()
+    let mut functions = functions.collect::<Result<Vec<_>, _>>()?;
+    functions.extend(ends.functions()?);
+    Ok(functions)
 }
 
 /// The function `symbol` of `body`, whose caller hands the participants over as `signature` says.
 /// REQ-CG-0117
 fn lower_body(
     body: &Body,
-    (types, callees): (&UnitTypes<'_>, &LoweredCallees),
+    (ends, callees): (&EndFunctions<'_>, &LoweredCallees),
     signature: &BackendSignature,
     symbol: SymbolIdentity,
 ) -> Result<BackendFunction, BackendContractError> {
-    let homes = homes(body, types)?;
+    let homes = homes(body, ends.types)?;
     let parameters = body.locals.iter().enumerate().filter(|(_, local)| is_parameter(local));
     let lent = parameters.zip(&signature.parameters).filter(|((place, _), parameter)| {
         let is_word = matches!(homes[*place], Home::Word(..));
@@ -82,7 +88,7 @@ fn lower_body(
     });
     let returned = lent.map(|((place, _), _)| LocalId(place)).chain(body.result());
     let liveness = Liveness::of(body, &homes, &returned.collect::<Vec<_>>());
-    let lowering = BodyLowering::new((body, types, callees), &homes, liveness);
+    let lowering = BodyLowering::new((body, ends, callees), &homes, liveness);
     let signature = BackendSignature { symbol, ..signature.clone() };
     let blocks = lowering.blocks(&signature)?;
     let function = signature.into_function(BackendBlockId(Body::ENTRY.0 as u32), blocks);

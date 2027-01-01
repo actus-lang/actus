@@ -9,15 +9,17 @@ use crate::lexer::SourceSpan;
 use crate::mira::{LocalId, Part, Place, Projection};
 
 use super::super::errors::unsupported;
+use super::actions::STATUS;
 use super::bits::{BitRun, PackedNumber};
 use super::blocks::BodyLowering;
+use super::buffers::BufferByte;
 use super::elements::PackedElements;
-use super::functions::not_lowered;
 use super::homes::{Home, Stored, Viewed, required_word};
 use super::memory::Address;
 use super::writer::FunctionWriter;
 
 /// What the value of a place lies in.
+#[derive(Clone)]
 pub(super) enum Spot {
     /// A value without bytes lies nowhere.
     Nothing,
@@ -31,9 +33,11 @@ pub(super) enum Spot {
     /// An array in the bits of a pack, or one element of it.
     Elements(PackedElements),
     Element(BitRun),
+    Byte(BufferByte),
 }
 
 /// A place while the instructions of an action are written.
+#[derive(Clone)]
 pub(super) struct Found {
     pub(super) spot: Spot,
     /// How the slot at the end of the way holds its value.
@@ -75,7 +79,7 @@ impl BodyLowering<'_> {
                     .ok_or_else(|| unsupported(span, "internal error: a local without a place"))?;
                 Spot::Memory(Address::of(base, *layout))
             }
-            Home::Block(layout) => {
+            Home::Block(layout) | Home::Arena(layout) => {
                 Spot::Memory(Address::of(self.writer.held_by(local, span)?, *layout))
             }
         };
@@ -166,7 +170,11 @@ impl FunctionWriter<'_> {
                 )?;
                 Spot::Memory(self.nth(*address, (array, element, capacity), number, span))
             }
-            _ => return Err(not_lowered(span, "a byte of a buffer")),
+            _ => {
+                let buffer = self.word_at(whole, span)?;
+                let number = self.converted(number, STATUS, span);
+                Spot::Byte(BufferByte { buffer, number, written })
+            }
         };
         let stored = self.types.stored_in_slot(held, span)?;
         let spot = if stored == Stored::Nothing { Spot::Nothing } else { spot };

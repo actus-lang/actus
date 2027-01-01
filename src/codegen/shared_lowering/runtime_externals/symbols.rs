@@ -360,9 +360,9 @@ fn buffer_allocate_external() -> Result<BackendExternal, BackendContractError> {
     })
 }
 
-/// Declares the functions that give a large value its block and take it back. The numbers of bytes
-/// are as wide as an address.
-/// REQ-CLEAN-0031
+/// Declares the functions that give a large value its block and take it back, and those that
+/// perform the ends of owners. The numbers of bytes are as wide as an address.
+/// REQ-CLEAN-0031, REQ-CG-0125
 pub(crate) fn append_storage_externals(
     externals: &mut Vec<BackendExternal>,
     required_symbols: &std::collections::BTreeSet<String>,
@@ -378,7 +378,19 @@ pub(crate) fn append_storage_externals(
     let number = |name| parameter(name, BackendValueType::Integer { signed: false, width });
     let (size, alignment) = (number("size"), number("alignment"));
     let block = parameter("pointer", BackendValueType::Pointer);
+    let status = BackendValueType::Integer { signed: true, width: 32 };
     let functions = [
+        (crate::runtime::REGION_DROP_SYMBOL, vec![block.clone()], status),
+        (
+            crate::runtime::BOXED_DROP_SYMBOL,
+            vec![block.clone(), size.clone(), alignment.clone()],
+            BackendValueType::Unit,
+        ),
+        (
+            crate::runtime::SECURE_ZERO_SYMBOL,
+            vec![block.clone(), size.clone()],
+            BackendValueType::Unit,
+        ),
         (
             crate::runtime::AGGREGATE_ALLOCATE_SYMBOL,
             vec![size.clone(), alignment.clone()],
@@ -391,7 +403,8 @@ pub(crate) fn append_storage_externals(
         ),
     ];
     for (symbol, parameters, ty) in functions {
-        if required_symbols.contains(symbol) {
+        let is_declared = externals.iter().any(|external| external.symbol.as_str() == symbol);
+        if required_symbols.contains(symbol) && !is_declared {
             let symbol = SymbolIdentity::external_raw(symbol).map_err(|error| {
                 unsupported(crate::lexer::SourceSpan::new(0, 0), error.to_string())
             })?;

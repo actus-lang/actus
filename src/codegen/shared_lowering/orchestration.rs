@@ -274,7 +274,7 @@ pub(crate) fn lower_program_to_backend_module_with_layouts_and_context(
         &program_layouts,
     );
     let functions = if is_lowered_from_mira() {
-        let unit = BodyUnit { layouts, callees: &callees };
+        let unit = BodyUnit { namespace, layouts, callees: &callees };
         lower_bodies(&unit, &analysis, &declarations, verb_symbols)?
     } else {
         let semantic = &analysis.model;

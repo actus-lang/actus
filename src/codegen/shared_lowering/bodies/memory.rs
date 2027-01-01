@@ -34,6 +34,10 @@ impl Address {
         })
     }
 
+    pub(super) fn size(self) -> u32 {
+        self.size
+    }
+
     /// The alignment that the address has at least. In a struct without padding it can be smaller
     /// than the one of the type of the value.
     pub(super) fn alignment(self) -> u32 {

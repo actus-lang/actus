@@ -184,13 +184,18 @@ impl Walk<'_> {
                 self.operands(arguments.iter().map(|argument| &argument.operand).collect());
                 result.iter().for_each(|result| self.fill(result));
             }
+            TerminatorKind::Box { value, result, .. } => {
+                self.operands(value.operands());
+                self.fill(result);
+            }
             TerminatorKind::Return => self.returned(),
             TerminatorKind::Goto(_) => {}
         }
     }
 
     /// Where control goes from `terminator`, and what the locals hold there. The block of a variant
-    /// knows which one its subject holds.
+    /// knows which one its subject holds. Where a value got no block, its parts are still there.
+    /// REQ-STD-0022
     pub(super) fn ways(&self, terminator: &TerminatorKind) -> Vec<(BlockId, Locals)> {
         let plain = |next: BlockId| (next, self.locals.clone());
         match terminator {
@@ -203,6 +208,17 @@ impl Walk<'_> {
                     (next, locals)
                 });
                 arms.chain(otherwise.iter().copied().map(plain)).collect()
+            }
+            TerminatorKind::Box { value, built, refused, .. } => {
+                let (_, mut kept) = plain(*refused);
+                for operand in value.operands() {
+                    if let Operand::HandedOver(place) = operand
+                        && let Some(held) = kept.get_mut(&place.local)
+                    {
+                        held.fill(place);
+                    }
+                }
+                vec![plain(*built), (*refused, kept)]
             }
             _ => terminator.successors().into_iter().map(plain).collect(),
         }

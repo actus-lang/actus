@@ -867,6 +867,58 @@ fn lowers_pointer_memory_copy_with_declared_extent_and_alignment() {
     assert!(ir.contains("i64 16"));
 }
 
+/// The LLVM IR of a verb that zeroes `size` bytes at an address that is aligned for 4.
+fn zeroing(size: u32) -> String {
+    let span = actus::lexer::SourceSpan::new(0, 1);
+    let address = BackendValueId(0);
+    let function = BackendFunction {
+        symbol: SymbolIdentity::new("test", SymbolKind::Verb, "zero").expect("valid symbol"),
+        hosted_entry_return: false,
+        parameters: vec![BackendParameter {
+            name: "pointer".to_owned(),
+            role: actus::ast::Role::Ins,
+            ty: BackendValueType::Pointer,
+            passing: actus::codegen::BackendPassingMode::Direct,
+        }],
+        return_value: BackendReturn {
+            role: None,
+            ty: BackendValueType::Unit,
+            passing: BackendReturnMode::Direct,
+        },
+        entry: BackendBlockId(0),
+        blocks: vec![BackendBlock {
+            parameters: Vec::new(),
+            id: BackendBlockId(0),
+            instructions: vec![
+                BackendInstruction::StorageZero { address, size, alignment: 4, span },
+                BackendInstruction::Return { value: None, span },
+            ],
+        }],
+        cleanup: Vec::new(),
+    };
+    let module = BackendModule { functions: vec![function], ..Default::default() };
+    emit_module(&module).expect("storage is zeroed")
+}
+
+/// A freestanding target has no `memset`, and code generation without optimization calls it for
+/// every `llvm.memset`. So a place of up to 4096 bytes is zeroed by stores, which reach each byte
+/// once and say how their address is aligned.
+/// REQ-CG-0123
+#[test]
+fn a_small_place_is_zeroed_by_stores() {
+    let small = zeroing(15);
+    assert!(!small.contains("memset"), "{small}");
+    let stores = small.lines().filter_map(|line| line.trim().strip_prefix("store "));
+    let stores = stores.map(|store| {
+        let (value, place) = store.split_once(", ptr ").expect("a store names a place");
+        (value, place.split_once(", align ").expect("the place is aligned").1)
+    });
+    let expected = [("i64 0", "4"), ("i32 0", "4"), ("i16 0", "4"), ("i8 0", "2")];
+    assert_eq!(stores.collect::<Vec<_>>(), expected);
+    assert!(!zeroing(4096).contains("memset"));
+    assert!(zeroing(4097).contains("memset"));
+}
+
 #[test]
 fn lowers_regular_enum_failure_with_discriminant_and_integer_payload() {
     let layout = actus::codegen::BackendLayout { size: 16, alignment: 8 };

@@ -171,7 +171,8 @@ impl LanguageAction {
             | Self::Box(_)
             | Self::Place
             | Self::MakeArray
-            | Self::MakeArena => return None,
+            | Self::MakeArena
+            | Self::EmptyArena => return None,
         };
         let mut signature = VerbSignature::of_action(parameters);
         signature.return_type_name = result.map(builtin);

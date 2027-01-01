@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use crate::lexer::SourceSpan;
-use crate::mira::action::{Origin, Source, StatementKind, TerminatorKind};
+use crate::mira::action::{Operand, Origin, Source, StatementKind, TerminatorKind};
 use crate::mira::body::{Block, BlockId, Body, LocalId, LocalKind};
 use crate::mira::place::Place;
 
@@ -150,6 +150,10 @@ impl TerminatorKind {
             Self::Call { arguments, result, .. } => {
                 let taken = arguments.iter().filter_map(|argument| argument.operand.place());
                 taken.chain(result).collect()
+            }
+            Self::Box { value, result, .. } => {
+                let taken = value.operands().into_iter().filter_map(Operand::place);
+                taken.chain([result]).collect()
             }
             Self::Goto(_) | Self::Return => Vec::new(),
         }

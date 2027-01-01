@@ -97,7 +97,8 @@ fn lower_action(
         | LanguageAction::Crc32
         | LanguageAction::Crc32Matches
         | LanguageAction::ValidateFixedFrame
-        | LanguageAction::Drop => {
+        | LanguageAction::Drop
+        | LanguageAction::EmptyArena => {
             let values = lower_operands(provider, operands, span, instructions)?;
             runtime::lower_runtime_call(provider, action, values, span, instructions)
         }
