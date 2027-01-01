@@ -8,6 +8,11 @@
 mod action;
 mod body;
 mod building;
+mod declarations;
+mod ends;
+mod holdings;
+#[cfg(test)]
+mod holdings_tests;
 mod place;
 mod printing;
 mod validation;
@@ -19,5 +24,6 @@ pub use action::{Argument, Constant, Origin, Rvalue, Source, Statement, Statemen
 pub use action::{Operand, Parameter, TagArm, Terminator, TerminatorKind};
 pub use body::{Block, BlockId, Body, Local, LocalId, LocalKind};
 pub use building::{BuiltBody, Unbuilt, bodies_of};
+pub use declarations::Declarations;
 pub use place::{Part, Place, Projection};
 pub use validation::{BodyFault, BodyFaultKind, Site};

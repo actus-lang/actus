@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use crate::lexer::SourceSpan;
 use crate::mira::action::{Origin, Source, StatementKind, TerminatorKind};
 use crate::mira::body::{Block, BlockId, Body, LocalId, LocalKind};
-use crate::mira::place::{Part, Place};
+use crate::mira::place::Place;
 
 use super::faults::{BodyFault, BodyFaultKind, Site};
 
@@ -95,7 +95,6 @@ impl Body {
             Origin::Try(span)
             | Origin::Conditional(span)
             | Origin::Loop(span)
-            | Origin::Argument(span)
             | Origin::ScopeEnd(span) => span,
         };
         if !(self.holds_span(source.span) && self.holds_span(construct)) {
@@ -125,14 +124,6 @@ impl Place {
     pub(super) fn locals(&self) -> impl Iterator<Item = LocalId> {
         std::iter::once(self.local).chain(self.indices())
     }
-
-    /// The locals that hold the numbers of elements on the way to the place.
-    pub(super) fn indices(&self) -> impl Iterator<Item = LocalId> {
-        self.path.iter().filter_map(|projection| match projection.part {
-            Part::Element { index } => Some(index),
-            Part::Field { .. } | Part::Payload { .. } | Part::Contents => None,
-        })
-    }
 }
 
 impl StatementKind {
@@ -143,8 +134,8 @@ impl StatementKind {
                 let operands = value.operands().into_iter();
                 operands.filter_map(|operand| operand.place()).chain([target]).collect()
             }
-            Self::End(place) | Self::Freeze { owner: place, .. } => vec![place],
-            Self::StorageLive(_) | Self::StorageDead(_) | Self::Thaw { .. } => Vec::new(),
+            Self::End(place) => vec![place],
+            Self::StorageLive(_) | Self::StorageDead(_) => Vec::new(),
         }
     }
 
@@ -152,7 +143,6 @@ impl StatementKind {
     fn whole_local(&self) -> Option<LocalId> {
         match self {
             Self::StorageLive(local) | Self::StorageDead(local) => Some(*local),
-            Self::Freeze { view, .. } | Self::Thaw { view } => Some(*view),
             Self::Assign { .. } | Self::End(_) => None,
         }
     }

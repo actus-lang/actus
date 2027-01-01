@@ -1,11 +1,12 @@
 //! The place that an expression names: a participant, and the way to a part of it.
 
 use crate::ast::{BOXED_TYPE_NAME, Expr, HeldType, Role};
-use crate::mira::body::{LocalId, LocalKind};
+use crate::mira::body::LocalId;
 use crate::mira::place::{Part, Place};
 
 use super::bodies::{BodyBuilder, Stop, Unbuilt};
 use super::operands::Taking;
+use super::scopes::Stay;
 
 /// Whether `expression` reads a place: a name, a field or an element. The value that a field is
 /// read from may be one that an action makes, and then the place lies in a temporary.
@@ -18,13 +19,20 @@ impl BodyBuilder<'_> {
     /// the order they are written.
     /// REQ-CG-0083
     pub(super) fn place(&mut self, expression: &Expr) -> Result<Place, Stop> {
+        self.place_staying(expression, Stay::Scope)
+    }
+
+    /// The place that `expression` names. A value that an action makes for it stays as long as
+    /// `stay` says.
+    /// REQ-CG-0083, REQ-CLEAN-0093
+    pub(super) fn place_staying(&mut self, expression: &Expr, stay: Stay) -> Result<Place, Stop> {
         let unknown = |form| Unbuilt { form, span: expression.span() };
         match expression {
             Expr::Identifier { name, .. } => {
                 self.named(name).map(Place::whole).ok_or(unknown("a name of no participant").into())
             }
             Expr::FieldAccess { object, field, .. } => {
-                let object = self.place(object)?;
+                let object = self.place_staying(object, stay)?;
                 let object = self.opened(object);
                 let owner = object.slot(&self.body).ok_or(unknown("an object without a type"))?;
                 let held = self.declarations.field(owner.ty, field);
@@ -36,7 +44,7 @@ impl BodyBuilder<'_> {
                 taken.ok_or(unknown("a `?` that gives nothing").into())
             }
             Expr::Index { target, index, id, span } => {
-                let target = self.place(target)?;
+                let target = self.place_staying(target, stay)?;
                 let target = self.opened(target);
                 let index = self.temporary_value(index, Taking::Owned)?;
                 let array = target.slot(&self.body).ok_or(unknown("an array without a type"))?;
@@ -44,7 +52,7 @@ impl BodyBuilder<'_> {
                 let element = element.map_or_else(|| self.held_by(*id, *span), Ok)?;
                 Ok(target.then(Part::Element { index }, element))
             }
-            _ => self.temporary_value(expression, Taking::Whole).map(Place::whole),
+            _ => self.made_value(expression, stay).map(Place::whole),
         }
     }
 
@@ -65,10 +73,24 @@ impl BodyBuilder<'_> {
         expression: &Expr,
         taking: Taking,
     ) -> Result<LocalId, Stop> {
+        self.settled_value(expression, (taking, Stay::Scope))
+    }
+
+    /// A temporary that holds the value which the action `expression` makes, as long as `stay`
+    /// says.
+    pub(super) fn made_value(&mut self, expression: &Expr, stay: Stay) -> Result<LocalId, Stop> {
+        self.settled_value(expression, (Taking::Whole, stay))
+    }
+
+    fn settled_value(
+        &mut self,
+        expression: &Expr,
+        (taking, stay): (Taking, Stay),
+    ) -> Result<LocalId, Stop> {
         let held = self.value_of(expression)?;
         let (held, taking) = taking.settled(held);
         let role = held.holding.role().unwrap_or(Role::Erg);
-        let local = self.local(LocalKind::Temporary, (held.ty, role), expression.span());
+        let local = self.temporary(stay, (held.ty, role), expression.span());
         self.give(Place::whole(local), (expression, taking), expression.span())?;
         Ok(local)
     }

@@ -8,6 +8,7 @@ use crate::semantic::{NodeYield, parse_integer_magnitude};
 use super::bodies::{BodyBuilder, Stop};
 use super::choices::is_choice;
 use super::places::{contents, is_place};
+use super::scopes::Stay;
 
 /// How a place takes the value that an expression hands over. A scalar is read in every one of
 /// them (ADR-0126).
@@ -18,6 +19,9 @@ pub(super) enum Taking {
     /// The place observes a value of the type, when it names one: a box is observed as its
     /// contents where these are expected (REQ-STD-0020).
     Observed(Option<TypeId>),
+    /// The place observes a value like the one before, for longer than the action: it is a slot of
+    /// a value that the action makes.
+    Kept(Option<TypeId>),
     /// The place is lent for the action, a scalar too. The type is that of what is lent, as for a
     /// place that observes.
     Lent(Option<TypeId>),
@@ -31,6 +35,32 @@ impl Taking {
         match slot.holding {
             Holding::Observed => Self::Observed(Some(slot.ty)),
             Holding::Owned | Holding::Lent => Self::Owned,
+        }
+    }
+
+    /// How the slot `slot` of a value that an action makes takes its part.
+    pub(super) fn of_part(slot: HeldType) -> Self {
+        match Self::of(slot) {
+            Self::Observed(ty) => Self::Kept(ty),
+            taking => taking,
+        }
+    }
+
+    /// Whether the value keeps its owner, and the place only reaches it.
+    pub(super) fn reaches(self) -> bool {
+        matches!(self, Self::Observed(_) | Self::Kept(_) | Self::Lent(_))
+    }
+
+    /// How long what an action makes for the place stays.
+    fn stay(self) -> Stay {
+        if matches!(self, Self::Kept(_)) { Stay::Turn } else { Stay::Scope }
+    }
+
+    /// The type that a place which only reaches its value expects, when it names one.
+    fn expected(self) -> Option<TypeId> {
+        match self {
+            Self::Observed(ty) | Self::Kept(ty) | Self::Lent(ty) => ty,
+            Self::Owned | Self::Whole => None,
         }
     }
 
@@ -50,17 +80,14 @@ impl Taking {
     /// not where its contents are expected.
     /// REQ-STD-0020
     pub(super) fn takes_directly(self, made: TypeId) -> bool {
-        match self {
-            Self::Observed(Some(expected)) | Self::Lent(Some(expected)) => expected == made,
-            Self::Observed(None) | Self::Lent(None) | Self::Owned | Self::Whole => true,
-        }
+        self.expected().is_none_or(|expected| expected == made)
     }
 
     /// How a temporary holds a value that is handed over as `held`, and how it takes it.
     pub(super) fn settled(self, held: HeldType) -> (HeldType, Self) {
         match self {
             Self::Owned => (held.owned(), self),
-            Self::Observed(ty) => {
+            Self::Observed(ty) | Self::Kept(ty) => {
                 let ty = ty.unwrap_or(held.ty);
                 (HeldType { ty, holding: Holding::Observed }, self)
             }
@@ -115,29 +142,51 @@ impl BodyBuilder<'_> {
         }
         match expression {
             Expr::Borrow { expression, .. } => {
-                let ty = if let Taking::Observed(ty) = taking { ty } else { None };
-                self.operand(expression, Taking::Observed(ty))
+                let observes = matches!(taking, Taking::Observed(_) | Taking::Kept(_));
+                let taking = if observes { taking } else { Taking::Observed(None) };
+                self.operand(expression, taking)
             }
-            expression if is_place(expression) || matches!(expression, Expr::Try { .. }) => {
-                let place = self.place(expression)?;
-                Ok(self.taken(place, taking))
+            _ if self.takes_out(expression, taking) => {
+                let read = self.temporary_value(expression, taking)?;
+                Ok(self.taken(Place::whole(read), taking))
             }
-            _ if is_choice(expression) && matches!(taking, Taking::Observed(_)) => {
-                let made = self.observed_choice(expression)?;
+            _ if is_place(expression) || matches!(expression, Expr::Try { .. }) => {
+                self.part(expression, taking)
+            }
+            _ if is_choice(expression) && taking.reaches() => {
+                let made = self.observed_choice(expression, taking.stay())?;
                 Ok(self.taken(Place::whole(made), taking))
             }
             _ => {
-                let made = self.temporary_value(expression, Taking::Whole)?;
+                let made = self.made_value(expression, taking.stay())?;
                 Ok(self.taken(Place::whole(made), taking))
             }
         }
+    }
+
+    /// Whether `expression` reads a part out of a value that nothing else holds, for a place that
+    /// takes the part. The rest of the value ends with the read, before the next part of the action
+    /// is evaluated.
+    /// REQ-CG-0113, REQ-CLEAN-0040, REQ-CLEAN-0090
+    fn takes_out(&self, expression: &Expr, taking: Taking) -> bool {
+        let scalar = matches!(self.handed(expression.id()), NodeYield::Value(held)
+            if self.body.is_scalar(held.ty));
+        matches!(expression, Expr::FieldAccess { .. } | Expr::Index { .. })
+            && expression.place_root().is_none()
+            && (scalar || !taking.reaches())
+    }
+
+    /// The operand that the place `expression` is.
+    pub(super) fn part(&mut self, expression: &Expr, taking: Taking) -> Result<Operand, Stop> {
+        let place = self.place_staying(expression, taking.stay())?;
+        Ok(self.taken(place, taking))
     }
 
     /// The value at `place` as `taking` takes it. Where the contents of a box are expected, they
     /// take part and not the box.
     /// REQ-CG-0099, REQ-STD-0020
     pub(super) fn taken(&self, place: Place, taking: Taking) -> Operand {
-        let expected = if let Taking::Observed(ty) | Taking::Lent(ty) = taking { ty } else { None };
+        let expected = taking.expected();
         let held = place.slot(&self.body).and_then(contents);
         let place = match held.filter(|held| Some(held.ty) == expected) {
             Some(contents) => place.then(Part::Contents, contents),
@@ -148,7 +197,7 @@ impl BodyBuilder<'_> {
         match taking {
             Taking::Lent(_) => Operand::Lent(place),
             _ if is_scalar => Operand::Read(place),
-            Taking::Observed(_) => Operand::Observed(place),
+            Taking::Observed(_) | Taking::Kept(_) => Operand::Observed(place),
             Taking::Whole if holding == Some(Holding::Observed) => Operand::Observed(place),
             Taking::Owned | Taking::Whole => Operand::HandedOver(place),
         }

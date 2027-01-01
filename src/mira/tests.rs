@@ -136,7 +136,16 @@ fn total() -> Body {
 fn faults_after(change: impl FnOnce(&mut Body)) -> Vec<(Site, BodyFaultKind)> {
     let mut body = total();
     change(&mut body);
-    body.faults().into_iter().map(|fault| (fault.site, fault.kind)).collect()
+    found(&body)
+}
+
+/// The faults of `body`. No type that it names has an end that acts.
+fn found(body: &Body) -> Vec<(Site, BodyFaultKind)> {
+    let (tokens, _) = crate::lexer::scan("verb main() -> Int { return 0; }");
+    let program = crate::parser::parse(tokens).expect("the program parses");
+    let analysis = crate::semantic::analyze_program(&program).expect("the program is accepted");
+    let faults = body.faults(&Declarations::of(&analysis));
+    faults.into_iter().map(|fault| (fault.site, fault.kind)).collect()
 }
 
 /// Puts `kind` before the statement `place` of `block`.
@@ -156,7 +165,7 @@ fn arguments(body: &mut Body) -> &mut Vec<Argument> {
 /// REQ-CG-0097, REQ-CG-0102
 #[test]
 fn a_body_that_keeps_every_rule_has_no_fault() {
-    assert_eq!(total().faults(), Vec::new());
+    assert_eq!(found(&total()), []);
 }
 
 /// REQ-CG-0104
@@ -339,23 +348,15 @@ fn an_element_is_chosen_by_a_whole_number() {
     assert_eq!(faults_after(|body| insert(body, 2, 2, element(COUNT))), []);
 }
 
-/// REQ-CG-0098, REQ-CG-0099
+/// REQ-CG-0099
 #[test]
-fn only_an_owner_ends_and_only_a_view_freezes_one() {
+fn neither_a_scalar_nor_what_is_observed_ends() {
     let site = Site::Statement(BlockId(2), 2);
     let end = |place| faults_after(move |body| insert(body, 2, 2, StatementKind::End(place)));
     let count = owned(language_type("Int"));
-    let ended = end(Place::whole(COUNT));
-    assert_eq!(ended[0], (site, BodyFaultKind::ScalarInRole(count)));
+    assert_eq!(end(Place::whole(COUNT))[0], (site, BodyFaultKind::ScalarInRole(count)));
     let page = HeldType { ty: page(), holding: Holding::Observed };
     assert_eq!(end(Place::whole(LocalId(1)))[0], (site, BodyFaultKind::NotHeldFor(page)));
-
-    let freeze = |view| StatementKind::Freeze { owner: Place::whole(HELD), view };
-    let frozen = |view| faults_after(move |body| insert(body, 2, 2, freeze(view)));
-    assert_eq!(frozen(LocalId(1)), []);
-    assert_eq!(frozen(HELD), [(site, BodyFaultKind::NotAView(HELD))]);
-    let thawed = faults_after(|body| insert(body, 2, 2, StatementKind::Thaw { view: HELD }));
-    assert_eq!(thawed, [(site, BodyFaultKind::NotAView(HELD))]);
 }
 
 /// REQ-CG-0100

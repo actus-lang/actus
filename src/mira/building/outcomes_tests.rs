@@ -27,8 +27,8 @@ block 1:
     case _3, variant 0 go to block 2, variant 1 go to block 3    # of `?`
 block 2:
     _2 = hand over _3.(variant 0, slot 0)
-    _0 = Result[Int, Int] variant 0(0: _2.size)
     no storage _3    # of the end of a scope
+    _0 = Result[Int, Int] variant 0(0: _2.size)
     no storage _2    # of the end of a scope
     return
 block 3:
@@ -60,15 +60,14 @@ block 0:
     _3 = _1 + 1: Int
     _2 = call <root>::load(_3), go to block 1
 block 1:
+    no storage _3    # of the end of a scope
     case _2, variant 0 go to block 2, variant 1 go to block 3    # of `?`
 block 2:
     _0 = Result[<root>::Page, Int] variant 0(0: hand over _2.(variant 0, slot 0))    # of `?`
-    no storage _3    # of the end of a scope
     no storage _2    # of the end of a scope
     return
 block 3:
     _0 = Result[<root>::Page, Int] variant 1(0: _2.(variant 1, slot 0))    # of `?`
-    no storage _3    # of the end of a scope
     no storage _2    # of the end of a scope
     return    # of `?`
 "#;
@@ -147,11 +146,11 @@ block 4:
     case _7, variant 0 go to block 5, variant 1 go to block 6    # of `?`
 block 5:
     _6 = _7.(variant 0, slot 0)
+    no storage _7    # of the end of a scope
     storage _8
     _8 = <root>::Note { page: observe _5, mark: _6 }
     _0 = Result[<root>::Note, Int] variant 0(0: hand over _8)
     no storage _8    # of the end of a scope
-    no storage _7    # of the end of a scope
     no storage _6    # of the end of a scope
     no storage _5    # of the end of a scope
     no storage _4    # of the end of a scope
@@ -191,8 +190,8 @@ block 1:
     case _3, variant 0 go to block 2, variant 1 go to block 3    # of `?`
 block 2:
     _2 = _3.(variant 0, slot 0)
-    _0 = Result[Int, Void] variant 0(0: _2)
     no storage _3    # of the end of a scope
+    _0 = Result[Int, Void] variant 0(0: _2)
     no storage _2    # of the end of a scope
     return
 block 3:

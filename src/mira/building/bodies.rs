@@ -1,11 +1,14 @@
 //! One body for each callable of a program.
 
 use crate::ast::{
-    Expr, HeldType, NodeId, Owner, OwnerBody, ReturnAccess, Role, TypeId, VerbDecl, returns_value,
+    Expr, HeldType, Holding, NodeId, Owner, OwnerBody, ReturnAccess, Role, TypeId, VerbDecl,
+    returns_value,
 };
 use crate::lexer::SourceSpan;
 use crate::mira::action::{Origin, TerminatorKind};
 use crate::mira::body::{Block, Body, Local, LocalId, LocalKind};
+use crate::mira::declarations::Declarations;
+use crate::mira::ends::Ends;
 use crate::semantic::{
     Analysis, BodyResolutions, BodyTypes, CallableId, DeclaredCallees, NodeYield, Resolution,
     ResolvedVariant,
@@ -13,9 +16,9 @@ use crate::semantic::{
 
 use super::actions::OpenBlock;
 use super::choices::{Receiver, is_choice};
-use super::declarations::Declarations;
 use super::loops::OpenLoop;
-use super::scopes::Scope;
+use super::releases::with_ends;
+use super::scopes::{Scope, Turn};
 
 /// A form that has no actions yet.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -45,7 +48,7 @@ pub type BuiltBody = (String, Result<Body, Unbuilt>);
 /// The bodies of the callables that `analysis` judged, in the order of the program.
 /// REQ-CG-0097, REQ-CG-0105
 pub fn bodies_of(analysis: &Analysis) -> Vec<BuiltBody> {
-    let declarations = Declarations::of(&analysis.program);
+    let declarations = Declarations::of(analysis);
     let owners = analysis.program.owners();
     owners.filter_map(|owner| body_of(analysis, &declarations, &owner)).collect()
 }
@@ -74,6 +77,7 @@ fn body_of(
         blocks: Vec::new(),
         open: None,
         scopes: Vec::new(),
+        turns: Vec::new(),
         loops: Vec::new(),
     };
     Some((format!("{} ({})", owner.name, owner.id), builder.built(verb)))
@@ -135,6 +139,8 @@ pub(super) struct BodyBuilder<'a> {
     pub(super) open: Option<OpenBlock>,
     /// The scopes that are open, the outermost first.
     pub(super) scopes: Vec<Scope>,
+    /// The turns of the loops, and the block of the body, in the order in which they began.
+    pub(super) turns: Vec<Turn>,
     /// The loops that are open, the outermost first.
     pub(super) loops: Vec<OpenLoop>,
 }
@@ -158,8 +164,23 @@ impl BodyBuilder<'_> {
             self.terminate(TerminatorKind::Return, end, Origin::ScopeEnd(verb.body.span));
         }
         let blocks = self.blocks.into_iter().collect::<Option<Vec<_>>>();
-        let blocks = blocks.ok_or(Unbuilt { form: "a block without an end", span: verb.span })?;
-        Ok(Body { blocks, ..self.body })
+        let mut blocks =
+            blocks.ok_or(Unbuilt { form: "a block without an end", span: verb.span })?;
+        Turn::write_storage(&self.turns, &self.body.locals, &mut blocks);
+        Ok(with_ends(Body { blocks, ..self.body }, self.declarations))
+    }
+
+    /// Whether the end of an owner of the type `ty` acts.
+    /// REQ-CG-0112
+    pub(super) fn ends_by_action(&self, ty: TypeId) -> bool {
+        let ends = Ends { types: self.declarations, body: &self.body };
+        ends.act(HeldType { ty, holding: Holding::Owned })
+    }
+
+    /// Whether a drop contract ends an owner of the type `ty`.
+    /// REQ-CLEAN-0107
+    pub(super) fn ends_by_contract(&self, ty: TypeId) -> bool {
+        Ends { types: self.declarations, body: &self.body }.by_contract(ty)
     }
 
     /// What `node` hands over, as its record says.

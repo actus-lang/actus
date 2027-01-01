@@ -28,8 +28,6 @@ pub enum Origin {
     Conditional(SourceSpan),
     /// The loop at the span counts, or begins its next turn.
     Loop(SourceSpan),
-    /// The argument at the span is made ready for its call.
-    Argument(SourceSpan),
     /// The scope at the span ends.
     ScopeEnd(SourceSpan),
 }
@@ -50,11 +48,8 @@ pub enum StatementKind {
     /// The storage of a local ends; it holds no value that needs an end.
     StorageDead(LocalId),
     /// Ends the owner at the place: its drop contract runs, and what it owns is released.
+    /// REQ-CG-0112
     End(Place),
-    /// `view` observes a value at `owner` from now on, beyond one call: the owner is frozen.
-    Freeze { owner: Place, view: LocalId },
-    /// `view` no longer observes what it observed.
-    Thaw { view: LocalId },
 }
 
 /// A participant or a value of an action, and how it takes part in it.

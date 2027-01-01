@@ -63,15 +63,11 @@ impl ParticipantCheck<'_> {
             StatementKind::End(place) => {
                 if let Some(held) = self.place(place) {
                     self.require(!self.body.is_scalar(held.ty), BodyFaultKind::ScalarInRole(held));
-                    let owned = held.holding == Holding::Owned;
-                    self.require(owned, BodyFaultKind::NotHeldFor(held));
+                    // What is lent may end when a new value follows it, as in its owner.
+                    let changeable = held.holding != Holding::Observed;
+                    self.require(changeable, BodyFaultKind::NotHeldFor(held));
                 }
             }
-            StatementKind::Freeze { owner, view } => {
-                self.place(owner);
-                self.view(*view);
-            }
-            StatementKind::Thaw { view } => self.view(*view),
             StatementKind::StorageLive(_) | StatementKind::StorageDead(_) => {}
         }
     }
@@ -206,10 +202,5 @@ impl ParticipantCheck<'_> {
 
     fn agree(&mut self, expected: HeldType, found: HeldType) {
         self.require(expected == found, BodyFaultKind::TypeDisagrees { expected, found });
-    }
-
-    fn view(&mut self, view: LocalId) {
-        let role = self.body.local(view).and_then(|local| local.role.as_ref());
-        self.require(role == Some(&Role::Abs), BodyFaultKind::NotAView(view));
     }
 }

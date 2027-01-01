@@ -205,43 +205,43 @@ body pair
     _1: parameter left, abs <root>::Page
     _2: parameter right, abs <root>::Page
     _3: parameter n, Int
-    _4: temporary, abs <root>::Page
-    _5: temporary, Bool
-    _6: temporary, Int
-    _7: temporary, Bool
-    _8: binding pair, erg <root>::Pair
+    _4: binding pair, erg <root>::Pair
+    _5: temporary, abs <root>::Page
+    _6: temporary, Bool
+    _7: temporary, Int
+    _8: temporary, Bool
 block 0:
-    storage _4
     storage _5
-    _5 = _3 == 0: Int
-    if _5 go to block 1, otherwise block 2    # of a choice
+    storage _4
+    storage _6
+    _6 = _3 == 0: Int
+    if _6 go to block 1, otherwise block 2    # of a choice
 block 1:
-    _4 = observe _1
+    _5 = observe _1
     go to block 3    # of a choice
 block 2:
-    _4 = observe _2
+    _5 = observe _2
     go to block 3    # of a choice
 block 3:
-    no storage _5    # of the end of a scope
-    storage _6
+    no storage _6    # of the end of a scope
     storage _7
-    _7 = _3 > 2: Int
-    if _7 go to block 4, otherwise block 5    # of a choice
+    storage _8
+    _8 = _3 > 2: Int
+    if _8 go to block 4, otherwise block 5    # of a choice
 block 4:
     _3 = 1: Int
-    _6 = _3
+    _7 = _3
     go to block 6    # of a choice
 block 5:
-    _6 = 4: Int
+    _7 = 4: Int
     go to block 6    # of a choice
 block 6:
-    no storage _7    # of the end of a scope
-    storage _8
-    _8 = <root>::Pair { page: observe _4, mark: _6 }
-    _0 = _8.page.size + _8.mark
     no storage _8    # of the end of a scope
-    no storage _6    # of the end of a scope
+    _4 = <root>::Pair { page: observe _5, mark: _7 }
+    no storage _7    # of the end of a scope
+    _0 = _4.page.size + _4.mark
     no storage _4    # of the end of a scope
+    no storage _5    # of the end of a scope
     return
 "#;
     assert_eq!(bodies_named(&["pair"], source), expected.trim_start());

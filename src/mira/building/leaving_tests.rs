@@ -197,19 +197,18 @@ block 0:
     _4 = _2
     _3 = call <root>::same(_1[_4]), go to block 1
 block 1:
+    no storage _4    # of the end of a scope
     storage _5
     _5 = _2 > 5: Int
     if _5 go to block 2, otherwise block 3    # of a choice
 block 2:
     _0 = 1: Int
     no storage _5    # of the end of a scope
-    no storage _4    # of the end of a scope
     no storage _3    # of the end of a scope
     return
 block 3:
     _0 = 2: Int
     no storage _5    # of the end of a scope
-    no storage _4    # of the end of a scope
     no storage _3    # of the end of a scope
     return
 "#;

@@ -1,17 +1,19 @@
-//! What the types of a program declare: which slots a value has and how each one holds its part.
+//! What the types of a program declare: which slots a value has, how each one holds its part, and
+//! which types have a drop contract.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{
     DeclarationId, DeclarationIdentity, EnumDef, EnumPayload, GenericParam, HeldType, Holding,
-    PackDecl, Program, StructDef, StructFieldRole, TopLevelDecl, TypeId, TypeName,
-    builtin_enum_definitions,
+    PackDecl, StructDef, StructFieldRole, TopLevelDecl, TypeId, TypeName, builtin_enum_definitions,
 };
 use crate::lexer::SourceSpan;
-use crate::semantic::TypeSubstitution;
+use crate::semantic::{Analysis, TypeSubstitution};
+
+use super::place::{Part, Projection};
 
 /// The declarations that the bodies of one program name.
-pub(super) struct Declarations<'p> {
+pub struct Declarations<'p> {
     structs: BTreeMap<DeclarationId, &'p StructDef>,
     packs: BTreeMap<DeclarationId, &'p PackDecl>,
     enums: BTreeMap<DeclarationId, &'p EnumDef>,
@@ -19,18 +21,22 @@ pub(super) struct Declarations<'p> {
     language_enums: Vec<EnumDef>,
     /// The constants, by the name that the program reads each of them under.
     constants: BTreeMap<&'p str, DeclarationId>,
+    /// The types that a drop contract is performed for.
+    contracts: BTreeSet<TypeId>,
 }
 
 impl<'p> Declarations<'p> {
-    pub(super) fn of(program: &'p Program) -> Self {
+    /// The declarations of the program that `analysis` judged.
+    pub fn of(analysis: &'p Analysis) -> Self {
         let mut found = Self {
             structs: BTreeMap::new(),
             packs: BTreeMap::new(),
             enums: BTreeMap::new(),
             language_enums: builtin_enum_definitions(),
             constants: BTreeMap::new(),
+            contracts: analysis.callees.drop_contracts().collect(),
         };
-        for declaration in &program.declarations {
+        for declaration in &analysis.program.declarations {
             match declaration {
                 TopLevelDecl::Struct(value) => {
                     found.structs.extend(value.identity.map(|identity| (identity, value)));
@@ -49,6 +55,12 @@ impl<'p> Declarations<'p> {
             }
         }
         found
+    }
+
+    /// The types that a drop contract is performed for.
+    /// REQ-CLEAN-0104
+    pub(super) fn contracts(&self) -> impl Iterator<Item = TypeId> + '_ {
+        self.contracts.iter().copied()
     }
 
     pub(super) fn constant(&self, name: &str) -> Option<DeclarationId> {
@@ -76,10 +88,35 @@ impl<'p> Declarations<'p> {
         Some(HeldType { holding, ..held })
     }
 
+    /// The fields of a value of the type `owner`, or the payload slots of each of its variants, in
+    /// the order of the declaration. An enum holds the slots of one variant at a time.
+    pub(super) fn slots(&self, owner: TypeId) -> Vec<Projection> {
+        if let Some(declaration) = self.structs.get(&owner.declaration()) {
+            let names = declaration.fields.iter().map(|field| &field.name);
+            let slots = names.filter_map(|name| {
+                let held = self.field(owner, name)?;
+                Some(Projection { part: Part::Field { name: name.clone() }, held })
+            });
+            return slots.collect();
+        }
+        let variants = self.enumeration(owner).map_or(0, |declaration| declaration.variants.len());
+        let slots = (0..variants).flat_map(|variant| {
+            (0..).map_while(move |slot| {
+                let held = self.payload(owner, variant, slot)?;
+                Some(Projection { part: Part::Payload { variant, slot }, held })
+            })
+        });
+        slots.collect()
+    }
+
     /// The place of the variant `name` in the declaration of the enum `owner`.
     pub(super) fn variant(&self, owner: TypeId, name: &str) -> Option<usize> {
         let variants = &self.enumeration(owner)?.variants;
         variants.iter().position(|variant| variant.name == name)
+    }
+
+    pub(super) fn is_enum(&self, ty: TypeId) -> bool {
+        self.enumeration(ty).is_some()
     }
 
     fn enumeration(&self, owner: TypeId) -> Option<&EnumDef> {

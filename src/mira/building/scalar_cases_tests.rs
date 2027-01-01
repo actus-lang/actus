@@ -116,13 +116,13 @@ block 0:
     storage _4
     _4 = _2
     _3 = _1[_4]
+    no storage _4    # of the end of a scope
     storage _5
     _5 = _3 == 1: Int    # of a choice
     if _5 go to block 1, otherwise block 2    # of a choice
 block 1:
     _0 = 2: Int
     no storage _5    # of the end of a scope
-    no storage _4    # of the end of a scope
     no storage _3    # of the end of a scope
     return
 block 2:
@@ -131,13 +131,11 @@ block 2:
 block 3:
     _0 = 4: Int
     no storage _5    # of the end of a scope
-    no storage _4    # of the end of a scope
     no storage _3    # of the end of a scope
     return
 block 4:
     _0 = 0: Int
     no storage _5    # of the end of a scope
-    no storage _4    # of the end of a scope
     no storage _3    # of the end of a scope
     return
 "#;

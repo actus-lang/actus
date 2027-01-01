@@ -185,8 +185,8 @@ scalar value.
 
 [R4] **Statements.** `Assign(place, rvalue)`, `StorageLive`, `StorageDead`,
 `End(place)` (the release of an owner, with the drop contract or runtime
-bridge resolved), and `Freeze`/`Thaw` of an origin for a view whose scope is
-longer than a call. Rvalues: copy of a scalar, move, view (`abs`), struct and
+bridge resolved). `Freeze` and `Thaw` of an origin were planned too and are not
+needed (see "M2: MIRA"). Rvalues: copy of a scalar, move, view (`abs`), struct and
 enum construction with the resolved constructor and type, arithmetic,
 comparison, cast, length, index.
 
@@ -198,7 +198,7 @@ too and is not needed (see "M2: MIRA").
 
 [R6] **Spans and origins.** Every statement and terminator carries the span
 of the source construct it comes from and an origin: written, the `?` at a
-span, the conditional at a span, the argument at a span. A diagnostic names a
+span, the conditional at a span, the loop at a span. A diagnostic names a
 participant by its written binding, or describes a temporary as "the value of
 the expression at <span>". No generated name reaches a diagnostic or a
 reader (bug #211 cannot recur).
@@ -1075,10 +1075,10 @@ of a body. The module depends on `ast` and `semantic` and on no back end.
 | part of M2 | content | state |
 | --- | --- | --- |
 | M2a | the model, the rules of a body, its text | done |
-| M2b | straight-line code: bindings, operators, fields, constructors, `return` | done, the releases of its owners come with M2e |
+| M2b | straight-line code: bindings, operators, fields, constructors, `return` | done |
 | M2c | calls: verbs, methods, `dynamic`, C functions, actions of the language | done |
 | M2d | `if`, `case`, loops, `&&` and `\|\|`, `?`, `break`, `continue` | done |
-| M2e | releases and views, from the exit lists of the analysis | open |
+| M2e | the ends of owners on every path, and how long a temporary stays | done |
 | M2f | the gate on every corpus, the snapshots, the last debt of M1 | open |
 
 In M2 bodies are built and checked, and programs are still lowered from the AST.
@@ -1106,15 +1106,16 @@ In M2 bodies are built and checked, and programs are still lowered from the AST.
   for a variant. `&&` and `||` are choices and no operators, because their second side
   is evaluated on one path only.
 - [REQ-CG-0101] Every action keeps the span of the construct it comes from and its
-  origin: written, or meant by a `?`, by a choice, by a loop, by an argument or by the
-  end of a scope. Both lie in the callable.
+  origin: written, or meant by a `?`, by a choice, by a loop or by the end of a scope.
+  Both lie in the callable.
 - [REQ-CG-0102] A body that breaks a rule of this section is a fault of the compiler
   and never of the program. The faults of a body are listed in the order of the body,
   each with the action it stands at, so the list is the same in every run.
 - [REQ-CG-0103] A local takes part only where it has storage, and an action needs a
   value only where every path to it has given one. Where paths meet, a local has
   storage on all of them or on none. A participant that was handed over or ended holds
-  no value. Where the body returns, its result holds a value and only what the caller
+  no value, and neither does a part that left its owner. A payload slot takes part only
+  where a `switch` has said that the enum holds its variant. Where the body returns, its result holds a value and only what the caller
   holds still has storage.
 - [REQ-CG-0104] A body has one text, which holds no address, no number of a run and no
   made name of a participant.
@@ -1126,7 +1127,7 @@ In M2 bodies are built and checked, and programs are still lowered from the AST.
   the variant that a constructor names are read and never worked out again. A place
   that owns is handed its value, a place that observes gets a view, and a scalar is
   read. What a place observes and an action makes has an owner of its own, a temporary
-  of the same scope. The body of an accepted program keeps every rule of a body.
+  (REQ-CG-0113). The body of an accepted program keeps every rule of a body.
 - [REQ-CG-0106] The parts of an action are evaluated in the order they are written,
   each once, and all of them before the action. A part that reads a place stays a read
   of the place only while no later part can change it, and an element is read before a
@@ -1156,16 +1157,21 @@ In M2 bodies are built and checked, and programs are still lowered from the AST.
   behind it. An arm of a choice that is returned leaves the body by itself. A place
   that observes a choice observes what its arms name; what its arms make has one
   owner, a temporary that lives as long as the place. Where nothing takes the value of
-  a choice, what its arms name stays where it is. Where control leaves on every
+  a choice, what its arms name stays where it is; only the arm of an `if` that is the
+  value of an arm hands it over, and it ends there (REQ-CLEAN-0098). Where control leaves on every
   path through a part of an action, the parts before it are evaluated and the action
   never happens.
 - [REQ-CG-0109] A `case` evaluates its subject once and goes on in the first arm that
   matches it. An enum is asked for its variant once; a number is compared with one
   pattern after another. The guard of an arm only observes the payload, and the arm
-  takes the payload when the guard holds: a `case dat` hands over what the pattern
-  names, and any other `case` observes it. Where the guard does not hold, the next
-  arm that matches follows. What is known of the subject is not asked again, so only
-  the guard of a `_` leads to another question.
+  takes the payload when the guard holds: a `case dat` hands its subject over, and any
+  other `case` observes it. What the pattern of a `case dat` names comes first. A slot
+  that it names `_` and whose end acts is then a participant without a name, and so is
+  the whole subject in an arm that names no variant, or where a drop contract ends the
+  subject as one value. On every path that leaves the arm these end before the named
+  ones and before what the block of the arm declares (REQ-CLEAN-0001). Where the guard
+  does not hold, the next arm that matches follows. What is known of the subject is not
+  asked again, so only the guard of a `_` leads to another question.
 - [REQ-CG-0110] A loop comes back to its turn, and `break` and `continue` end the
   storage of every scope of the turn that they leave. A `for` over a range evaluates
   `start` and then `end`, each once, and its turns go on while the number is below
@@ -1177,6 +1183,47 @@ In M2 bodies are built and checked, and programs are still lowered from the AST.
   place that takes the `?`. On the path of its `Err` the caller is given an outcome of
   its own type with the same `Err`, every scope ends, and the body returns. `return e?;`
   hands the `Ok` on in an `Ok` of the verb (REQ-OWN-0121).
+
+### How owners end
+
+The verb holds an owner until it hands it over or the owner ends. What is there
+at a point of a body follows from the actions on the paths that lead there, so the
+builder reads no exit list: it says where storage ends and where a place takes
+another value, and a walk over the finished graph says what is still there. The
+exit lists of the analysis (ADR-0125) say the same in the order of the source, and
+step M4 removes them.
+
+- [REQ-CG-0112] An owner that still holds something ends where its storage ends,
+  where its place takes another value, and where the body returns. Every such end is
+  an action `end` of the body, directly before that point, and the last participant
+  that came ends first. The end of a whole value is one action: its drop contract runs,
+  and then its parts end. Where parts have left, each part that is still there ends by
+  itself, the one that is declared last first. An `end` stands only for a value whose
+  end acts: it owns storage of the language, a drop contract is performed for its type,
+  or a part that it owns has such an end; a value of a type parameter is judged as one.
+  Where paths meet, they agree on what is left, so no flag says at run time whether an
+  end acts (REQ-CLEAN-0024). Storage of an owner that still holds something never ends,
+  and nothing is put over it: a body that does so is a fault of the compiler. A place
+  that takes another value gets it when the value is ready and the old one has ended
+  (REQ-CLEAN-0036), so the new value waits in a temporary. What was lent is whole again
+  where the body returns.
+- [REQ-CG-0113] A temporary stays until the action that takes it has acted, and what
+  it still holds ends there, the last one that was made first (REQ-CLEAN-0040,
+  REQ-CLEAN-0101). A scalar or an owner that is read out of a value which nothing
+  else holds is settled first, and the rest of the value ends with the read, before the
+  next part of the action is evaluated (REQ-CLEAN-0090). Where nothing takes that part,
+  none is taken out, and the value ends whole. Two temporaries stay longer,
+  because a view goes on observing them: what an `abs` binding observes stays as long as
+  the binding (REQ-CLEAN-0082), and what a slot of a new value observes stays until the
+  turn of the innermost loop ends, or the body (REQ-CLEAN-0093). The storage of the last
+  one is there from the beginning of that turn or body, so every path has it.
+
+**A view needs no action of its own.** [R4] planned `Freeze` and `Thaw` of an owner for
+a view that stays longer than a call. An operand `observe` names the owner at the
+action where the view begins, and the storage of the view says where it ends. Two
+more statements would say the same a second time, and the two could disagree. The
+frozen state of an owner is a fact that a walk over the body derives (step M4), like
+what the owner still holds.
 
 **An action that cannot act has no edge.** [R5] planned a terminator `Trap`. An
 operator without a number for its operands, an element that is not there and a

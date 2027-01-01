@@ -1,15 +1,20 @@
 //! What an `if`, an `&&` and an `||` mean: control goes on in one of several blocks, and the paths
 //! that stay meet again.
 
-use crate::ast::{BinaryOp, Block, CaseBody, Expr, HeldType, IfBranch, Role, Stmt, UnaryOp};
+use crate::ast::{
+    BinaryOp, Block, CaseBody, CaseMode, Expr, HeldType, IfBranch, Role, Stmt, UnaryOp,
+};
 use crate::lexer::SourceSpan;
 use crate::mira::action::{Constant, Operand, Origin, Rvalue, StatementKind, TerminatorKind};
 use crate::mira::body::{BlockId, LocalId, LocalKind};
 use crate::mira::place::Place;
+use crate::semantic::NodeYield;
 
 use super::bodies::{BodyBuilder, Stop, Unbuilt};
 use super::observed_choices::Kept;
 use super::operands::Taking;
+use super::places::is_place;
+use super::scopes::Stay;
 
 /// What takes the value of an expression.
 #[derive(Clone)]
@@ -22,6 +27,9 @@ pub(super) enum Receiver {
     Caller,
     /// The expression is evaluated, and nothing takes its value.
     Nobody,
+    /// Nothing does either, but the arm of an `if` hands its value over: it ends with the arm.
+    /// REQ-CLEAN-0098
+    Released,
 }
 
 /// A block that control may go on in. It is there as soon as one path names it.
@@ -48,20 +56,38 @@ impl BodyBuilder<'_> {
             Receiver::Kept(kept) => self.keep(expression, kept, span),
             Receiver::Caller => self.returned(expression, span),
             Receiver::Nobody => self.unread(expression),
+            Receiver::Released if is_choice(expression) => self.choice(expression, receiver),
+            // A part of a value that an action makes has no owner to leave: the value ends whole.
+            Receiver::Released => match self.handed(expression.id()) {
+                NodeYield::Value(_)
+                    if !is_place(expression) || expression.place_root().is_some() =>
+                {
+                    self.made_value(expression, Stay::Scope).map(|_| ())
+                }
+                _ => self.unread(expression),
+            },
         }
     }
 
     /// Evaluates the `if` or the `case` `expression`. The arm that is taken hands its value to
-    /// `receiver`.
-    /// REQ-CG-0108
+    /// `receiver`. Where nothing takes the value, an arm of an `if` hands over what it names, and an
+    /// arm of a `case` leaves it where it is.
+    /// REQ-CG-0108, REQ-CLEAN-0098
     pub(super) fn choice(&mut self, expression: &Expr, receiver: &Receiver) -> Result<(), Stop> {
         let span = expression.span();
         match expression {
             Expr::If { condition, then_branch, else_branch, .. } => {
+                let released = matches!(receiver, Receiver::Nobody);
+                let receiver = if released { &Receiver::Released } else { receiver };
                 self.if_taken(condition, (then_branch, else_branch.as_ref()), receiver, span)?;
             }
-            Expr::Case { subject, branches, .. } => {
-                self.in_scope(span, |builder| builder.case((subject, branches), receiver, span))?;
+            Expr::Case { mode, subject, branches, .. } => {
+                let released = matches!(receiver, Receiver::Released);
+                let receiver = if released { &Receiver::Nobody } else { receiver };
+                let takes = *mode == CaseMode::Dat;
+                self.in_scope(span, |builder| {
+                    builder.case((subject, branches), (receiver, takes), span)
+                })?;
             }
             _ => return Err(Unbuilt { form: "a choice of another form", span }.into()),
         }
@@ -105,29 +131,31 @@ impl BodyBuilder<'_> {
     /// The arm `block`, whose last expression, or the `if` that ends it, is its value.
     /// REQ-CG-0081, REQ-OWN-0111
     fn arm(&mut self, block: &Block, receiver: &Receiver) -> Result<(), Stop> {
-        let Some((last, before)) = block.statements.split_last() else {
-            return self.block(block);
-        };
-        if matches!(receiver, Receiver::Nobody) {
-            return self.block(block);
-        }
-        self.in_scope(block.span, |builder| {
-            builder.statements(before)?;
-            match (last, last.if_value()) {
-                _ if builder.open.is_none() => Ok(()),
-                (Stmt::Expression { expression, span, .. }, _) => {
-                    builder.in_scope(*span, |builder| builder.received(expression, receiver, *span))
-                }
-                (_, Some(value)) => builder.choice(&value, receiver),
-                _ => builder.statement(last),
-            }
-        })
+        self.in_scope(block.span, |builder| builder.arm_statements(block, receiver))
     }
 
-    /// The arm `body` of a `case`.
+    fn arm_statements(&mut self, block: &Block, receiver: &Receiver) -> Result<(), Stop> {
+        let last = block.statements.split_last();
+        let Some((last, before)) = last.filter(|_| !matches!(receiver, Receiver::Nobody)) else {
+            return self.statements(&block.statements);
+        };
+        self.statements(before)?;
+        match (last, last.if_value()) {
+            _ if self.open.is_none() => Ok(()),
+            (Stmt::Expression { expression, span, .. }, _) => {
+                self.in_scope(*span, |builder| builder.received(expression, receiver, *span))
+            }
+            (_, Some(value)) => self.choice(&value, receiver),
+            _ => self.statement(last),
+        }
+    }
+
+    /// The arm `body` of a `case`. What a block declares stands beside what the pattern names, in
+    /// the scope of the arm.
+    /// REQ-CG-0112
     pub(super) fn case_arm(&mut self, body: &CaseBody, receiver: &Receiver) -> Result<(), Stop> {
         match body {
-            CaseBody::Block(block) => self.arm(block, receiver),
+            CaseBody::Block(block) => self.arm_statements(block, receiver),
             CaseBody::Expression(value) => {
                 let span = value.span();
                 self.in_scope(span, |builder| builder.received(value, receiver, span))

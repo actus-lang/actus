@@ -14,8 +14,9 @@ use super::places::is_place;
 impl BodyBuilder<'_> {
     /// Puts the value of `expression` at `target`, which takes it as `taking` says. Each arm of a
     /// choice puts its own one there. An action that observes a choice takes it from
-    /// `observed_choice`, where what an arm makes has an owner.
-    /// REQ-CG-0108
+    /// `observed_choice`, where what an arm makes has an owner. What the action needs besides its
+    /// value ends right behind it, unless the place reaches into it.
+    /// REQ-CG-0108, REQ-CG-0113, REQ-CLEAN-0040, REQ-CLEAN-0101
     pub(super) fn give(
         &mut self,
         target: Place,
@@ -28,24 +29,47 @@ impl BodyBuilder<'_> {
                 self.logical_value(target, (left, *operator, right), *span)
             }
             _ if is_choice(expression) => {
-                let observes = matches!(taking, Taking::Observed(_) | Taking::Lent(_));
-                debug_assert!(!observes || self.body.is_scalar(made.ty), "an observed choice");
+                debug_assert!(
+                    !taking.reaches() || self.body.is_scalar(made.ty),
+                    "an observed choice"
+                );
                 self.choice(expression, &Receiver::Place { target, taking })
             }
+            _ if taking.reaches() && !self.is_read(made.ty, taking) => {
+                self.put_made(target, (expression, taking), span)
+            }
             _ => {
-                let making = self.making(expression, taking)?;
-                self.put(Some(target), making, span);
-                Ok(())
+                self.in_scope(span, |builder| builder.put_made(target, (expression, taking), span))
             }
         }
+    }
+
+    /// Whether a place that takes a value of the type `ty` as `taking` says has the value itself and
+    /// nothing of its owner: a scalar is read, unless it is lent.
+    fn is_read(&self, ty: TypeId, taking: Taking) -> bool {
+        self.body.is_scalar(ty) && !matches!(taking, Taking::Lent(_))
+    }
+
+    fn put_made(
+        &mut self,
+        target: Place,
+        (expression, taking): (&Expr, Taking),
+        span: SourceSpan,
+    ) -> Result<(), Stop> {
+        let making = self.making(expression, taking)?;
+        self.put(Some(target), making, span);
+        Ok(())
     }
 
     /// The action that makes the value of `expression`, for a place that takes it as `taking`
     /// says.
     pub(super) fn making(&mut self, expression: &Expr, taking: Taking) -> Result<Making, Stop> {
         let made = self.value_of(expression)?;
+        if is_place(expression) && self.constant(expression).is_none() {
+            let part = self.part(expression, taking)?;
+            return Ok(Making::Value(Rvalue::Use(part)));
+        }
         let is_whole = self.constant(expression).is_some()
-            || is_place(expression)
             || makes_in_steps(expression)
             || matches!(expression, Expr::Borrow { .. });
         if is_whole || !taking.takes_directly(made.ty) {
@@ -108,7 +132,7 @@ impl BodyBuilder<'_> {
         let held = held.collect::<Option<Vec<_>>>();
         let held = held.ok_or(Unbuilt { form: "a slot that no declaration has", span })?;
         let parts = arguments.iter().zip(held);
-        let parts = parts.map(|(argument, slot)| (&argument.expression, Taking::of(slot)));
+        let parts = parts.map(|(argument, slot)| (&argument.expression, Taking::of_part(slot)));
         let operands = self.operands(&parts.collect::<Vec<_>>())?;
         let slots = named.slots.into_iter().zip(operands).collect();
         Ok(Rvalue::Variant { ty, variant: named.variant, slots })
@@ -125,7 +149,7 @@ impl BodyBuilder<'_> {
         let slots = slots.collect::<Option<Vec<_>>>();
         let slots = slots.ok_or(Unbuilt { form: "a field that no declaration has", span })?;
         let parts =
-            fields.iter().zip(&slots).map(|(field, slot)| (&field.value, Taking::of(*slot)));
+            fields.iter().zip(&slots).map(|(field, slot)| (&field.value, Taking::of_part(*slot)));
         let operands = self.operands(&parts.collect::<Vec<_>>())?;
         let given = fields.iter().map(|field| field.name.clone()).zip(operands).collect();
         Ok(Rvalue::Struct { ty, fields: given })

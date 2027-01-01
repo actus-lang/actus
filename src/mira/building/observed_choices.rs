@@ -6,13 +6,14 @@ use std::collections::BTreeSet;
 use crate::ast::{Block, CaseBody, Expr, Holding, IfBranch, NodeId, Pattern, Role, Stmt};
 use crate::lexer::SourceSpan;
 use crate::mira::action::{Origin, Rvalue, StatementKind};
-use crate::mira::body::{LocalId, LocalKind};
+use crate::mira::body::LocalId;
 use crate::mira::place::Place;
 use crate::semantic::{NodeYield, sub_patterns};
 
 use super::bodies::{BodyBuilder, Stop};
 use super::choices::{Receiver, is_choice};
 use super::operands::Taking;
+use super::scopes::Stay;
 
 /// The temporaries of a choice that is observed.
 #[derive(Clone)]
@@ -27,9 +28,14 @@ pub(super) struct Kept {
 }
 
 impl BodyBuilder<'_> {
-    /// The value of the choice `expression` for an action that observes it.
+    /// The value of the choice `expression` for an action that observes it. What an arm makes stays
+    /// as long as `stay` says.
     /// REQ-CG-0105, REQ-CG-0108, REQ-CLEAN-0082
-    pub(super) fn observed_choice(&mut self, expression: &Expr) -> Result<LocalId, Stop> {
+    pub(super) fn observed_choice(
+        &mut self,
+        expression: &Expr,
+        stay: Stay,
+    ) -> Result<LocalId, Stop> {
         let (ty, span) = (self.value_of(expression)?.ty, expression.span());
         if self.body.is_scalar(ty) {
             return self.temporary_value(expression, Taking::Owned);
@@ -37,7 +43,7 @@ impl BodyBuilder<'_> {
         let mut arms = Arms { builder: self, inner: Vec::new(), made: BTreeSet::new(), names: 0 };
         arms.choice(expression);
         let Arms { made, names, .. } = arms;
-        let mut temporary = |role| self.local(LocalKind::Temporary, (ty, role), span);
+        let mut temporary = |role| self.temporary(stay, (ty, role), span);
         let (owner, target) = match (made.is_empty(), names) {
             (false, 0) => {
                 let owner = temporary(Role::Erg);

@@ -261,6 +261,7 @@ block 0:
     storage _0
     _0 = call <root>::made(), go to block 1
 block 1:
+    end _0    # of the end of a scope
     no storage _0    # of the end of a scope
     storage _1
     _1 = call <root>::made(), go to block 2

@@ -1,7 +1,7 @@
 //! What a `case` means: control goes on in the first arm that matches its subject and whose guard
 //! holds.
 
-use crate::ast::{BinaryOp, CaseBranch, Expr, HeldType, LiteralPattern, Pattern, Role};
+use crate::ast::{BinaryOp, CaseBranch, Expr, HeldType, Holding, LiteralPattern, Pattern, Role};
 use crate::lexer::SourceSpan;
 use crate::mira::action::{
     Constant, Operand, Origin, Rvalue, StatementKind, TagArm, TerminatorKind,
@@ -55,12 +55,13 @@ impl Arms {
 }
 
 impl BodyBuilder<'_> {
-    /// The `case` at `span` over `subject`. The arm that is taken hands its value to `receiver`.
+    /// The `case` at `span` over `subject`. The arm that is taken hands its value to `receiver`,
+    /// and a `case dat` hands its subject over to the arm (`takes`).
     /// REQ-CG-0109
     pub(super) fn case(
         &mut self,
         (subject, branches): (&Expr, &[CaseBranch]),
-        receiver: &Receiver,
+        (receiver, takes): (&Receiver, bool),
         span: SourceSpan,
     ) -> Result<(), Stop> {
         if self.handed(subject.id()) != NodeYield::Nothing {
@@ -82,6 +83,9 @@ impl BodyBuilder<'_> {
             if self.open.is_some() {
                 self.in_scope(branch.span, |builder| {
                     builder.bind_payload(&branch.pattern, &subject, true)?;
+                    if takes {
+                        builder.take_rest(branch, &subject)?;
+                    }
                     builder.case_arm(&branch.body, receiver)
                 })?;
                 self.go_to(&mut join, span);
@@ -309,5 +313,46 @@ impl BodyBuilder<'_> {
             self.name(&binding.name, local);
         }
         Ok(())
+    }
+
+    /// Takes what the arm `branch` of a `case dat` does not name: the payload
+    /// slots that own something, or the whole subject where the arm knows no variant or a drop
+    /// contract ends it whole. They are participants without a name that come after the named ones,
+    /// so they end before them, and before what the arm declares.
+    /// REQ-CG-0109, REQ-CG-0112, REQ-CLEAN-0001
+    fn take_rest(&mut self, branch: &CaseBranch, subject: &Subject) -> Result<(), Stop> {
+        let Subject::Enum(subject) = subject else { return Ok(()) };
+        let unknown = Unbuilt { form: "a subject without a type", span: branch.span };
+        let held = subject.slot(&self.body).ok_or(unknown)?;
+        if !self.ends_by_action(held.ty) {
+            return Ok(());
+        }
+        let named = match &branch.pattern {
+            Pattern::Variant { payload, id, span, .. } if !self.ends_by_contract(held.ty) => {
+                Some((payload, self.variant_of(*id, *span)?.clone()))
+            }
+            _ => None,
+        };
+        let Some((payload, named)) = named else {
+            self.take_unnamed(subject.clone(), branch.span);
+            return Ok(());
+        };
+        for (written, slot) in sub_patterns(payload).into_iter().zip(named.slots) {
+            let declared = self.declarations.payload(held.ty, named.variant, slot);
+            let declared = declared.ok_or(unknown)?;
+            let owned = declared.holding == Holding::Owned && self.ends_by_action(declared.ty);
+            if written.binding.name == "_" && owned {
+                let part = Part::Payload { variant: named.variant, slot };
+                self.take_unnamed(subject.clone().then(part, declared), written.binding.span);
+            }
+        }
+        Ok(())
+    }
+
+    fn take_unnamed(&mut self, place: Place, span: SourceSpan) {
+        let Some(held) = place.slot(&self.body) else { return };
+        let target = Place::whole(self.unnamed((held.ty, Role::Dat), span));
+        let value = Rvalue::Use(Operand::HandedOver(place));
+        self.act(StatementKind::Assign { target, value }, span, Origin::Written);
     }
 }

@@ -14,7 +14,8 @@ mod cases_tests;
 mod choices;
 #[cfg(test)]
 mod choices_tests;
-mod declarations;
+#[cfg(test)]
+mod contracts_tests;
 mod expressions;
 #[cfg(test)]
 mod leaving_tests;
@@ -31,10 +32,15 @@ mod outcomes;
 #[cfg(test)]
 mod outcomes_tests;
 mod places;
+mod releases;
+#[cfg(test)]
+mod releases_tests;
 #[cfg(test)]
 mod scalar_cases_tests;
 mod scopes;
 mod statements;
+#[cfg(test)]
+mod temporaries_tests;
 #[cfg(test)]
 mod tests;
 

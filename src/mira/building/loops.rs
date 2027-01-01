@@ -15,7 +15,7 @@ use super::places::contents;
 /// A loop that is open.
 pub(super) struct OpenLoop {
     /// How many scopes were open where the loop began. A path that leaves a turn leaves the others.
-    scopes: usize,
+    pub(super) scopes: usize,
     /// Where the next turn is made ready.
     next: Label,
     /// Behind the loop.

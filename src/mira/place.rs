@@ -21,7 +21,7 @@ pub struct Projection {
 }
 
 /// The part of a value that a projection leads to.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Part {
     /// The field `name` of a struct or a pack.
     Field { name: String },
@@ -39,6 +39,14 @@ impl Place {
     /// The whole value of `local`.
     pub fn whole(local: LocalId) -> Self {
         Self { local, path: Vec::new() }
+    }
+
+    /// The locals that hold the numbers of elements on the way to the place.
+    pub(super) fn indices(&self) -> impl Iterator<Item = LocalId> {
+        self.path.iter().filter_map(|projection| match projection.part {
+            Part::Element { index } => Some(index),
+            Part::Field { .. } | Part::Payload { .. } | Part::Contents => None,
+        })
     }
 
     /// The part of the place that `part` leads to, whose type is `held`.

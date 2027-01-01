@@ -1,5 +1,6 @@
 //! The bodies that programs of straight-line code mean, by their text.
 
+use crate::mira::declarations::Declarations;
 use crate::semantic::analyze_program;
 
 use super::bodies_of;
@@ -23,9 +24,10 @@ fn texts(source: &str) -> Vec<(String, String)> {
     assert!(errors.is_empty(), "{errors:?}");
     let program = crate::parser::parse(tokens).expect("the program parses");
     let analysis = analyze_program(&program).expect("the program is accepted");
+    let declarations = Declarations::of(&analysis);
     let bodies = bodies_of(&analysis).into_iter().map(|(name, body)| {
         let body = body.unwrap_or_else(|unbuilt| panic!("{name}: {unbuilt:?}"));
-        assert_eq!(body.faults(), [], "{body}");
+        assert_eq!(body.faults(&declarations), [], "{body}");
         (body.name.clone(), body.to_string())
     });
     bodies.collect()
@@ -45,15 +47,15 @@ body sum
     _0: result, Int
     _1: parameter left, Int
     _2: parameter right, Int
-    _3: temporary, Int
-    _4: binding total, Int
+    _3: binding total, Int
+    _4: temporary, Int
 block 0:
     storage _3
-    _3 = _2 * 2: Int
     storage _4
-    _4 = _1 + _3
-    _0 = - _4
+    _4 = _2 * 2: Int
+    _3 = _1 + _4
     no storage _4    # of the end of a scope
+    _0 = - _3
     no storage _3    # of the end of a scope
     return
 "#;
@@ -123,17 +125,17 @@ body unbound
     _1: parameter page, dat <root>::Page
     _2: binding text, erg Buffer
     _3: binding seen, abs Buffer
-    _4: temporary, Int
-    _5: binding first, u8
+    _4: binding first, u8
+    _5: temporary, Int
 block 0:
     storage _2
     _2 = hand over _1.text
     storage _3
     _3 = observe _2
     storage _4
-    _4 = 0: Int
     storage _5
-    _5 = _3[_4]
+    _5 = 0: Int
+    _4 = _3[_5]
     no storage _5    # of the end of a scope
     no storage _4    # of the end of a scope
     no storage _3    # of the end of a scope
@@ -171,6 +173,7 @@ block 0:
     _0 = _2[_3]
     no storage _3    # of the end of a scope
     no storage _2    # of the end of a scope
+    end _1    # of the end of a scope
     no storage _1    # of the end of a scope
     return
 "#;
@@ -197,8 +200,8 @@ block 0:
     storage _3
     _3 = _1 + 1: Int
     _2 = <root>::Shape variant 1(0: _1, 1: _3)
-    _0 = Option[<root>::Shape] variant 0(0: hand over _2)
     no storage _3    # of the end of a scope
+    _0 = Option[<root>::Shape] variant 0(0: hand over _2)
     no storage _2    # of the end of a scope
     return
 "#;
@@ -224,11 +227,11 @@ block 0:
     storage _4
     _4 = _2
     _3 = _1[_4]
+    no storage _4    # of the end of a scope
     storage _5
     _5 = 1: Int / _2
     _0 = _3 + _5
     no storage _5    # of the end of a scope
-    no storage _4    # of the end of a scope
     no storage _3    # of the end of a scope
     return
 "#;
@@ -411,6 +414,7 @@ block 0:
     no storage _2    # of the end of a scope
     storage _3
     _3 = Buffer[2: Int]
+    end _3    # of the end of a scope
     no storage _3    # of the end of a scope
     _0 = hand over _1
     return

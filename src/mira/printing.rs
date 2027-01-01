@@ -68,7 +68,6 @@ impl Display for Source {
             Origin::Try(_) => "    # of `?`",
             Origin::Conditional(_) => "    # of a choice",
             Origin::Loop(_) => "    # of a loop",
-            Origin::Argument(_) => "    # of an argument",
             Origin::ScopeEnd(_) => "    # of the end of a scope",
         })
     }
@@ -81,8 +80,6 @@ impl Display for StatementKind {
             Self::StorageLive(local) => write!(formatter, "storage {local}"),
             Self::StorageDead(local) => write!(formatter, "no storage {local}"),
             Self::End(place) => write!(formatter, "end {place}"),
-            Self::Freeze { owner, view } => write!(formatter, "freeze {owner} for {view}"),
-            Self::Thaw { view } => write!(formatter, "thaw what {view} observes"),
         }
     }
 }

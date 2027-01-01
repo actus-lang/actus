@@ -16,6 +16,13 @@ pub(super) struct OpenBlock {
     statements: Vec<Statement>,
 }
 
+impl OpenBlock {
+    /// The block, and how many actions it has so far.
+    pub(super) fn position(&self) -> (BlockId, usize) {
+        (self.block, self.statements.len())
+    }
+}
+
 /// The action that makes a value, with its participants ready.
 pub(super) enum Making {
     Value(Rvalue),

@@ -114,6 +114,7 @@ block 0:
     storage _4
     _4 = 0: Int
     _2 = _0[_4]
+    no storage _4    # of the end of a scope
     storage _5
     _5 = _1
     go to block 1    # of a loop
@@ -126,7 +127,6 @@ block 2:
     if _6 go to block 4, otherwise block 5    # of a choice
 block 3:
     no storage _5    # of the end of a scope
-    no storage _4    # of the end of a scope
     no storage _3    # of the end of a scope
     no storage _2    # of the end of a scope
     return    # of the end of a scope

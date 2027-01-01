@@ -327,19 +327,18 @@ block 0:
     storage _4
     _4 = _2
     _3 = _1[_4]
+    no storage _4    # of the end of a scope
     storage _5
     _5 = _2 > 1: Int
     if _5 go to block 1, otherwise block 2    # of a choice
 block 1:
     _0 = 3: Int
     no storage _5    # of the end of a scope
-    no storage _4    # of the end of a scope
     no storage _3    # of the end of a scope
     return
 block 2:
     _0 = 4: Int
     no storage _5    # of the end of a scope
-    no storage _4    # of the end of a scope
     no storage _3    # of the end of a scope
     return
 "#;

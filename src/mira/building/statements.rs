@@ -92,7 +92,7 @@ impl BodyBuilder<'_> {
 
     /// The declaration of a binding with `role` that holds `held`. What an `abs` binding observes
     /// and nothing else owns stays as long as the binding (REQ-CLEAN-0082), so it is a local of the
-    /// same scope.
+    /// same scope and is there before the binding.
     fn binding(
         &mut self,
         (kind, name): (LocalKind, &str),
@@ -105,7 +105,7 @@ impl BodyBuilder<'_> {
             Role::Erg | Role::Dat | Role::Ins => held.owned(),
         };
         let taking = Taking::of(slot);
-        let local = match makes_in_steps(initializer) {
+        let local = match !taking.reaches() || makes_in_steps(initializer) {
             true => {
                 let local = self.local(kind, (held.ty, role), span);
                 self.give(Place::whole(local), (initializer, taking), span)?;
@@ -122,6 +122,9 @@ impl BodyBuilder<'_> {
         Ok(())
     }
 
+    /// Puts `value` at `target`. What the place owns until then ends when the new value is ready, so
+    /// an owner whose end acts is ready in a temporary first.
+    /// REQ-CG-0112, REQ-CLEAN-0036
     fn assignment(
         &mut self,
         target: &WrittenPlace,
@@ -131,7 +134,13 @@ impl BodyBuilder<'_> {
         let target = self.place(&target.to_expr())?;
         let slot = target.slot(&self.body);
         let slot = slot.ok_or(Unbuilt { form: "a target without a type", span })?;
-        self.give(target, (value, Taking::of(slot)), span)
+        if !self.ends_by_action(slot.ty) {
+            return self.give(target, (value, Taking::of(slot)), span);
+        }
+        let made = Place::whole(self.temporary_value(value, Taking::of(slot))?);
+        let value = Rvalue::Use(self.taken(made, Taking::of(slot)));
+        self.put(Some(target), Making::Value(value), span);
+        Ok(())
     }
 
     /// Changes the scalar at `target` by `operator` and `value`. The scalar is read first.
