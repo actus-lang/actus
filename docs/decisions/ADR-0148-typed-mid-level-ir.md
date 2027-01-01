@@ -2007,6 +2007,15 @@ participant when the call acts (REQ-CG-0039), so `shout` prints first and the pr
 stops then. The pipeline of today does so when the later argument is an `if`, and
 stops before `shout` when it is a plain call. Both programs stop with the same error.
 
+### Step M3
+
+**Rejected now, the type of a checksum** (REQ-TYPE-0105 in ADR-0119). `crc32` gives an
+`i64` and no `Int`. So `erg sum: Int = crc32(buffer: abs b, start: 0, end: 4);` is
+`E1027`, and the sum of a checksum and an `Int` is `E1140`. The program writes the
+conversion, `crc32(buffer: abs b, start: 0, end: 4) as Int`, which stops it at a checksum
+above 2147483647. Before, the program stopped at the next call that took such an `Int`, and
+the console wrote a number that the type does not have.
+
 ## What changes besides code
 
 - **Unit tests of M1.** Tests that asked a deleted function, built the value of an

@@ -944,7 +944,7 @@ fn accepts_buffer_literal_length() {
 #[test]
 fn accepts_crc32_over_a_read_only_buffer_range() {
     analyze_source(
-        "verb main() -> Int { erg buffer: Buffer = Buffer[4]; return crc32(buffer: abs buffer, start: 0, end: 4); }",
+        "verb main() -> Int { erg buffer: Buffer = Buffer[4]; return crc32(buffer: abs buffer, start: 0, end: 4) as Int; }",
     )
     .expect("crc32 should accept a read-only buffer and integer range");
 }

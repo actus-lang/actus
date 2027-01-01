@@ -176,7 +176,7 @@ verb bytes[T](abs of: T) -> u64 { return size_of[T](); }
 verb main() -> Int {
     erg b: Buffer = Buffer[4]; erg text = \"t\"; erg mark = Mark { n: 1, }; erg cells = Array[Int, 3]();
     append(byte: 1u8, handle: ins b); append(ins b, 2u8);
-    erg sum = crc32(end: 2, buffer: abs b, start: 0) + buffer_length(abs b);
+    erg sum = crc32(end: 2, buffer: abs b, start: 0) as Int + buffer_length(abs b);
     erg same = crc32_matches(expected: 4, buffer: abs b, start: 0, end: 1);
     print(string: abs text); println(int: sum); eprint(bool: true); eprintln(buffer: abs b);
     println(byte: 7); println(value: 8); println(format: \"{}\", int: 9); print(format: \"{}\", bool: true);

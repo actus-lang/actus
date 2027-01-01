@@ -97,7 +97,8 @@ declaration does not allocate memory, open files, or perform I/O. Generated
 read, write, validation, and migration operations must use caller-owned
 buffers and explicit ownership roles. The `crc32` intrinsic computes an IEEE
 CRC32 over a validated buffer range, whose bounds are numbers of any integer
-type, such as the `Int` of `buffer_length`, and gives `-1` for a range that the
+type, such as the `Int` of `buffer_length`. It gives an `i64`, which is the checksum, a
+number from 0 to 4294967295, or `-1` for a range that the
 buffer does not have (a bound above the limit of `i64` stops the program), while
 `crc32_matches` compares the checksum of such a range with an expected number of
 any integer type and gives `1` or `0`. A range that the buffer does not have and an

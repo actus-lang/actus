@@ -68,6 +68,25 @@ fn a_bound_of_the_range_of_crc32_is_an_integer() {
     }
 }
 
+/// A checksum is a number that an `Int` does not hold, so a place of another type than `i64` gets
+/// it by a conversion.
+/// REQ-TYPE-0105
+#[test]
+fn a_checksum_is_an_i64() {
+    let checksum = "crc32(buffer: abs b, start: 0, end: 8)";
+    for (number, statement, expected) in [
+        ("i64", format!("x = {checksum};"), "accepted"),
+        ("i64", format!("erg sum = x + {checksum};"), "accepted"),
+        ("Int", format!("x = {checksum};"), "E1027"),
+        ("Int", format!("erg sum = x + {checksum};"), "E1140"),
+        ("Int", format!("x = {checksum} as Int;"), "accepted"),
+        ("u32", format!("x = {checksum} as u32;"), "accepted"),
+        ("u32", format!("x = {checksum};"), "E1027"),
+    ] {
+        assert_statements(number, &statement, expected);
+    }
+}
+
 /// The numbers of `crc32_matches` and of `validate_fixed_frame` are judged as the range of `crc32`
 /// is, the number that is compared too.
 /// REQ-TYPE-0086

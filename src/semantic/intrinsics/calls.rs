@@ -18,6 +18,7 @@ pub(in crate::semantic) fn is_reserved_name(name: &str) -> bool {
 
 impl Analyzer {
     /// Judges the call of the intrinsic `kind`, which the call names as `callee`.
+    /// REQ-TYPE-0105
     pub(in crate::semantic) fn visit_intrinsic_call(
         &mut self,
         kind: IntrinsicKind,
@@ -34,7 +35,11 @@ impl Analyzer {
             IntrinsicKind::BufferLength => {
                 self.validate_buffer_length(arguments, callee, call).map(|()| made("Int", span))
             }
-            IntrinsicKind::Crc32 | IntrinsicKind::Crc32Matches => {
+            // A checksum goes up to 2^32 - 1, which no `Int` holds.
+            IntrinsicKind::Crc32 => {
+                self.validate_crc32(kind, arguments, call).map(|()| made("i64", span))
+            }
+            IntrinsicKind::Crc32Matches => {
                 self.validate_crc32(kind, arguments, call).map(|()| made("Int", span))
             }
             IntrinsicKind::ValidateFixedFrame => {
