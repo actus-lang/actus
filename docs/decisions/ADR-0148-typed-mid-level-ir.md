@@ -1076,7 +1076,7 @@ of a body. The module depends on `ast` and `semantic` and on no back end.
 | --- | --- | --- |
 | M2a | the model, the rules of a body, its text | done |
 | M2b | straight-line code: bindings, operators, fields, constructors, `return` | done, the releases of its owners come with M2e |
-| M2c | calls: verbs, methods, `dynamic`, C functions, actions of the language | open |
+| M2c | calls: verbs, methods, `dynamic`, C functions, actions of the language | done |
 | M2d | `if`, `case`, loops, `&&` and `\|\|`, `?`, `break`, `continue` | open |
 | M2e | releases and views, from the exit lists of the analysis | open |
 | M2f | the gate on every corpus, the snapshots, the last debt of M1 | open |
@@ -1131,7 +1131,22 @@ In M2 bodies are built and checked, and programs are still lowered from the AST.
   each once, and all of them before the action. A part that reads a place stays a read
   of the place only while no later part can change it, and an element is read before a
   later part that can stop the program. Otherwise the part is settled first, in a
-  temporary.
+  temporary that takes it the way the action would; what is lent is there a loan of
+  the same place. The first part of a compound assignment is what it changes, so
+  `number += grow(number: ins number)` adds to the number that was there before the
+  call. A plain assignment reads nothing from its target; the numbers of the elements
+  on the way to it are evaluated first, and an element that is not there stops the
+  program when the value is ready.
+- [REQ-CG-0107] A call performs its callee when every participant is ready. They are
+  evaluated in the order in which they are written, and take part in the order in
+  which the callee declares its parameters (REQ-CG-0090). Each one has the role and
+  the type that the callee declares. Where a box is given for a parameter of the type
+  of its contents, the contents take part (REQ-STD-0020). Only a `dynamic`
+  participant has a type of its own, one that performs the role of the parameter. An
+  action of the language that takes values of several types observes a value that is
+  no scalar, unless the action names another role. What the callee gives lies at the
+  place that takes it, or in a temporary when nothing takes it. `drop(value)` calls
+  nothing: it is the end of the value.
 
 **An action that cannot act has no edge.** [R5] planned a terminator `Trap`. An
 operator without a number for its operands, an element that is not there and a

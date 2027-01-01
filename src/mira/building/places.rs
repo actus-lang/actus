@@ -65,8 +65,8 @@ impl BodyBuilder<'_> {
         let (held, taking) = taking.settled(held);
         let role = held.holding.role().unwrap_or(Role::Erg);
         let local = self.local(LocalKind::Temporary, (held.ty, role), expression.span());
-        let value = self.rvalue(expression, taking)?;
-        self.assign(Place::whole(local), value, expression.span());
+        let making = self.making(expression, taking)?;
+        self.put(Some(Place::whole(local)), making, expression.span());
         Ok(local)
     }
 }

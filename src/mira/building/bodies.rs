@@ -7,7 +7,8 @@ use crate::lexer::SourceSpan;
 use crate::mira::action::{Origin, TerminatorKind};
 use crate::mira::body::{Block, Body, Local, LocalId, LocalKind};
 use crate::semantic::{
-    Analysis, BodyResolutions, BodyTypes, CallableId, NodeYield, Resolution, ResolvedVariant,
+    Analysis, BodyResolutions, BodyTypes, CallableId, DeclaredCallees, NodeYield, Resolution,
+    ResolvedVariant,
 };
 
 use super::actions::OpenBlock;
@@ -49,11 +50,12 @@ fn body_of(
     let named = analysis.resolutions.body(owner.id)?;
     let builder = BodyBuilder {
         declarations,
+        callees: &analysis.callees,
         types,
         named,
         body: declared_body(callable, owner.name.to_string(), verb)?,
         blocks: Vec::new(),
-        open: Some(OpenBlock::default()),
+        open: None,
         scopes: Vec::new(),
     };
     Some((format!("{} ({})", owner.name, owner.id), builder.built(verb)))
@@ -102,13 +104,15 @@ pub(super) fn role_of(body: &Body, ty: TypeId, role: Role) -> Option<Role> {
 /// The body of one callable while its actions are written down.
 pub(super) struct BodyBuilder<'a> {
     pub(super) declarations: &'a Declarations<'a>,
+    /// What the callees of the program declare (REQ-CG-0091).
+    pub(super) callees: &'a DeclaredCallees,
     /// What the nodes of the callable hand over (REQ-CG-0050).
     types: &'a BodyTypes,
     /// What the calls and the variants of the callable name (REQ-CG-0090, REQ-CG-0092).
-    named: &'a BodyResolutions,
+    pub(super) named: &'a BodyResolutions,
     pub(super) body: Body,
-    /// The blocks that have their terminator.
-    pub(super) blocks: Vec<Block>,
+    /// The blocks; `None` for one that has no terminator yet.
+    pub(super) blocks: Vec<Option<Block>>,
     /// The block that takes the next action; `None` where control has left.
     pub(super) open: Option<OpenBlock>,
     /// The scopes that are open, the outermost first.
@@ -123,12 +127,16 @@ impl BodyBuilder<'_> {
         });
         let parameters = parameters.collect();
         self.scopes.push(Scope::new(verb.span, parameters));
+        let entry = self.new_block();
+        self.enter(entry);
         self.block(&verb.body)?;
         if self.open.is_some() {
             let end = SourceSpan::new(verb.body.span.end, verb.body.span.end);
             self.terminate(TerminatorKind::Return, end, Origin::ScopeEnd(verb.body.span));
         }
-        Ok(Body { blocks: self.blocks, ..self.body })
+        let blocks = self.blocks.into_iter().collect::<Option<Vec<_>>>();
+        let blocks = blocks.ok_or(Unbuilt { form: "a block without an end", span: verb.span })?;
+        Ok(Body { blocks, ..self.body })
     }
 
     /// What `node` hands over, as its record says.

@@ -1,0 +1,98 @@
+//! What a call means: its participants in the order in which they are written, and then the action
+//! of its callee.
+
+use crate::ast::{Argument as WrittenArgument, DispatchMode, Expr, HeldType, NodeId, Role};
+use crate::lexer::SourceSpan;
+use crate::mira::action::{Argument, Origin, Parameter, StatementKind};
+use crate::mira::place::Place;
+use crate::semantic::{Callee, LanguageAction, Resolution, ResolvedCall};
+
+use super::actions::Making;
+use super::bodies::{BodyBuilder, Unbuilt, role_of};
+use super::operands::Taking;
+use super::places::is_place;
+
+impl BodyBuilder<'_> {
+    /// The call `node` with its participants ready: they are evaluated in the order in which they
+    /// are written, and take part in the order of the parameters that they stand for.
+    /// REQ-CG-0106, REQ-CG-0107
+    pub(super) fn call(
+        &mut self,
+        node: NodeId,
+        written: &[WrittenArgument],
+        span: SourceSpan,
+    ) -> Result<Making, Unbuilt> {
+        let Some(Resolution::Call(ResolvedCall { callee, parameters })) = self.named.of_node(node)
+        else {
+            return Err(Unbuilt { form: "a call without a record", span });
+        };
+        let mut declared = Vec::new();
+        for (argument, place) in written.iter().zip(parameters) {
+            let given = self.value_of(argument.expression.id(), argument.expression.span())?;
+            let parameter = self.parameter(callee, *place, given);
+            declared.push(parameter.ok_or(Unbuilt { form: "an argument of no parameter", span })?);
+        }
+        let takings = declared.iter().map(Taking::of_parameter);
+        let parts = written.iter().map(|argument| &argument.expression).zip(takings);
+        let operands = self.operands(&parts.collect::<Vec<_>>())?;
+        let arguments = operands.into_iter().zip(declared);
+        let arguments = arguments.map(|(operand, parameter)| Argument { operand, parameter });
+        let mut arguments = parameters.iter().zip(arguments).collect::<Vec<_>>();
+        arguments.sort_by_key(|(place, _)| **place);
+        let arguments = arguments.into_iter().map(|(_, argument)| argument).collect();
+        Ok(Making::Call { callee: callee.clone(), arguments })
+    }
+
+    /// What `callee` declares for its parameter at `place`. An action of the language that takes
+    /// values of several types has the type that is `given` to it, and observes it when it is no
+    /// scalar and the action names no role.
+    /// REQ-CG-0091, REQ-CG-0094
+    fn parameter(&self, callee: &Callee, place: usize, given: HeldType) -> Option<Parameter> {
+        let (role, ty, dispatch) = match (self.callees.signature_of(callee), callee) {
+            (Some(signature), _) => {
+                let (_, role, ty) = signature.params.get(place)?;
+                let dispatch = signature.dynamic_params.get(place).copied();
+                let dispatch = dispatch.unwrap_or(DispatchMode::Static);
+                (role.clone(), HeldType::of(ty).ok()?.ty, dispatch)
+            }
+            (None, Callee::Language(action)) => {
+                let role = action.roles().get(place)?.clone().unwrap_or(Role::Abs);
+                (role, given.ty, DispatchMode::Static)
+            }
+            (None, _) => return None,
+        };
+        Some(Parameter { role: role_of(&self.body, ty, role), ty, dispatch })
+    }
+
+    /// Performs `expression`, which hands nothing over. A `drop` of a value ends it.
+    pub(super) fn performed(&mut self, expression: &Expr) -> Result<(), Unbuilt> {
+        let Expr::Call { arguments, span, id, .. } = expression else {
+            return Err(Unbuilt {
+                form: "a choice that hands nothing over",
+                span: expression.span(),
+            });
+        };
+        let named = self.named.of_node(*id);
+        let ends = matches!(named, Some(Resolution::Call(call))
+            if call.callee == Callee::Language(LanguageAction::Drop));
+        if let ([ended], true) = (arguments.as_slice(), ends) {
+            let place = match is_place(&ended.expression) {
+                true => self.place(&ended.expression)?,
+                false => Place::whole(self.temporary_value(&ended.expression, Taking::Whole)?),
+            };
+            return self.ended(place, *span);
+        }
+        let made = self.call(*id, arguments, *span)?;
+        self.put(None, made, *span);
+        Ok(())
+    }
+
+    /// Ends the owner at `place`. A scalar has nothing to end.
+    pub(super) fn ended(&mut self, place: Place, span: SourceSpan) -> Result<(), Unbuilt> {
+        let held = place.held(&self.body).ok_or(Unbuilt { form: "an end of no value", span })?;
+        if !self.body.is_scalar(held.ty) {
+            self.act(StatementKind::End(place), span, Origin::Written);
+        }
+        Ok(())
+    }
+}

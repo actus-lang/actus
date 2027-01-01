@@ -1,7 +1,7 @@
 //! How the participants of a body take part: each in its role, and with its type.
 
-use crate::ast::{BinaryOp, HeldType, Holding, Role, UnaryOp};
-use crate::mira::action::{Argument, Operand, Rvalue, StatementKind, TerminatorKind};
+use crate::ast::{BinaryOp, DispatchMode, HeldType, Holding, Role, UnaryOp};
+use crate::mira::action::{Argument, Operand, Parameter, Rvalue, StatementKind, TerminatorKind};
 use crate::mira::body::{BlockId, Body, LocalId};
 use crate::mira::place::{Part, Place};
 
@@ -181,10 +181,13 @@ impl ParticipantCheck<'_> {
         }
     }
 
-    /// REQ-CG-0099: the operand takes part as the role of its parameter says.
+    /// The operand takes part as the role of its parameter says and has its type. A dynamic
+    /// participant may be of any type that performs the role.
+    /// REQ-CG-0099, REQ-CG-0107
     fn argument(&mut self, argument: &Argument) {
         let Some(held) = self.operand(&argument.operand) else { return };
-        let fits = match (&argument.role, &argument.operand) {
+        let Parameter { role, ty, dispatch } = &argument.parameter;
+        let fits = match (role, &argument.operand) {
             (None, Operand::Constant(_)) => self.body.is_scalar(held.ty),
             (Some(Role::Abs | Role::Erg | Role::Dat), Operand::Constant(_)) => {
                 !self.body.is_scalar(held.ty)
@@ -195,7 +198,10 @@ impl ParticipantCheck<'_> {
             | (Some(Role::Erg | Role::Dat), Operand::HandedOver(_)) => true,
             _ => false,
         };
-        self.require(fits, BodyFaultKind::ArgumentRole(argument.role.clone()));
+        self.require(fits, BodyFaultKind::ArgumentRole(role.clone()));
+        if *dispatch == DispatchMode::Static {
+            self.agree(HeldType { ty: *ty, ..held }, held);
+        }
     }
 
     fn agree(&mut self, expected: HeldType, found: HeldType) {

@@ -4,8 +4,8 @@
 
 use std::fmt::{self, Display, Formatter};
 
-use crate::ast::{DeclarationIdentity, HeldType, Role, TypeId, UnaryOp};
-use crate::semantic::{CallableId, Callee};
+use crate::ast::{DeclarationIdentity, DispatchMode, HeldType, Role, TypeId, UnaryOp};
+use crate::semantic::{CallableId, Callee, ConsoleForm, ConsoleStream, LanguageAction};
 
 use super::action::{Argument, Constant, Operand, Origin, Rvalue, Source};
 use super::action::{Statement, StatementKind, Terminator, TerminatorKind};
@@ -119,7 +119,10 @@ impl Display for TerminatorKind {
 
 impl Display for Argument {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        write_role(formatter, self.role.as_ref())?;
+        if self.parameter.dispatch == DispatchMode::Dynamic {
+            formatter.write_str("dynamic ")?;
+        }
+        write_role(formatter, self.parameter.role.as_ref())?;
         write!(formatter, "{}", self.operand)
     }
 }
@@ -226,7 +229,55 @@ fn write_callee(formatter: &mut Formatter<'_>, callee: &Callee) -> fmt::Result {
             write!(formatter, ".{}", method.name)
         }
         Callee::Dynamic { method } => write!(formatter, "dynamic {}", method.name),
-        Callee::Language(action) => write!(formatter, "{action:?}"),
+        Callee::Language(action) => write_action(formatter, *action),
+    }
+}
+
+/// The action of the language by the name that a program calls it by, with the form of what a
+/// console action writes and with the type that an action is given.
+fn write_action(formatter: &mut Formatter<'_>, action: LanguageAction) -> fmt::Result {
+    let name = match action {
+        LanguageAction::Print { stream, newline, form } => {
+            let error = if stream == ConsoleStream::Error { "e" } else { "" };
+            let line = if newline { "ln" } else { "" };
+            return write!(formatter, "{error}print{line} {}", form_name(form));
+        }
+        LanguageAction::Flush => "flush",
+        LanguageAction::SizeOf(_) => "size_of",
+        LanguageAction::AlignOf(_) => "align_of",
+        LanguageAction::Append => "append",
+        LanguageAction::BufferLength => "buffer_length",
+        LanguageAction::Crc32 => "crc32",
+        LanguageAction::Crc32Matches => "crc32_matches",
+        LanguageAction::ValidateFixedFrame => "validate_fixed_frame",
+        LanguageAction::Copy => "copy",
+        LanguageAction::Drop => "drop",
+        LanguageAction::Box(_) => "box",
+        LanguageAction::Place => "place",
+        LanguageAction::RawSlice => "raw_slice",
+        LanguageAction::MakeArray => "make array",
+        LanguageAction::MakeArena => "make arena",
+    };
+    formatter.write_str(name)?;
+    match action {
+        LanguageAction::SizeOf(given)
+        | LanguageAction::AlignOf(given)
+        | LanguageAction::Box(given) => write_type_arguments(formatter, &[given]),
+        _ => Ok(()),
+    }
+}
+
+/// The labels that a program writes for the form.
+fn form_name(form: ConsoleForm) -> &'static str {
+    match form {
+        ConsoleForm::Value => "value",
+        ConsoleForm::String => "string",
+        ConsoleForm::Int => "int",
+        ConsoleForm::Byte => "byte",
+        ConsoleForm::Bool => "bool",
+        ConsoleForm::Buffer => "buffer",
+        ConsoleForm::FormattedInt => "format int",
+        ConsoleForm::FormattedBool => "format bool",
     }
 }
 

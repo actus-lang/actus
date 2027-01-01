@@ -101,7 +101,7 @@ pub use resolutions::{
     ProgramResolutions, Resolution, ResolutionFault, ResolutionFaultKind, ResolvedCall,
     ResolvedVariant,
 };
-pub(crate) use resolutions::{JudgedBodies, JudgedBody};
+pub(crate) use resolutions::{DeclaredCallees, JudgedBodies, JudgedBody};
 pub use stack_limit::validate_stack_limit_backend_target;
 pub use state::{AccessState, OwnershipState, ResourceState};
 pub use target_filter::{filter_program_for_target, filter_program_for_target_checked};

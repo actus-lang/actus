@@ -71,10 +71,7 @@ impl DeclaredCallees {
     /// parameters and with the type that takes part as `self`. `None` for a callee that nothing
     /// declares, and for an action of the language whose parameters take the types of what they
     /// are given.
-    pub(in crate::semantic) fn signature_of(
-        &self,
-        callee: &Callee,
-    ) -> Option<Cow<'_, VerbSignature>> {
+    pub(crate) fn signature_of(&self, callee: &Callee) -> Option<Cow<'_, VerbSignature>> {
         match callee {
             Callee::Callable(CallableId::Verb { verb, type_arguments }) => {
                 let instance = self.verbs.get(&(*verb, type_arguments.clone()));

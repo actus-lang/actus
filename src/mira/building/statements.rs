@@ -1,11 +1,13 @@
 //! The actions that a statement means.
 
-use crate::ast::{Block, Expr, HeldType, Holding, Place as WrittenPlace, Role, Stmt};
+use crate::ast::{BinaryOp, Block, Expr, HeldType, Holding, Place as WrittenPlace, Role, Stmt};
 use crate::lexer::SourceSpan;
-use crate::mira::action::{Operand, Origin, Rvalue, StatementKind, TerminatorKind};
+use crate::mira::action::{Operand, Origin, Rvalue, TerminatorKind};
 use crate::mira::body::LocalKind;
 use crate::mira::place::Place;
+use crate::semantic::NodeYield;
 
+use super::actions::Making;
 use super::bodies::{BodyBuilder, Unbuilt};
 use super::operands::Taking;
 use super::places::is_place;
@@ -39,13 +41,13 @@ impl BodyBuilder<'_> {
             }
             Stmt::CompoundAssignment { target, operator, value, span, .. } => {
                 self.in_scope(*span, |builder| {
-                    let target = builder.place(&target.to_expr())?;
-                    let right = builder.operand(value, Taking::Owned)?;
-                    let left = Operand::Read(target.clone());
-                    let operator = operator.binary_operator();
-                    builder.assign(target, Rvalue::Binary { operator, left, right }, *span);
-                    Ok(())
+                    builder.compound_assignment((target, operator.binary_operator()), value, *span)
                 })
+            }
+            Stmt::Expression { expression, span, .. }
+                if self.handed(expression.id()) == NodeYield::Nothing =>
+            {
+                self.in_scope(*span, |builder| builder.performed(expression))
             }
             Stmt::Expression { expression, span, .. } => {
                 let taking =
@@ -80,9 +82,9 @@ impl BodyBuilder<'_> {
             Role::Abs => HeldType { holding: Holding::Observed, ..held },
             Role::Erg | Role::Dat | Role::Ins => held.owned(),
         };
-        let value = self.rvalue(initializer, Taking::of(slot))?;
+        let value = self.making(initializer, Taking::of(slot))?;
         let local = self.local(kind, (held.ty, role.clone()), span);
-        self.assign(Place::whole(local), value, span);
+        self.put(Some(Place::whole(local)), value, span);
         self.name(name, local);
         Ok(())
     }
@@ -96,8 +98,32 @@ impl BodyBuilder<'_> {
         let target = self.place(&target.to_expr())?;
         let slot = target.slot(&self.body);
         let slot = slot.ok_or(Unbuilt { form: "a target without a type", span })?;
-        let given = self.rvalue(value, Taking::of(slot))?;
-        self.assign(target, given, span);
+        let given = self.making(value, Taking::of(slot))?;
+        self.put(Some(target), given, span);
+        Ok(())
+    }
+
+    /// Changes the scalar at `target` by `operator` and `value`. The scalar is read first.
+    /// REQ-CG-0106
+    fn compound_assignment(
+        &mut self,
+        (target, operator): (&WrittenPlace, BinaryOp),
+        value: &Expr,
+        span: SourceSpan,
+    ) -> Result<(), Unbuilt> {
+        let written = target.to_expr();
+        let target = self.place(&written)?;
+        let mut left = Operand::Read(target.clone());
+        if self.is_unsettled(&written, &[value]) {
+            let slot = target.slot(&self.body);
+            let slot = slot.ok_or(Unbuilt { form: "a target without a type", span })?;
+            let read = self.local(LocalKind::Temporary, (slot.ty, Role::Erg), written.span());
+            let read = Place::whole(read);
+            self.put(Some(read.clone()), Making::Value(Rvalue::Use(left)), written.span());
+            left = Operand::Read(read);
+        }
+        let right = self.operand(value, Taking::Owned)?;
+        self.put(Some(target), Making::Value(Rvalue::Binary { operator, left, right }), span);
         Ok(())
     }
 
@@ -108,8 +134,8 @@ impl BodyBuilder<'_> {
             if let Some(result) = builder.body.result().map(Place::whole) {
                 let slot = result.slot(&builder.body);
                 let slot = slot.ok_or(Unbuilt { form: "a result without a type", span })?;
-                let given = builder.rvalue(value, Taking::of(slot))?;
-                builder.assign(result, given, span);
+                let given = builder.making(value, Taking::of(slot))?;
+                builder.put(Some(result), given, span);
             }
             builder.leave_scopes(0);
             builder.terminate(TerminatorKind::Return, span, Origin::Written);
@@ -121,14 +147,6 @@ impl BodyBuilder<'_> {
     fn dropped(&mut self, name: &str, span: SourceSpan) -> Result<(), Unbuilt> {
         let unknown = Unbuilt { form: "a `drop` of no participant", span };
         let place = self.named(name).map(Place::whole).ok_or(unknown)?;
-        let held = place.held(&self.body).ok_or(unknown)?;
-        match held.holding {
-            _ if self.body.is_scalar(held.ty) => {}
-            Holding::Owned => self.act(StatementKind::End(place), span, Origin::Written),
-            Holding::Observed | Holding::Lent => {
-                return Err(Unbuilt { form: "a `drop` of a view", span });
-            }
-        }
-        Ok(())
+        self.ended(place, span)
     }
 }

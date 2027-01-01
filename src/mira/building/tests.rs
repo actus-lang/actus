@@ -7,6 +7,18 @@ use super::bodies_of;
 /// The text of the bodies of `source`, which is accepted. Every body is valid.
 /// REQ-CG-0102
 fn text(source: &str) -> String {
+    texts(source).into_iter().map(|(_, text)| text).collect()
+}
+
+/// The text of the bodies of `source` that have one of `names`, in the order of the program. Every
+/// body of `source` is valid.
+pub(super) fn bodies_named(names: &[&str], source: &str) -> String {
+    let named = texts(source).into_iter().filter(|(name, _)| names.contains(&name.as_str()));
+    named.map(|(_, text)| text).collect()
+}
+
+/// The name and the text of each body of `source`.
+fn texts(source: &str) -> Vec<(String, String)> {
     let (tokens, errors) = crate::lexer::scan(source);
     assert!(errors.is_empty(), "{errors:?}");
     let program = crate::parser::parse(tokens).expect("the program parses");
@@ -14,7 +26,7 @@ fn text(source: &str) -> String {
     let bodies = bodies_of(&analysis).into_iter().map(|(name, body)| {
         let body = body.unwrap_or_else(|unbuilt| panic!("{name}: {unbuilt:?}"));
         assert_eq!(body.faults(), [], "{body}");
-        body.to_string()
+        (body.name.clone(), body.to_string())
     });
     bodies.collect()
 }

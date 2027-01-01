@@ -1,10 +1,12 @@
 //! What a body holds, how it reads, and the rules that every body keeps. Each rejected body is
 //! the valid one with one thing changed.
 
-use crate::ast::{BinaryOp, DeclarationId, DeclarationIdentity, HeldType, Holding, Role, TypeId};
+use crate::ast::{
+    BinaryOp, DeclarationId, DeclarationIdentity, DispatchMode, HeldType, Holding, Role, TypeId,
+};
 use crate::lexer::SourceSpan;
 use crate::modules::aggregation::registry::provider_declaration_id;
-use crate::semantic::{CallableId, Callee};
+use crate::semantic::{CallableId, Callee, ConsoleForm, ConsoleStream, LanguageAction};
 
 use super::*;
 
@@ -61,6 +63,11 @@ fn block(statements: Vec<StatementKind>, terminator: TerminatorKind) -> Block {
     }
 }
 
+fn argument(operand: Operand, role: Role, ty: TypeId) -> Argument {
+    let parameter = Parameter { role: Some(role), ty, dispatch: DispatchMode::Static };
+    Argument { operand, parameter }
+}
+
 fn field(owner: LocalId, name: &str, ty: TypeId) -> Place {
     Place::whole(owner).then(Part::Field { name: name.to_owned() }, owned(ty))
 }
@@ -108,7 +115,7 @@ fn total() -> Body {
             vec![StatementKind::StorageLive(HELD), assign(HELD, made)],
             TerminatorKind::Call {
                 callee: Callee::Callable(verb("keep")),
-                arguments: vec![Argument { operand: handed, role: Some(Role::Dat) }],
+                arguments: vec![argument(handed, Role::Dat, page())],
                 result: Some(Place::whole(LocalId(0))),
                 next: BlockId(3),
             },
@@ -182,6 +189,29 @@ block 3:
     assert_eq!(total().to_string(), expected);
 }
 
+/// The text of a call of `action`.
+fn text_of_call(action: LanguageAction) -> String {
+    let (callee, next) = (Callee::Language(action), BlockId(1));
+    TerminatorKind::Call { callee, arguments: Vec::new(), result: None, next }.to_string()
+}
+
+/// REQ-CG-0104
+#[test]
+fn an_action_of_the_language_reads_as_a_program_names_it() {
+    let line = |stream, newline, form| LanguageAction::Print { stream, newline, form };
+    let int = owned(language_type("Int"));
+    let actions = [
+        (line(ConsoleStream::Output, true, ConsoleForm::Value), "println value()"),
+        (line(ConsoleStream::Error, false, ConsoleForm::FormattedInt), "eprint format int()"),
+        (LanguageAction::Box(owned(page())), "box[shapes::Page]()"),
+        (LanguageAction::SizeOf(int), "size_of[Int]()"),
+        (LanguageAction::MakeArray, "make array()"),
+    ];
+    for (action, text) in actions {
+        assert_eq!(text_of_call(action), format!("call {text}, go to block 1"));
+    }
+}
+
 /// REQ-CG-0098
 #[test]
 fn an_owner_has_a_role_and_a_scalar_has_none() {
@@ -230,9 +260,24 @@ fn an_argument_takes_part_in_the_role_of_its_parameter() {
     assert_eq!(faults, [(terminator, BodyFaultKind::ArgumentRole(Some(Role::Dat)))]);
 
     let faults = faults_after(|body| {
-        arguments(body).push(Argument { operand: number(1), role: Some(Role::Dat) });
+        arguments(body).push(argument(number(1), Role::Dat, language_type("Int")));
     });
     assert_eq!(faults, [(terminator, BodyFaultKind::ArgumentRole(Some(Role::Dat)))]);
+}
+
+/// REQ-CG-0107
+#[test]
+fn an_argument_has_the_type_of_its_parameter_unless_it_is_dynamic() {
+    let sized = TypeId::intern(declared("Sized"), &[]);
+    let faults = faults_after(|body| arguments(body)[0].parameter.ty = sized);
+    let kind = BodyFaultKind::TypeDisagrees { expected: owned(sized), found: owned(page()) };
+    assert_eq!(faults, [(Site::Terminator(BlockId(2)), kind)]);
+
+    let faults = faults_after(|body| {
+        arguments(body)[0].parameter.ty = sized;
+        arguments(body)[0].parameter.dispatch = DispatchMode::Dynamic;
+    });
+    assert_eq!(faults, []);
 }
 
 /// REQ-CG-0099
@@ -245,7 +290,7 @@ fn what_is_only_observed_is_neither_handed_over_nor_lent() {
     for (operand, role) in taken {
         let faults = faults_after(|body| {
             let operand = operand(Place::whole(LocalId(1)));
-            arguments(body)[0] = Argument { operand, role: Some(role) };
+            arguments(body)[0] = argument(operand, role, page());
         });
         assert_eq!(faults, expected);
     }
@@ -421,8 +466,7 @@ fn where_paths_meet_a_local_is_what_every_path_brings() {
                 body.blocks[2].statements.remove(0);
                 insert(body, 0, 0, StatementKind::StorageLive(HELD));
             }
-            arguments(body)[0] =
-                Argument { operand: Operand::Observed(Place::whole(HELD)), role: Some(Role::Abs) };
+            arguments(body)[0] = argument(Operand::Observed(Place::whole(HELD)), Role::Abs, page());
             insert(body, 3, 0, StatementKind::End(Place::whole(HELD)));
         })
     };

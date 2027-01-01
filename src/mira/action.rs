@@ -1,7 +1,7 @@
 //! What a body does: statements, after which control goes on, and terminators, which say where it
 //! goes.
 
-use crate::ast::{BinaryOp, DeclarationId, Role, TypeId, UnaryOp};
+use crate::ast::{BinaryOp, DeclarationId, DispatchMode, Role, TypeId, UnaryOp};
 use crate::lexer::SourceSpan;
 use crate::semantic::Callee;
 
@@ -195,8 +195,20 @@ pub struct TagArm {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Argument {
     pub operand: Operand,
-    /// The role of the parameter; a scalar that is not lent has none.
+    pub parameter: Parameter,
+}
+
+/// What a callee declares for one of its participants.
+/// REQ-CG-0107
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Parameter {
+    /// A scalar that is not lent has none.
     pub role: Option<Role>,
+    /// The type, with the type arguments of the call. A dynamic participant has the role that it
+    /// is declared with as its type.
+    pub ty: TypeId,
+    /// Whether the participant acts by the methods that its own type performs.
+    pub dispatch: DispatchMode,
 }
 
 impl Constant {

@@ -2,17 +2,24 @@
 
 use crate::lexer::SourceSpan;
 use crate::mira::action::{
-    Origin, Rvalue, Source, Statement, StatementKind, Terminator, TerminatorKind,
+    Argument, Origin, Rvalue, Source, Statement, StatementKind, Terminator, TerminatorKind,
 };
-use crate::mira::body::Block;
+use crate::mira::body::{Block, BlockId};
 use crate::mira::place::Place;
+use crate::semantic::Callee;
 
 use super::bodies::BodyBuilder;
 
 /// A block that still takes actions.
-#[derive(Default)]
 pub(super) struct OpenBlock {
+    block: BlockId,
     statements: Vec<Statement>,
+}
+
+/// The action that makes a value, with its participants ready.
+pub(super) enum Making {
+    Value(Rvalue),
+    Call { callee: Callee, arguments: Vec<Argument> },
 }
 
 impl BodyBuilder<'_> {
@@ -24,16 +31,42 @@ impl BodyBuilder<'_> {
         }
     }
 
-    pub(super) fn assign(&mut self, target: Place, value: Rvalue, span: SourceSpan) {
-        self.act(StatementKind::Assign { target, value }, span, Origin::Written);
+    /// Performs `making` and puts what it gives at `target`. A call ends its block, and control
+    /// goes on in a new one.
+    /// REQ-CG-0100
+    pub(super) fn put(&mut self, target: Option<Place>, making: Making, span: SourceSpan) {
+        match (making, target) {
+            (Making::Value(value), Some(target)) => {
+                self.act(StatementKind::Assign { target, value }, span, Origin::Written);
+            }
+            (Making::Value(_), None) => {}
+            (Making::Call { callee, arguments }, result) if self.open.is_some() => {
+                let next = self.new_block();
+                let call = TerminatorKind::Call { callee, arguments, result, next };
+                self.terminate(call, span, Origin::Written);
+                self.enter(next);
+            }
+            (Making::Call { .. }, _) => {}
+        }
+    }
+
+    /// A new block, which gets its actions when it is entered.
+    pub(super) fn new_block(&mut self) -> BlockId {
+        self.blocks.push(None);
+        BlockId(self.blocks.len() - 1)
+    }
+
+    /// The next actions happen in `block`.
+    pub(super) fn enter(&mut self, block: BlockId) {
+        self.open = Some(OpenBlock { block, statements: Vec::new() });
     }
 
     /// Ends the open block with `kind`.
     /// REQ-CG-0100
     pub(super) fn terminate(&mut self, kind: TerminatorKind, span: SourceSpan, origin: Origin) {
-        if let Some(OpenBlock { statements }) = self.open.take() {
+        if let Some(OpenBlock { block, statements }) = self.open.take() {
             let terminator = Terminator { kind, source: Source { span, origin } };
-            self.blocks.push(Block { statements, terminator });
+            self.blocks[block.0] = Some(Block { statements, terminator });
         }
     }
 }

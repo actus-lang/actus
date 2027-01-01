@@ -5,6 +5,9 @@
 
 mod actions;
 mod bodies;
+mod calls;
+#[cfg(test)]
+mod calls_tests;
 mod declarations;
 mod expressions;
 mod operands;
