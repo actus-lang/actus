@@ -67,7 +67,8 @@ The rule is based on the declared access role, not on the parameter name.
 5. The returned value is never treated as an owned resource.
 
 [REQ-VIEW-0060] Scalar parameters do not count as view origins. Thus a verb with
-one `abs` buffer and scalar indexes remains valid.
+one `abs` buffer and scalar indexes remains valid. This holds for a scalar of every
+type and for a `String` (REQ-VIEW-0129 in ADR-0156).
 
 [REQ-VIEW-0061] Two or more `abs` parameters make an unqualified `abs` return
 invalid:

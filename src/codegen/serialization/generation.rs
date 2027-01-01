@@ -136,8 +136,8 @@ fn generated_encoder(
             parameter(Role::Ins, "output", output_type, span),
         ],
         return_type: Some(ReturnType { access: ReturnAccess::Owned, ty: return_type, span }),
-        body: Block { statements, span, id: ids.fresh() },
-        span,
+        span: verb_span(span, &statements),
+        body: Block { span: verb_span(span, &statements), statements, id: ids.fresh() },
         identity,
         node_ids,
     }
@@ -184,8 +184,8 @@ fn generated_decoder(
             ty: result_type_with_value(&decoded, span),
             span,
         }),
-        body: Block { statements, span, id: ids.fresh() },
-        span,
+        span: verb_span(span, &statements),
+        body: Block { span: verb_span(span, &statements), statements, id: ids.fresh() },
         identity,
         node_ids,
     }

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::ast::{DeclarationId, DeclarationIdentity, Expr, HeldType, Holding, TypeName};
+use crate::ast::{DeclarationId, DeclarationIdentity, Expr, HeldType, Holding, TypeId, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::{Analyzer, is_integer_type_name, is_unsigned_integer_type_name};
 use crate::semantic::{NodeYield, UnhandledCarrier};
@@ -21,7 +21,7 @@ impl HeldType {
     /// The name of the type when the language declares it; `None` for a type that a program
     /// declares and for a type parameter, whatever they are called.
     /// REQ-TYPE-0081
-    pub(in crate::semantic) fn language_name(self) -> Option<&'static str> {
+    pub(crate) fn language_name(self) -> Option<&'static str> {
         match self.ty.declaration().identity() {
             DeclarationIdentity::Builtin { name } => Some(name),
             _ => None,
@@ -36,8 +36,35 @@ impl HeldType {
 
     /// Whether the type is the `Bool` of the language.
     /// REQ-TYPE-0081
-    pub(in crate::semantic) fn is_bool(self) -> bool {
+    pub(crate) fn is_bool(self) -> bool {
         self.is_language_type("Bool")
+    }
+
+    /// An owned `Bool` of the language: the value that a comparison and a `!` make.
+    /// REQ-CG-0052, REQ-TYPE-0081
+    pub(crate) fn owned_bool() -> Self {
+        Self::of_language("Bool")
+    }
+
+    /// The value without bytes: what the instance of a generic verb that gives `Void` to a type
+    /// parameter has of the type of that parameter.
+    /// REQ-CG-0057
+    pub(crate) fn owned_void() -> Self {
+        Self::of_language("Void")
+    }
+
+    /// Whether the type is the `Void` of the language.
+    /// REQ-CG-0056
+    pub(crate) fn holds_nothing(self) -> bool {
+        self.is_language_type("Void")
+    }
+
+    /// An owned value of the type `name` of the language, which has no type arguments.
+    /// REQ-CG-0052
+    pub(crate) fn of_language(name: &str) -> Self {
+        let declaration = DeclarationIdentity::Builtin { name: name.to_owned() };
+        let ty = TypeId::intern(DeclarationId::intern(declaration), &[]);
+        Self { ty, holding: Holding::Owned }
     }
 
     /// The carrier of an outcome that the type is, a `Result` or an `Option` of the language.
@@ -64,7 +91,7 @@ impl HeldType {
 
     /// Whether the type is an integer type of the language.
     /// REQ-TYPE-0081
-    pub(in crate::semantic) fn is_integer(self) -> bool {
+    pub(crate) fn is_integer(self) -> bool {
         self.language_name().is_some_and(is_integer_type_name)
     }
 }

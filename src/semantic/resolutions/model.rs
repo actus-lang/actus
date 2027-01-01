@@ -136,7 +136,7 @@ impl LanguageAction {
 
     /// REQ-CG-0094: the role in which the action takes each of its parameters; `None` for a scalar,
     /// which is a value and carries no role.
-    pub(in crate::semantic) fn roles(self) -> &'static [Option<Role>] {
+    pub(crate) fn roles(self) -> &'static [Option<Role>] {
         match self {
             Self::Print { form, .. } => form.roles(),
             Self::Append => IntrinsicKind::Append.spec().roles,

@@ -295,12 +295,12 @@ Dynamic dispatch does not grant ownership or mutation capabilities.
 
 ### Explicit scalar reuse
 
-A scalar has no ownership state (ADR-0126): reading it, binding it or passing
+A scalar has no ownership state (ADR-0126), and neither has a `String` (ADR-0156): reading it, binding it or passing
 it to an `erg` or `dat` parameter copies it and leaves the source usable.
 `copy(value: abs value)` is the explicit copy operation. It requires an `abs`
-argument and is accepted for scalar values, for structs, enums and packs
+argument and is accepted for scalar values and a `String`, for structs, enums and packs
 declared `meta copy` (ADR-0124), and for arrays of copy types. It is optional
-for a scalar and required for the other two. It does not copy buffers, strings,
+for a scalar or a `String` and required for the other two. It does not copy buffers,
 resources, or aggregates with cleanup obligations. Ownership roles remain
 visible at the call boundary; an owning call still moves an aggregate passed to
 its `erg` or `dat` parameter.
@@ -312,8 +312,8 @@ language: a verb of that name is `E1022`, and the stream verb of `std::io` is
 `copy_stream` (ADR-0134).
 
 A participant writes its role at every call; a missing role is `E1016`, also
-when the binding itself is `abs` or `ins`. A scalar is a value and needs no
-role, except `ins`, when the verb changes it (ADR-0151).
+when the binding itself is `abs` or `ins`. A scalar and a `String` are values and
+need no role, except `ins`, when the verb changes it (ADR-0151).
 
 For a direct call, an explicit `abs` may qualify a pure scalar expression such
 as `abs (index + 1u32)` or `abs values[index]`: a scalar is a value, and the

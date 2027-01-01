@@ -172,7 +172,10 @@ any other call is `E1062`.
 `String` is the existing immutable, null-terminated text view used by string
 literals and `std::io` text output. Its native ABI is a pointer to compiler-
 owned UTF-8 data with a trailing null byte. Do not treat it as an owned,
-mutable byte buffer and do not return a pointer to a local buffer as `String`.
+mutable byte buffer and do not return a pointer to a local buffer as `String`. A
+`String` is a value (ADR-0156): a binding, a field, an argument and a `return` copy the
+address of its text, and no role is needed to read it. A C function that is declared with the
+result `String` promises that its text stays unchanged as long as the program runs.
 
 The hosted `std::string` facade provides allocation-free inspection.
 `string_length(abs text: String)` and

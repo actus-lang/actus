@@ -62,7 +62,7 @@ impl Analyzer {
         // bindings that are in scope.
         let read = if starts.is_empty() { BTreeSet::new() } else { self.open_binding_indices() };
         for index in read {
-            if !self.is_arena_owner(index) && !self.binding_is_scalar(index) {
+            if !self.is_arena_owner(index) && !self.binding_is_value(index) {
                 let kept = starts.iter().map(|arena| (PlacedValue::AtTurn(index, *arena), *arena));
                 self.turn_places.extend(kept);
             }

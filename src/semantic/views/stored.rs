@@ -95,7 +95,7 @@ impl Analyzer {
     /// Whether the place `value`, or a part of it, may be one of `participant` that a view
     /// observes. A scalar is none.
     fn may_name(&self, value: &Expr, participant: &str) -> bool {
-        if self.has_scalar_type(value) {
+        if self.has_value_type(value) {
             return false;
         }
         match value.place_root() {

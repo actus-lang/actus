@@ -114,7 +114,7 @@ impl Analyzer {
             && self.is_borrow_argument(&argument.expression)
             && self
                 .root_binding_index(&argument.expression)
-                .is_some_and(|index| self.binding_is_scalar(index))
+                .is_some_and(|index| self.binding_is_value(index))
     }
 
     /// REQ-VIEW-0084: an omitted `ins` role is inferred for an active, mutable `ins` binding only.
@@ -123,11 +123,7 @@ impl Analyzer {
         let Some(root) = self.root_binding_index(&argument.expression) else { return false };
         self.model.bindings[root].role == Role::Ins
             && matches!(argument.expression, Expr::Identifier { .. })
-            && (self.binding_is_scalar(root)
-                || self
-                    .binding_type_names
-                    .get(&root)
-                    .is_some_and(|ty| ty.is_language_type("String")))
+            && self.binding_is_value(root)
             && self.is_exclusive_owner(&argument.expression)
     }
 

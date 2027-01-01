@@ -153,13 +153,15 @@ fn an_explicit_drop_is_a_dropped_transition() {
     assert_eq!(history[0]["cause"], json!({"kind":"explicitDrop"}));
 }
 
-const SCALAR_PROGRAM: &str = "verb read(abs n: Int) -> Int {\n    return 0;\n}\nverb take_number(erg n: Int) -> Int {\n    return n;\n}\nverb bump(ins n: Int) {\n    n += 1;\n}\nverb main() -> Int {\n    erg count = 1;\n    erg flag = true;\n    erg wide: u64 = 7;\n    erg buffer = Buffer[2];\n    take_number(n: erg count);\n    read(n: abs count);\n    bump(n: ins count);\n    return count;\n}\n";
+const SCALAR_PROGRAM: &str = "verb read(abs n: Int) -> Int {\n    return 0;\n}\nverb take_number(erg n: Int) -> Int {\n    return n;\n}\nverb bump(ins n: Int) {\n    n += 1;\n}\nverb main() -> Int {\n    erg count = 1;\n    erg flag = true;\n    erg wide: u64 = 7;\n    erg text = \"t\";\n    erg buffer = Buffer[2];\n    take_number(n: erg count);\n    read(n: abs count);\n    bump(n: ins count);\n    return count;\n}\n";
 
-/// REQ-COPY-0027
+/// REQ-COPY-0027, REQ-COPY-0034
 #[test]
 fn a_binding_node_says_whether_its_type_is_a_scalar() {
     let graph = graph(SCALAR_PROGRAM);
-    for (name, scalar) in [("count", true), ("flag", true), ("wide", true), ("buffer", false)] {
+    for (name, scalar) in
+        [("count", true), ("flag", true), ("wide", true), ("text", true), ("buffer", false)]
+    {
         let node = graph["nodes"]
             .as_array()
             .unwrap()

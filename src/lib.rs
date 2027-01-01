@@ -9,6 +9,7 @@ pub mod formatter;
 pub mod lexer;
 pub mod lsp;
 mod mcp;
+pub mod mira;
 pub mod modules;
 pub mod packages;
 pub mod parser;

@@ -73,7 +73,7 @@ impl Analyzer {
 
     /// Whether `argument` is the type of a value, which has no view (ADR-0046 2.3, E1147).
     fn has_no_view(&self, argument: &TypeName) -> bool {
-        argument.arguments.is_empty() && self.type_is_scalar(argument)
+        argument.arguments.is_empty() && self.type_is_value(argument)
     }
 
     fn declared_generic_parameters(&self, name: &str) -> &[GenericParam] {

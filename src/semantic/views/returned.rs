@@ -60,7 +60,7 @@ const ONE_SOURCE: &str = "an abs return requires exactly one non-scalar abs para
 /// Whether a view of an `abs` parameter of this type can be returned.
 /// REQ-VIEW-0060
 pub(super) fn is_view_source(parameter_type: &TypeName) -> bool {
-    !matches!(parameter_type.name.as_str(), "Int" | "Bool" | "String")
+    !parameter_type.names_value()
 }
 
 /// REQ-VIEW-0057, REQ-VIEW-0060: the instance of a generic verb that the call at `call` reaches

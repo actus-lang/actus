@@ -413,8 +413,8 @@ pub trait BackendExpressionProvider {
     }
 
     /// Whether the parameter that the argument written at `_argument` of the call `_call` stands
-    /// for takes a scalar: a value, not a participant.
-    fn parameter_is_scalar(&self, _call: crate::ast::NodeId, _argument: usize) -> bool {
+    /// for takes a value and not a participant.
+    fn parameter_takes_value(&self, _call: crate::ast::NodeId, _argument: usize) -> bool {
         false
     }
 

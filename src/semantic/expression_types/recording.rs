@@ -404,7 +404,7 @@ impl Analyzer {
 fn participant_type(role: &Role, type_name: &TypeName) -> Option<HeldType> {
     let held = HeldType::of(type_name).ok()?;
     let holding = match role {
-        _ if type_name.names_scalar() => Holding::Owned,
+        _ if type_name.names_value() => Holding::Owned,
         Role::Abs => Holding::Observed,
         _ => held.holding,
     };

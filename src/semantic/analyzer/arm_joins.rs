@@ -124,7 +124,7 @@ impl Analyzer {
         }
         // A participant of an instance of a generic verb that is a scalar there
         // was judged as an owner in the generic verb; the instance releases nothing for it.
-        if self.accepted && self.binding_is_scalar(index) && states.iter().all(same_access) {
+        if self.accepted && self.binding_is_value(index) && states.iter().all(same_access) {
             return Verdict::Same;
         }
         let holders = (0..states.len()).filter(|arm| !is_ended(states[*arm])).collect::<Vec<_>>();
@@ -147,7 +147,7 @@ impl Analyzer {
         let binding = &self.model.bindings[index];
         matches!(binding.role, Role::Erg | Role::Dat)
             && binding.origin == BindingOrigin::Written
-            && !self.binding_is_scalar(index)
+            && !self.binding_is_value(index)
     }
 
     /// REQ-OWN-0115: the `E1061` of the first arm that leaves a binding in another state than

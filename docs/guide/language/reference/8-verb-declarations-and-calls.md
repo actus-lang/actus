@@ -27,9 +27,8 @@ verb main() -> Int {
 ```
 
 A participant writes its role at the call; a value does not (ADR-0151). A
-participant is a binding, or a field or element of one, of a type that is not
-a scalar: an owner, a view, a loan, a `Buffer`, a `String` binding, a struct,
-an enum or an array. The call writes the role the parameter declares, and
+participant is a binding, or a field or element of one, of a type that has an owner: an
+owner, a view, a loan, a `Buffer`, a struct, an enum or an array. The call writes the role the parameter declares, and
 without it the call is rejected with `E1016`:
 
 ```actus compiles
@@ -45,13 +44,12 @@ verb main() -> Int {
 }
 ```
 
-A scalar is a value (ADR-0126). It needs no role for an `abs`, `erg` or `dat`
+A scalar is a value (ADR-0126), and so is a `String` (ADR-0156). It needs no role for an `abs`, `erg` or `dat`
 parameter, and a written `abs`, `erg` or `dat` only reads it: `add(left: 2,
 right: count)`, `add(left: erg count, right: abs 3)` and `add(left: count + 1,
 right: total)` all leave `count` as it was. `ins` lends the
 caller's binding for an update in place, so it stays written: `bump(value: ins
-count)`. A string literal given to an `abs String` parameter is
-a value nobody owns and needs no role. For a generic parameter
+count)`. For a generic parameter
 the type of the argument decides: `observe[Int](item: count)` needs no role,
 and a value of a type parameter `T` writes its role, unless
 its bound is `Numeric`: then it is a value like a scalar.

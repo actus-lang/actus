@@ -320,7 +320,7 @@ fn settled(ty: &TypeName) -> Option<TypeName> {
     (!ty.names_type_parameter()).then(|| ty.clone())
 }
 
-/// Whether `ty` has no owner: a scalar is a value (ADR-0126), and `Void` holds nothing.
+/// Whether `ty` has no owner: a value has none (ADR-0126, ADR-0156), and `Void` holds nothing.
 fn is_value(ty: &TypeName) -> bool {
-    ty.names_scalar() || ty.holds_nothing()
+    ty.names_value() || ty.holds_nothing()
 }

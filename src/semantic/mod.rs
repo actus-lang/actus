@@ -47,7 +47,9 @@ mod written_names;
 mod zeroed_elements;
 
 pub use analyzer::{Analysis, analyze, analyze_program};
-pub(crate) use analyzer::{analyze_accepted, analyze_again, analyze_resolved};
+pub(crate) use analyzer::{
+    analyze_accepted, analyze_again, analyze_resolved, parse_integer_magnitude,
+};
 pub(crate) use calls::parse_type_name_key;
 pub use cleanup::{
     BoxCall, CleanupAction, HeldBox, LoopExitKind, LoopUnwindPlan, PlaceReplacement, ReplacedPlace,
@@ -99,7 +101,7 @@ pub use resolutions::{
     ProgramResolutions, Resolution, ResolutionFault, ResolutionFaultKind, ResolvedCall,
     ResolvedVariant,
 };
-pub(crate) use resolutions::{JudgedBodies, JudgedBody};
+pub(crate) use resolutions::{DeclaredCallees, JudgedBodies, JudgedBody};
 pub use stack_limit::validate_stack_limit_backend_target;
 pub use state::{AccessState, OwnershipState, ResourceState};
 pub use target_filter::{filter_program_for_target, filter_program_for_target_checked};

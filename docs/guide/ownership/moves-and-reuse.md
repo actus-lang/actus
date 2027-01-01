@@ -25,6 +25,33 @@ payload, an `erg`, `dat` or `abs` argument and a return never move it, so
 scalar: a handle or an address that must be released is held in a struct with a
 `Drop` contract, and that struct moves.
 
+A `String` is a value in the same way (ADR-0156). Its text is written in the source, and
+nobody makes, changes or ends it while the program runs, so a read copies the address of the
+text and leaves the place as it was:
+
+```actus compiles
+struct Note {
+    erg title: String,
+    n: Int,
+}
+
+verb titled(abs title: String) -> Note {
+    return Note { title: title, n: 1, };
+}
+
+verb main() -> Int {
+    erg title = "draft";
+    erg first = titled(title: title);
+    title = "final";
+    println(string: first.title);
+    println(string: title);
+    return 0;
+}
+```
+
+The program prints `draft` and then `final`. Text that the program makes while it runs has an
+owner, `Utf8Buffer` of `std::string`, and moves.
+
 An array of copy types moves like every aggregate, so `erg ys = xs` makes a
 later use of `xs` an error. The copy is written with `copy(value: abs xs)`.
 Inside a generic verb a value of a type parameter moves like a resource.
@@ -47,7 +74,7 @@ verb main() -> Int {
 
 `copy(value: abs value)` is required for a struct, an enum or a pack declared
 [`meta copy`](../meta-attributes/copy.md) and for an array of copy types. It
-does not make buffers, strings, resources, or cleanup-bearing aggregates
+does not make buffers, resources, or cleanup-bearing aggregates
 copyable. Identity arithmetic such as `value + 0u32` is not a substitute for
 the copy.
 

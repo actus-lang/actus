@@ -55,8 +55,9 @@ fn viewed_type(part: &TypeName) -> Option<&TypeName> {
     (part.reference_role == Some(Role::Abs)).then_some(part)
 }
 
-/// Whether the type is one of the language that no participant has: a scalar, or `Void`.
-/// REQ-VIEW-0016
+/// Whether the type is one of the language that no participant has: a scalar, a `String`, or
+/// `Void`.
+/// REQ-VIEW-0016, REQ-VIEW-0128
 fn is_value(type_name: &TypeName) -> bool {
-    type_name.names_scalar() || type_name.holds_nothing()
+    type_name.names_value() || type_name.holds_nothing()
 }

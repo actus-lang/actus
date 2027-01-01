@@ -285,7 +285,8 @@ follow this decision:
 - a scalar argument needs no role for `abs`, `erg` or `dat`, and any of the
   three written roles reads it (REQ-COPY-0028);
 - `ins` stays written (REQ-COPY-0029);
-- a string literal given to `abs String` needs no role (REQ-COPY-0030).
+- a string literal given to `abs String` needs no role (REQ-COPY-0030). Since ADR-0156
+  every `String` is a value and needs none (REQ-COPY-0034).
 
 ## 2026-12-10: a scalar view or loan is read as a value (bug #268)
 
@@ -318,8 +319,8 @@ scalar. The caller's binding is unchanged; an `ins` parameter keeps writing
 through to the caller's binding.
 
 A binding of a type parameter `T` is not a scalar (REQ-OWN-0037), and a view
-or loan of a struct, an enum, an array, a `Buffer` or a `String` stays
-rejected as before.
+or loan of a struct, an enum, an array or a `Buffer` stays rejected as before. A
+`String` stayed rejected too, until ADR-0156 made it a value (REQ-COPY-0034).
 
 Newly accepted:
 

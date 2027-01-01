@@ -129,7 +129,7 @@ impl Analyzer {
         left: &Expr,
     ) -> Result<(), SemanticError> {
         let place = left.ungrouped();
-        let gone = !self.is_scalar_value(place)
+        let gone = !self.gives_value(place)
             && match self.root_binding_index(place) {
                 Some(_) => !self.is_readable_owner(place),
                 None => self.lender_that_left(place).is_some(),

@@ -155,15 +155,14 @@ fn rejects_a_value_of_a_type_parameter_stored_twice() {
     assert!(is_use_after_move(&error), "{error:?}");
 }
 
+/// REQ-COPY-0034
 #[test]
-fn keeps_moving_strings_and_buffers_on_a_binding() {
-    for (declaration, ty) in
-        [("erg a: String = \"x\";", "String"), ("erg a: Buffer = Buffer[4];", "Buffer")]
-    {
-        let body = format!("{declaration} erg b = a; erg c = a; return 0;");
-        let error = analyze_main(&body).expect_err(ty);
-        assert!(is_use_after_move(&error), "{ty}: {error:?}");
-    }
+fn a_binding_moves_a_buffer_and_copies_a_string() {
+    let twice =
+        |declaration: &str| analyze_main(&format!("{declaration} erg b = a; erg c = a; return 0;"));
+    let error = twice("erg a: Buffer = Buffer[4];").expect_err("a buffer has one owner");
+    assert!(is_use_after_move(&error), "{error:?}");
+    twice("erg a: String = \"x\";").expect("a string is a value");
 }
 
 const VALUE_PRELUDE: &str = "struct P { x: Int, } \

@@ -196,7 +196,7 @@ impl Analyzer {
         };
         resolved
             .participants(&signature, arguments)
-            .filter(|(role, _, value)| **role == Role::Abs && !self.is_scalar_value(value))
+            .filter(|(role, _, value)| **role == Role::Abs && !self.gives_value(value))
             .map(|(_, _, value)| self.viewed_by(value))
             .collect::<Origin>()
             .given_by(call.span, self.gives_any_place(&signature))
@@ -214,7 +214,7 @@ impl Analyzer {
         resolved
             .participants(&signature, arguments)
             .map(|(role, _, value)| match role {
-                Role::Abs if !self.is_scalar_value(value) => self.views_through(value),
+                Role::Abs if !self.gives_value(value) => self.views_through(value),
                 Role::Abs | Role::Erg | Role::Dat | Role::Ins => self.views_in(value),
             })
             .collect::<Origin>()
@@ -290,13 +290,12 @@ impl Analyzer {
         given.apply(slot).reference_role.is_some()
     }
 
-    /// Whether `value`, which the analysis has judged, is read as a value where it is observed: a
-    /// scalar, or a `String`, which a literal can be.
+    /// Whether `value`, which the analysis has judged, gives a value of its own and no view.
     /// REQ-CG-0079
-    pub(in crate::semantic) fn is_scalar_value(&self, value: &Expr) -> bool {
+    pub(in crate::semantic) fn gives_value(&self, value: &Expr) -> bool {
         self.type_of(value)
             .filter(|held| held.holding == Holding::Owned)
-            .is_some_and(|held| self.is_released_by_nobody(held))
+            .is_some_and(|held| self.is_value_type(held))
     }
 }
 
@@ -313,7 +312,7 @@ impl Analyzer {
             if is_view_source(parameter_type) {
                 self.view_sources.push(binding);
             }
-            let viewed = match self.is_value_type(parameter_type) {
+            let viewed = match self.type_is_value(parameter_type) {
                 true => Origin::none(),
                 false => Origin::of(OriginRoot::Parameter(binding)),
             };

@@ -288,7 +288,7 @@ impl Analyzer {
     /// REQ-CG-0071: what was read of a compared place is a value, and the place still owns its own.
     fn is_live_owner(&self, index: usize) -> bool {
         let binding = &self.model.bindings[index];
-        !self.binding_is_scalar(index)
+        !self.binding_is_value(index)
             && binding.origin != BindingOrigin::Read
             && matches!(binding.role, Role::Erg | Role::Dat)
             && matches!(

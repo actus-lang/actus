@@ -113,8 +113,8 @@ generator both need is the sequence of actions with their participants: a
 control-flow graph whose nodes are actions, whose edges are the paths a `?`,
 an `if`, a `case`, a `break` or a `return` can take, and whose locals are the
 participants with their roles. Today each phase rebuilds that sequence from
-the sentence on its own, and the two rebuilds disagree. A MIR is that
-sequence, built once.
+the sentence on its own, and the two rebuilds disagree. **MIRA**, the typed
+mid-level IR (MIR) of Actus, is that sequence, built once.
 
 The role vocabulary maps onto it directly, and stays on participants:
 
@@ -133,7 +133,7 @@ The role vocabulary maps onto it directly, and stays on participants:
 States (Active, Moved, Partially moved, Dropped; Mutable, Frozen, Suspended)
 are the facts of a forward dataflow over the graph. An exit list (ADR-0125) is
 the set of owners that are Active on the edge that leaves a scope, in reverse
-order of declaration; the MIR makes it explicit as `End` statements on that
+order of declaration; MIRA makes it explicit as `End` statements on that
 edge, which code generation executes and never computes (REQ-CG-0007 holds by
 construction).
 
@@ -141,17 +141,17 @@ construction).
 
 ### Options
 
-**Option 1: a full MIR, with ownership and cleanup on it.** Type checking
-stays on the AST and records the type of every expression; a MIR is built from
+**Option 1: MIRA in full, with ownership and cleanup on it.** Type checking
+stays on the AST and records the type of every expression; MIRA is built from
 the typed AST; ownership, views, loans, cleanup, effects and call-graph checks
-run on the MIR; monomorphization substitutes MIR bodies; code generation
-translates MIR to the existing `BackendModule`. All five bug classes lose their
+run on MIRA; monomorphization substitutes its bodies; code generation
+translates MIRA to the existing `BackendModule`. All five bug classes lose their
 cause.
 
-**Option 2: a MIR for code generation only.** The MIR is built after today's
+**Option 2: MIRA for code generation only.** It is built after today's
 analysis and replaces the AST lowering, the hoisting, `KnownTypes` and the
 AST specialization. Ownership stays on the AST, with its rewrites before
-analysis, and its facts are carried onto the MIR by node id. Classes 2, 4 and
+analysis, and its facts are carried onto MIRA by node id. Classes 2, 4 and
 5 lose their cause; class 1 stays.
 
 **Option 3: a typed AST.** Node ids, interned types and a typed expression
@@ -167,9 +167,9 @@ Option 2 is the first steps of Option 1. The owner can stop after any step.
 step so that no test changes and no program changes its result unless the
 owner has seen the program first.
 
-### What the MIR holds
+### What MIRA holds
 
-[R1] **Bodies.** One MIR body per verb, performed method, drop contract and
+[R1] **Bodies.** One body per verb, performed method, drop contract and
 generated serialization verb, and one per generic instance after
 monomorphization. A body has locals, basic blocks and a return slot.
 
@@ -185,27 +185,27 @@ scalar value.
 
 [R4] **Statements.** `Assign(place, rvalue)`, `StorageLive`, `StorageDead`,
 `End(place)` (the release of an owner, with the drop contract or runtime
-bridge resolved), and `Freeze`/`Thaw` of an origin for a view whose scope is
-longer than a call. Rvalues: copy of a scalar, move, view (`abs`), struct and
+bridge resolved). `Freeze` and `Thaw` of an origin were planned too and are not
+needed (see "M2: MIRA"). Rvalues: copy of a scalar, move, view (`abs`), struct and
 enum construction with the resolved constructor and type, arithmetic,
 comparison, cast, length, index.
 
 [R5] **Terminators.** `Goto`, `SwitchBool`, `SwitchTag` (enum tag, `?`,
 `case`), `Call { callee, arguments: [(operand, role)], result, next }` where
 the callee is a `DeclarationId` with type arguments, a role method (role,
-method, receiver) or a runtime bridge symbol, `Return`, and `Trap` (an
-exhaustiveness or bounds failure).
+method, receiver) or a runtime bridge symbol, and `Return`. A `Trap` was planned
+too and is not needed (see "M2: MIRA").
 
 [R6] **Spans and origins.** Every statement and terminator carries the span
 of the source construct it comes from and an origin: written, the `?` at a
-span, the conditional at a span, the argument at a span. A diagnostic names a
+span, the conditional at a span, the loop at a span. A diagnostic names a
 participant by its written binding, or describes a temporary as "the value of
 the expression at <span>". No generated name reaches a diagnostic or a
 reader (bug #211 cannot recur).
 
-### Which passes move onto the MIR
+### Which passes move onto MIRA
 
-[R7] **Lowering of control flow, once.** The MIR builder lowers `?` (a
+[R7] **Lowering of control flow, once.** The MIRA builder lowers `?` (a
 `SwitchTag` with an early-return edge), `&&`/`||` (branches), `if` and `case`
 values (a merge block that receives the arm's value), `break`/`continue`
 (edges to loop exits), and arms that leave (no edge to the merge). This
@@ -215,13 +215,13 @@ evaluation order is the order of the graph.
 
 [R8] **Constructor typing, once.** The type checker resolves every contextual
 `Ok`, `Err`, `Some`, `None`, literal and generic argument at the place it
-takes part in and records it per expression; the MIR builder reads it. This
+takes part in and records it per expression; the MIRA builder reads it. This
 replaces `src/codegen/result_constructors` and the literal typing of code
 generation. For `Ok` and `Err` this is done since 2026-12-27 (REQ-TYPE-0094 in
 ADR-0136): the analysis writes the type it found into the program that it judged,
 and the module is deleted.
 
-[R9] **Ownership, views, loans and cleanup on the MIR.** A forward dataflow
+[R9] **Ownership, views, loans and cleanup on MIRA.** A forward dataflow
 computes the states of [The model] per local and field path, reports the
 existing diagnostics with the same codes and spans, and inserts `End`
 statements on every exit edge (drop elaboration). There are no drop flags
@@ -230,14 +230,14 @@ another is rejected as today. Call-graph checks (effects, `meta realtime`,
 `meta bounded`, `meta stack_limit`, drop-contract reentry) read call
 terminators keyed by `DeclarationId`.
 
-[R10] **Monomorphization on the MIR.** A generic body is analysed once, on
+[R10] **Monomorphization on MIRA.** A generic body is analysed once, on
 `Param` types; an instance substitutes the types of the analysed body and is
 not analysed again. Analysis of the generic body treats a `T` as an owner;
 an instance at a scalar type turns its moves into copies, which accepts no
 program the generic analysis rejected. Generic instances are discovered from
 call terminators.
 
-Code generation becomes a translation from MIR to `BackendModule`: layouts,
+Code generation becomes a translation from MIRA to `BackendModule`: layouts,
 calling conventions, runtime bridges. It decides nothing about ownership,
 types or order.
 
@@ -245,13 +245,13 @@ types or order.
 
 ```text
 lexer -> parser -> AST -> module plan (resolve) -> type check (AST, typed table)
-      -> MIR build -> ownership / effects / call-graph checks (MIR)
-      -> monomorphize (MIR) -> codegen (MIR -> BackendModule -> LLVM | Cranelift)
+      -> MIRA build -> ownership / effects / call-graph checks (MIRA)
+      -> monomorphize (MIRA) -> codegen (MIRA -> BackendModule -> LLVM | Cranelift)
 ```
 
 Every arrow points forward. `check`, `build`, `test`, the LSP and MCP stop
 after "ownership / effects / call-graph checks"; `build` continues on the same
-MIR. AGENTS.md section 1 is updated in the same change (it also still names a
+MIRA. AGENTS.md section 1 is updated in the same change (it also still names a
 C99 back end).
 
 ## Migration, step by step
@@ -264,12 +264,12 @@ that changes its check result is shown to the owner before the step lands.
 | --- | --- | --- | --- |
 | M0 (0.8.0) | adopt this ADR | none | docs only |
 | M1 (done on 2026-12-28) | node ids on expressions and statements; the type checker records the type of every expression, the resolved callee of every call and the resolved constructor type; interned type ids next to `TypeName` | a test asserts every expression of the corpus has a type | +1 200 lines |
-| M2 | MIR types, builder from (AST, typed table, `SemanticModel`), validator (typed locals, terminated blocks, spans present), printer for tests | every program of the corpus builds valid MIR; ~40 MIR snapshot tests | +3 000 lines |
-| M3 | MIR to `BackendModule`; both lowerings run side by side; switch when outputs agree; delete the AST lowering, hoisting and `result_constructors` | every native test runs both pipelines on both back ends and compares exit status and output; then the old path is deleted | +7 000, -13 000 lines |
-| M4 | ownership, views, loans and cleanup as MIR dataflow, in shadow mode; then authoritative | diagnostics (code and span) and exit lists equal on the whole corpus, std and the downstream corpus; deviations listed for the owner | +9 000, -11 000 lines |
+| M2 (done on 2027-01-01) | MIRA types, builder from (AST, typed table, `SemanticModel`), validator (typed locals, terminated blocks, spans present), printer for tests | every program of the corpus builds valid MIRA (REQ-CG-0114); ~40 MIRA snapshot tests | +3 000 lines |
+| M3 | MIRA to `BackendModule`; both lowerings run side by side; switch when outputs agree; delete the AST lowering, hoisting and `result_constructors` | every native test runs both pipelines on both back ends and compares exit status and output; then the old path is deleted | +7 000, -13 000 lines |
+| M4 | ownership, views, loans and cleanup as MIRA dataflow, in shadow mode; then authoritative | diagnostics (code and span) and exit lists equal on the whole corpus, std and the downstream corpus; deviations listed for the owner | +9 000, -11 000 lines |
 | M5 | delete the rewrites before analysis (`?`, arms; the generated locals for `abs` arguments went in M1) | as M4 | -3 000 lines |
-| M6 | monomorphization on MIR; delete `src/codegen/generic` specialization and the repeated analyses in `generic_inputs` and `orchestration.rs` | as M3 | +1 500, -2 000 lines |
-| M7 | call-graph checks on MIR, keyed by `DeclarationId`; the per-unit facts of ADR-0149 come from MIR | as M4 | +1 000, -1 500 lines |
+| M6 | monomorphization on MIRA; delete `src/codegen/generic` specialization and the repeated analyses in `generic_inputs` and `orchestration.rs` | as M3 | +1 500, -2 000 lines |
+| M7 | call-graph checks on MIRA, keyed by `DeclarationId`; the per-unit facts of ADR-0149 come from MIRA | as M4 | +1 000, -1 500 lines |
 
 M1 has four parts. The estimate of its size was too low, because the old answers
 disagreed: each place that asked for a type had to be decided, and the owner saw
@@ -284,6 +284,10 @@ that were repaired on the way and the files that moved, `src` differs from relea
 | M1c | every rule of the analysis asks the record; the functions that worked a type out again are deleted | done |
 | M1d | one record of what every call, constructor and pattern names; the analysis, code generation, the call graph and the editor read it | done |
 
+M2 has six parts (see "M2: MIRA"). `src/mira` has 4 900 lines and 158 tests in
+5 700 more, over the estimate because the body also holds the end of every owner
+on every path, which M3 lowers and M4 judges.
+
 In total roughly +23 000 and -31 000 lines. M3 and M4 carry the risk; each is
 split into sub-steps by construct (straight-line code, calls, conditionals,
 loops, `?`, generics, performances, serialization) so that the parity gate
@@ -292,14 +296,14 @@ can run per construct.
 ## M1: node identities
 
 Step M1 gives the nodes of the AST identities, so that the facts the type
-checker records (M1) and the MIR builder reads (M2) name a node and not a
+checker records (M1) and the MIRA builder reads (M2) name a node and not a
 source span. A span cannot name a node: a node the compiler makes stands at
 the span of the node it was made from, which is why the analysis keys its
 tables by scope and span today.
 
 **Who owns a node.** The model describes one action at a time: a verb is an
 action, and the participants and the steps written in its body belong to it.
-The MIR has one body per verb ([R1]), so a node belongs to the declaration it
+MIRA has one body per verb ([R1]), so a node belongs to the declaration it
 is written in: a verb, a method of a `perform`, a constant (its initializer) or
 a pack (the default values of its fields). An identity is unique inside its
 owner and means nothing outside it; a fact is recorded under the owner and the
@@ -330,7 +334,7 @@ delete them:
   from, the literal a pattern is compared with), takes an identity past those
   the owner gave to the nodes of its body, so it never equals one of them. No
   fact about such an operand outlives the action it was made for. The lowering
-  makes none once it reads the MIR (M3); the analysis makes none after M4.
+  makes none once it reads MIRA (M3); the analysis makes none after M4.
 
 There is no "not yet numbered" identity and no pass that numbers a program
 afterwards: such a state would let a fact be recorded under an identity that
@@ -631,7 +635,7 @@ no control at all, when every path leaves. A record says which.
   case c { 0 => { if a { "text"; } else { 2; } }, _ => 3, };` passed the
   check.
 - [REQ-TYPE-0056] An unsuffixed integer literal that is the value of an arm of
-  a `case` that a place receives is settled by that place (REQ-CG-0055): a
+  an `if` or a `case` that a place receives is settled by that place (REQ-CG-0055): a
   literal outside the range of the type of the place is `E1068` at the
   literal. A place that an assignment gives a value, compound or not, is such a
   place, also when an arm takes its value out of a `?` (GitHub issue #338). The
@@ -640,26 +644,17 @@ no control at all, when every path leaves. A record says which.
   `if` statement that ends the block, at every depth. The literal is a value
   and has no role (ADR-0126); the action that receives it gives it its type,
   and a value that the type cannot hold is not handed over. A literal that is
-  not the value of an arm, and a literal in a `case` whose value nobody
+  not the value of an arm, and a literal in a conditional whose value nobody
   takes, is `Int` as before. Before, `erg x: u8 = case c { 0 => { 300; },
   _ => 3, };` and the same literal at the end of an `if` that ends the arm
   passed the check.
 
-  The rule does not hold yet for every type that is wider than `Int`. For a
-  place of the type `u32`, `u64`, `i64` or `Usize` and an unsuffixed literal
-  that fits the place and does not fit `Int`, the compiler does this:
-
-  | Form that hands the literal over | Behaviour |
-  |---|---|
-  | written in the place itself (`erg n: u32 = 4294967295;`) | the literal has the type of the place |
-  | `return case c { 0 => 4294967295, _ => 1, };` | the literal has the type of the place |
-  | an arm of a `case` that is one expression, also nested, in a binding or an argument | the literal has the type of the place (REQ-CG-0061); in release 0.8.0 the constant was built as an `Int`, and the program aborted at run time or computed with a wrong value |
-  | a block arm, an arm of an `if`, an `if` that ends a block arm | `E1068` against `Int`, although the place can hold the value |
-
-  A literal that fits `Int` is right in every form, and so is a suffixed
-  literal when every arm is one (`4294967295u32`). Step M2 owes the last row:
-  the check of those forms compares the literal with the type of the place and
-  not with `Int`. Until then a program writes the suffix on every arm there.
+  The literal is judged once, where it stands, by the type of the place, also
+  where its arm has left before it. Until step M2 a literal that is written as
+  the last statement of a block, or that ends an arm of an `if`, was judged as
+  an `Int` first, so `erg n: u32 = if k == 1 { 4294967295 } else { 1 };` was
+  `E1068` although the place can hold the value, and a program wrote the
+  suffix there.
 - [REQ-TYPE-0059] A `case` that hands over a value has the type that its arms
   agree on, like an `if`, and the place that receives it judges that type as
   it judges the type of every expression. A place reports its own code, the
@@ -670,7 +665,7 @@ no control at all, when every path leaves. A record says which.
   |---|---|
   | typed binding (`erg n: u8 = …`), assignment to an owner | `E1027` |
   | `return` | `E1026` |
-  | argument of a verb | `E1016` for a value of another kind (a `String` for a number), `E1025` for another type |
+  | argument of a verb | `E1025`; `E1016` for a participant without its role |
   | field, given in a literal (`Holder { n: … }`) or assigned (`h.n = …`) | `E1033` |
   | payload of a constructor (`Option[u8].Some(…)`) | `E1043` |
   | element of an array that is assigned (`cells[0] = …`) | `E1087` |
@@ -1064,6 +1059,201 @@ type performs lie in it side by side, so the lowering of a call reads the record
 looks up one entry. A call without a record, or one whose callee the unit does not
 declare, is a fault of the compiler and is reported as one; the lowering never goes on
 with a callee of the same name.
+
+## M2: MIRA
+
+MIRA is the sequence of actions that a sentence means. The source keeps the sentence;
+a body of MIRA keeps who takes part in each action, in which role, and which action
+comes next. `src/mira` holds the model, the rules that every body keeps and the text
+of a body. The module depends on `ast` and `semantic` and on no back end.
+
+| part of M2 | content | state |
+| --- | --- | --- |
+| M2a | the model, the rules of a body, its text | done |
+| M2b | straight-line code: bindings, operators, fields, constructors, `return` | done |
+| M2c | calls: verbs, methods, `dynamic`, C functions, actions of the language | done |
+| M2d | `if`, `case`, loops, `&&` and `\|\|`, `?`, `break`, `continue` | done |
+| M2e | the ends of owners on every path, and how long a temporary stays | done |
+| M2f | the gate on every corpus and on every instance, the last debt of M1 | done |
+
+In M2 bodies are built and checked, and programs are still lowered from the AST.
+
+### What a body holds
+
+- [REQ-CG-0097] A body belongs to one callable and has its identity (REQ-CG-0089).
+  Its actions name only participants and blocks of the body itself, and control
+  begins in its first block.
+- [REQ-CG-0098] Every participant of a body is a local with a type, a role and the
+  place in the source that it comes from. It is a parameter, a binding, the one
+  result of the body, or a temporary that holds the value of an expression. An
+  owner, a view and a loan have a role. A scalar, a `String` (REQ-COPY-0034) and a value
+  of a type parameter that only a number is given for (REQ-COPY-0032) are values and
+  have none, unless they are lent (`ins`). A participant of the type `Void`,
+  which only the instance of a generic verb has, is a value without bytes (REQ-CG-0057 in
+  ADR-0154): a body writes `nothing: Void` where it is made, and no call, payload or `?`
+  gives one. A temporary has no name, so no made name reaches a reader.
+- [REQ-CG-0099] Every operand says how its participant takes part: a value is read,
+  and any other participant is handed over, observed or lent. An enum without a payload
+  may also be read (REQ-CG-0116). What a place only
+  observes is neither handed over nor lent, and what it is only lent is not handed
+  over; this holds for every part of it too, whatever the slot of the part owns. An
+  argument takes part as the role of its parameter says, and a value has
+  the type of the place that takes it.
+- [REQ-CG-0100] A block is a list of actions that happen one after another and ends
+  with exactly one terminator, which names the blocks that control can go on in. Every
+  block is reached from the first one, and a choice over an enum has at most one arm
+  for a variant. `&&` and `||` are choices and no operators, because their second side
+  is evaluated on one path only.
+- [REQ-CG-0101] Every action keeps the span of the construct it comes from and its
+  origin: written, or meant by a `?`, by a choice, by a loop or by the end of a scope.
+  Both lie in the callable.
+- [REQ-CG-0102] A body that breaks a rule of this section is a fault of the compiler
+  and never of the program. The faults of a body are listed in the order of the body,
+  each with the action it stands at, so the list is the same in every run.
+- [REQ-CG-0103] A local takes part only where it has storage, and an action needs a
+  value only where every path to it has given one. Where paths meet, a local has
+  storage on all of them or on none. A participant that was handed over or ended holds
+  no value, and neither does a part that left its owner. A payload slot takes part only
+  where a `switch` has said that the enum holds its variant. Where the body returns, its result holds a value and only what the caller
+  holds still has storage.
+- [REQ-CG-0104] A body has one text, which holds no address, no number of a run and no
+  made name of a participant.
+
+### How a body is made
+
+- [REQ-CG-0105] A body is made from the program that the analysis returns and from the
+  records of its nodes (REQ-CG-0053): the type of a value, how a place takes it and
+  the variant that a constructor names are read and never worked out again. A place
+  that owns is handed its value, a place that observes gets a view, and a scalar is
+  read. What a place observes and an action makes has an owner of its own, a temporary
+  (REQ-CG-0113). The body of an accepted program keeps every rule of a body.
+- [REQ-CG-0114] Every callable that the analysis judges has a body. A build of the
+  compiler with debug assertions makes the bodies of each program that it accepts and of
+  each program that it lowers, with the instances of its generic verbs, and stops at a
+  body that breaks a rule or that misses a record. The message names the callable, the
+  rule and the place. So every program that a test of the repository checks, builds or
+  runs with the command line proves its bodies.
+- [REQ-CG-0106] The parts of an action are evaluated in the order they are written,
+  each once, and all of them before the action. A part that reads a value of a place
+  stays a read of the place only while no later part can change the place or take its
+  participant over, on any path and in any form, and an element is read before a
+  later part that can stop the program. Otherwise the value is settled first, in a
+  temporary. What a field or a payload takes over is settled in the same way. A participant
+  that an argument names waits for the action (REQ-CG-0039 in ADR-0133): only the numbers of
+  the elements on the way to it are evaluated in its turn, and the call takes what the later
+  parts left. The first part of a compound assignment is what it changes, so
+  `number += grow(number: ins number)` adds to the number that was there before the
+  call. A plain assignment reads nothing from its target; the numbers of the elements
+  on the way to it are evaluated first, and an element that is not there stops the
+  program when the value is ready.
+- [REQ-CG-0116] An enum in which no variant has a payload is one word. Where a comparison
+  reads it, or an argument names it, it is read in its turn if a later part may change
+  it (REQ-CG-0071 and the table in ADR-0133), and the action takes what was read. The
+  participant stays where it is; when the argument hands it over, it leaves when the
+  call acts. No other participant is read.
+- [REQ-CG-0107] A call performs its callee when every participant is ready. They are
+  evaluated in the order in which they are written, and take part in the order in
+  which the callee declares its parameters (REQ-CG-0090). Each one has the role and
+  the type that the callee declares. Where a box is given for a parameter of the type
+  of its contents, the contents take part (REQ-STD-0020). Only a `dynamic`
+  participant has a type of its own, one that performs the role of the parameter. An
+  action of the language that takes values of several types observes a value that is
+  no scalar, unless the action names another role. What the callee gives lies at the
+  place that takes it, or in a temporary when nothing takes it. `drop(value)` calls
+  nothing: it is the end of the value.
+
+- [REQ-CG-0108] An `if` is a choice: its condition is evaluated, and the arm that is
+  taken is the only one that acts. What the condition made has ended where an arm
+  begins. `&&` and `||` evaluate their second side only where the first one does not
+  decide, in a condition and as a value, and `!` exchanges the two ways. Each arm
+  puts its value at the place that takes the choice, and the paths that stay meet
+  behind it. An arm of a choice that is returned leaves the body by itself. A place
+  that observes a choice observes what its arms name; what its arms make has one
+  owner, a temporary that lives as long as the place. Where nothing takes the value of
+  a choice, what its arms name stays where it is; only the arm of an `if` that is the
+  value of an arm hands over what the body owns, and it ends there (REQ-CLEAN-0098); what is
+  only lent or observed stays with its owner. Where control leaves on every path through a part of an action, the parts before it are evaluated and the action
+  never happens.
+- [REQ-CG-0109] A `case` evaluates its subject once and goes on in the first arm that
+  matches it. An enum is asked for its variant once; a number is compared with one
+  pattern after another. The guard of an arm only observes the payload, and the arm
+  takes the payload when the guard holds: a `case dat` hands its subject over, and any
+  other `case` observes it. What the pattern of a `case dat` names comes first. A slot
+  that it names `_` and whose end acts is then a participant without a name, and so is
+  the whole subject in an arm that names no variant, or where a drop contract ends the
+  subject as one value. On every path that leaves the arm these end before the named
+  ones and before what the block of the arm declares (REQ-CLEAN-0001). Where the guard
+  does not hold, the next arm that matches follows. What is known of the subject is not
+  asked again, so only the guard of a `_` leads to another question.
+- [REQ-CG-0110] A loop comes back to its turn, and `break` and `continue` end the
+  storage of every scope of the turn that they leave. A `for` over a range evaluates
+  `start` and then `end`, each once, and its turns go on while the number is below
+  `end`. A `for` over an array reads only how many elements there are. The next number
+  is made only when it is a number of the loop, or the end of the range: a body that
+  gives the index another value ends the loop where no number of the loop follows that
+  value, and the index never leaves its type.
+- [REQ-CG-0111] A `?` asks an outcome once. Its `Ok` is taken out and goes on into the
+  place that takes the `?`. On the path of its `Err` the caller is given an outcome of
+  its own type with the same `Err`, every scope ends, and the body returns. `return e?;`
+  hands the `Ok` on in an `Ok` of the verb (REQ-OWN-0121).
+
+### How owners end
+
+The verb holds an owner until it hands it over or the owner ends. What is there
+at a point of a body follows from the actions on the paths that lead there, so the
+builder reads no exit list: it says where storage ends and where a place takes
+another value, and a walk over the finished graph says what is still there. The
+exit lists of the analysis (ADR-0125) say the same in the order of the source, and
+step M4 removes them.
+
+- [REQ-CG-0112] An owner that still holds something ends where its storage ends,
+  where its place takes another value, and where the body returns. Every such end is
+  an action `end` of the body, directly before that point, and the last participant
+  that came ends first. The end of a whole value is one action: its drop contract runs,
+  and then its parts end. Where parts have left, each part that is still there ends by
+  itself, the one that is declared last first. An `end` stands only for a value whose
+  end acts: it owns storage of the language, a drop contract is performed for its type,
+  or a part that it owns has such an end; a value of a type parameter is judged as one.
+  Where paths meet, they agree on what is left, so no flag says at run time whether an
+  end acts (REQ-CLEAN-0024). A view has nothing to end, so a path that makes one and a
+  path that does not agree. Storage of an owner that still holds something never ends,
+  and nothing is put over it: a body that does so is a fault of the compiler. A place
+  that takes another value gets it when the value is ready and the old one has ended
+  (REQ-CLEAN-0036), so the new value waits in a temporary. What was lent is whole again
+  where the body returns.
+- [REQ-CG-0115] A part of the contents of a box may leave the box and come back
+  (REQ-STD-0023 in ADR-0147). A box that lacks a part has no end as one value: what is
+  still in it ends, the part that is declared last first, and then the action `free`
+  releases its block. `free` stands only where a part has left the box and nothing that
+  has to end is in it. The contents never leave as a whole (REQ-STD-0021), and no element
+  of an array leaves alone (REQ-CLEAN-0039).
+- [REQ-CG-0113] A temporary stays until the action that takes it has acted, and what
+  it still holds ends there, the last one that was made first (REQ-CLEAN-0040,
+  REQ-CLEAN-0101). A scalar or an owner that is read out of a value which nothing
+  else holds is settled first, and the rest of the value ends with the read, before the
+  next part of the action is evaluated (REQ-CLEAN-0090). Where nothing takes that part,
+  none is taken out, and the value ends whole. Two temporaries stay longer,
+  because a view goes on observing them: what an `abs` binding observes stays as long as
+  the binding (REQ-CLEAN-0082), and what a slot of a new value observes stays until the
+  turn of the innermost loop ends, or the body (REQ-CLEAN-0093). The storage of the last
+  one is there from the beginning of that turn or body, so every path has it.
+
+**A view needs no action of its own.** [R4] planned `Freeze` and `Thaw` of an owner for
+a view that stays longer than a call. An operand `observe` names the owner at the
+action where the view begins, and the storage of the view says where it ends. Two
+more statements would say the same a second time, and the two could disagree. The
+frozen state of an owner is a fact that a walk over the body derives (step M4), like
+what the owner still holds.
+
+**An action that cannot act has no edge.** [R5] planned a terminator `Trap`. An
+operator without a number for its operands, an element that is not there and a
+division by zero stop the program inside the action (ADR-0115): nothing is released
+and no other action follows, so there is no path to describe. The action stays one
+statement, and no terminator `Trap` exists.
+
+**Constructors and operators are statements, calls are terminators.** A constructor
+makes a value of its operands and always goes on. A call performs another body or an
+action of the language, and what comes after it is a block of its own.
 
 ## Programs that change
 
@@ -1749,6 +1939,24 @@ element beside a field, a payload, an element of an owner or the view that a ver
   ``E1052 type parameter `X` of `id` cannot be inferred`` and is
   ``E1053 wrong number of type arguments for `Map`: expected 0, found 2``.
 
+### Step M2
+
+**Accepted now, refused before, by the type of the place** (REQ-TYPE-0056).
+`erg n: u32 = if k == 1 { 4294967295 } else { 1 };` was `E1068`, and so was the same
+literal at the end of a block arm of a `case`, for every type that holds more than an
+`Int`.
+
+**Rejected now, accepted before** (REQ-TYPE-0056). A literal that the place cannot hold
+at the end of an arm of an `if` that has left before it:
+`erg x: u8 = if a { return 1; 300 } else { return 2; 3 };` is `E1068`, as it was in a
+`case` and where one arm only leaves. No path reaches the literal.
+
+**To settle with step M3.** The place of an argument is an element that is not there,
+and a later argument prints: `see(page: abs pages[9], n: shout())`. MIRA takes the
+participant when the call acts (REQ-CG-0039), so `shout` prints first and the program
+stops then. The pipeline of today does so when the later argument is an `if`, and
+stops before `shout` when it is a plain call. Both programs stop with the same error.
+
 ## What changes besides code
 
 - **Unit tests of M1.** Tests that asked a deleted function, built the value of an
@@ -1766,11 +1974,11 @@ element beside a field, a payload, an element of an owner or the view that a ver
 - **Tests.** The parity harness (M3, M4) is new test infrastructure (about
   1 500 lines). Tests that assert generated names or rewrite shapes
   (`tries::nested`, `tries::conditional`, `hoist` unit tests, `result_constructors`
-  tests) are replaced by MIR snapshot tests. Native and diagnostic tests do
+  tests) are replaced by MIRA snapshot tests. Native and diagnostic tests do
   not change.
 - **Docs.** AGENTS.md section 1 and 2 (pipeline and source structure);
   `docs/guide` compiler chapters; chapter 01 section 5 of the Manuscript
-  (pipeline diagram); ADR-0066 (the remaining generated locals become MIR temporaries),
+  (pipeline diagram); ADR-0066 (the remaining generated locals become MIRA temporaries),
   ADR-0133 (conditional values), ADR-0136 (contextual constructors), ADR-0125
   (where exit lists are computed): each gets a dated note.
 - **Traceability.** Rules whose enforcing code moves keep their identifiers;
@@ -1806,7 +2014,7 @@ least three times per build; after M6 once.
 
 ## Alternatives Considered
 
-- **Option 2 (MIR for code generation only).** Not adopted as the end state:
+- **Option 2 (MIRA for code generation only).** Not adopted as the end state:
   the `?` and arm rewrites stay, so class 1 stays, and ownership facts still
   travel by key from one representation to another. It is the natural stop
   if M4 turns out larger than estimated.

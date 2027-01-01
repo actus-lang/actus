@@ -2,8 +2,8 @@
 
 Roles appear in declarations and at call sites. At a call, a participant
 writes its role and a value does not (ADR-0151): a binding of a buffer, a
-string, a struct or any other non-scalar type writes the role the parameter
-declares, and a scalar needs none for `abs`, `erg` or `dat`.
+struct or any other type with an owner writes the role the parameter declares. A
+scalar and a `String` are values and need none for `abs`, `erg` or `dat`.
 
 ```actus compiles
 verb inspect(abs value: u32) -> Bool {
@@ -36,7 +36,7 @@ verb main() -> Int {
 }
 ```
 
-A scalar is a value, so `inspect(value: count)` and `update(value: count)`
+A scalar is a value, and so is a `String` (ADR-0156), so `inspect(value: count)` and `update(value: count)`
 mean the same as the calls above: each reads the number and leaves `count` as
 it was. The roles written above are accepted and only read it too. `ins` is
 different: it lends the caller's binding for an update in place, so it is

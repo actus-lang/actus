@@ -3,13 +3,10 @@
 use crate::ast::CaseBranch;
 use crate::lexer::SourceSpan;
 use crate::semantic::NodeYield;
-use crate::semantic::calls::shapes::literal_takes_type;
 use crate::semantic::expression_types::agreed_yield;
 
 use super::analyzer::Analyzer;
-use super::coverage::case_body_tail;
 use super::errors::{SemanticError, SemanticErrorKind};
-use crate::semantic::types::canonical_type_name;
 
 /// What the arms of a `case` that are judged so far hand over.
 #[derive(Default)]
@@ -25,22 +22,12 @@ impl Analyzer {
     /// Joins what `branch` hands over into `value` and gives it back; an arm that hands over
     /// something else is a type mismatch (E1025). It is read while the scope of the arm is open.
     /// REQ-TYPE-0059, REQ-CLEAN-0048
-    /// REQ-TYPE-0056: where a place receives the value of the `case` (`received`), an unsuffixed
-    /// integer literal that is the value of an arm takes the integer type that the place
-    /// expects and has to fit it (E1068), whether the arm writes it as an expression or as
-    /// the last statement of a block.
     pub(super) fn join_arm(
         &self,
         value: &mut ArmValue,
         branch: &CaseBranch,
         received: bool,
     ) -> Result<Option<NodeYield>, SemanticError> {
-        if let (true, Some(expected), Some((literal, _))) =
-            (received, self.expected_expression_type.as_ref(), case_body_tail(&branch.body))
-            && literal_takes_type(&canonical_type_name(expected), literal)
-        {
-            self.validate_expected_literal(literal, expected)?;
-        }
         let handed = self.arm_yield(&branch.body, received);
         if value.first.is_none() && handed.is_none() {
             value.first = self.written_yield(&branch.body);

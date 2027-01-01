@@ -47,21 +47,21 @@ fn an_erg_binding_of_a_branch_view_is_rejected() {
     ]);
 }
 
-/// A `String` that a verb observes stays with its owner, whichever branch names it, while a branch
-/// that names an owner of the verb hands it over.
+/// A `String` is a value, so a branch that names an observed one gives it like a branch that makes
+/// one.
 ///
-/// GitHub issue #295.
-/// REQ-VIEW-0094
+/// GitHub issues #295 and #337.
+/// REQ-COPY-0034
 #[test]
-fn a_branch_that_observes_a_string_makes_no_owner() {
+fn a_branch_gives_the_string_that_it_names() {
     for (body, expected) in [
-        ("erg x = if on { p } else { q }; drop(x);", "E1019"),
-        ("erg x = if on { \"a\" } else { q }; drop(x);", "E1019"),
-        ("erg x = if on { ref p } else { ref q }; drop(x);", "E1019"),
-        ("erg x = case on { true => ref n.name, _ => \"a\", }; drop(x);", "E1019"),
-        ("erg x = Named { name: if on { p } else { \"a\" }, }; drop(x);", "E1019"),
-        ("return if on { p } else { \"a\" };", "E1018"),
-        ("return case on { true => p, _ => q, };", "E1018"),
+        ("erg x = if on { p } else { q }; drop(x);", "accepted"),
+        ("erg x = if on { \"a\" } else { q }; drop(x);", "accepted"),
+        ("erg x = if on { ref p } else { ref q }; drop(x);", "accepted"),
+        ("erg x = case on { true => ref n.name, _ => \"a\", }; drop(x);", "accepted"),
+        ("erg x = Named { name: if on { p } else { \"a\" }, }; drop(x);", "accepted"),
+        ("return if on { p } else { \"a\" };", "accepted"),
+        ("return case on { true => p, _ => q, };", "accepted"),
         ("abs x: String = ref if on { p } else { \"a\" }; println(string: abs x);", "accepted"),
         ("println(string: if on { p } else { \"a\" });", "accepted"),
         ("erg k = \"k\"; erg x = if on { k } else { \"a\" }; return x;", "accepted"),

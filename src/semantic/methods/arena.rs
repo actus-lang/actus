@@ -116,7 +116,7 @@ impl Analyzer {
         self.binding_arena_provenance.remove(&binding_index);
         self.turn_places.retain(|value, _| !value.is_kept_by(binding_index));
         if let Some(arena) = arenas.first().filter(|_| arenas.len() == 1)
-            && !self.binding_is_scalar(binding_index)
+            && !self.binding_is_value(binding_index)
         {
             self.binding_arena_provenance.insert(binding_index, *arena);
         }
@@ -180,7 +180,7 @@ impl Analyzer {
                 .or_else(|| self.holder_field_provenance(object, field))
                 .into_iter()
                 .collect(),
-            Expr::Index { .. } if self.is_scalar_value(expression) => BTreeSet::new(),
+            Expr::Index { .. } if self.gives_value(expression) => BTreeSet::new(),
             Expr::Index { target, .. } => self.arena_provenances(target),
             Expr::If { id, .. } | Expr::Case { id, .. } => self.conditional_origin(*id).arenas,
             Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),

@@ -83,7 +83,7 @@ impl Analyzer {
         let is_taken = |binding: &&PatternBinding| {
             let held = self.pattern_binding_type(pattern, &binding.name, Some(type_name));
             binding.name != "_"
-                && held.is_some_and(|ty| ty.reference_role.is_none() && !self.type_is_scalar(&ty))
+                && held.is_some_and(|ty| ty.reference_role.is_none() && !self.type_is_value(&ty))
         };
         let bindings = sub_patterns(payload).into_iter().map(|written| written.binding);
         match bindings.into_iter().find(is_taken) {

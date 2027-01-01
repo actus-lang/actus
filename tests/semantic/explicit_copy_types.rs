@@ -249,7 +249,7 @@ fn meta_copy_rejects_every_field_that_is_not_a_copy_type() {
         ("non-copy enum", "meta copy struct Frame { held: PlainMode, }", "held"),
         ("drop type", "meta copy struct Frame { held: Counter, }", "held"),
         ("array of non-copy", "meta copy struct Frame { held: Array[Plain, 2], }", "held"),
-        ("string", "meta copy struct Frame { held: String, }", "held"),
+        ("region", "meta copy struct Frame { held: Region[u8], }", "held"),
         ("option of copy", "meta copy struct Frame { held: Option[u8], }", "held"),
         ("enum buffer payload", "meta copy enum Sample { Empty, Held(Buffer), }", "Held.0"),
         (

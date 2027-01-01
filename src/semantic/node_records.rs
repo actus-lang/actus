@@ -62,7 +62,7 @@ impl<R: Eq> BodyRecords<R> {
     }
 
     /// The record of `node`, when it has one.
-    pub(in crate::semantic) fn of_node(&self, node: NodeId) -> Option<&R> {
+    pub(crate) fn of_node(&self, node: NodeId) -> Option<&R> {
         self.nodes.get(node.index())?.as_ref()
     }
 

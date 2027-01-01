@@ -5,8 +5,8 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{
-    Block, CaseBody, DeclarationId, DeclarationIdentity, Expr, HeldType, Holding, IfBranch, Node,
-    NodeId, Owner, OwnerBody, Place, Program, Stmt, TypeId, UnaryOp, VerbDecl,
+    Block, CaseBody, Expr, HeldType, IfBranch, Node, NodeId, Owner, OwnerBody, Place, Program,
+    Stmt, UnaryOp, VerbDecl,
 };
 
 use super::joined_arms::agreed_yield;
@@ -448,7 +448,5 @@ impl BodyCheck<'_> {
 
 /// REQ-CG-0052: an owned `Bool`, the value a comparison and a `!` make.
 fn owned_bool() -> NodeYield {
-    let declaration = DeclarationIdentity::Builtin { name: "Bool".to_owned() };
-    let ty = TypeId::intern(DeclarationId::intern(declaration), &[]);
-    NodeYield::Value(HeldType { ty, holding: Holding::Owned })
+    NodeYield::Value(HeldType::owned_bool())
 }

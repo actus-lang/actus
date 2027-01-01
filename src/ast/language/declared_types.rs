@@ -3,7 +3,7 @@
 
 use crate::ast::{
     BOXED_TYPE_NAME, DeclarationIdentity, Role, TypeName, is_builtin_enum_name,
-    lookup_builtin_type, names_scalar_type, primitive_type,
+    lookup_builtin_type, names_scalar_type, names_value_type, primitive_type,
 };
 
 /// Whether the language declares a type named `name` itself: a scalar, a
@@ -128,17 +128,23 @@ impl TypeName {
             || self.boxed_contents().is_some()
     }
 
-    /// Whether the type is a scalar of the language, a value that every role holds as its own
-    /// (ADR-0126).
+    /// Whether the type is a scalar of the language (ADR-0126): a number or a `Bool`.
+    /// REQ-COPY-0017
     pub fn names_scalar(&self) -> bool {
         self.arguments.is_empty() && names_scalar_type(&self.name)
     }
 
-    /// The type of a participant of this type that is only observed. A scalar is a value and is
-    /// never observed.
+    /// Whether the type is one of a value, which every role holds as its own: a scalar, or a
+    /// `String`.
+    /// REQ-COPY-0017, REQ-COPY-0034
+    pub fn names_value(&self) -> bool {
+        self.arguments.is_empty() && names_value_type(&self.name)
+    }
+
+    /// The type of a participant of this type that is only observed. A value is never observed.
     /// REQ-CG-0052, REQ-CG-0085
     pub fn observed(self) -> Self {
-        let role = if self.names_scalar() { self.reference_role } else { Some(Role::Abs) };
+        let role = if self.names_value() { self.reference_role } else { Some(Role::Abs) };
         Self { reference_role: role, ..self }
     }
 

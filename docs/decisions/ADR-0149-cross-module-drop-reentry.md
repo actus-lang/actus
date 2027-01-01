@@ -186,8 +186,8 @@ layer, which already calls the analyzer for each unit. It depends only on
 semantic types and `DeclarationId`; it does not call code generation, and
 code generation does not call it. Its errors are `SemanticError`s rendered by
 the existing diagnostics. The direction of every dependency stays forward.
-AGENTS.md section 1 gets the program stage in its pipeline diagram. When the
-MIR of ADR-0148 lands, `UnitFacts` is read from MIR call terminators and
+AGENTS.md section 1 gets the program stage in its pipeline diagram. When
+MIRA (ADR-0148) lands, `UnitFacts` is read from MIRA call terminators and
 `End` statements instead of the side tables; the program stage does not
 change.
 

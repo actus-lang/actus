@@ -12,7 +12,7 @@ The compiler knows these central types:
 |---|---|---|
 | `Int` | implementation-level integer used by the current hosted/runtime ABI | exit codes, runtime status values, simple counters |
 | `Bool` | boolean truth value | conditions, flags, comparisons |
-| `String` | text value used by the string ABI | text output and text APIs |
+| `String` | the value of a text written in the source; it has no owner and every read copies its address (ADR-0156) | text output and text APIs |
 | `Buffer` | owned, bounded byte storage with live length and capacity | packets, files, byte-oriented I/O |
 | `Array[T, N]` | fixed-capacity contiguous storage of `N` values of `T` | embedded tables, bounded state, fixed frames |
 | `Map` | reserved name; it has no operations yet | none |

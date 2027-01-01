@@ -1,6 +1,6 @@
 use crate::ast::{
     Argument, ArgumentRoleResolution, DeclarationIdentity, DispatchMode, Expr, NodeIds, Param,
-    Role, StructFieldInit, TypeName,
+    Role, Stmt, StructFieldInit, TypeName,
 };
 use crate::lexer::SourceSpan;
 
@@ -23,6 +23,13 @@ pub(super) fn integer(
 /// two statements of a generated verb share one.
 pub(super) fn statement_span(span: SourceSpan, number: usize) -> SourceSpan {
     SourceSpan::new(span.start, span.end + 1 + number)
+}
+
+/// The place of a verb of `statements` that is generated for the contract at `span`, and of its
+/// body: every statement lies in it.
+/// REQ-CG-0101
+pub(super) fn verb_span(span: SourceSpan, statements: &[Stmt]) -> SourceSpan {
+    statement_span(span, statements.len())
 }
 
 pub(super) fn argument(name: Option<&str>, role: Role, expression: Expr) -> Argument {

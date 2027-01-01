@@ -50,8 +50,10 @@ impl<'a> ArgumentShape<'a> {
 }
 
 /// Whether the parameter that the argument written at `argument` of the call `call` stands for
-/// takes a scalar, or an enum whose variants carry nothing, which is passed as one.
-pub(in crate::codegen::shared_lowering::expression) fn parameter_is_scalar(
+/// takes a value and no participant: a scalar, a `String`, or an enum whose variants carry nothing,
+/// which is passed like a scalar.
+/// REQ-CG-0038, REQ-COPY-0034
+pub(in crate::codegen::shared_lowering::expression) fn parameter_takes_value(
     provider: &SharedExpressionProvider<'_>,
     call: NodeId,
     argument: usize,
@@ -62,14 +64,7 @@ pub(in crate::codegen::shared_lowering::expression) fn parameter_is_scalar(
     };
     let callee = provider.callees.of(callable);
     let parameter = callee.and_then(|callee| callee.parameters.get(*parameters.get(argument)?));
-    matches!(
-        parameter.map(|parameter| parameter.ty),
-        Some(
-            BackendValueType::Bool
-                | BackendValueType::Integer { .. }
-                | BackendValueType::Float { .. }
-        )
-    )
+    parameter.is_some_and(|parameter| parameter.takes_value)
 }
 
 /// REQ-CG-0037: the arguments are evaluated in the order they are written and

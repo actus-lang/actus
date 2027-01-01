@@ -18,7 +18,7 @@ struct CopyField<'a> {
 
 impl Analyzer {
     /// Whether a value of this type may be duplicated by the written
-    /// `copy(value: abs x)` (ADR-0124): a scalar, a struct, enum or pack
+    /// `copy(value: abs x)` (ADR-0124): a scalar, a `String` (REQ-COPY-0035), a struct, enum or pack
     /// declared `meta copy`, or an array of copy types. A view never is.
     /// A type parameter is one when only a number can be given for it, whatever it is called
     /// (REQ-COPY-0032, REQ-TYPE-0081).
@@ -34,7 +34,7 @@ impl Analyzer {
         if name == "Array" {
             return type_name.arguments.first().is_some_and(|element| self.type_is_copy(element));
         }
-        self.type_is_scalar(type_name)
+        self.type_is_value(type_name)
             || self.struct_types.get(name).is_some_and(StructDef::is_copy)
             || self.enum_types.get(name).is_some_and(EnumDef::is_copy)
             || self.pack_types.get(name).is_some_and(PackDecl::is_copy)

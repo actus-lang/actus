@@ -67,14 +67,18 @@ impl DeclaredCallees {
         }
     }
 
+    /// The types that a drop contract is performed for.
+    /// REQ-CLEAN-0104
+    pub(crate) fn drop_contracts(&self) -> impl Iterator<Item = TypeId> + '_ {
+        let contracts = self.performed.keys().filter(|(method, _)| method.role == RoleId::Drop);
+        contracts.map(|(_, performer)| *performer)
+    }
+
     /// REQ-CG-0091: the signature of `callee`, with its type arguments in the place of the type
     /// parameters and with the type that takes part as `self`. `None` for a callee that nothing
     /// declares, and for an action of the language whose parameters take the types of what they
     /// are given.
-    pub(in crate::semantic) fn signature_of(
-        &self,
-        callee: &Callee,
-    ) -> Option<Cow<'_, VerbSignature>> {
+    pub(crate) fn signature_of(&self, callee: &Callee) -> Option<Cow<'_, VerbSignature>> {
         match callee {
             Callee::Callable(CallableId::Verb { verb, type_arguments }) => {
                 let instance = self.verbs.get(&(*verb, type_arguments.clone()));

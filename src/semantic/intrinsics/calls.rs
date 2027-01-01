@@ -287,7 +287,7 @@ impl Analyzer {
     ) -> Result<Handed, SemanticError> {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, call)?;
         let argument = arguments[0];
-        let scalar_value = self.scalar_value_fits(Some(&Role::Abs), argument);
+        let scalar_value = self.value_fits(Some(&Role::Abs), argument);
         if !scalar_value
             && (argument.role != Some(Role::Abs) || !self.is_readable_owner(&argument.expression))
         {

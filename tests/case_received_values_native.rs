@@ -150,6 +150,48 @@ fn an_integer_literal_is_lowered_with_the_type_of_the_place_that_receives_it() {
     );
 }
 
+/// Literals that no `Int` holds and that end a block arm or an arm of an `if`, in each place.
+const WIDE_ARMS: &str = r#"
+struct Held { v: u64, }
+verb same(erg v: u32) -> u32 { return v; }
+verb given(erg k: Int) -> i64 {
+    return if k == 0 { -9223372036854775808 } else if k == 1 { 3000000000 } else { 1 };
+}
+verb places(erg k: Int) {
+    erg chosen: u32 = if k == 0 { 4294967295 } else { 1 };
+    println(int: chosen);
+    chosen = case k { 0 => { 4294967294; }, _ => { if k == 1 { 4294967293; } else { 2; } }, };
+    println(int: chosen);
+    println(int: same(v: if k == 0 { if k == 1 { 3 } else { 4294967292 } } else { 4 }));
+    println(int: given(k: k));
+    erg held = Held { v: if k == 0 { 18446744073709551615 } else { 5 }, };
+    println(int: held.v);
+    held.v = case k { 0 => { case k { 0 => { 18446744073709551614; }, _ => 6, }; }, _ => 7, };
+    println(int: held.v);
+    erg cells = Array[u64, 2]();
+    cells[1] = if k == 0 { 4294967296 } else { 8 };
+    println(int: cells[1]);
+    erg some = Option[u64].Some(if k == 0 { 4294967297 } else { 9 });
+    case some { Option.Some(n) => { println(int: n); }, Option.None => { }, };
+}
+verb main() -> Int {
+    places(k: 0);
+    places(k: 1);
+    return 0;
+}
+"#;
+
+/// REQ-TYPE-0056, REQ-CG-0061
+#[test]
+fn a_wide_literal_that_ends_an_arm_arrives_at_its_place() {
+    assert_prints(
+        "wide-arms",
+        WIDE_ARMS,
+        "4294967295 4294967294 4294967292 -9223372036854775808 18446744073709551615 \
+         18446744073709551614 4294967296 4294967297 1 4294967293 4 3000000000 5 7 8 9",
+    );
+}
+
 /// A literal beside the number of a const generic parameter, which is a `Usize` in the instance,
 /// and literals of an `i64` place that no `Int` holds, one of them under two signs.
 const BESIDE: &str = r#"

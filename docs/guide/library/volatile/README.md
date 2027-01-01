@@ -48,6 +48,10 @@ verb send(erg byte: u8) -> Result[Bool, VolatileError] {
 The provider owns the memory of the device. The descriptor stays with the
 caller after each call. `T` is a struct with `meta repr(C)` and [`meta volatile`](../../meta-attributes/volatile.md).
 
+A descriptor has one owner. It moves when a binding, a field or a call with `erg`
+or `dat` takes it, and a view, a loan or an array never gives it away. So no two
+owners can write to one register block through the same descriptor.
+
 ## Public API
 
 ```actus fragment

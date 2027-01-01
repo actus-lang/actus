@@ -48,10 +48,11 @@ check_layer() {
     done
 }
 
-check_layer src/lexer 'crate::parser' 'crate::ast' 'crate::semantic' 'crate::codegen'
-check_layer src/parser 'crate::semantic' 'crate::codegen' 'OwnershipState' 'BorrowRecord' 'SemanticError'
-check_layer src/ast 'crate::codegen' 'cranelift' 'NativeType'
-check_layer src/semantic 'crate::codegen' 'cranelift' 'render_diagnostic' 'println!' 'eprintln!'
+check_layer src/lexer 'crate::parser' 'crate::ast' 'crate::semantic' 'crate::mira' 'crate::codegen'
+check_layer src/parser 'crate::semantic' 'crate::mira' 'crate::codegen' 'OwnershipState' 'BorrowRecord' 'SemanticError'
+check_layer src/ast 'crate::mira' 'crate::codegen' 'cranelift' 'NativeType'
+check_layer src/semantic 'crate::mira' 'crate::codegen' 'cranelift' 'render_diagnostic' 'println!' 'eprintln!'
+check_layer src/mira 'crate::codegen' 'cranelift' 'SemanticError' 'Analyzer' 'println!' 'eprintln!'
 check_layer src/codegen 'SemanticErrorKind' 'SemanticError' 'Analyzer' 'render_diagnostic'
 
 # ADR-0108: a generic instance names its verb by canonical identity, never by

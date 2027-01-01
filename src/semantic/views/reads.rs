@@ -144,7 +144,7 @@ impl Analyzer {
     pub(in crate::semantic) fn is_observed_part(&self, expression: &Expr) -> bool {
         matches!(expression, Expr::FieldAccess { .. } | Expr::Index { .. })
             && self.is_observed(expression)
-            && !self.type_of(expression).is_some_and(|held| self.is_released_by_nobody(held))
+            && !self.type_of(expression).is_some_and(|held| self.is_value_type(held))
     }
 
     /// How a message names the type of a place that owns what it holds and the type of `value`,

@@ -162,7 +162,7 @@ server only sends what the compiler recorded.
   branch start or join, `field` and `struct`.
 - [REQ-COPY-0027] A binding node of the memory graph (and a binding of
   `actus/semanticModel`) carries `scalar: true` when its declared type is a
-  scalar type of REQ-COPY-0017, and `false` otherwise, so a client never
+  scalar type of REQ-COPY-0017 or `String` (REQ-COPY-0034), and `false` otherwise, so a client never
   infers it from the spelling of a type.
 - The change is additive: `schemaVersion` stays 1, and the existing fields and
   entries keep their meaning. `actus/semanticModel` gains `scalar` and a

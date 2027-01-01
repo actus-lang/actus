@@ -363,7 +363,7 @@ element, the indexes of an assigned place and the value that it takes, the
 bounds of a `for` and the subject of a `case`. A compound assignment reads its
 target before it evaluates its value: an index outside the target stops the
 program before the value is evaluated. What is written before a part that runs
-in a step of its own is settled before that step: a value (a scalar, also one
+in a step of its own is settled before that step: a value (a scalar or a `String`, also one
 given to a parameter, an element, an `enum` without payloads) is read and held,
 whatever the step does, and what a field or a payload takes over is taken. Only
 a participant, named with its role or observed, waits for the action

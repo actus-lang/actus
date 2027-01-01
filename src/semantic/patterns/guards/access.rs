@@ -172,7 +172,7 @@ impl Analyzer {
         }
         let is_type_parameter =
             signature.generic_parameters.iter().any(|known| known.name == declared.name);
-        if !is_type_parameter && self.type_is_scalar(declared) {
+        if !is_type_parameter && self.type_is_value(declared) {
             return true;
         }
         let given = arguments.iter().enumerate().find(|(place, argument)| {
@@ -180,7 +180,7 @@ impl Analyzer {
         });
         given.is_some_and(|(_, Argument { expression, .. })| {
             let number = is_type_parameter
-                && self.offered_type(expression).is_some_and(|given| self.type_is_scalar(&given));
+                && self.offered_type(expression).is_some_and(|given| self.type_is_value(&given));
             number || self.fresh_owner_in(expression).is_some()
         })
     }
