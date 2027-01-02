@@ -188,6 +188,8 @@ impl FunctionWriter<'_> {
             return Ok(());
         }
         match held.language_name() {
+            // The bytes of a buffer that is lent end when the new ones take their place.
+            Some("Buffer") if matches!(found.spot, Spot::Buffer(_)) => return Ok(()),
             Some("Buffer") => {
                 let handle = self.word_at(&found, span)?;
                 return self.runtime_action(rt::BUFFER_DROP_SYMBOL, vec![handle], span);

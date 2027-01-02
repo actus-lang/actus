@@ -34,6 +34,8 @@ pub(super) enum Spot {
     Elements(PackedElements),
     Element(BitRun),
     Byte(BufferByte),
+    /// A buffer that is lent, by the address of what the runtime keeps for it.
+    Buffer(BackendValueId),
 }
 
 /// A place while the instructions of an action are written.
@@ -193,6 +195,10 @@ impl FunctionWriter<'_> {
         let (stored, layout) = match viewed {
             Viewed::Word(ty, layout) => (Stored::Word(ty), layout),
             Viewed::Bytes(layout) => (Stored::Bytes(layout), layout),
+            Viewed::Buffer => {
+                let stored = Stored::Word(BackendValueType::Pointer);
+                return Ok(Found { spot: Spot::Buffer(base), stored, held: found.held.owned() });
+            }
         };
         Ok(Found {
             spot: Spot::Memory(Address::of(base, layout)),

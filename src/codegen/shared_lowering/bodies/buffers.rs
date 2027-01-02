@@ -47,6 +47,19 @@ impl FunctionWriter<'_> {
         self.runtime_call(symbol, vec![length], address, span)
     }
 
+    /// Gives the buffer that is lent as `lent` the bytes of the buffer `new`, which ends. The bytes
+    /// that it had before are released.
+    /// REQ-CLEAN-0089
+    pub(super) fn replace_buffer(
+        &mut self,
+        lent: BackendValueId,
+        new: BackendValueId,
+        span: SourceSpan,
+    ) -> Result<(), BackendContractError> {
+        self.runtime_action(rt::BUFFER_MOVE_SYMBOL, vec![lent, new], span)?;
+        self.runtime_action(rt::BUFFER_DROP_SYMBOL, vec![new], span)
+    }
+
     /// The byte at `byte`, as a value of the type `held`.
     /// REQ-CG-0003
     pub(super) fn read_byte(

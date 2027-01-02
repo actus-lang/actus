@@ -143,7 +143,10 @@ impl BodyLowering<'_> {
             .place()
             .ok_or_else(|| unsupported(span, "internal error: a view of no participant"))?;
         let found = self.find(place, span)?;
-        if matches!(found.stored, Stored::View(_)) {
+        // A buffer is the address of what the runtime keeps for it already.
+        let is_address =
+            matches!(found.stored, Stored::View(_)) || found.held.language_name() == Some("Buffer");
+        if is_address {
             return self.writer.word_at(&found, span);
         }
         let address = match found.spot {
@@ -193,7 +196,7 @@ impl FunctionWriter<'_> {
     ) -> Result<BackendValueId, BackendContractError> {
         match &found.spot {
             Spot::Held(local) => self.held_by(*local, span),
-            Spot::Word(value) => Ok(*value),
+            Spot::Word(value) | Spot::Buffer(value) => Ok(*value),
             Spot::Memory(address) if matches!(found.stored, Stored::Header(_)) => {
                 Ok(self.pointer(*address, span))
             }
@@ -237,6 +240,7 @@ impl FunctionWriter<'_> {
             }
             Spot::Element(run) => run.write(&mut self.values, value, &mut self.instructions),
             Spot::Byte(byte) => self.write_byte(*byte, value, span)?,
+            Spot::Buffer(lent) => self.replace_buffer(*lent, value, span)?,
             Spot::Nothing | Spot::Word(_) | Spot::Elements(_) => {
                 return Err(unsupported(span, "internal error: a word without a place"));
             }

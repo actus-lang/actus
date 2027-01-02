@@ -42,6 +42,9 @@ pub(super) enum Viewed {
     /// A word that is lent.
     Word(BackendValueType, BackendLayout),
     Bytes(BackendLayout),
+    /// A buffer that is lent: the address of what the runtime keeps for it. A new buffer changes
+    /// what is kept there.
+    Buffer,
 }
 
 /// Where a participant has its value for the whole body.
@@ -110,9 +113,8 @@ impl<'a> UnitTypes<'a> {
         Ok(match (bytes, held.holding) {
             (Some(layout), Holding::Owned) => Stored::Bytes(layout),
             (Some(layout), _) => Stored::View(Viewed::Bytes(layout)),
-            // A buffer is the address of what the runtime keeps for it, so a loan of it is the
-            // same address.
-            (None, Holding::Lent) if !matches!(name.name.as_str(), "Arena" | "Buffer") => {
+            (None, Holding::Lent) if name.name == "Buffer" => Stored::View(Viewed::Buffer),
+            (None, Holding::Lent) if name.name != "Arena" => {
                 Stored::View(Viewed::Word(ty, self.layout(held.owned(), span)?))
             }
             (None, _) => Stored::Word(ty),
