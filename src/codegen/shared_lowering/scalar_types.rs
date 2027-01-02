@@ -62,37 +62,6 @@ pub(super) fn backend_value_type(
     Some(super::super::BackendValueType::Aggregate { layout })
 }
 
-/// How a field or a payload of type `ty` stores its value, and what the value is when it is read.
-/// A view (`indirect` for an `abs` field) is stored as the address of the place it observes, and
-/// read as the value in that place; a view of a `Buffer` is stored as its header, and read as the
-/// address of that; a view of an enum without payloads is its tag, which cannot change while the
-/// enum is observed.
-/// REQ-CG-0043, REQ-CG-0045, REQ-CG-0069, REQ-VIEW-0018
-pub(super) fn slot_types(
-    layouts: &(impl super::super::BackendLayoutProvider + ?Sized),
-    ty: &TypeName,
-    indirect: bool,
-) -> Option<(super::super::BackendValueType, super::super::BackendValueType)> {
-    use super::super::BackendValueType::{Aggregate, Enum, NichePointerOption, Pointer};
-    if !indirect && ty.reference_role.is_none() {
-        return backend_value_type(layouts, ty).map(|declared| (declared, declared));
-    }
-    if let Some(tag) = view_as_tag(layouts, ty) {
-        return Some((tag, tag));
-    }
-    if ty.is_language_type("Buffer") {
-        let layout = super::super::signature::view_header_layout(layouts)?;
-        return Some((Aggregate { layout }, Pointer));
-    }
-    let viewed = TypeName { reference_role: None, ..ty.clone() };
-    Some(match backend_value_type(layouts, &viewed)? {
-        // The address that an `Option` of a view is, is itself the value.
-        declared @ NichePointerOption { .. } => (declared, declared),
-        declared @ (Aggregate { .. } | Enum { .. }) => (Pointer, declared),
-        _ => (Pointer, Pointer),
-    })
-}
-
 /// The tag that a view of a value of type `viewed` is, for an enum without payloads.
 /// REQ-CG-0069
 fn view_as_tag(

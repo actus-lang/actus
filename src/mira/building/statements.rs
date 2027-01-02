@@ -23,6 +23,7 @@ impl BodyBuilder<'_> {
     }
 
     /// The actions of `statements` in the scope that is open.
+    /// REQ-CG-0041
     pub(super) fn statements(&mut self, statements: &[Stmt]) -> Result<(), Stop> {
         for statement in statements {
             if self.open.is_some() {
@@ -130,7 +131,7 @@ impl BodyBuilder<'_> {
 
     /// Puts `value` at `target`. What the place owns until then ends when the new value is ready, so
     /// an owner whose end acts is ready in a temporary first. A new arena needs nothing to get ready.
-    /// REQ-CG-0112, REQ-CLEAN-0036, REQ-CLEAN-0068
+    /// REQ-CG-0024, REQ-CG-0025, REQ-CG-0112, REQ-CLEAN-0021, REQ-CLEAN-0036, REQ-CLEAN-0068
     fn assignment(
         &mut self,
         target: &WrittenPlace,

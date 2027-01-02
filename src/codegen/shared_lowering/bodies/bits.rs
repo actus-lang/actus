@@ -82,10 +82,6 @@ impl BitRun {
         }
     }
 
-    pub(in crate::codegen::shared_lowering) fn ty(&self) -> BackendValueType {
-        self.ty
-    }
-
     /// The number that the bits are.
     pub(in crate::codegen::shared_lowering) fn read(
         &self,

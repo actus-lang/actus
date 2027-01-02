@@ -1,5 +1,5 @@
-//! Programs that are made by both lowerings, from the syntax tree and from MIRA (ADR-0148, step
-//! M3), on every back end that is built in, and then run. No test target uses every check.
+//! Programs that are built on every back end that is built in, and then run. No test target uses
+//! every check.
 #![allow(dead_code)]
 
 use std::fs;
@@ -14,9 +14,6 @@ pub const BACKENDS: &[&str] = &[
     #[cfg(feature = "cranelift")]
     "cranelift",
 ];
-
-/// The lowerings, by the value of `ACTUS_LOWERING`.
-pub const LOWERINGS: [&str; 2] = ["ast", "mira"];
 
 /// A number no other call in this test process has used, so that tests that run in parallel never
 /// share a file.
@@ -61,20 +58,18 @@ fn ended(binary: &PathBuf) -> Output {
     Output { status, stdout: read("out"), stderr: read("err") }
 }
 
-pub fn run(source: &str, backend: &str, lowering: &str) -> Done {
-    let root = std::env::temp_dir()
-        .join(format!("actus-lowerings-{backend}-{lowering}-{}", unique_suffix()));
+pub fn run(source: &str, backend: &str) -> Done {
+    let root = std::env::temp_dir().join(format!("actus-runs-{backend}-{}", unique_suffix()));
     let (input, binary) = (root.with_extension("act"), root.with_extension("bin"));
     fs::write(&input, source).expect("write the program");
     let build = Command::new(env!("CARGO_BIN_EXE_actus"))
         .args(["build", input.to_str().unwrap(), "--backend", backend, "--emit", "exe", "-o"])
         .arg(&binary)
-        .env("ACTUS_LOWERING", lowering)
         .output()
         .expect("start the build");
     let _ = fs::remove_file(&input);
     let report = String::from_utf8_lossy(&build.stderr);
-    assert!(build.status.success(), "{lowering} on {backend}: {report}");
+    assert!(build.status.success(), "{backend}: {report}");
     let output = ended(&binary);
     let _ = fs::remove_file(&binary);
     let _ = fs::remove_file(root.with_extension("symbols"));
@@ -88,11 +83,9 @@ pub fn run(source: &str, backend: &str, lowering: &str) -> Done {
 /// Checks that `source` writes `expected`, and nothing as an error, and ends with 0.
 pub fn assert_writes(source: &str, expected: &str) {
     for backend in BACKENDS {
-        for lowering in LOWERINGS {
-            let done = run(source, backend, lowering);
-            let found = (done.stdout.as_str(), done.stderr.as_str(), done.exit);
-            assert_eq!(found, (expected, "", Some(0)), "{lowering} on {backend}");
-        }
+        let done = run(source, backend);
+        let found = (done.stdout.as_str(), done.stderr.as_str(), done.exit);
+        assert_eq!(found, (expected, "", Some(0)), "{backend}");
     }
 }
 
@@ -103,12 +96,10 @@ pub fn assert_stops(actions: &str, reason: &str, operator: &str) {
     let column = line.find(operator).expect("the operator is written") + 1;
     let source = format!("verb main() {{\n{line}\n}}\n");
     for backend in BACKENDS {
-        for lowering in LOWERINGS {
-            let Done { stdout, stderr, exit } = run(&source, backend, lowering);
-            assert_eq!((stdout.as_str(), exit), ("1\n", Some(101)), "{lowering} on {backend}");
-            let begins = stderr.starts_with(&format!("error: {reason} at "));
-            let ends = stderr.ends_with(&format!(":2:{column}\n"));
-            assert!(begins && ends, "{lowering} on {backend}: {stderr}");
-        }
+        let Done { stdout, stderr, exit } = run(&source, backend);
+        assert_eq!((stdout.as_str(), exit), ("1\n", Some(101)), "{backend}");
+        let begins = stderr.starts_with(&format!("error: {reason} at "));
+        let ends = stderr.ends_with(&format!(":2:{column}\n"));
+        assert!(begins && ends, "{backend}: {stderr}");
     }
 }

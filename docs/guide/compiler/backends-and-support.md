@@ -3,7 +3,7 @@
 Actus has two native emitters. LLVM is the default native backend; Cranelift
 remains an explicit compatibility backend. The emitter is selected after
 parsing, semantic analysis, ownership checking, generic specialization, and
-shared lowering. Backend selection therefore changes machine emission, not
+shared lowering from MIRA. Backend selection therefore changes machine emission, not
 Actus source semantics, ownership roles, cleanup rules, or serialized data.
 
 Both backends consume the same checked semantic and lowering contract. A

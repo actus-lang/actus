@@ -119,7 +119,7 @@ impl TypeName {
 
     /// Whether the type is an owner that the language declares: a buffer, an arena, a region or a
     /// box. Its value holds what the runtime keeps for it, so it moves when an owner takes it, and
-    /// one owner releases it. What the name names decides, as in [`TypeName::is_buffer`]. An
+    /// one owner releases it. What the name names decides, as in [`TypeName::holds_nothing`]. An
     /// array and an enum of the language own what their type arguments own.
     /// REQ-OWN-0137
     pub(crate) fn is_language_owner(&self) -> bool {
@@ -156,19 +156,6 @@ impl TypeName {
             2 if self.is_language_type("Result") => Some(LanguageEnum::Result),
             _ => None,
         }
-    }
-
-    /// REQ-CG-0049: the type as the builtin type of its name, when nothing has
-    /// said what its name names and [`names_builtin_type`] has the name. A
-    /// type whose name is resolved keeps what it names, so a type that a
-    /// program declares with the name of a type of the language stays the
-    /// type of the program, and a name that the list does not have stays
-    /// without an identity. The parts of the type are left as they are.
-    pub(crate) fn or_builtin_by_name(self) -> Self {
-        if self.resolved.is_some() || !names_builtin_type(&self.name) {
-            return self;
-        }
-        Self::builtin(self.name, self.arguments, self.reference_role, self.span)
     }
 
     /// Whether the type, or a part of it, has one of the names that `is_one` tells.

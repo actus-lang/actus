@@ -461,5 +461,5 @@ fn llvm_lowers_repr_c_external_aggregate_returns_through_the_declared_return_abi
         "meta repr(C) struct Point { x: i32, y: i32, }\n\"\"\"\ncontract:\npurpose:\n    Declare the foreign C symbol make, which returns a repr(C) Point by value.\noutputs:\n    A Point built by the provider.\nownership:\n    The returned Point is owned by the caller.\nabi:\n    unsafe extern C symbol make returning a Point.\n\"\"\"\nunsafe extern \"C\" verb make() -> Point;\n\"\"\"Calls the foreign make verb and returns the Point it produced unchanged, so the test can check the declared return convention.\"\"\"\nverb call() -> Point { return make(); }",
     );
     assert!(ir.contains("declare void @make(ptr align 4)"), "{ir}");
-    assert!(ir.contains("call void @make(ptr %slot0)"), "{ir}");
+    assert!(ir.contains("call void @make(ptr %0)"), "{ir}");
 }

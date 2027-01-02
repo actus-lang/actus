@@ -265,7 +265,7 @@ that changes its check result is shown to the owner before the step lands.
 | M0 (0.8.0) | adopt this ADR | none | docs only |
 | M1 (done on 2026-12-28) | node ids on expressions and statements; the type checker records the type of every expression, the resolved callee of every call and the resolved constructor type; interned type ids next to `TypeName` | a test asserts every expression of the corpus has a type | +1 200 lines |
 | M2 (done on 2027-01-01) | MIRA types, builder from (AST, typed table, `SemanticModel`), validator (typed locals, terminated blocks, spans present), printer for tests | every program of the corpus builds valid MIRA (REQ-CG-0114); ~40 MIRA snapshot tests | +3 000 lines |
-| M3 | MIRA to `BackendModule`; both lowerings run side by side; switch when outputs agree; delete the AST lowering, hoisting and `result_constructors` | every native test runs both pipelines on both back ends and compares exit status and output; then the old path is deleted | +7 000, -13 000 lines |
+| M3 (done on 2027-01-02) | MIRA to `BackendModule`; both lowerings run side by side; switch when outputs agree; delete the AST lowering, hoisting and `result_constructors` | every native test runs both pipelines on both back ends and compares exit status and output; then the old path is deleted | +7 000, -13 000 lines |
 | M4 | ownership, views, loans and cleanup as MIRA dataflow, in shadow mode; then authoritative | diagnostics (code and span) and exit lists equal on the whole corpus, std and the downstream corpus; deviations listed for the owner | +9 000, -11 000 lines |
 | M5 | delete the rewrites before analysis (`?`, arms; the generated locals for `abs` arguments went in M1) | as M4 | -3 000 lines |
 | M6 | monomorphization on MIRA; delete `src/codegen/generic` specialization and the repeated analyses in `generic_inputs` and `orchestration.rs` | as M3 | +1 500, -2 000 lines |
@@ -1273,13 +1273,14 @@ each participant lies, and which instructions perform an action there.
 | M3b | structs, packs, enums, arrays, views and large values, handed over and given back in every role | done |
 | M3c | the end of owners: drop contracts, `Boxed`, `Buffer`, `Region`, `Arena` | done |
 | M3d | dynamic participants, C functions, modules, serialization and instances of generic verbs; every native test passes through MIRA on both back ends | done |
-| M3e | the speed of the compiler and of its programs is compared, the lowering of MIRA becomes the only one, the other one is deleted | |
+| M3e | the speed of the compiler and of its programs is compared, the lowering of MIRA becomes the only one, the other one is deleted | done |
 
-Until M3e both lowerings are there. A build of the compiler with debug assertions takes
-the one from MIRA where the environment has `ACTUS_LOWERING=mira`, and reports what it
-does not make yet as an error. It never goes back to the other one by itself, so a
-program that runs was made in one way. A release has the lowering from the syntax tree
-only.
+Until M3e both lowerings were there, and a debug build of the compiler took the one that
+the environment asked for. It never went back to the other one by itself, so a program
+that ran was made in one way, and the two could be compared. Since M3e the lowering of
+MIRA is the only one. Four rules described how the other one worked and are retired:
+REQ-CG-0008, REQ-CG-0028, REQ-CG-0042 and REQ-CLEAN-0076, each with the rule that
+replaces it beside it in its ADR.
 
 - [REQ-CG-0117] Every body becomes one function, and every action of it the
   instructions that perform it, in the order of the body. Blocks that one way joins are
@@ -2025,12 +2026,6 @@ at the end of an arm of an `if` that has left before it:
 `erg x: u8 = if a { return 1; 300 } else { return 2; 3 };` is `E1068`, as it was in a
 `case` and where one arm only leaves. No path reaches the literal.
 
-**To settle with step M3.** The place of an argument is an element that is not there,
-and a later argument prints: `see(page: abs pages[9], n: shout())`. MIRA takes the
-participant when the call acts (REQ-CG-0039), so `shout` prints first and the program
-stops then. The pipeline of today does so when the later argument is an `if`, and
-stops before `shout` when it is a plain call. Both programs stop with the same error.
-
 ### Step M3
 
 **Rejected now, the type of a checksum** (REQ-TYPE-0105 in ADR-0119). `crc32` gives an
@@ -2039,6 +2034,12 @@ stops before `shout` when it is a plain call. Both programs stop with the same e
 conversion, `crc32(buffer: abs b, start: 0, end: 4) as Int`, which stops it at a checksum
 above 2147483647. Before, the program stopped at the next call that took such an `Int`, and
 the console wrote a number that the type does not have.
+
+**Stops later, with the same error** (REQ-CG-0039 in ADR-0133). The place of an argument
+is an element that is not there, and a later argument prints:
+`see(page: abs pages[9], n: shout())`. The participant is taken when the call acts, so
+`shout` prints first and the program stops then. Before, this was so when the later
+argument was an `if`, and the program stopped ahead of `shout` when it was a plain call.
 
 **Different bytes, the same results.** What a `zero_on_drop` value leaves behind is
 overwritten in every place (REQ-CLEAN-0108 in ADR-0102). An `i128` in an arena lies at an
@@ -2051,8 +2052,8 @@ with a segmentation fault, where the address was aligned for 8.
   arm from a text or matched a record without the type that it names were
   rewritten or removed with the function. No assertion about a program changed.
 - **Public types.** `Binding` of the lowered program has no kind any more: its
-  name says the type, and `TypeName::is_buffer` says whether it is the `Buffer` of
-  the language (REQ-CG-0049). A cleanup provider is asked with that name alone.
+  name says the type (REQ-CG-0049). Since M3e the public module has no cleanup plan:
+  an end is an instruction like every other one.
 - **The editor.** The type of a literal in `actus/semanticModel` is the one of its
   record (REQ-DIAG-0035 in ADR-0127). Definition, hover, references, rename, signature
   help and the call hierarchy take the callee of a call from its record, so the method of

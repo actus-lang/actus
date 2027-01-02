@@ -2,9 +2,9 @@ use crate::ast::{Param, PrimitiveType, ReturnAccess, ReturnType, Role, TypeName,
 
 use super::abi::BackendEnumLayout;
 use super::{
-    BackendBodyProvider, BackendContractError, BackendFunction, BackendLayout, BackendParameter,
-    BackendPassingMode, BackendReturn, BackendReturnMode, BackendTargetContext, BackendValueType,
-    SymbolIdentity, SymbolKind, lower_verb_body,
+    BackendContractError, BackendFunction, BackendLayout, BackendParameter, BackendPassingMode,
+    BackendReturn, BackendReturnMode, BackendTargetContext, BackendValueType, SymbolIdentity,
+    SymbolKind,
 };
 
 pub trait BackendLayoutProvider {
@@ -39,12 +39,6 @@ pub trait BackendLayoutProvider {
         true
     }
 
-    /// The key by which the program finds what it declares for a type: one key for one type,
-    /// whichever way the type is spelled.
-    fn type_key(&self, type_name: &TypeName) -> String {
-        type_name.canonical_lookup_key()
-    }
-
     fn enum_layout_for(&self, _type_name: &TypeName) -> Option<BackendEnumLayout> {
         None
     }
@@ -58,10 +52,6 @@ pub trait BackendLayoutProvider {
         _type_name: &TypeName,
         _variant: &str,
     ) -> Option<Vec<BackendEnumPayloadField>> {
-        None
-    }
-
-    fn type_for_layout(&self, _layout: BackendLayout) -> Option<TypeName> {
         None
     }
 }
@@ -105,15 +95,6 @@ impl BackendSignature {
         entry: super::BackendBlockId,
         blocks: Vec<super::BackendBlock>,
     ) -> BackendFunction {
-        self.into_function_with_cleanup(entry, blocks, Vec::new())
-    }
-
-    pub fn into_function_with_cleanup(
-        self,
-        entry: super::BackendBlockId,
-        blocks: Vec<super::BackendBlock>,
-        cleanup: Vec<super::BackendCleanupPlan>,
-    ) -> BackendFunction {
         BackendFunction {
             symbol: self.symbol,
             parameters: self.parameters,
@@ -121,85 +102,9 @@ impl BackendSignature {
             hosted_entry_return: false,
             entry,
             blocks,
-            cleanup,
+            cleanup: Vec::new(),
         }
     }
-}
-
-pub fn lower_verb(
-    namespace: &str,
-    verb: &VerbDecl,
-    layouts: &impl BackendLayoutProvider,
-    body_provider: &impl BackendBodyProvider,
-    entry: super::BackendBlockId,
-) -> Result<BackendFunction, BackendContractError> {
-    let signature = lower_verb_signature(namespace, verb, layouts)?;
-    let blocks = lower_verb_body(verb, body_provider)?;
-    let function = signature.into_function(entry, blocks);
-    function.validate()?;
-    Ok(function)
-}
-
-pub fn lower_verb_with_expressions(
-    namespace: &str,
-    verb: &VerbDecl,
-    layouts: &impl BackendLayoutProvider,
-    body_provider: &mut impl super::BackendExpressionProvider,
-    entry: super::BackendBlockId,
-) -> Result<BackendFunction, BackendContractError> {
-    let signature = lower_verb_signature(namespace, verb, layouts)?;
-    let blocks = lower_blocks(verb, body_provider)?;
-    let function = signature.into_function(entry, blocks);
-    function.validate()?;
-    Ok(function)
-}
-
-pub(crate) fn lower_verb_with_expressions_as(
-    symbol: SymbolIdentity,
-    verb: &VerbDecl,
-    layouts: &impl BackendLayoutProvider,
-    body_provider: &mut impl super::BackendExpressionProvider,
-    entry: super::BackendBlockId,
-) -> Result<BackendFunction, BackendContractError> {
-    let signature = lower_verb_signature_as(symbol, verb, layouts)?;
-    let blocks = lower_blocks(verb, body_provider)?;
-    let function = signature.into_function(entry, blocks);
-    function.validate()?;
-    Ok(function)
-}
-
-/// The blocks of `verb`, whose first block starts with the reads of its lent
-/// parameters, so every value that the body uses is defined.
-fn lower_blocks(
-    verb: &VerbDecl,
-    body_provider: &mut impl super::BackendExpressionProvider,
-) -> Result<Vec<super::BackendBlock>, BackendContractError> {
-    if let Some(reason) = body_provider.never_acts(verb) {
-        let trap = super::BackendInstruction::Trap { reason, span: verb.span };
-        let entry = super::BackendBlockId(0);
-        let parameters = Vec::new();
-        return Ok(vec![super::BackendBlock { id: entry, parameters, instructions: vec![trap] }]);
-    }
-    let mut blocks = super::lower_verb_body_with_expressions(verb, body_provider)?;
-    if let Some(entry) = blocks.first_mut() {
-        entry.instructions.splice(0..0, body_provider.entry_prologue());
-    }
-    Ok(blocks)
-}
-
-pub fn lower_verb_with_cleanup(
-    namespace: &str,
-    verb: &VerbDecl,
-    layouts: &impl BackendLayoutProvider,
-    body_provider: &impl BackendBodyProvider,
-    entry: super::BackendBlockId,
-    cleanup: Vec<super::BackendCleanupPlan>,
-) -> Result<BackendFunction, BackendContractError> {
-    let signature = lower_verb_signature(namespace, verb, layouts)?;
-    let blocks = lower_verb_body(verb, body_provider)?;
-    let function = signature.into_function_with_cleanup(entry, blocks, cleanup);
-    function.validate()?;
-    Ok(function)
 }
 
 pub fn lower_verb_signature(

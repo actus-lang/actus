@@ -410,12 +410,15 @@ moved, and dropped ownership states, while access state distinguishes mutable,
 frozen, and suspended access. It validates exits, origin-qualified views, and
 builds a deterministic cleanup plan.
 
-Only a semantically valid program reaches a **back end**: LLVM, which is the
-default, or Cranelift. Both use an SSA-style intermediate representation (IR): a
-computed value is assigned a stable definition, and control-flow joins make its
-inputs explicit. Actus lowers validated expressions, calls, layouts, and cleanup
-actions into that IR. The back end then emits native object code and the
-selected linker produces the target executable.
+A valid program then becomes **MIRA**, the compiler's own intermediate
+representation. MIRA writes each verb as a graph of actions. Every action names its
+participants and their roles, every `if`, `case`, `?` and loop is a way from one
+block of actions to another, and the end of each owner is an action like any other.
+
+Only MIRA reaches a **back end**: LLVM, which is the default, or Cranelift. Both use
+an SSA-style intermediate representation (IR): a computed value is assigned a stable
+definition, and control-flow joins make its inputs explicit. The back end emits
+native object code and the selected linker produces the target executable.
 
 ```text
 Actus source
@@ -424,6 +427,9 @@ Actus source
 Lexer ── tokens ──▶ Parser ── AST ──▶ Semantic analysis
                                       │
                          role and ownership invariants
+                                      │
+                                      ▼
+                        MIRA: actions and their participants
                                       │
                                       ▼
                               native lowering

@@ -2,13 +2,11 @@
 //! REQ-CG-0038, REQ-CG-0039).
 //!
 //! Every part is evaluated once, in the order it is written. A part that has
-//! to become a step of its own, a conditional value or a `?`, runs before the
-//! statement it stands in, so what is written before it has to be settled
-//! before it: its value is held, or it names something that the later parts
-//! cannot change. The two rewritings that make such steps, the one of a `?`
-//! before analysis (`semantic::nested_tries`) and the one of a conditional
-//! value before its lowering (`codegen::body::case::hoist`), both take the
-//! parts and their order from here.
+//! to become a step of its own, such as a `?`, runs before the statement it
+//! stands in, so what is written before it has to be settled before it: its
+//! value is held, or it names something that the later parts cannot change. The
+//! rewriting that makes such steps before analysis (`semantic::normalization`)
+//! and the builder of MIRA take the parts and their order from here.
 
 use std::collections::BTreeSet;
 

@@ -33,6 +33,7 @@ impl Held {
     }
 
     /// Whether the value at `place`, or one that it is a part of, has left.
+    /// REQ-CLEAN-0062
     pub(super) fn lacks(&self, place: &Place) -> bool {
         let path = Self::path(place);
         self.left.iter().any(|left| path.starts_with(left))

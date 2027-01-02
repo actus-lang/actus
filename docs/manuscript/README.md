@@ -78,5 +78,5 @@ reviewed one at a time before the next chapter is started.
 - Language decisions: [`docs/decisions/`](../decisions/)
 - Implementation roadmap: [`docs/roadmap/`](../roadmap/)
 - Compiler source: `src/lexer/`, `src/parser/`, `src/ast/`, `src/semantic/`,
-  and `src/codegen/`
+  `src/mira/`, and `src/codegen/`
 - Executable behavior: `tests/` and the compiler quality gates in `AGENTS.md`

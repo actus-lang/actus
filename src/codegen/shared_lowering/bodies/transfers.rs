@@ -77,6 +77,7 @@ impl BodyLowering<'_> {
     }
 
     /// `operand` itself goes to `target`.
+    /// REQ-CG-0034
     pub(super) fn transfer(
         &mut self,
         target: &Place,
@@ -111,6 +112,7 @@ impl BodyLowering<'_> {
 
     /// A large value changes its participant without a copy: its block goes over, and the
     /// participant that held the value takes the other block.
+    /// REQ-CG-0026, REQ-CLEAN-0084
     fn change_blocks(
         &mut self,
         target: &Place,

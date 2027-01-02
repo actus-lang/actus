@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use super::*;
 
@@ -15,18 +15,14 @@ pub(crate) struct ProgramLayouts<'program> {
     pub(super) enums: BTreeMap<&'program str, &'program EnumDef>,
     pub(super) packs: BTreeMap<&'program str, &'program PackDecl>,
     declaration_identities: BTreeMap<String, crate::ast::DeclarationId>,
-    pub(super) drop_symbols: BTreeMap<String, SymbolIdentity>,
     pointer_bytes: u32,
     /// The layouts of the types that were laid out.
     pub(super) laid_out: RefCell<BTreeMap<TypeName, BackendLayout>>,
-    /// The types that were found to hold nothing that a release ends.
-    pub(super) without_release: RefCell<BTreeSet<TypeName>>,
 }
 
 impl<'program> ProgramLayouts<'program> {
     pub(in crate::codegen::shared_lowering) fn new(
         program: &'program Program,
-        namespace: &str,
         package: &str,
         module_path: &str,
         pointer_width: PointerWidth,
@@ -55,43 +51,16 @@ impl<'program> ProgramLayouts<'program> {
                 _ => None,
             })
             .collect();
-        let drops = collect_drop_symbols(program, namespace);
         let declaration_identities =
             crate::modules::DeclarationRegistry::declaration_ids(package, module_path, program);
-        let mut layouts = Self {
+        Self {
             structs,
             enums,
             packs,
             declaration_identities,
-            drop_symbols: BTreeMap::new(),
             pointer_bytes: u32::from(pointer_width.bytes()),
             laid_out: RefCell::default(),
-            without_release: RefCell::default(),
-        };
-        // A drop contract is keyed like every other lookup of a type, by the type as this
-        // program holds it.
-        layouts.drop_symbols = drops
-            .into_iter()
-            .map(|(target, symbol)| (layouts.lookup_key(&target), symbol))
-            .collect();
-        layouts
-    }
-
-    pub(super) fn declaration_type_name(
-        &self,
-        name: &str,
-        span: crate::lexer::SourceSpan,
-    ) -> TypeName {
-        TypeName::resolved_id(
-            self.declaration_identities
-                .get(name)
-                .copied()
-                .unwrap_or_else(|| panic!("missing declaration identity for `{name}`")),
-            name.to_owned(),
-            Vec::new(),
-            None,
-            span,
-        )
+        }
     }
 
     /// Whether `name` is the spelling of a struct, enum or pack that this program declares.
@@ -122,10 +91,6 @@ impl<'program> ProgramLayouts<'program> {
             span: type_name.span,
             resolved,
         }
-    }
-
-    pub(super) fn lookup_key(&self, type_name: &TypeName) -> String {
-        self.normalize_type_name(type_name).canonical_lookup_key()
     }
 
     /// REQ-CG-0022, BUG-0228: a `Result` stored by value in a field, an element
@@ -379,82 +344,6 @@ impl<'program> ProgramLayouts<'program> {
         match role {
             StructFieldRole::Abs | StructFieldRole::Ins => Some(self.view_layout(type_name)),
             _ => self.payload_storage_layout(type_name, &mut Vec::new()),
-        }
-    }
-
-    pub(super) fn cleanup_field(
-        &self,
-        root_type: &TypeName,
-        path: &str,
-    ) -> Option<(TypeName, BackendCleanupField)> {
-        let mut current_name = root_type.name.clone();
-        let mut offset = 0u32;
-        let mut segments = path.split('.').filter(|segment| !segment.is_empty()).peekable();
-        while let Some(segment) = segments.next() {
-            let definition = self.structs.get(current_name.as_str())?;
-            let mut field_offset = 0u32;
-            let mut selected = None;
-            for field in &definition.fields {
-                let layout = self.field_storage_layout(&field.role, &field.ty)?;
-                field_offset = Self::align_up(field_offset, layout.alignment)?;
-                if field.name == segment {
-                    selected = Some((field, layout));
-                    break;
-                }
-                field_offset = field_offset.checked_add(layout.size)?;
-            }
-            let (field, layout) = selected?;
-            let absolute_offset = offset.checked_add(field_offset)?;
-            if segments.peek().is_none() {
-                return Some((
-                    field.ty.clone(),
-                    BackendCleanupField {
-                        offset: absolute_offset,
-                        size: layout.size,
-                        alignment: layout.alignment,
-                    },
-                ));
-            }
-            if matches!(field.role, StructFieldRole::Abs | StructFieldRole::Ins) {
-                return None;
-            }
-            current_name = field.ty.name.clone();
-            offset = absolute_offset;
-        }
-        None
-    }
-
-    pub(super) fn cleanup_descriptor(
-        &self,
-        bridge: BackendCleanupBridge,
-        layout: BackendLayout,
-        field: Option<BackendCleanupField>,
-    ) -> BackendCleanupResolvedDescriptor {
-        BackendCleanupResolvedDescriptor {
-            descriptor: BackendCleanupBridgeDescriptor {
-                bridge,
-                argument: if field.is_some() {
-                    BackendCleanupArgument::FieldAddress
-                } else if matches!(
-                    bridge,
-                    BackendCleanupBridge::BufferDrop
-                        | BackendCleanupBridge::AggregateDrop { .. }
-                        | BackendCleanupBridge::BoxedDrop { .. }
-                        | BackendCleanupBridge::SecureZero { .. }
-                ) {
-                    BackendCleanupArgument::Value
-                } else {
-                    BackendCleanupArgument::Address
-                },
-                result: if bridge == BackendCleanupBridge::RegionDrop {
-                    BackendCleanupResult::Status
-                } else {
-                    BackendCleanupResult::Ignored
-                },
-            },
-            layout,
-            field,
-            performance_symbol: None,
         }
     }
 }

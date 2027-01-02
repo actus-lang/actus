@@ -29,6 +29,7 @@ struct Uses {
 impl Liveness {
     /// `returned` are the participants that a body takes where it returns: the result, and the
     /// parameters whose word goes back to the caller.
+    /// REQ-CG-0023
     pub(super) fn of(body: &Body, homes: &[Home], returned: &[LocalId]) -> Self {
         let mut before = vec![Vec::new(); body.blocks.len()];
         for (place, block) in body.blocks.iter().enumerate() {

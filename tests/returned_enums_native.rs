@@ -10,7 +10,7 @@ mod cli_objects;
 
 use checked_runs::assert_prints;
 
-/// REQ-CG-0042
+/// REQ-CG-0122
 #[test]
 fn two_values_returned_on_different_paths_do_not_share_their_storage() {
     let source = "

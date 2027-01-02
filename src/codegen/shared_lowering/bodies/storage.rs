@@ -115,6 +115,7 @@ impl BodyLowering<'_> {
     }
 
     /// The storage of `local` begins. A large value gets a block for it.
+    /// REQ-CG-0026
     pub(super) fn storage_begins(
         &mut self,
         local: LocalId,
@@ -127,6 +128,8 @@ impl BodyLowering<'_> {
         Ok(())
     }
 
+    /// The storage of `local` ends, and with it the block that it holds.
+    /// REQ-CG-0029, REQ-CLEAN-0084, REQ-CLEAN-0095
     pub(super) fn storage_ends(
         &mut self,
         local: LocalId,

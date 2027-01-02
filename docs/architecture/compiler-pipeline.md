@@ -3,7 +3,7 @@
 Actus uses a one-directional compilation pipeline:
 
 ```text
-source -> lexer -> parser -> AST -> semantic analyzer -> native codegen
+source -> lexer -> parser -> AST -> semantic analyzer -> MIRA -> native codegen
 ```
 
 - The lexer produces tokens and source spans.
@@ -12,7 +12,11 @@ source -> lexer -> parser -> AST -> semantic analyzer -> native codegen
 - The AST is the frontend representation shared by later phases.
 - The semantic analyzer resolves names, types, ownership, borrow records,
   receiver roles, and cleanup plans.
-- The native backend emits code only after semantic analysis succeeds.
+- MIRA is the program as a graph of actions. Each body says what happens, in
+  which order, which participant takes part in which role, and where an owner
+  ends. It is made only from a program that the analysis accepted (ADR-0148).
+- The native backend makes one function from each MIRA body. It decides where
+  values lie and which instructions perform an action, and nothing else.
 
 Diagnostics are data owned by the frontend and are rendered separately by the
 CLI. Backend-specific types do not cross into lexer, parser, or AST modules.

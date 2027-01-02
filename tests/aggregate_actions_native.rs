@@ -1,13 +1,12 @@
 //! What the actions on structs, packs, enums and arrays do when the program runs: making, reading,
-//! changing, lending, observing, handing over and giving back. Each program is made by both
-//! lowerings, from the syntax tree and from MIRA (ADR-0148, step M3), on every back end that is
-//! built in.
-#![cfg(all(unix, debug_assertions))]
+//! changing, lending, observing, handing over and giving back. Each program is built on every back
+//! end that is built in.
+#![cfg(unix)]
 
-#[path = "codegen/both_lowerings.rs"]
-mod both_lowerings;
+#[path = "codegen/program_runs.rs"]
+mod program_runs;
 
-use both_lowerings::{assert_stops, assert_writes};
+use program_runs::{assert_stops, assert_writes};
 
 /// REQ-CG-0117, REQ-CG-0119, REQ-CG-0121
 #[test]

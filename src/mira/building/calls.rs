@@ -69,6 +69,7 @@ impl BodyBuilder<'_> {
 
     /// Evaluates `expression`, whose value nothing takes: what it names stays where it is, in each
     /// arm of a choice too.
+    /// REQ-CG-0073
     pub(super) fn unread(&mut self, expression: &Expr) -> Result<(), Stop> {
         if is_choice(expression) {
             return self.choice(expression, &Receiver::Nobody);

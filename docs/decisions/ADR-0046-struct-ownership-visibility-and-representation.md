@@ -655,18 +655,14 @@ An assignment from a call, another binding, an `if` or a `case` value, or a
 constructor already gave the owner the storage of the new value; only the
 struct literal was written in place.
 
-[REQ-CG-0024] An assignment to an owner whose value was moved or dropped
-builds the new value in storage of its own and gives the owner that storage;
-it never writes into the storage the owner had, which may belong to the owner
-its value moved to or may have been released. An assignment to an owner that
-holds its value may still write the new value into the owner's own storage,
-after the old value's owned fields are released (REQ-CLEAN-0021).
+[REQ-CG-0024] An assignment to an owner whose value was moved or dropped never
+writes into storage that belongs to another owner: a value that moves goes to the
+place of its new owner, or to the new owner with its whole block
+(REQ-CG-0026 in ADR-0125), so the place of an owner is its own. An assignment to an
+owner that holds its value writes the new one there after the old value has ended
+(REQ-CLEAN-0021).
 
-Analysis records the span of every assignment to a moved or dropped owner in
-`SemanticModel::reviving_assignments`, and code generation builds a struct
-literal assigned at such a span like the value of a declaration. A move keeps
-sharing the storage, so no move copies a value; only the owner that receives a
-new value gets new storage. Every kind of struct is covered: a plain struct, a
+Every kind of struct is covered: a plain struct, a
 generic struct, a struct that owns a `Buffer` (released once, by its new owner)
 and a large struct, after a move into a binding, a field, a struct literal, an
 `Option`, a `Result`, an enum payload, an array element or a `dat` parameter,
@@ -693,18 +689,13 @@ from `x` before such an assignment were wrong the same way, and a large struct
 that owns a `Buffer` was released by the assignment before the new fields were
 written into the released heap block.
 
-[REQ-CG-0025] A struct literal assigned to a whole owner is built in storage of
-its own before the owner is written, so every field it reads, also a field of
-the owner itself, is read before any part of the owner changes. The owner then
-takes the new value, after the value it held was released as analysis planned.
+[REQ-CG-0025] Every field of a struct literal that is assigned to a whole owner is
+read before any part of the owner changes, also a field of the owner itself. The
+owner then takes the new value, after the value that it held has ended.
 
-The owner takes the literal's storage, so the literal is not copied. Only a
-large struct (a heap block of its own) whose value owns nothing else keeps its
-block: the literal is copied into it and the literal's block is freed, because
-an assignment releases no heap block of a value that owns no resource. A
-literal assigned to a field (`h.p = P { a: h.p.b, .. }`) and an enum or a
-`Result` rebuilt from the value it held were already built before they were
-stored. No program changes its check result.
+The same holds for a literal assigned to a field (`h.p = P { a: h.p.b, .. }`) and for
+an enum or a `Result` that is made of the value that it replaces. No program changes
+its check result.
 
 ### 2026-12-09: a value field leaves only with its struct (bug #251)
 

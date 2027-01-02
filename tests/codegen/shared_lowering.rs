@@ -1,26 +1,26 @@
 use actus::codegen::lower_scalar_program;
 use actus::codegen::{
     BackendInstruction, BackendIntegerBinaryOp, BackendIntegerCompareOp, BackendIntegerUnaryOp,
+    BackendModule,
 };
+use actus::runtime::{BUFFER_ALLOCATE_SYMBOL, BUFFER_DROP_SYMBOL, REGION_DROP_SYMBOL};
 
-#[test]
-fn lowers_dat_and_abs_result_payload_bindings_with_explicit_modes() {
-    for (mode, expected) in [
-        ("dat", actus::codegen::BackendCaseMode::Dat),
-        ("abs", actus::codegen::BackendCaseMode::Abs),
-    ] {
-        let source = format!(
-            "verb main() -> Int {{ erg result = Result[Int, Int].Ok(7); return case {mode} result {{ Result.Ok(value) => value, Result.Err(_) => 0, }}; }}"
-        );
-        let (tokens, errors) = actus::lexer::scan(&source);
-        assert!(errors.is_empty(), "Result {mode} fixture should lex: {errors:?}");
-        let program = actus::parser::parse(tokens).expect("Result binding fixture should parse");
-        let module = actus::codegen::lower_scalar_program("actus_root", &program, None)
-            .expect("Result payload binding should lower through the neutral contract");
-        assert!(module.functions[0].blocks.iter().flat_map(|block| block.instructions.iter()).any(
-            |instruction| matches!(instruction, BackendInstruction::EnumPayloadBinding { mode, .. } if *mode == expected)
-        ));
-    }
+/// The instructions of the verb `name`, block after block.
+fn made_in<'module>(
+    module: &'module BackendModule,
+    name: &str,
+) -> Vec<&'module BackendInstruction> {
+    let named = |symbol: &str| symbol == name || symbol.ends_with(&format!("__verb_{name}"));
+    let mut functions = module.functions.iter();
+    let function = functions.find(|function| named(function.symbol.as_str()));
+    let blocks = &function.unwrap_or_else(|| panic!("the verb {name} is lowered")).blocks;
+    blocks.iter().flat_map(|block| &block.instructions).collect()
+}
+
+/// How often the verb `name` calls `symbol`.
+fn calls(module: &BackendModule, name: &str, symbol: &str) -> usize {
+    let called = |made: &&&BackendInstruction| matches!(made, BackendInstruction::Call { callee, .. } if callee.as_str() == symbol);
+    made_in(module, name).iter().filter(called).count()
 }
 
 #[test]
@@ -31,15 +31,14 @@ fn lowers_result_constructor_with_region_payload_layout() {
     let program = actus::parser::parse(tokens).expect("Region Result fixture should parse");
     let module = actus::codegen::lower_scalar_program("actus_root", &program, None)
         .expect("Region Result constructor should lower through the neutral contract");
-    assert!(module.functions[0].blocks.iter().flat_map(|block| block.instructions.iter()).any(
-        |instruction| matches!(
-            instruction,
-            BackendInstruction::EnumConstruct {
-                payload_type: Some(actus::codegen::BackendValueType::Region { .. }),
-                ..
-            }
-        )
-    ));
+    assert!(made_in(&module, "wrap").iter().any(|made| matches!(
+        made,
+        BackendInstruction::AggregateFieldStore {
+            offset: 8,
+            ty: actus::codegen::BackendValueType::Region { .. },
+            ..
+        }
+    )));
 }
 
 /// REQ-CG-0056, REQ-TYPE-0057
@@ -51,22 +50,14 @@ fn lowers_unit_result_constructor_with_shared_payload_layout() {
     let program = actus::parser::parse(tokens).expect("unit Result fixture should parse");
     let module = lower_scalar_program("actus_root", &program, None)
         .expect("unit Result constructor should lower through the neutral contract");
-    let instructions = module.functions[0]
-        .blocks
-        .iter()
-        .flat_map(|block| block.instructions.iter())
-        .collect::<Vec<_>>();
     assert!(matches!(
-        instructions.as_slice(),
+        made_in(&module, "main").as_slice(),
         [
-            BackendInstruction::EnumConstruct {
-                discriminant: 0,
-                payload: None,
-                payload_type: None,
-                layout: actus::codegen::BackendEnumLayout { payload: Some(_), .. },
-                ..
-            },
-            BackendInstruction::Return { value: Some(_), .. }
+            BackendInstruction::ReturnSlotAddress { .. },
+            BackendInstruction::StorageZero { size: 16, alignment: 8, .. },
+            BackendInstruction::Constant { value: 0, .. },
+            BackendInstruction::AggregateFieldStore { offset: 0, .. },
+            BackendInstruction::Return { value: None, .. }
         ]
     ));
 }
@@ -123,18 +114,8 @@ fn lowers_pointer_valued_borrow_without_allocating_a_second_value() {
     let program = actus::parser::parse(tokens).expect("borrow fixture should parse");
     let module = lower_scalar_program("actus_root", &program, None)
         .expect("pointer-valued borrow should lower through the neutral contract");
-    let instructions = module.functions[0]
-        .blocks
-        .iter()
-        .flat_map(|block| block.instructions.iter())
-        .collect::<Vec<_>>();
-    assert_eq!(
-        instructions
-            .iter()
-            .filter(|instruction| matches!(instruction, BackendInstruction::Call { .. }))
-            .count(),
-        1
-    );
+    assert_eq!(calls(&module, "main", BUFFER_ALLOCATE_SYMBOL), 1);
+    assert_eq!(calls(&module, "main", BUFFER_DROP_SYMBOL), 1);
 }
 
 #[test]
@@ -155,20 +136,11 @@ fn lowers_pointer_option_constructors_through_the_neutral_contract() {
     let program = actus::parser::parse(tokens).expect("pointer Option fixture should parse");
     let module = lower_scalar_program("actus_root", &program, Some("main"))
         .expect("pointer Option constructors should lower through the neutral contract");
-    let main = module
-        .functions
+    let made = made_in(&module, "main");
+    let absent = made
         .iter()
-        .find(|function| function.symbol.as_str() == "main")
-        .expect("pointer Option fixture should include main");
-    let instructions =
-        main.blocks.iter().flat_map(|block| block.instructions.iter()).collect::<Vec<_>>();
-    assert_eq!(
-        instructions
-            .iter()
-            .filter(|instruction| matches!(instruction, BackendInstruction::EnumConstruct { layout, .. } if layout.niche_pointer))
-            .count(),
-        1
-    );
+        .filter(|made| matches!(made, BackendInstruction::EnumConstruct { payload: None, .. }));
+    assert_eq!(absent.count(), 1);
 }
 
 #[test]
@@ -180,7 +152,7 @@ fn lowers_nested_case_expression_through_a_merge_owner() {
     let module = lower_scalar_program("actus_root", &program, None)
         .expect("nested case should lower through a merge owner");
     let sum = module.functions.first().expect("nested case fixture should include a function");
-    assert!(sum.blocks.len() >= 5, "nested case should create branch and merge blocks");
+    assert_eq!(sum.blocks.len(), 4, "nested case should create branch and merge blocks");
     assert!(sum.blocks.iter().flat_map(|block| block.instructions.iter()).any(
         |instruction| matches!(instruction, BackendInstruction::Jump { arguments, .. } if !arguments.is_empty())
     ));
@@ -223,18 +195,7 @@ fn records_user_defined_drop_with_a_neutral_performance_bridge_symbol() {
             |function| function.symbol.as_str() == "actus_root__performance_drop__Drop_Counter"
         )
     );
-    let descriptor = module.functions[0]
-        .cleanup
-        .iter()
-        .flat_map(|plan| plan.resolved_bridges.iter().flatten())
-        .next()
-        .expect("Drop cleanup should have a resolved descriptor");
-    assert_eq!(descriptor.descriptor.bridge, actus::codegen::BackendCleanupBridge::PerformanceDrop);
-    assert_eq!(descriptor.layout.size, 4);
-    assert_eq!(
-        descriptor.performance_symbol.as_ref().map(|symbol| symbol.as_str()),
-        Some("actus_root__performance_drop__Drop_Counter")
-    );
+    assert_eq!(calls(&module, "inspect", "actus_root__performance_drop__Drop_Counter"), 1);
 }
 
 #[test]
@@ -245,28 +206,12 @@ fn lowers_aggregate_owner_construction_into_scoped_drop_cleanup() {
     let program = actus::parser::parse(tokens).expect("aggregate owner fixture should parse");
     let module = lower_scalar_program("actus_root", &program, Some("main"))
         .expect("aggregate owner should lower through the neutral contract");
-    let main = module
-        .functions
-        .iter()
-        .find(|function| function.symbol.as_str() == "main")
-        .expect("entry function should be present");
-    let instructions =
-        main.blocks.iter().flat_map(|block| block.instructions.iter()).collect::<Vec<_>>();
     assert!(
-        instructions.iter().any(|instruction| matches!(
-            instruction,
-            BackendInstruction::AggregateConstruct { .. }
-        ))
+        made_in(&module, "main")
+            .iter()
+            .any(|made| matches!(made, BackendInstruction::AggregateFieldStore { offset: 0, .. }))
     );
-    assert!(instructions.iter().any(|instruction| {
-        matches!(
-            instruction,
-            BackendInstruction::Cleanup {
-                operand: Some(operand),
-                ..
-            } if operand.bridge == actus::codegen::BackendCleanupBridge::PerformanceDrop
-        )
-    }));
+    assert_eq!(calls(&module, "main", "actus_root__performance_drop__Drop_Counter"), 1);
 }
 
 #[test]
@@ -277,20 +222,16 @@ fn lowers_arena_constructor_and_placement_into_neutral_instructions() {
     let program = actus::parser::parse(tokens).expect("arena fixture should parse");
     let module = lower_scalar_program("actus_root", &program, Some("main"))
         .expect("arena constructor and placement should lower through the neutral contract");
-    let instructions = module.functions[0]
-        .blocks
+    let made = made_in(&module, "main");
+    // 64 bytes that values are placed in, and behind them the number of bytes that are given away.
+    let storage = actus::codegen::BackendLayout { size: 80, alignment: 16 };
+    assert!(made.iter().any(|made| {
+        matches!(made, BackendInstruction::FrameSlot { layout, .. } if *layout == storage)
+    }));
+    let counts = made
         .iter()
-        .flat_map(|block| block.instructions.iter())
-        .collect::<Vec<_>>();
-    assert!(instructions.iter().any(|instruction| matches!(
-        instruction,
-        BackendInstruction::ArenaConstruct { capacity: 64, .. }
-    )));
-    assert!(instructions.iter().any(|instruction| matches!(
-        instruction,
-        BackendInstruction::ArenaPlace { capacity: 64, value_layout, .. }
-            if value_layout.size == 8 && value_layout.alignment == 4
-    )));
+        .filter(|made| matches!(made, BackendInstruction::AggregateFieldStore { offset: 76, .. }));
+    assert_eq!(counts.count(), 2, "the arena begins empty, and the placement takes bytes");
 }
 
 #[test]
@@ -445,19 +386,9 @@ fn lowers_explicit_scalar_drop_without_backend_cleanup() {
     let program = actus::parser::parse(tokens).expect("explicit scalar drop fixture should parse");
     let module = actus::codegen::lower_scalar_program("actus_root", &program, None)
         .expect("scalar drop should lower through the neutral contract");
-    let instructions = module.functions[0]
-        .blocks
-        .iter()
-        .flat_map(|block| block.instructions.iter())
-        .collect::<Vec<_>>();
-    assert!(
-        instructions
-            .iter()
-            .all(|instruction| { !matches!(instruction, BackendInstruction::Cleanup { .. }) })
-    );
-    assert!(instructions.iter().any(|instruction| {
-        matches!(instruction, BackendInstruction::Return { value: Some(_), .. })
-    }));
+    let instructions = made_in(&module, "main");
+    assert!(!instructions.iter().any(|made| matches!(made, BackendInstruction::Call { .. })));
+    assert!(matches!(instructions.last(), Some(BackendInstruction::Return { value: Some(_), .. })));
 }
 
 #[test]
@@ -468,24 +399,12 @@ fn preserves_distinct_result_payload_types_for_case_bindings() {
     let program = actus::parser::parse(tokens).expect("mixed Result fixture should parse");
     let module = actus::codegen::lower_scalar_program("actus_root", &program, None)
         .expect("mixed Result case should lower through the neutral contract");
-    let bindings = module.functions[0]
-        .blocks
-        .iter()
-        .flat_map(|block| block.instructions.iter())
-        .filter_map(|instruction| match instruction {
-            BackendInstruction::EnumPayloadBinding { payload_type, .. } => Some(payload_type),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    assert!(bindings.iter().any(|payload_type| {
-        matches!(payload_type, actus::codegen::BackendValueType::Region { .. })
-    }));
-    assert!(bindings.iter().any(|payload_type| {
-        matches!(
-            payload_type,
-            actus::codegen::BackendValueType::Integer { signed: true, width: 32 }
-        )
-    }));
+    let number = actus::codegen::BackendValueType::Integer { signed: true, width: 32 };
+    assert!(made_in(&module, "inspect").iter().any(|made| matches!(
+        made,
+        BackendInstruction::AggregateFieldLoad { offset: 8, ty, .. } if *ty == number
+    )));
+    assert_eq!(calls(&module, "inspect", REGION_DROP_SYMBOL), 1);
 }
 
 #[test]
@@ -496,29 +415,12 @@ fn preserves_result_payload_types_for_call_results() {
     let program = actus::parser::parse(tokens).expect("call Result fixture should parse");
     let module = actus::codegen::lower_scalar_program("actus_root", &program, None)
         .expect("call Result case should lower through the neutral contract");
-    let inspect = module
-        .functions
-        .iter()
-        .find(|function| function.symbol.as_str().ends_with("inspect"))
-        .expect("inspect function should be present");
-    let bindings = inspect
-        .blocks
-        .iter()
-        .flat_map(|block| block.instructions.iter())
-        .filter_map(|instruction| match instruction {
-            BackendInstruction::EnumPayloadBinding { payload_type, .. } => Some(payload_type),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    assert!(bindings.iter().any(|payload_type| {
-        matches!(payload_type, actus::codegen::BackendValueType::Region { .. })
-    }));
-    assert!(bindings.iter().any(|payload_type| {
-        matches!(
-            payload_type,
-            actus::codegen::BackendValueType::Integer { signed: true, width: 32 }
-        )
-    }));
+    let number = actus::codegen::BackendValueType::Integer { signed: true, width: 32 };
+    assert!(made_in(&module, "inspect").iter().any(|made| matches!(
+        made,
+        BackendInstruction::AggregateFieldLoad { offset: 8, ty, .. } if *ty == number
+    )));
+    assert_eq!(calls(&module, "inspect", REGION_DROP_SYMBOL), 1);
 }
 use actus::lexer::scan;
 use actus::parser::parse;
@@ -837,31 +739,7 @@ fn lowers_local_region_cleanup_at_nested_scope_boundary() {
     let program = parse(tokens).expect("nested Region fixture should parse");
     let module = lower_scalar_program("actus_root", &program, None)
         .expect("nested local Region cleanup should lower through the shared pipeline");
-    let inspect = module
-        .functions
-        .iter()
-        .find(|function| function.symbol.as_str().ends_with("inspect"))
-        .expect("inspect function should be present");
-    let nested_block = inspect
-        .blocks
-        .iter()
-        .find(|block| {
-            block
-                .instructions
-                .iter()
-                .any(|instruction| matches!(instruction, BackendInstruction::Cleanup { .. }))
-        })
-        .expect("nested block must contain the local Region cleanup");
-    let cleanup_index = nested_block
-        .instructions
-        .iter()
-        .position(|instruction| matches!(instruction, BackendInstruction::Cleanup { .. }))
-        .expect("nested local Region must be cleaned at scope exit");
-    let return_index = nested_block
-        .instructions
-        .iter()
-        .position(|instruction| matches!(instruction, BackendInstruction::Return { .. }));
-    assert!(return_index.is_none() || cleanup_index < return_index.unwrap());
+    assert_eq!(calls(&module, "inspect", REGION_DROP_SYMBOL), 1);
 }
 
 /// REQ-CLEAN-0077
@@ -873,16 +751,6 @@ fn lowers_loop_break_with_region_unwind_cleanup() {
     let program = parse(tokens).expect("loop Region fixture should parse");
     let module = lower_scalar_program("actus_root", &program, None)
         .expect("loop Region cleanup should lower through the shared pipeline");
-    let inspect = module
-        .functions
-        .iter()
-        .find(|function| function.symbol.as_str().ends_with("inspect"))
-        .expect("inspect function should be present");
-    let cleanup_count = inspect
-        .blocks
-        .iter()
-        .flat_map(|block| block.instructions.iter())
-        .filter(|instruction| matches!(instruction, BackendInstruction::Cleanup { .. }))
-        .count();
-    assert_eq!(cleanup_count, 1, "loop break must clean the Region exactly once");
+    let released = calls(&module, "inspect", REGION_DROP_SYMBOL);
+    assert_eq!(released, 1, "loop break must clean the Region exactly once");
 }

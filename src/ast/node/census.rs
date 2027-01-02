@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::ast::{Block, Node, NodeId, NodeIds, Program};
+use crate::ast::{Node, NodeId, NodeIds, Program};
 
 /// A node whose identity breaks REQ-CG-0048.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -45,22 +45,6 @@ impl Program {
             "REQ-CG-0048 does not hold {phase}: {:?}",
             self.node_identity_faults()
         );
-    }
-}
-
-impl Block {
-    /// REQ-CG-0048: [`Program::node_identity_faults`] for the nodes of one
-    /// block of `owner`, counted against the identities `given`.
-    pub(crate) fn node_identity_faults(
-        &self,
-        owner: &str,
-        given: &NodeIds,
-    ) -> Vec<NodeIdentityFault> {
-        let mut faults = Vec::new();
-        let mut census = Census::default();
-        self.for_each_node(|node| census.node(node));
-        census.report(owner, given, &mut faults);
-        faults
     }
 }
 

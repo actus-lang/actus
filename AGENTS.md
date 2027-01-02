@@ -13,7 +13,7 @@ Every module must have one clear responsibility. Unrelated functionality must be
 The compiler pipeline is strictly one-directional:
 
 ```text
-lexer -> parser -> ast -> semantic -> codegen
+lexer -> parser -> ast -> semantic -> mira -> codegen
 ```
 
 Dependencies may move forward through this pipeline only. Reverse dependencies are strictly forbidden.
@@ -24,7 +24,10 @@ The following boundaries are mandatory:
 - The parser must not perform ownership or borrow checking.
 - AST types must not depend on C99 code-generation details.
 - The semantic analyzer must not print directly to the terminal.
-- The code generator must not infer or repair semantic correctness.
+- MIRA (`src/mira`) is made from a checked program only. It decides what happens in
+  which order, and names no back end.
+- The code generator makes functions from MIRA bodies. It must not infer or repair
+  semantic correctness, and it derives no release of its own.
 - Diagnostics must be represented independently from terminal rendering.
 - Backend-specific types must not leak into frontend modules.
 

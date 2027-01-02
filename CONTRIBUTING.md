@@ -174,7 +174,7 @@ Large architectural decisions should be recorded under `docs/decisions/` and ref
 Actus follows this one-directional compiler pipeline:
 
 ```text
-lexer -> parser -> ast -> semantic -> codegen
+lexer -> parser -> ast -> semantic -> mira -> codegen
 ```
 
 Reverse dependencies are not allowed. Avoid generic modules such as `utils.rs`, `helpers.rs`, and `misc.rs`. Keep files and functions within the size limits defined in `AGENTS.md`.

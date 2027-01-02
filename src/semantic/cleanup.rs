@@ -106,11 +106,6 @@ impl SemanticModel {
         let held = self.held_boxes.iter().find(|held| held.binding_index == binding_index);
         held.map(|held| &held.type_name).or_else(|| self.binding_type_names.get(&binding_index))
     }
-
-    /// Whether the binding `binding_index` holds a box and observes its contents.
-    pub(crate) fn holds_box(&self, binding_index: usize) -> bool {
-        self.held_boxes.iter().any(|held| held.binding_index == binding_index)
-    }
 }
 
 /// A value that an expression produces and no binding receives (ADR-0125,

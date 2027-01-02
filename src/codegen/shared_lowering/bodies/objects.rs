@@ -108,12 +108,7 @@ impl DynamicObjects {
             span: perform.span,
         };
         let receiver = lower_parameter(&receiver, layouts)?;
-        let receiver = LoweredParameter {
-            ty: receiver.ty,
-            mode: receiver.passing,
-            takes_value: false,
-            dynamic_role: None,
-        };
+        let receiver = LoweredParameter { ty: receiver.ty, mode: receiver.passing };
         self.tables.insert((id, target), RoleTable { symbol, slots, receiver });
         Ok(())
     }

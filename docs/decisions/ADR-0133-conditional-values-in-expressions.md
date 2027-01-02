@@ -49,10 +49,8 @@ one that acts.
 
 [REQ-CG-0009] The branch that is not taken takes no part in the action:
 nothing it would read, index, divide, add, call or print happens, and nothing
-in it can trap. A conditional value evaluates every branch eagerly, as a
-select, only when every branch value is a literal or the read of a binding and
-no branch has a statement. Every other conditional value is lowered with
-branches, so that only the taken branch runs.
+in it can trap. Every conditional value is lowered with branches, so that only the
+taken branch runs.
 
 [REQ-CG-0010] A statement of the taken branch runs exactly once, and a
 participant that a branch writes, by assignment, compound assignment or an
@@ -66,20 +64,16 @@ a scalar value: a `return`, a binding, an assignment, an argument of a verb, a
 method or an intrinsic, an operand, a field, a payload, an index, a condition
 and the value of a branch of another conditional.
 
-Code generation keeps REQ-CG-0010 the way an `if` statement does. The
-participants that a branch writes, the scalars it assigns, adds to or lends as
-`ins`, are named before the branches are lowered; every branch starts from the
-state the participants had before the conditional, and hands the state it left
-them in to the point where the branches meet, which takes one parameter for
-each participant. The statements after the conditional see the participants in
-the state of the branch that was taken. The same naming covers the `ins` loan
-of a scalar in a branch of an `if` statement, of a `case` arm and of a loop
-body (bug #147), and the right operand of `&&` and `||` that holds a
-conditional value.
+A conditional value is made like an `if` statement (REQ-CG-0108 in ADR-0148): each
+branch gives its value to the place that takes the conditional, and where the
+branches meet each of them brings the words that a later action takes
+(REQ-CG-0118). The statements after the conditional see the participants in the state
+of the branch that was taken. This covers also the `ins` loan of a scalar in a branch
+of an `if` statement, of a `case` arm and of a loop body (bug #147), and the right
+operand of `&&` and `||` that holds a conditional value.
 
-Rust and C evaluate the operands of a conditional expression eagerly only when
-the language says so; here the model decides, and the model says that the
-untaken alternative is not a participant.
+The model decides this, and the model says that the untaken alternative is not a
+participant.
 
 ### Rejections (E1150, retired)
 
@@ -371,7 +365,8 @@ a participant, named with its role or observed, waits for the action
 
 [REQ-CG-0039] An action takes the participants that its arguments name when it
 acts, after every part of the statement was evaluated, and an assignment takes
-its place then, which is when an index outside that place stops the program: `look(p: abs p, n: poke(p: ins p))` observes what `poke` left,
+its place then. An index that is outside such a participant or place stops the
+program then: `look(p: abs p, n: poke(p: ins p))` observes what `poke` left,
 and `two(p: dat p, n: poke(p: ins p))` hands that value over. A part that
 borrows or replaces a participant that an earlier part names is therefore a
 step of its own. The place may be the contents of a box, whose block the

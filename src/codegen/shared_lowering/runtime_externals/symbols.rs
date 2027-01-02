@@ -207,7 +207,7 @@ fn append_format_externals(
 pub(crate) fn referenced_runtime_symbols(
     functions: &[BackendFunction],
 ) -> std::collections::BTreeSet<String> {
-    let mut symbols = functions
+    functions
         .iter()
         .flat_map(|function| function.blocks.iter())
         .flat_map(|block| block.instructions.iter())
@@ -217,18 +217,7 @@ pub(crate) fn referenced_runtime_symbols(
             }
             _ => None,
         })
-        .collect::<std::collections::BTreeSet<_>>();
-    if symbols.contains(crate::runtime::REGION_OPEN_SYMBOL)
-        || functions.iter().any(|function| {
-            function.parameters.iter().any(|parameter| {
-                parameter.ty == BackendValueType::Pointer
-                    && matches!(parameter.passing, BackendPassingMode::OwnershipTransfer { .. })
-            })
-        })
-    {
-        symbols.insert(crate::runtime::BUFFER_DROP_SYMBOL.to_owned());
-    }
-    symbols
+        .collect()
 }
 pub(crate) fn append_performance_externals(
     externals: &mut Vec<BackendExternal>,

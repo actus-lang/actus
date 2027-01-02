@@ -29,13 +29,6 @@ pub(in crate::codegen::shared_lowering) struct BodyUnit<'a> {
     pub(in crate::codegen::shared_lowering) callees: &'a LoweredCallees,
 }
 
-/// Whether the functions are made from the bodies. Until step M3 is done, a build with debug
-/// assertions makes them from the bodies where `ACTUS_LOWERING=mira` says so, so that both ways
-/// can be compared; every other build has one way.
-pub(in crate::codegen::shared_lowering) fn is_lowered_from_mira() -> bool {
-    cfg!(debug_assertions) && std::env::var_os("ACTUS_LOWERING").is_some_and(|way| way == "mira")
-}
-
 /// The functions of the callables that `analysis` judged: the verbs of `declarations`, which have
 /// the symbols `verb_symbols`, and the methods that the unit performs itself. The functions that end their values stand behind them.
 /// REQ-CG-0117, REQ-CG-0125

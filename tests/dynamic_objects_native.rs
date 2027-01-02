@@ -1,12 +1,11 @@
 //! Dynamic objects when the program runs: what a method of one gets and gives back, and which
-//! participants can be one. Each program is made by both lowerings, from the syntax tree and from
-//! MIRA (ADR-0148, step M3), on every back end that is built in.
-#![cfg(all(unix, debug_assertions))]
+//! participants can be one. Each program is built on every back end that is built in.
+#![cfg(unix)]
 
-#[path = "codegen/both_lowerings.rs"]
-mod both_lowerings;
+#[path = "codegen/program_runs.rs"]
+mod program_runs;
 
-use both_lowerings::{BACKENDS, LOWERINGS, assert_writes, run};
+use program_runs::{BACKENDS, assert_writes, run};
 
 const SIZED: &str = "role Sized { verb size(abs self: Self) -> Int; }
 verb seen(abs value: dynamic Sized) -> Int { return size(self: abs value); }
@@ -116,10 +115,8 @@ verb main() {
 }
 ";
     for backend in BACKENDS {
-        for lowering in LOWERINGS {
-            let done = run(&format!("{SIZED}{source}"), backend, lowering);
-            assert_eq!((done.stdout.as_str(), done.exit), ("4\n", Some(101)), "{backend}");
-            assert!(done.stderr.starts_with("error: index out of bounds at "), "{}", done.stderr);
-        }
+        let done = run(&format!("{SIZED}{source}"), backend);
+        assert_eq!((done.stdout.as_str(), done.exit), ("4\n", Some(101)), "{backend}");
+        assert!(done.stderr.starts_with("error: index out of bounds at "), "{}", done.stderr);
     }
 }

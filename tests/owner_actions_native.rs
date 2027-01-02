@@ -1,12 +1,11 @@
 //! What happens to owners when the program runs: where they end, what a buffer and an arena hold,
-//! and how a box is built. Each program is made by both lowerings, from the syntax tree and from
-//! MIRA (ADR-0148, step M3), on every back end that is built in.
-#![cfg(all(unix, debug_assertions))]
+//! and how a box is built. Each program is built on every back end that is built in.
+#![cfg(unix)]
 
-#[path = "codegen/both_lowerings.rs"]
-mod both_lowerings;
+#[path = "codegen/program_runs.rs"]
+mod program_runs;
 
-use both_lowerings::{assert_stops, assert_writes};
+use program_runs::{assert_stops, assert_writes};
 
 /// A type whose end writes its number.
 const LEAF: &str = "struct Leaf { erg id: Int, }

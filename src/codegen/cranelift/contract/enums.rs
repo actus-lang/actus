@@ -32,7 +32,6 @@ pub(super) fn lower(
 
 /// Builds an enum value in storage of its own. What the verb returns is copied into the caller's
 /// slot where it is returned, so a value that another path returns does not take its place.
-/// REQ-CG-0042
 fn lower_construct(
     module: &ObjectModule,
     builder: &mut FunctionBuilder<'_>,

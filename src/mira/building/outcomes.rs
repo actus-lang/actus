@@ -12,7 +12,7 @@ impl BodyBuilder<'_> {
     /// Takes the `Ok` out of the outcome `expression` for the `?` at `span`, and gives the place
     /// where it lies; `None` for an `Ok` that holds nothing. On the path of an `Err` the caller is
     /// given the same `Err`, and the body ends.
-    /// REQ-CG-0111
+    /// REQ-CG-0111, REQ-CLEAN-0050
     pub(super) fn tried(
         &mut self,
         expression: &Expr,

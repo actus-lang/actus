@@ -195,7 +195,7 @@ impl BodyLowering<'_> {
 
     /// Puts a second value like the observed one at `result`. Only a type whose values own nothing
     /// is duplicated, so the bytes are the value.
-    /// REQ-CG-0064
+    /// REQ-CG-0005, REQ-CG-0064, REQ-COPY-0016
     fn duplicate(
         &mut self,
         arguments: &[Argument],

@@ -45,8 +45,9 @@ the same ownership state that it checks moves with, after the expressions of
 the exit statement have been analyzed: a value that the operand of a `return`
 moves is not live at that `return`.
 
-[REQ-CG-0007] Code generation executes these lists and derives nothing itself;
-a list names its bindings by identity, never by name.
+[REQ-CG-0007] Code generation performs the ends that a body has and derives none
+itself. An end names the participant that ends by its identity, never by its name
+(REQ-CG-0112 in ADR-0148).
 
 [REQ-CLEAN-0024] There is no drop flag and no other hidden run-time ownership
 state.
@@ -270,9 +271,9 @@ an intrinsic (an argument must be a place its role binds, with or without a
 `?`) and in a `case` guard.
 The fix is to bind the value first, `erg value = load()?;`.
 
-[REQ-CG-0008] The expression lowering no longer accepts a `?`: one that reached
-it would use the whole `Result` as its value and never return, so it is an
-internal error.
+[REQ-CG-0008, retired by ADR-0148] REQ-CG-0111 replaces it: a `?` has a form of its
+own in MIRA, so no lowering can take it for the whole `Result`. The rule said that
+the lowering of an expression does not accept a `?`.
 
 [REQ-CLEAN-0052] A drop contract receives its value through `ins self` and
 must not take ownership of it again: a contract that builds or passes on an
@@ -485,19 +486,17 @@ carried an owner's value did not know that the value owned a block, so the
 owner was never released after the loop or the branches.
 
 [REQ-CLEAN-0084] The heap block of a large aggregate is released exactly once:
-by the end of the scope of the owner that holds it, by an assignment that gives
-a new value to an owner that holds its value, or by the `return` that hands the
-value to the caller once the value is in the caller's return slot. An owner
-whose value was moved or dropped holds no block, and an assignment to it
-releases nothing (REQ-CLEAN-0055).
+where the storage of the participant that holds the block ends (REQ-CG-0121 in
+ADR-0148). On a `return` this is when the value is at the place where the caller
+takes it. What becomes of the value does not matter for its block: an owner that
+handed its value over, or dropped it, keeps storage until its scope ends.
 
-[REQ-CG-0026] Every owner of a large aggregate holds a heap block of its own.
-A value that has none, such as a call result in the caller's return slot, a
-parameter, or the merge of arms that do not all hand over a block, is copied
-into a new block when an owner takes it. A block parameter of a loop, an `if`
-or a `case` that carries an owner's value owns the block when the value before
-it owned one, and the merge of an `if` or a `case` value owns the block when
-every arm hands over one.
+[REQ-CG-0026] Every owner of a large aggregate has a heap block of its own from
+where its storage begins to where it ends. A value that an owner gives to another
+one goes over with its block, and the giver takes the other block, so nothing is
+copied. Every other value, such as the result of a call or the value of a choice, is
+made in the block of the owner that takes it. Where paths meet, each of them brings
+the block that the owner holds there.
 
 The literal of bug #245 that was copied into the old block of an owner that
 holds its value is now given to the owner like any other value, and the old
@@ -524,14 +523,11 @@ hands the callee a block of its own and treats the parameter as the owner of
 that block.
 
 [REQ-CG-0027] A large aggregate that a callee takes over, as a `dat` or an `erg`
-participant, is handed to it in a heap block of its own. The block of an
-owner, a literal or a parameter that was taken over goes over as it is; a value
-that has none, such as a call result in the caller's return slot, is copied
-into a new block first. The parameter
-owns that block (REQ-CG-0026): the exits of the callee release it, a move
-hands it on, and a `return` of the parameter releases it once the value is in
-the caller's return slot (REQ-CLEAN-0084). This also holds for a `dat` argument
-of a bridge to C, which receives a block of its own.
+participant, goes over where it lies: in a block that the caller made for it. The
+callee owns the value and ends it, hands it on or returns it. The block stays with
+the verb that made it, which releases it after the call (REQ-CLEAN-0084), and no
+owner of the caller takes part in the value any more. This also holds for a `dat`
+argument of a C function (REQ-CLEAN-0095).
 
 No program changes its check result.
 
@@ -547,12 +543,9 @@ return slot, which has none. The merge owned a block only when every arm
 handed one over, so here it owned none, `x` copied the value into a new block,
 and the literal's block was never released on its path.
 
-[REQ-CG-0028] When one arm of an `if` or a `case` value of a large aggregate
-hands over a heap block, every arm does: an arm whose value has none, such as
-a call result in the caller's return slot, copies it into a new block at the
-end of the arm, and the merge owns the block on every path (REQ-CG-0026). Arms
-none of which hands over a block are left as they are, and the owner that
-takes the merge copies it once.
+[REQ-CG-0028, retired by ADR-0148] REQ-CG-0026 and REQ-CG-0108 replace it: each arm
+gives its value to the place that takes the choice, so no arm has a block that
+another one lacks. The rule said that every arm hands over a block when one does.
 
 No program changes its check result.
 
@@ -575,15 +568,14 @@ The constructor also copied as many bytes as the payload area holds, which is
 the size of the largest payload of any variant. A payload of a smaller
 variant, such as `A(L)` beside `C { l: L, n: Int }`, was read past its end.
 
-[REQ-CG-0029] An enum constructor whose payload, or a field of whose payload,
-is a large aggregate in a heap block of its own releases that block once the
-bytes are in the enum's storage. A payload stored as an address (an `abs`
-view) and a value that owns no block, such as a call result in the caller's
-return slot, release nothing (REQ-CLEAN-0084).
+[REQ-CG-0029] When a large aggregate in a heap block of its own becomes the payload
+of an enum, or a part of it, its block is released after the bytes are in the
+enum's storage (REQ-CLEAN-0084). A payload stored as an address (an `abs` view)
+releases nothing.
 
 [REQ-CG-0030] An enum constructor copies the payload's own size into the
-payload area, never more than the area holds; the rest of the area is left as
-it is.
+payload area, never more than the area holds; the rest of the area is zero
+(REQ-CG-0123 in ADR-0148).
 
 No program changes its check result.
 

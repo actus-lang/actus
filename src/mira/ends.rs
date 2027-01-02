@@ -71,7 +71,7 @@ impl TypeEnds<'_> {
     /// leaves only zeroes behind, for the value or for a part that it owns. A view and a loan
     /// belong to another owner. A value of a type parameter is judged for the worst case, a type
     /// whose end acts.
-    /// REQ-CG-0112, REQ-CLEAN-0079, REQ-CLEAN-0103, REQ-VIEW-0098
+    /// REQ-CG-0112, REQ-CLEAN-0020, REQ-CLEAN-0079, REQ-CLEAN-0103, REQ-VIEW-0098
     pub(crate) fn act(&self, held: HeldType) -> bool {
         if held.holding != Holding::Owned || self.is_value(held.ty) {
             return false;

@@ -1,12 +1,11 @@
 //! What the actions on scalars do when the program runs: operators, casts, choices, loops, calls,
-//! words that are lent, and the console. Each program is made by both lowerings, from the syntax
-//! tree and from MIRA (ADR-0148, step M3), on every back end that is built in.
-#![cfg(all(unix, debug_assertions))]
+//! words that are lent, and the console. Each program is built on every back end that is built in.
+#![cfg(unix)]
 
-#[path = "codegen/both_lowerings.rs"]
-mod both_lowerings;
+#[path = "codegen/program_runs.rs"]
+mod program_runs;
 
-use both_lowerings::{BACKENDS, assert_stops, assert_writes, run};
+use program_runs::{BACKENDS, assert_stops, assert_writes, run};
 
 /// REQ-CG-0117
 #[test]
@@ -190,7 +189,7 @@ fn a_loop_ends_after_the_largest_index() {
 }
 ";
     for backend in BACKENDS {
-        let done = run(source, backend, "mira");
+        let done = run(source, backend);
         assert_eq!((done.stdout.as_str(), done.exit), ("0\n", Some(0)), "{backend}");
     }
 }

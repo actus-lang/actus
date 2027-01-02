@@ -21,10 +21,10 @@ value for each block.
 
 ## Decision
 
-[REQ-CLEAN-0076] The neutral native body lowerer records the active
-binding-to-SSA mapping when each block is entered. Distributed scope cleanup
-uses the snapshot belonging to the block receiving the cleanup. Case-scope exit
-cleanup uses the mapping captured immediately after payload binding.
+[REQ-CLEAN-0076, retired by ADR-0148] REQ-CG-0112 and REQ-CG-0118 replace it: an end
+is an action of the block in which it happens, and the block takes the words that it
+needs from every way that leads there. The rule said that the lowering keeps the
+values of the bindings at the entry of each block for the cleanup of that block.
 
 [REQ-CLEAN-0077] A structured transfer into a nested
 control-flow region does not run the enclosing scope cleanup before the nested

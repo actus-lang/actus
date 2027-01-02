@@ -405,6 +405,45 @@ verb eat(dat p: N, erg n: Int) -> Int { return p.n * 100 + n; }
     }
 }
 
+/// An element that takes part in a call is taken when the call acts, whatever the arguments behind
+/// it are made with. Its index is evaluated where it is written, and where there is no such
+/// element the program stops after every argument was evaluated.
+/// REQ-CG-0038, REQ-CG-0039
+#[test]
+fn an_element_that_is_not_there_stops_the_program_when_its_action_acts() {
+    const VERBS: &str = r#"
+struct Page { n: Int, k: Int, }
+verb at(erg i: Int) -> Int { println(int: 1); return i; }
+verb said(erg n: Int) -> Int { println(int: n); return n; }
+verb see(abs page: Page, erg n: Int) -> Int { return page.n * 10 + n; }
+verb turn(ins page: Page, erg n: Int) -> Int { page.n += n; return page.n + 0; }
+"#;
+    for (label, call, expected) in [
+        ("observed", "see(page: abs pages[at(i: k)], n: said(n: 2))", "52"),
+        (
+            "observed-if",
+            "see(page: abs pages[at(i: k)], n: if k > 0 { said(n: 2) } else { 3 })",
+            "52",
+        ),
+        ("lent", "turn(page: ins pages[at(i: k)], n: said(n: 2))", "7"),
+        ("lent-if", "turn(page: ins pages[at(i: k)], n: if k > 0 { said(n: 2) } else { 3 })", "7"),
+    ] {
+        let program = |index: i32| {
+            format!(
+                "{VERBS}verb run(erg k: Int) -> Int {{
+    erg pages = Array[Page, 3](); pages[1] = Page {{ n: 5, k: 0, }};
+    println(int: {call}); return 0;
+}}
+verb main() -> Int {{ return run(k: {index}); }}
+"
+            )
+        };
+        let label = format!("taken-element-{label}");
+        assert_prints(&label, &program(1), &format!("1 2 {expected}"));
+        assert_stops(&label, &program(9), ("1 2", "index out of bounds"));
+    }
+}
+
 /// What a call of a role method gives is told by what takes it, where the methods of two roles
 /// share their name.
 /// REQ-CG-0038

@@ -1,11 +1,10 @@
 //! The heap block of a large aggregate (64 KiB or more) is released exactly once (ADR-0125,
-//! REQ-CLEAN-0084): by the scope that ends its owner, by an assignment that replaces the value of
-//! an owner that holds it, or by the return that hands it to the caller. Every owner holds a block
-//! of its own (REQ-CG-0026). The old block leaked on every reassignment, a verb leaked the block it
-//! returned from, and a block parameter of a loop, an `if` or a `case` lost track of the block it
-//! carried, so its owner was never released (bug #236). Each program prints what it reads, on
-//! every back end that is built in, natively and under valgrind when it is installed, so a leak, a
-//! double release and a read of freed memory all fail.
+//! REQ-CLEAN-0084): where the storage of the participant that holds it ends. Every owner holds a
+//! block of its own (REQ-CG-0026). The old block leaked on every reassignment, a verb leaked the
+//! block it returned from, and an owner that a loop, an `if` or a `case` changed was never released
+//! (bug #236). Each program prints what it reads, on every back end that is built in, natively and
+//! under valgrind when it is installed, so a leak, a double release and a read of freed memory all
+//! fail.
 #![cfg(unix)]
 
 use std::fs;
@@ -103,7 +102,7 @@ fn program(body: &str) -> String {
     format!("{TYPES}verb main() -> Int {{ {body} return 0; }}\n")
 }
 
-/// The block an owner held is released when a literal, a call result or another binding's value
+/// No block of an owner is left behind when a literal, a call result or another binding's value
 /// replaces it, for a struct, an array and a generic struct.
 ///
 /// REQ-CLEAN-0084, REQ-CLEAN-0021, REQ-CG-0026, BUG-0236
@@ -163,8 +162,8 @@ fn an_assignment_releases_the_block_it_replaces() {
     }
 }
 
-/// A verb releases the block of the large value it returns once the value is in the caller's
-/// return slot, and the caller's owner releases its own block.
+/// A verb releases the blocks of its own owners after the value that it returns is at the place
+/// where the caller takes it, and the caller's owner releases its own block.
 ///
 /// REQ-CLEAN-0084, REQ-CG-0026, BUG-0236
 #[test]
@@ -179,7 +178,7 @@ fn a_returned_large_value_is_released_once() {
 }
 
 /// An owner assigned in a loop keeps a block of its own on every iteration: each block is
-/// released once, by the next assignment, by an owner it moved to, or after the loop.
+/// released once, in the loop or after it, also when its value moved to another owner.
 ///
 /// REQ-CLEAN-0084, REQ-CG-0026, REQ-CG-0023, BUG-0236
 #[test]
@@ -235,7 +234,8 @@ fn an_owner_assigned_in_a_loop_releases_each_block_once() {
 }
 
 /// An owner assigned in a branch of an `if` or a `case` keeps a block of its own after the
-/// branches meet, and an `if` or a `case` value whose arms are literals hands its block over.
+/// branches meet, and an `if` or a `case` value whose arms are literals is made in the block of the
+/// owner that takes it.
 ///
 /// REQ-CLEAN-0084, REQ-CG-0026, BUG-0236
 #[test]
@@ -288,13 +288,12 @@ const DAT_VERBS: &str = "verb eat(dat l: L) { println(int: l.a); }\n\
      verb eat_array(dat a: Array[u8, 70000]) { println(int: a[0] as Int); }\n\
      verb eat_any[T](dat t: T) { }\n";
 
-/// A verb releases the block of a large aggregate it takes as a `dat` participant at its exits,
-/// or hands it on; the caller hands over the block its owner holds, or a block of its own for a
-/// value that has none, such as a call result.
+/// A verb ends the large aggregate that it takes as a `dat` participant, or hands it on. The caller
+/// releases the block in which the value went over.
 ///
 /// REQ-CG-0027, REQ-CLEAN-0084, BUG-0248
 #[test]
-fn a_dat_parameter_releases_the_block_it_is_handed() {
+fn a_large_value_that_goes_over_with_dat_leaves_no_block_behind() {
     for (label, body, expected) in [
         ("dat-binding", "erg x = make(n: 1); eat(l: dat x);", "1\n"),
         ("dat-call", "eat(l: dat make(n: 2));", "2\n"),
@@ -325,11 +324,10 @@ fn a_dat_parameter_releases_the_block_it_is_handed() {
     }
 }
 
-/// An `if` or a `case` value whose arms are a literal and a call result hands its owner a block on
-/// every path: the arm whose value has no block copies it into one, so the block the literal arm
-/// handed over is released, whichever arm runs.
+/// An `if` or a `case` value whose arms are a literal and a call result leaves no block behind,
+/// whichever arm runs.
 ///
-/// REQ-CG-0028, REQ-CG-0026, REQ-CLEAN-0084, BUG-0249
+/// REQ-CG-0026, REQ-CG-0108, REQ-CLEAN-0084, BUG-0249
 #[test]
 fn an_if_or_case_value_with_mixed_arms_releases_each_block_once() {
     for (label, body, expected) in [
@@ -506,7 +504,7 @@ verb main() -> Int {
 ///
 /// REQ-CG-0027, REQ-CLEAN-0084
 #[test]
-fn a_block_that_goes_over_with_erg_is_released_by_the_verb_that_takes_it() {
+fn a_large_value_that_goes_over_with_erg_ends_in_the_verb_that_takes_it() {
     let parts = "
 struct Page { pad: Array[u8, 70000], erg b: Buffer, n: Int, }
 struct Holder { erg p: Page, k: Int, }

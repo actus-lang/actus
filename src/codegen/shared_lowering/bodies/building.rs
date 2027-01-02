@@ -226,7 +226,7 @@ impl BodyLowering<'_> {
 impl FunctionWriter<'_> {
     /// Writes `parts`, and the tag of `variant`, at `place`. No byte of a new value stays as it
     /// was there before, so bytes that no part covers are zero.
-    /// REQ-CG-0123
+    /// REQ-CG-0030, REQ-CG-0123
     fn filled(
         &mut self,
         (owned, variant): (HeldType, Option<usize>),

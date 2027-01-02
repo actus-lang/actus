@@ -6,9 +6,9 @@ use crate::codegen::{BackendBlock, BackendFunction, BackendInstruction};
 use crate::semantic::JudgedBodies;
 
 use super::super::declarations::{SharedDeclarations, scalar_external_symbols};
-use super::super::functions::verb_symbols;
 use super::super::layout::ProgramLayouts;
 use super::super::lowered_callees::LoweredCallees;
+use super::super::orchestration::verb_symbols;
 use super::{BodyUnit, lower_bodies};
 use crate::codegen::{BackendContractError, SymbolKind};
 use crate::runtime::{BUFFER_DROP_SYMBOL, SECURE_ZERO_SYMBOL};
@@ -23,12 +23,12 @@ fn functions(source: &str) -> Result<Vec<BackendFunction>, BackendContractError>
         .expect("accept the program");
     let package = crate::modules::aggregation::registry::STANDALONE_PACKAGE_IDENTITY;
     let module = crate::modules::aggregation::registry::standalone_module_path();
-    let layouts = ProgramLayouts::new(&program, "unit", package, module, PointerWidth::U64);
+    let layouts = ProgramLayouts::new(&program, package, module, PointerWidth::U64);
     let declarations = SharedDeclarations::new("unit", &analysis.program, &layouts)?;
     let externals = declarations.externals.iter().map(|(external, _)| *external);
     let externals = scalar_external_symbols("unit", &externals.collect::<Vec<_>>(), None)?;
     let symbols = verb_symbols("unit", &declarations, None)?;
-    let callees = LoweredCallees::of_declarations(&declarations, &symbols, &externals, &layouts);
+    let callees = LoweredCallees::of_declarations(&declarations, &symbols, &externals);
     let unit = BodyUnit { namespace: "unit", layouts: &layouts, callees: &callees };
     lower_bodies(&unit, &analysis, &declarations, symbols)
 }

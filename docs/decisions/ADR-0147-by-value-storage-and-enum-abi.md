@@ -236,8 +236,9 @@ are two participants, and only one of them leaves the verb. The Cranelift back e
 built every enum value of the returned type in the caller's result slot, so the
 second one took the place of the first, which had been made and was returned.
 
-- [REQ-CG-0042] A value is built in storage of its own and is copied into the
-  result slot of the caller where it is returned.
+- [REQ-CG-0042, retired by ADR-0148] REQ-CG-0122 replaces it: the result of a verb has
+  its place at the caller, and every owner of the verb has another one. The rule said that every value is built in storage of its own and
+  is copied into the result slot of the caller where it is returned.
 
 ### What this retires
 

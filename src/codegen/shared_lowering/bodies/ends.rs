@@ -118,7 +118,7 @@ impl<'a> EndFunctions<'a> {
     }
 
     /// The parts of a value of the type `ty` whose end acts.
-    /// REQ-CLEAN-0027, REQ-CLEAN-0032, REQ-CLEAN-0033
+    /// REQ-CLEAN-0027, REQ-CLEAN-0032, REQ-CLEAN-0033, REQ-CLEAN-0100
     fn parts(&self, ty: TypeId) -> Parts {
         let held = HeldType { ty, holding: Holding::Owned };
         if let Some(element) = element_of(held) {
@@ -176,7 +176,7 @@ fn element_of(held: HeldType) -> Option<HeldType> {
 
 impl FunctionWriter<'_> {
     /// Ends the value at `found`. A value whose end does nothing is left as it is.
-    /// REQ-CG-0125, REQ-CLEAN-0027
+    /// REQ-CG-0001, REQ-CG-0007, REQ-CG-0125, REQ-CLEAN-0027, REQ-CLEAN-0057, REQ-CLEAN-0073
     pub(super) fn end(
         &mut self,
         found: Found,
@@ -279,7 +279,7 @@ impl FunctionWriter<'_> {
     }
 
     /// Ends the payload of the variant that the enum at `whole` holds.
-    /// REQ-CLEAN-0032
+    /// REQ-CG-0046, REQ-CLEAN-0032
     fn end_of_variant(
         &mut self,
         whole: &Found,

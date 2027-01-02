@@ -30,9 +30,4 @@ mod tests;
 mod transfers;
 mod writer;
 
-pub(super) use bits::{BitRun, PackedNumber, cast};
-pub(super) use console::{ConsoleCall, ConsoleValue};
-pub(super) use constants::integer_constant;
-pub(super) use functions::{BodyUnit, is_lowered_from_mira, lower_bodies};
-pub(super) use homes::NewValues;
-pub(super) use operators::push_operation_traps;
+pub(super) use functions::{BodyUnit, lower_bodies};

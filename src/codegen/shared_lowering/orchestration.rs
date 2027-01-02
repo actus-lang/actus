@@ -1,13 +1,10 @@
-use target_lexicon::PointerWidth;
-
 use crate::ast::{Program, Role, TopLevelDecl, TypeName};
 use crate::semantic::{Analysis, JudgedBodies};
 use crate::target::{EntryContract, TargetSpec};
 
-use super::bodies::{BodyUnit, is_lowered_from_mira, lower_bodies};
+use super::bodies::{BodyUnit, lower_bodies};
 use super::declarations::{SharedDeclarations, build_backend_externals, scalar_external_symbols};
 use super::errors::unsupported;
-use super::functions::{UnitLowering, lower_shared_functions, verb_symbols};
 use super::layout::ProgramLayouts;
 use super::lowered_callees::LoweredCallees;
 use super::runtime_externals;
@@ -18,7 +15,7 @@ use super::runtime_externals::{
 };
 use super::{
     BackendContractError, BackendLayoutProvider, BackendModule, BackendSymbolBindings,
-    BackendValueType,
+    BackendValueType, SymbolIdentity, SymbolKind,
 };
 
 #[doc(hidden)]
@@ -94,23 +91,12 @@ pub(crate) fn lower_program_to_backend_module_for_target_with_context(
     module_path: &str,
 ) -> Result<BackendModule, BackendContractError> {
     program.assert_node_identities("before lowering");
-    let pointer_width = target.pointer_width;
-    let layouts = ProgramLayouts::new(program, namespace, package, module_path, pointer_width);
+    let layouts = ProgramLayouts::new(program, package, module_path, target.pointer_width);
     let analysis = analyze_after_validation(program, bodies)?;
     let semantic = &analysis.model;
     reject_floating_point_on_freestanding(program, semantic, target, entry_contract)?;
     reject_implicit_large_aggregate_allocation(semantic, &layouts, target, entry_contract)?;
-    let mut module = lower_program_to_backend_module_with_layouts_and_context(
-        namespace,
-        program,
-        entry_name,
-        bindings,
-        &layouts,
-        bodies,
-        package,
-        module_path,
-        pointer_width,
-    )?;
+    let mut module = lower_unit(namespace, &analysis, entry_name, bindings, &layouts)?;
     for function in &mut module.functions {
         function.hosted_entry_return = entry_contract == EntryContract::Hosted
             && entry_name == Some(function.symbol.as_str())
@@ -225,80 +211,47 @@ fn reject_implicit_large_aggregate_allocation(
     Ok(())
 }
 
-#[cfg(test)]
-pub(crate) fn lower_program_to_backend_module_with_layouts(
+/// The functions of the unit that `analysis` judged, and the functions that they call.
+fn lower_unit(
     namespace: &str,
-    program: &Program,
+    analysis: &Analysis,
     entry_name: Option<&str>,
     bindings: Option<&BackendSymbolBindings>,
-    layouts: &impl BackendLayoutProvider,
+    layouts: &ProgramLayouts<'_>,
 ) -> Result<BackendModule, BackendContractError> {
-    let mut standalone = program.clone();
-    crate::modules::DeclarationRegistry::resolve_standalone(&mut standalone);
-    lower_program_to_backend_module_with_layouts_and_context(
-        namespace,
-        &standalone,
-        entry_name,
-        bindings,
-        layouts,
-        &JudgedBodies::default(),
-        crate::modules::aggregation::registry::STANDALONE_PACKAGE_IDENTITY,
-        crate::modules::aggregation::registry::standalone_module_path(),
-        PointerWidth::U64,
-    )
-}
-
-pub(crate) fn lower_program_to_backend_module_with_layouts_and_context(
-    namespace: &str,
-    program: &Program,
-    entry_name: Option<&str>,
-    bindings: Option<&BackendSymbolBindings>,
-    layouts: &impl BackendLayoutProvider,
-    bodies: &JudgedBodies,
-    package: &str,
-    module_path: &str,
-    pointer_width: PointerWidth,
-) -> Result<BackendModule, BackendContractError> {
-    let program_layouts =
-        ProgramLayouts::new(program, namespace, package, module_path, pointer_width);
-    let analysis = analyze_after_validation(program, bodies)?;
-    let declarations = SharedDeclarations::new(namespace, &analysis.program, &program_layouts)?;
+    let declarations = SharedDeclarations::new(namespace, &analysis.program, layouts)?;
     let externals = declarations.externals.iter().map(|(external, _)| *external);
     let external_symbols =
         scalar_external_symbols(namespace, &externals.collect::<Vec<_>>(), bindings)?;
     let verb_symbols = verb_symbols(namespace, &declarations, entry_name)?;
-    let callees = LoweredCallees::of_declarations(
-        &declarations,
-        &verb_symbols,
-        &external_symbols,
-        &program_layouts,
-    );
-    let functions = if is_lowered_from_mira() {
-        let unit = BodyUnit { namespace, layouts, callees: &callees };
-        lower_bodies(&unit, &analysis, &declarations, verb_symbols)?
-    } else {
-        let semantic = &analysis.model;
-        let plans = super::lower_semantic_cleanup_with_provider(semantic, &program_layouts)?;
-        let schedule = super::exits::CleanupSchedule::build(semantic, &program_layouts)?;
-        let unit = UnitLowering {
-            layouts,
-            callees: &callees,
-            dispatch: &declarations.dynamic,
-            cleanup: (&plans, &schedule),
-        };
-        let judged = (&analysis.program, &analysis.resolutions);
-        lower_shared_functions(&unit, judged, &declarations, verb_symbols)?
-    };
+    let callees = LoweredCallees::of_declarations(&declarations, &verb_symbols, &external_symbols);
+    let unit = BodyUnit { namespace, layouts, callees: &callees };
+    let functions = lower_bodies(&unit, analysis, &declarations, verb_symbols)?;
     let mut module = BackendModule {
         externals: build_backend_externals(declarations.externals, external_symbols)?,
         functions,
         runtime_checks: crate::codegen::RuntimeCheckReporting::Trap,
     };
     append_performance_externals(&mut module.externals, &declarations.performance_externals)?;
-    append_runtime_externals(&mut module, &program_layouts)?;
+    append_runtime_externals(&mut module, layouts)?;
     remove_defined_function_externals(&mut module);
-    module.validate()?;
     Ok(module)
+}
+
+/// The symbol of each verb of `declarations`: the verb `entry_name` is the entry of the program.
+pub(super) fn verb_symbols(
+    namespace: &str,
+    declarations: &SharedDeclarations<'_>,
+    entry_name: Option<&str>,
+) -> Result<Vec<SymbolIdentity>, BackendContractError> {
+    let symbols = declarations.verbs.iter().map(|(verb, _)| {
+        match entry_name.filter(|name| *name == verb.name) {
+            Some(_) => SymbolIdentity::entry(&verb.name),
+            None => SymbolIdentity::new(namespace, SymbolKind::Verb, &verb.name),
+        }
+        .map_err(|error| unsupported(verb.span, error.to_string()))
+    });
+    symbols.collect()
 }
 
 /// Declares the functions of the runtime that the functions of `module` call.

@@ -81,7 +81,7 @@ verb main() -> Int {{ erg r: Int = relay(); println(int: r); return 5; }}"
     assert_eq!(run_on_every_backend("return-moves", &source, "2\n1\n5\n", 5), BACKENDS_BUILT);
 }
 
-/// REQ-CLEAN-0025, REQ-CLEAN-0076
+/// REQ-CG-0001, REQ-CG-0112, REQ-CLEAN-0025
 #[test]
 fn a_returned_case_releases_an_owner_only_where_no_arm_moved_it() {
     for (label, flag, expected) in
