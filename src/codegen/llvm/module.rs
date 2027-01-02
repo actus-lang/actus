@@ -16,7 +16,7 @@ use super::super::{
 use super::context::{LlvmContext, LlvmModule};
 use super::control_flow::{BlockParameters, ModuleEmission, emit_blocks};
 use super::declarations::{
-    FunctionDeclaration, apply_freestanding_attribute, declare_cleanup_bridge, declare_function,
+    FunctionDeclaration, apply_freestanding_attributes, declare_cleanup_bridge, declare_function,
 };
 use crate::codegen::{BackendCleanupBridge, BackendInstruction};
 use crate::target::{EntryContract, TargetSpec};
@@ -41,7 +41,7 @@ pub(super) fn lower_module(
         declare_module_functions(context.raw, owned_module.raw, module, pointer_width)?;
     if entry_contract == EntryContract::Freestanding {
         for declaration in declarations.values() {
-            apply_freestanding_attribute(context.raw, declaration.value)?;
+            apply_freestanding_attributes(context.raw, declaration.value)?;
         }
     }
     let emission = ModuleEmission {

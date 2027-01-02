@@ -336,10 +336,20 @@ and `.ARM.extab*` after linking.
 
 Compiler-rt's registered freestanding builtins are selected independently of
 linker selection from the `compiler_rt_builtins` entries in
-`share/actus/toolchain.json`. In particular, the registry supplies the
-`__aeabi_memcpy`, `__aeabi_memmove`, `__aeabi_memset`, and `__aeabi_memclr`
-implementations; the linked aggregate fixture has no undefined symbols under
-`llvm-nm -u`, so Actus does not need a separate freestanding memcpy runtime.
+`share/actus/toolchain.json`. They have `__aeabi_memcpy`, `__aeabi_memmove`,
+`__aeabi_memset` and `__aeabi_memclr`, but each of these calls the plain
+`memcpy`, `memmove` or `memset`, which compiler-rt does not have.
+
+[REQ-CG-0126] An object for a target without a C library has the actions on
+bytes that its code calls. LLVM writes a copy or a fill of many bytes as a call
+of `memmove`, `memcpy` or `memset`, also where the program names none of them.
+The LLVM back end looks at the object that code generation made and defines
+those of the three that it calls, and no other, so no image has code that it
+does not use. A copy is right where the two places overlap, and reads and writes
+whole words only where both places are aligned for them. The symbols are weak: a
+definition that the program is linked with takes their place. The functions of
+such a target say that they have no C library, so LLVM makes no other call of
+one (`no-builtins`).
 
 The executable is intentionally not placed in the top-level `bin/` directory,
 where it could shadow a system `lld` on `PATH`. Its canonical location is

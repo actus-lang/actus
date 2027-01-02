@@ -5,19 +5,21 @@ use std::sync::Once;
 
 use ::object::{Object, ObjectSection, ObjectSymbol, RelocationTarget};
 use llvm_sys::core::{
-    LLVMDisposeMemoryBuffer, LLVMDisposeMessage, LLVMGetBufferSize, LLVMGetBufferStart,
-    LLVMSetTarget,
+    LLVMCloneModule, LLVMDisposeMemoryBuffer, LLVMDisposeMessage, LLVMGetBufferSize,
+    LLVMGetBufferStart, LLVMSetTarget,
 };
+use llvm_sys::prelude::LLVMModuleRef;
 use llvm_sys::target_machine::{
     LLVMCodeGenFileType, LLVMCodeModel, LLVMCreateTargetDataLayout, LLVMCreateTargetMachine,
     LLVMDisposeTargetMachine, LLVMGetTargetFromTriple, LLVMRelocMode, LLVMTargetHasTargetMachine,
-    LLVMTargetMachineEmitToFile, LLVMTargetMachineEmitToMemoryBuffer,
+    LLVMTargetMachineEmitToMemoryBuffer,
 };
 use target_lexicon::BinaryFormat;
 
 use super::super::BackendEmitError;
 use super::emission::{ObjectEmissionOptions, ObjectOptimizationLevel};
-use crate::target::TargetSpec;
+use super::{byte_actions, context::LlvmModule};
+use crate::target::{EntryContract, TargetSpec};
 
 static LLVM_TARGETS_INITIALIZED: Once = Once::new();
 
@@ -175,7 +177,7 @@ fn read_uleb128(data: &[u8], mut offset: usize) -> Result<(u64, usize), StackSiz
 /// into it: the alignment that a load or a store of a pointer claims is the
 /// one of the target, not of the machine the compiler runs on.
 pub(super) fn set_target(
-    module: llvm_sys::prelude::LLVMModuleRef,
+    module: LLVMModuleRef,
     target: &TargetSpec,
 ) -> Result<(), BackendEmitError> {
     let machine = TargetMachine::new(target, true, ObjectEmissionOptions::default())?;
@@ -198,43 +200,46 @@ fn target_triple(target: &TargetSpec) -> Result<CString, BackendEmitError> {
 }
 
 pub(super) fn emit_object(
-    module: llvm_sys::prelude::LLVMModuleRef,
+    module: LLVMModuleRef,
     target: &TargetSpec,
     output: &Path,
     position_independent: bool,
     options: ObjectEmissionOptions,
 ) -> Result<(), BackendEmitError> {
-    let output = output
-        .to_str()
-        .ok_or_else(|| BackendEmitError("LLVM object path is not valid UTF-8".to_owned()))?;
-    let output = CString::new(output)
-        .map_err(|_| BackendEmitError("LLVM object path contains NUL".to_owned()))?;
-    let machine = TargetMachine::new(target, position_independent, options)?;
-    run_pipeline(module, &machine, options.optimization_level)?;
-    let mut error = ptr::null_mut();
-    let failed = unsafe {
-        LLVMTargetMachineEmitToFile(
-            machine.raw,
-            module,
-            output.as_ptr().cast_mut(),
-            LLVMCodeGenFileType::LLVMObjectFile,
-            &mut error,
-        ) != 0
-    };
-    if failed {
-        return Err(BackendEmitError(format_llvm_error(error, "LLVM object emission failed")));
-    }
-    Ok(())
+    let bytes = emit_object_bytes(module, target, position_independent, options)?;
+    std::fs::write(output, bytes)
+        .map_err(|error| BackendEmitError(format!("LLVM object emission failed: {error}")))
 }
 
+/// The object of `module` for `target`. Where the target has no C library, the object has every
+/// action on bytes that its code calls.
+/// REQ-CG-0126
 pub(super) fn emit_object_bytes(
-    module: llvm_sys::prelude::LLVMModuleRef,
+    module: LLVMModuleRef,
     target: &TargetSpec,
     position_independent: bool,
     options: ObjectEmissionOptions,
 ) -> Result<Vec<u8>, BackendEmitError> {
     let machine = TargetMachine::new(target, position_independent, options)?;
     run_pipeline(module, &machine, options.optimization_level)?;
+    if target.entry_contract() != EntryContract::Freestanding {
+        return generated(module, &machine);
+    }
+    // Code generation changes the module, and only its result says what the code calls.
+    let whole = LlvmModule { raw: unsafe { LLVMCloneModule(module) } };
+    let object = generated(module, &machine)?;
+    let called = byte_actions::called_by(&object)?;
+    if called.is_empty() {
+        return Ok(object);
+    }
+    for action in called {
+        byte_actions::define(whole.raw, action, target)?;
+    }
+    generated(whole.raw, &machine)
+}
+
+/// The object that code generation makes of `module`.
+fn generated(module: LLVMModuleRef, machine: &TargetMachine) -> Result<Vec<u8>, BackendEmitError> {
     let mut error = ptr::null_mut();
     let mut buffer = ptr::null_mut();
     let failed = unsafe {
@@ -284,7 +289,7 @@ fn initialize_targets() -> Result<(), BackendEmitError> {
 
 /// Marks every defined function `minsize` and `optsize`, so the pipeline and
 /// code generation choose the smaller form wherever they have a choice.
-fn mark_functions_for_size(module: llvm_sys::prelude::LLVMModuleRef) {
+fn mark_functions_for_size(module: LLVMModuleRef) {
     use llvm_sys::core::{
         LLVMAddAttributeAtIndex, LLVMCreateEnumAttribute, LLVMGetEnumAttributeKindForName,
         LLVMGetFirstFunction, LLVMGetModuleContext, LLVMGetNextFunction, LLVMIsDeclaration,
@@ -316,7 +321,7 @@ fn mark_functions_for_size(module: llvm_sys::prelude::LLVMModuleRef) {
 /// (ADR-0114). The pipeline string is fixed per level and LLVM runs it on one
 /// thread, so the optimized module is deterministic.
 fn run_pipeline(
-    module: llvm_sys::prelude::LLVMModuleRef,
+    module: LLVMModuleRef,
     machine: &TargetMachine,
     level: ObjectOptimizationLevel,
 ) -> Result<(), BackendEmitError> {
@@ -407,7 +412,7 @@ impl Drop for TargetMachine {
     }
 }
 
-fn format_llvm_error(message: *mut std::ffi::c_char, fallback: &str) -> String {
+pub(super) fn format_llvm_error(message: *mut std::ffi::c_char, fallback: &str) -> String {
     if message.is_null() {
         return fallback.to_owned();
     }

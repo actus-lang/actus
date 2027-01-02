@@ -2,9 +2,9 @@ use std::ffi::CString;
 
 use llvm_sys::LLVMAttributeFunctionIndex;
 use llvm_sys::core::{
-    LLVMAddAttributeAtIndex, LLVMAddFunction, LLVMCreateEnumAttribute, LLVMFunctionType,
-    LLVMGetEnumAttributeKindForName, LLVMGetParam, LLVMPointerTypeInContext, LLVMSetParamAlignment,
-    LLVMVoidTypeInContext,
+    LLVMAddAttributeAtIndex, LLVMAddFunction, LLVMCreateEnumAttribute, LLVMCreateStringAttribute,
+    LLVMFunctionType, LLVMGetEnumAttributeKindForName, LLVMGetParam, LLVMPointerTypeInContext,
+    LLVMSetParamAlignment, LLVMVoidTypeInContext,
 };
 use llvm_sys::prelude::{LLVMContextRef, LLVMModuleRef, LLVMTypeRef, LLVMValueRef};
 
@@ -78,7 +78,10 @@ pub(super) fn declare_function(
     })
 }
 
-pub(super) fn apply_freestanding_attribute(
+/// The code of a target without a C library raises nothing, and no pass of LLVM may bring a call
+/// of a function of the C library into it.
+/// REQ-CG-0126
+pub(super) fn apply_freestanding_attributes(
     context: LLVMContextRef,
     function: LLVMValueRef,
 ) -> Result<(), BackendEmitError> {
@@ -90,7 +93,19 @@ pub(super) fn apply_freestanding_attribute(
     if attribute.is_null() {
         return Err(BackendEmitError("LLVM failed to create the nounwind attribute".to_owned()));
     }
-    unsafe { LLVMAddAttributeAtIndex(function, LLVMAttributeFunctionIndex, attribute) };
+    let name = c"no-builtins";
+    let no_library = unsafe {
+        LLVMCreateStringAttribute(
+            context,
+            name.as_ptr(),
+            name.count_bytes() as u32,
+            c"".as_ptr(),
+            0,
+        )
+    };
+    for attribute in [attribute, no_library] {
+        unsafe { LLVMAddAttributeAtIndex(function, LLVMAttributeFunctionIndex, attribute) };
+    }
     Ok(())
 }
 

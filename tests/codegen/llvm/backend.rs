@@ -83,6 +83,7 @@ use std::path::{Path, PathBuf};
 
 mod boxed;
 mod bridge_contracts;
+mod byte_actions;
 mod contracts;
 mod ir;
 mod objects;

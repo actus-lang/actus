@@ -1,6 +1,7 @@
 mod aggregate;
 mod arena;
 mod branches;
+mod byte_actions;
 mod calls;
 mod cleanup;
 mod context;
