@@ -3,17 +3,8 @@ use crate::lexer::SourceSpan;
 use super::super::backend::{
     BackendIntegerBinaryOp, BackendIntegerCompareOp, BackendIntegerUnaryOp,
 };
-use super::super::model::LoweredCleanupInstruction;
 use super::super::symbols::SymbolIdentity;
-use super::{BackendCleanupOperand, BackendFailure, BackendValueType};
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BackendAggregateField {
-    pub offset: u32,
-    pub layout: super::BackendLayout,
-    pub value: super::BackendValueId,
-    pub ty: BackendValueType,
-}
+use super::BackendValueType;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BackendInstruction {
@@ -45,13 +36,6 @@ pub enum BackendInstruction {
         span: SourceSpan,
     },
     IntegerCast {
-        result: super::BackendValueId,
-        source: super::BackendValueId,
-        source_type: BackendValueType,
-        target_type: BackendValueType,
-        span: SourceSpan,
-    },
-    FloatCast {
         result: super::BackendValueId,
         source: super::BackendValueId,
         source_type: BackendValueType,
@@ -99,14 +83,6 @@ pub enum BackendInstruction {
         signed: bool,
         span: SourceSpan,
     },
-    ScalarSelect {
-        result: super::BackendValueId,
-        condition: super::BackendValueId,
-        then_value: super::BackendValueId,
-        else_value: super::BackendValueId,
-        ty: BackendValueType,
-        span: SourceSpan,
-    },
     /// IEEE 754 negation of a float value. It flips the sign bit and never traps.
     FloatNegate {
         result: super::BackendValueId,
@@ -122,34 +98,23 @@ pub enum BackendInstruction {
         ty: BackendValueType,
         span: SourceSpan,
     },
-    EnumDiscriminant {
+    /// The value of an `Option` whose payload is an address (`NichePointerOption`): the address,
+    /// or the null address for `None`.
+    AddressOptionConstruct {
         result: super::BackendValueId,
-        subject: super::BackendValueId,
-        layout: super::BackendEnumLayout,
-        span: SourceSpan,
-    },
-    EnumPayload {
-        result: super::BackendValueId,
-        subject: super::BackendValueId,
-        layout: super::BackendEnumLayout,
-        payload_type: BackendValueType,
-        span: SourceSpan,
-    },
-    EnumPayloadBinding {
-        result: super::BackendValueId,
-        subject: super::BackendValueId,
-        layout: super::BackendEnumLayout,
-        payload_type: BackendValueType,
-        payload_offset: u32,
-        mode: super::BackendCaseMode,
-        span: SourceSpan,
-    },
-    EnumConstruct {
-        result: super::BackendValueId,
-        discriminant: u32,
         payload: Option<super::BackendValueId>,
-        layout: super::BackendEnumLayout,
-        payload_type: Option<BackendValueType>,
+        span: SourceSpan,
+    },
+    /// The tag of such an `Option`, a number of 32 bits.
+    AddressOptionTag {
+        result: super::BackendValueId,
+        subject: super::BackendValueId,
+        span: SourceSpan,
+    },
+    /// The address that such an `Option` is when it is `Some`.
+    AddressOptionPayload {
+        result: super::BackendValueId,
+        subject: super::BackendValueId,
         span: SourceSpan,
     },
     IntegerUnary {
@@ -160,8 +125,7 @@ pub enum BackendInstruction {
         span: SourceSpan,
     },
     /// A callee that fills a return slot takes the address of it before its participants, and the
-    /// call makes no value. Without that address the call makes a slot and its result is the
-    /// address of that.
+    /// call makes no value.
     /// REQ-CG-0122
     Call {
         callee: SymbolIdentity,
@@ -208,47 +172,12 @@ pub enum BackendInstruction {
         arguments: Vec<super::BackendEdgeArgument>,
         span: SourceSpan,
     },
-    Fail {
-        failure: BackendFailure,
-        span: SourceSpan,
-    },
     Return {
         value: Option<super::BackendValueId>,
         span: SourceSpan,
     },
     Trap {
         reason: String,
-        span: SourceSpan,
-    },
-    Cleanup {
-        action: LoweredCleanupInstruction,
-        operand: Option<BackendCleanupOperand>,
-        span: SourceSpan,
-    },
-    /// Runs the cleanup `operand` only when the boolean `condition` holds.
-    /// It releases a payload of an enum, which only the active variant owns:
-    /// the condition compares the variant tag the value carries (ADR-0125).
-    CleanupWhen {
-        condition: super::BackendValueId,
-        action: LoweredCleanupInstruction,
-        operand: BackendCleanupOperand,
-        span: SourceSpan,
-    },
-    /// Runs `steps` for each of the `count` elements that are stored from
-    /// `offset` in the value at `base`, the last one first, with the index of
-    /// the element, a `u32`, as the value `index` and its address as the value
-    /// `element`, when the boolean `condition`, if there is one, holds. The
-    /// elements of an array are released (REQ-CLEAN-0033) and those of an array
-    /// field of a pack are copied (REQ-CG-0076) by it.
-    EachElement {
-        condition: Option<super::BackendValueId>,
-        base: super::BackendValueId,
-        offset: u32,
-        count: u32,
-        element_layout: super::BackendLayout,
-        index: super::BackendValueId,
-        element: super::BackendValueId,
-        steps: Vec<BackendInstruction>,
         span: SourceSpan,
     },
     /// The address of a place of `layout` in the frame of the function, which is there until the
@@ -299,38 +228,6 @@ pub enum BackendInstruction {
         ty: BackendValueType,
         span: SourceSpan,
     },
-    ArenaConstruct {
-        result: super::BackendValueId,
-        capacity: u32,
-        pointer_width: u8,
-        span: SourceSpan,
-    },
-    ArenaPlace {
-        result: super::BackendValueId,
-        arena: super::BackendValueId,
-        value: super::BackendValueId,
-        capacity: u32,
-        value_layout: super::BackendLayout,
-        alignment: u32,
-        pointer_width: u8,
-        span: SourceSpan,
-    },
-    AggregateConstruct {
-        result: super::BackendValueId,
-        layout: super::BackendLayout,
-        fields: Vec<BackendAggregateField>,
-        span: SourceSpan,
-    },
-    AggregateCopy {
-        result: super::BackendValueId,
-        source: super::BackendValueId,
-        layout: super::BackendLayout,
-        /// The copy is kept in the verb's frame whatever its size, as an enum
-        /// value is. Otherwise a copy of 64 KiB or more is given a heap block
-        /// of its own (REQ-CLEAN-0031).
-        frame: bool,
-        span: SourceSpan,
-    },
     AggregateFieldLoad {
         result: super::BackendValueId,
         base: super::BackendValueId,
@@ -347,29 +244,6 @@ pub enum BackendInstruction {
         field_layout: super::BackendLayout,
         value: super::BackendValueId,
         ty: BackendValueType,
-        span: SourceSpan,
-    },
-    /// Loads a field like `AggregateFieldLoad` when the boolean `condition`
-    /// holds, and is zero otherwise: `base` is an address only then, such as
-    /// the block of a box that the active variant of an enum owns
-    /// (REQ-CG-0046).
-    AggregateFieldLoadWhen {
-        result: super::BackendValueId,
-        condition: super::BackendValueId,
-        base: super::BackendValueId,
-        offset: u32,
-        field_layout: super::BackendLayout,
-        ty: BackendValueType,
-        span: SourceSpan,
-    },
-    /// Writes `fields` into the zeroed storage at `base` when the boolean
-    /// `condition` holds: the value a box is built with, once its block
-    /// exists (REQ-STD-0019).
-    AggregateInitializeWhen {
-        condition: super::BackendValueId,
-        base: super::BackendValueId,
-        layout: super::BackendLayout,
-        fields: Vec<BackendAggregateField>,
         span: SourceSpan,
     },
     PackedFieldLoad {
@@ -425,34 +299,7 @@ impl BackendInstruction {
         match self {
             Self::Call { callee, .. } | Self::DynamicCall { callee, .. } => vec![callee],
             Self::DynamicObjectConstruct { slots, .. } => slots.iter().collect(),
-            Self::EachElement { steps, .. } => {
-                steps.iter().flat_map(Self::referenced_functions).collect()
-            }
-            _ => self
-                .cleanup_operand()
-                .and_then(|operand| operand.performance_symbol.as_ref())
-                .into_iter()
-                .collect(),
-        }
-    }
-
-    /// The cleanup bridge operand of a `Cleanup` or `CleanupWhen`
-    /// instruction, which a back end declares and calls.
-    pub fn cleanup_operand(&self) -> Option<&BackendCleanupOperand> {
-        match self {
-            Self::Cleanup { operand, .. } => operand.as_ref(),
-            Self::CleanupWhen { operand, .. } => Some(operand),
-            _ => None,
-        }
-    }
-
-    /// The cleanup operands of this instruction and of those it repeats.
-    pub fn cleanup_operands(&self) -> Vec<&BackendCleanupOperand> {
-        match self {
-            Self::EachElement { steps, .. } => {
-                steps.iter().flat_map(Self::cleanup_operands).collect()
-            }
-            _ => self.cleanup_operand().into_iter().collect(),
+            _ => Vec::new(),
         }
     }
 }

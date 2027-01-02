@@ -33,8 +33,8 @@ fn a_foreign_aggregate_result_is_declared_with_a_leading_slot_and_void() {
     let ir = llvm_ir_of(FOREIGN_RESULTS);
     assert!(ir.contains("declare void @probe_result(ptr align 8, i32)"), "{ir}");
     assert!(ir.contains("declare void @probe_bytes(ptr align 1, i8)"), "{ir}");
-    assert!(ir.contains("call void @probe_result(ptr %aggregate.construct"), "{ir}");
-    assert!(ir.contains("call void @probe_bytes(ptr %aggregate.construct"), "{ir}");
+    assert!(ir.contains("call void @probe_result(ptr %slot"), "{ir}");
+    assert!(ir.contains("call void @probe_bytes(ptr %slot"), "{ir}");
 }
 
 /// No enum value is held in a block that no owner names, so the
@@ -75,14 +75,8 @@ verb boot() -> Int {
 #[test]
 fn a_result_is_read_where_the_target_writes_it() {
     let expected = [
-        (
-            "thumbv7em-none-eabihf",
-            ["%aggregate.construct = alloca [3 x i32], align 4", "i64 4", "align 4"],
-        ),
-        (
-            "x86_64-unknown-linux-gnu",
-            ["%aggregate.construct = alloca [3 x i64], align 8", "i64 8", "align 8"],
-        ),
+        ("thumbv7em-none-eabihf", ["%slot0 = alloca [3 x i32], align 4", "i64 4", "align 4"]),
+        ("x86_64-unknown-linux-gnu", ["%slot0 = alloca [3 x i64], align 8", "i64 8", "align 8"]),
     ];
     let (tokens, errors) = scan(POINTER_RESULT);
     assert!(errors.is_empty(), "target fixture should lex: {errors:?}");
@@ -91,10 +85,10 @@ fn a_result_is_read_where_the_target_writes_it() {
         let ir = llvm_ir_for(target, &program, "boot");
         for line in [
             format!("declare void @probe_bytes(ptr {alignment}, i32)"),
-            "%aggregate.construct1 = alloca [2 x i".to_owned(),
+            "%slot1 = alloca [2 x i".to_owned(),
             held.to_owned(),
-            format!("%aggregate.field2 = getelementptr i8, ptr %aggregate.construct1, {offset}"),
-            format!("load ptr, ptr %aggregate.field2, {alignment}"),
+            format!("%aggregate.field1 = getelementptr i8, ptr %slot1, {offset}"),
+            format!("load ptr, ptr %aggregate.field1, {alignment}"),
         ] {
             assert!(ir.contains(&line), "{target}: no `{line}`: {ir}");
         }

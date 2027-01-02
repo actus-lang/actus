@@ -1,8 +1,6 @@
 use std::collections::BTreeSet;
 
-use super::super::abi::{OPTION_NONE, OPTION_SOME};
-use super::super::{BackendAggregateField, BackendBlock, BackendBlockId, BackendParameter};
-use super::cleanup::validate_cleanup_operand;
+use super::super::{BackendBlock, BackendBlockId};
 use super::{BackendContractError, BackendInstruction, validate_value_type};
 
 /// A place of the frame stands in the entry block: a turn of a loop that made it again would grow
@@ -10,7 +8,6 @@ use super::{BackendContractError, BackendInstruction, validate_value_type};
 /// REQ-CG-0121
 pub(super) fn validate_instructions(
     entry: BackendBlockId,
-    parameters: &[BackendParameter],
     blocks: &[BackendBlock],
     block_ids: &BTreeSet<BackendBlockId>,
 ) -> Result<(), BackendContractError> {
@@ -22,7 +19,6 @@ pub(super) fn validate_instructions(
             validate_instruction(instruction, blocks, block_ids)?;
         }
     }
-    super::dominance::validate_cleanup_value_dominance(entry, parameters, blocks)?;
     Ok(())
 }
 
@@ -56,33 +52,13 @@ fn validate_instruction_kind(instruction: &BackendInstruction) -> Result<(), Bac
         BackendInstruction::TrapIfArrayIndexOutOfBounds { capacity, .. } if *capacity == 0 => {
             Err(BackendContractError::InvalidLayout("array index guard requires non-zero capacity"))
         }
-        BackendInstruction::Fail { failure, .. } => super::super::abi::validate_failure(failure),
-        BackendInstruction::EnumDiscriminant { .. }
-        | BackendInstruction::EnumPayload { .. }
-        | BackendInstruction::EnumPayloadBinding { .. }
-        | BackendInstruction::EnumConstruct { .. } => validate_enum_instruction(instruction),
-        BackendInstruction::Cleanup { action, operand, .. } => {
-            validate_cleanup_operand(action, operand.clone())
-        }
-        BackendInstruction::CleanupWhen { action, operand, .. } => {
-            validate_cleanup_operand(action, Some(operand.clone()))
-        }
-        BackendInstruction::EachElement { count, steps, .. } => {
-            validate_element_steps(*count, steps)
-        }
         BackendInstruction::MemoryCopy { .. }
         | BackendInstruction::StorageZero { .. }
         | BackendInstruction::FrameSlot { .. } => validate_storage_instruction(instruction),
         BackendInstruction::ScalarLoanLoad { ty, .. }
         | BackendInstruction::ScalarLoanStore { ty, .. }
         | BackendInstruction::ScalarLoanMaterialize { ty, .. } => validate_scalar_loan_type(*ty),
-        BackendInstruction::ArenaConstruct { .. } | BackendInstruction::ArenaPlace { .. } => {
-            validate_arena_instruction(instruction)
-        }
-        BackendInstruction::AggregateConstruct { .. }
-        | BackendInstruction::AggregateInitializeWhen { .. }
-        | BackendInstruction::AggregateCopy { .. }
-        | BackendInstruction::AggregateFieldLoad { .. }
+        BackendInstruction::AggregateFieldLoad { .. }
         | BackendInstruction::AggregateFieldStore { .. }
         | BackendInstruction::ArrayElementLoad { .. } => {
             validate_aggregate_instruction(instruction)
@@ -105,31 +81,6 @@ fn validate_storage_instruction(
             if *size == 0 || !alignment.is_power_of_two() =>
         {
             Err(BackendContractError::InvalidStorageZero)
-        }
-        _ => Ok(()),
-    }
-}
-
-fn validate_element_steps(
-    count: u32,
-    steps: &[BackendInstruction],
-) -> Result<(), BackendContractError> {
-    if count == 0 || steps.is_empty() {
-        return Err(BackendContractError::InvalidLayout("a repetition for no elements"));
-    }
-    steps.iter().try_for_each(validate_instruction_kind)
-}
-
-fn validate_enum_instruction(instruction: &BackendInstruction) -> Result<(), BackendContractError> {
-    match instruction {
-        BackendInstruction::EnumDiscriminant { layout, .. } => layout.validate(),
-        BackendInstruction::EnumPayload { layout, payload_type, .. }
-        | BackendInstruction::EnumPayloadBinding { layout, payload_type, .. } => {
-            layout.validate()?;
-            validate_value_type(*payload_type)
-        }
-        BackendInstruction::EnumConstruct { discriminant, layout, payload_type, .. } => {
-            validate_enum_construct(*discriminant, *layout, *payload_type)
         }
         _ => Ok(()),
     }
@@ -165,33 +116,6 @@ fn validate_scalar_loan_type(ty: super::BackendValueType) -> Result<(), BackendC
         validate_value_type(ty)
     } else {
         Err(BackendContractError::InvalidValueType)
-    }
-}
-
-fn validate_arena_instruction(
-    instruction: &BackendInstruction,
-) -> Result<(), BackendContractError> {
-    match instruction {
-        BackendInstruction::ArenaConstruct { capacity, pointer_width, .. }
-            if *capacity == 0 || !matches!(pointer_width, 4 | 8) =>
-        {
-            Err(BackendContractError::InvalidLayout(
-                "arena construction requires non-zero capacity and a 32- or 64-bit pointer",
-            ))
-        }
-        BackendInstruction::ArenaPlace {
-            capacity, value_layout, alignment, pointer_width, ..
-        } if *capacity == 0
-            || *alignment == 0
-            || !alignment.is_power_of_two()
-            || *alignment != value_layout.alignment
-            || !matches!(pointer_width, 4 | 8) =>
-        {
-            Err(BackendContractError::InvalidLayout("arena placement metadata is invalid"))
-        }
-        BackendInstruction::ArenaPlace { value_layout, .. } => value_layout.validate(),
-        BackendInstruction::ArenaConstruct { .. } => Ok(()),
-        _ => Err(BackendContractError::InvalidLayout("arena instruction expected")),
     }
 }
 
@@ -266,11 +190,6 @@ fn validate_aggregate_instruction(
     instruction: &BackendInstruction,
 ) -> Result<(), BackendContractError> {
     match instruction {
-        BackendInstruction::AggregateConstruct { layout, fields, .. }
-        | BackendInstruction::AggregateInitializeWhen { layout, fields, .. } => {
-            validate_aggregate_construct(*layout, fields)
-        }
-        BackendInstruction::AggregateCopy { layout, .. } => layout.validate(),
         BackendInstruction::AggregateFieldLoad {
             aggregate_layout,
             offset,
@@ -338,59 +257,6 @@ fn validate_array_element_store(
     capacity: u32,
 ) -> Result<(), BackendContractError> {
     validate_array_element_load(aggregate_layout, element_layout, element_type, capacity)
-}
-
-fn validate_enum_construct(
-    discriminant: u32,
-    layout: super::BackendEnumLayout,
-    payload_type: Option<super::BackendValueType>,
-) -> Result<(), BackendContractError> {
-    layout.validate()?;
-    if layout.niche_pointer {
-        if discriminant == OPTION_NONE && payload_type.is_some()
-            || discriminant == OPTION_SOME && payload_type.is_none()
-        {
-            return Err(BackendContractError::InvalidEnumLayout(
-                "niche Option constructor payload does not match its variant",
-            ));
-        }
-        return payload_type.map_or(Ok(()), validate_value_type);
-    }
-    if payload_type.is_some() && layout.payload.is_none() {
-        return Err(BackendContractError::InvalidEnumLayout(
-            "enum constructor payload does not match its layout",
-        ));
-    }
-    if u64::from(discriminant) >= (1u64 << (u32::from(layout.discriminant_size) * 8)) {
-        return Err(BackendContractError::InvalidEnumLayout(
-            "enum constructor discriminant does not fit its field",
-        ));
-    }
-    if let Some(payload_type) = payload_type { validate_value_type(payload_type) } else { Ok(()) }
-}
-
-fn validate_aggregate_construct(
-    layout: super::BackendLayout,
-    fields: &[BackendAggregateField],
-) -> Result<(), BackendContractError> {
-    layout.validate()?;
-    // The order of the fields is the order in which their values were made.
-    let mut fields = fields.iter().collect::<Vec<_>>();
-    fields.sort_by_key(|field| field.offset);
-    let mut previous_end = 0u32;
-    for field in fields {
-        field.layout.validate()?;
-        if field.offset % field.layout.alignment != 0 && layout.alignment != 1
-            || field.offset > layout.size
-            || field.layout.size > layout.size - field.offset
-            || field.offset < previous_end
-        {
-            return Err(BackendContractError::InvalidAggregateInstruction);
-        }
-        validate_value_type(field.ty)?;
-        previous_end = field.offset + field.layout.size;
-    }
-    Ok(())
 }
 
 fn validate_aggregate_field_load(

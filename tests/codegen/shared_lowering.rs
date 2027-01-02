@@ -137,9 +137,9 @@ fn lowers_pointer_option_constructors_through_the_neutral_contract() {
     let module = lower_scalar_program("actus_root", &program, Some("main"))
         .expect("pointer Option constructors should lower through the neutral contract");
     let made = made_in(&module, "main");
-    let absent = made
-        .iter()
-        .filter(|made| matches!(made, BackendInstruction::EnumConstruct { payload: None, .. }));
+    let absent = made.iter().filter(|made| {
+        matches!(made, BackendInstruction::AddressOptionConstruct { payload: None, .. })
+    });
     assert_eq!(absent.count(), 1);
 }
 

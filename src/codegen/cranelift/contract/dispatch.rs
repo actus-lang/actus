@@ -8,7 +8,7 @@ use cranelift_object::ObjectModule;
 
 use super::super::aggregate::{Declaration, lower_call};
 use super::super::numeric;
-use super::{aggregate, arena, cleanup, dynamic, enums, returns};
+use super::{address_options, aggregate, dynamic, returns};
 use crate::codegen::BackendEmitError;
 use crate::codegen::{BackendFunction, BackendInstruction, BackendValueId};
 
@@ -37,14 +37,12 @@ pub(super) fn lower_instruction(
         | BackendInstruction::StringLiteral { .. }
         | BackendInstruction::IntegerBinary { .. }
         | BackendInstruction::IntegerCast { .. }
-        | BackendInstruction::FloatCast { .. }
         | BackendInstruction::TrapIfZero { .. }
         | BackendInstruction::TrapIfSignedDivisionOverflow { .. }
         | BackendInstruction::TrapIfShiftCountOutOfRange { .. }
         | BackendInstruction::TrapIfArrayIndexOutOfBounds { .. }
         | BackendInstruction::TrapIfBufferIndexOutOfBounds { .. }
         | BackendInstruction::IntegerCompare { .. }
-        | BackendInstruction::ScalarSelect { .. }
         | BackendInstruction::FloatCompare { .. }
         | BackendInstruction::FloatNegate { .. }
         | BackendInstruction::IntegerUnary { .. }
@@ -67,15 +65,10 @@ fn lower_non_scalar(
     state: &mut LoweringState<'_>,
 ) -> Result<(), BackendEmitError> {
     match instruction {
-        BackendInstruction::ArenaConstruct { .. } | BackendInstruction::ArenaPlace { .. } => {
-            let failure = state.runtime_checks.failure(instruction);
-            arena::lower(module, builder, instruction, state.values, failure.as_deref())
-        }
-        BackendInstruction::EnumDiscriminant { .. }
-        | BackendInstruction::EnumPayload { .. }
-        | BackendInstruction::EnumPayloadBinding { .. }
-        | BackendInstruction::EnumConstruct { .. } => {
-            enums::lower(module, builder, instruction, state.values)
+        BackendInstruction::AddressOptionConstruct { .. }
+        | BackendInstruction::AddressOptionTag { .. }
+        | BackendInstruction::AddressOptionPayload { .. } => {
+            address_options::lower(module, builder, instruction, state.values)
         }
         BackendInstruction::Call { .. } => lower_call(
             module,
@@ -85,9 +78,6 @@ fn lower_non_scalar(
             state.values,
             state.aggregate_values,
         ),
-        BackendInstruction::EachElement { .. } => {
-            super::each_element::lower(module, builder, instruction, state)
-        }
         BackendInstruction::DynamicObjectConstruct { .. }
         | BackendInstruction::DynamicCall { .. } => {
             lower_dynamic(module, builder, instruction, state)
@@ -95,11 +85,7 @@ fn lower_non_scalar(
         BackendInstruction::Branch { .. } | BackendInstruction::Jump { .. } => {
             cf(builder, instruction, state.blocks, state.values)
         }
-        BackendInstruction::Return { .. }
-        | BackendInstruction::Fail { .. }
-        | BackendInstruction::Trap { .. }
-        | BackendInstruction::Cleanup { .. }
-        | BackendInstruction::CleanupWhen { .. } => {
+        BackendInstruction::Return { .. } | BackendInstruction::Trap { .. } => {
             lower_termination(module, builder, instruction, state)
         }
         BackendInstruction::FrameSlot { .. }
@@ -107,13 +93,9 @@ fn lower_non_scalar(
         | BackendInstruction::StorageZero { .. } => {
             lower_storage(module, builder, instruction, state)
         }
-        _ if is_aggregate_instruction(instruction) => aggregate::lower_aggregate_instruction(
-            module,
-            builder,
-            instruction,
-            state.declarations,
-            state.values,
-        ),
+        _ if is_aggregate_instruction(instruction) => {
+            aggregate::lower_aggregate_instruction(module, builder, instruction, state.values)
+        }
         _ => unreachable!("Cranelift instruction dispatch is exhaustive"),
     }
 }
@@ -180,12 +162,8 @@ fn lower_dynamic(
 fn is_aggregate_instruction(instruction: &BackendInstruction) -> bool {
     matches!(
         instruction,
-        BackendInstruction::AggregateConstruct { .. }
-            | BackendInstruction::AggregateCopy { .. }
-            | BackendInstruction::AggregateFieldLoad { .. }
+        BackendInstruction::AggregateFieldLoad { .. }
             | BackendInstruction::AggregateFieldStore { .. }
-            | BackendInstruction::AggregateFieldLoadWhen { .. }
-            | BackendInstruction::AggregateInitializeWhen { .. }
             | BackendInstruction::PackedFieldLoad { .. }
             | BackendInstruction::PackedFieldStore { .. }
             | BackendInstruction::ArrayElementLoad { .. }
@@ -241,9 +219,6 @@ fn lower_scalar(
         BackendInstruction::IntegerCast { .. } => {
             numeric::lower_integer_cast(builder, instruction, values, module, failure)
         }
-        BackendInstruction::FloatCast { .. } => {
-            super::scalar::lower_float_cast(builder, instruction, values)
-        }
         BackendInstruction::TrapIfZero { .. }
         | BackendInstruction::TrapIfSignedDivisionOverflow { .. }
         | BackendInstruction::TrapIfShiftCountOutOfRange { .. }
@@ -253,9 +228,6 @@ fn lower_scalar(
         }
         BackendInstruction::IntegerCompare { .. } => {
             numeric::lower_integer_compare(builder, instruction, values)
-        }
-        BackendInstruction::ScalarSelect { .. } => {
-            numeric::lower_scalar_select(builder, instruction, values)
         }
         BackendInstruction::FloatCompare { .. } | BackendInstruction::FloatNegate { .. } => {
             numeric::lower_float_operation(builder, instruction, values)
@@ -308,26 +280,12 @@ fn lower_termination(
     state: &mut LoweringState<'_>,
 ) -> Result<(), BackendEmitError> {
     match instruction {
-        BackendInstruction::Return { value: Some(value), .. }
-            if let Some(release) = state.function.return_value.returned_block_release(*value) =>
-        {
-            returns::lower_owned_heap_return(module, builder, *value, release, state)
-        }
         BackendInstruction::Return { .. } => returns::lower_return(
-            module,
             builder,
             instruction,
             state.function,
-            state.return_slot,
             state.values,
             state.aggregate_values,
-        ),
-        BackendInstruction::Fail { .. } => returns::lower_failure(
-            module.isa().pointer_type(),
-            builder,
-            instruction,
-            state.return_slot,
-            state.values,
         ),
         BackendInstruction::Trap { .. } => super::super::checks::emit_check_failure(
             module,
@@ -335,23 +293,6 @@ fn lower_termination(
             TrapCode::unwrap_user(1),
             state.runtime_checks.failure(instruction).as_deref(),
         ),
-        BackendInstruction::Cleanup { action, operand, .. } => cleanup::lower_cleanup(
-            module,
-            builder,
-            action,
-            operand.clone(),
-            state.declarations,
-            state.values,
-        ),
-        BackendInstruction::CleanupWhen { condition, action, operand, .. } => {
-            cleanup::lower_conditional_cleanup(
-                module,
-                builder,
-                (*condition, action, operand.clone()),
-                state.declarations,
-                state.values,
-            )
-        }
         _ => Err(BackendEmitError("Cranelift termination instruction expected".to_owned())),
     }
 }

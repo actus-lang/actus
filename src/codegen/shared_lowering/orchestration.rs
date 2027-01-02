@@ -36,7 +36,7 @@ pub(crate) fn lower_program_to_backend_module(
     let mut standalone = program.clone();
     crate::modules::DeclarationRegistry::resolve_standalone(&mut standalone);
     let target = TargetSpec::host()
-        .map_err(|error| BackendContractError::InvalidCleanupContract(error.to_string()))?;
+        .map_err(|error| BackendContractError::InvalidTarget(error.to_string()))?;
     lower_program_to_backend_module_for_target(
         namespace,
         &standalone,

@@ -131,9 +131,6 @@ pub enum BindingOrigin {
     /// The analysis, for the read of a place that is compared before a later part of the statement
     /// runs. The binding holds the value that was read, and the place keeps its own.
     Read,
-    /// The lowering, for a part of a statement that it evaluates first. The analysis does not
-    /// know the binding.
-    Lowering,
 }
 
 impl BindingOrigin {

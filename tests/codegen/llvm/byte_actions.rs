@@ -36,7 +36,6 @@ fn module(instructions: &[BackendInstruction]) -> BackendModule {
             id: BackendBlockId(0),
             instructions: instructions.iter().cloned().chain([ends]).collect(),
         }],
-        cleanup: Vec::new(),
     };
     BackendModule { functions: vec![function], ..Default::default() }
 }

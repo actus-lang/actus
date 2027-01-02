@@ -64,7 +64,6 @@ fn emit_runtime_status_bridge(
                 },
             ],
         }],
-        cleanup: Vec::new(),
     };
     emit_module(&BackendModule {
         externals: vec![external],

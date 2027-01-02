@@ -10,12 +10,11 @@ use actus::codegen::llvm::{
     emit_object_with_configuration_and_options,
 };
 use actus::codegen::{
-    BackendBlock, BackendBlockId, BackendBlockParameter, BackendCaseMode, BackendCleanupArgument,
-    BackendCleanupBridge, BackendCleanupOperand, BackendCleanupResult, BackendEdgeArgument,
-    BackendEnumLayout, BackendExternal, BackendFailure, BackendFunction, BackendInstruction,
-    BackendLayout, BackendModule, BackendParameter, BackendPassingMode, BackendReturn,
-    BackendReturnMode, BackendValueId, BackendValueType, LoweredCleanupInstruction, SymbolIdentity,
-    SymbolKind, lower_scalar_program, lower_scalar_program_for_target,
+    BackendBlock, BackendBlockId, BackendBlockParameter, BackendEdgeArgument, BackendEnumLayout,
+    BackendExternal, BackendFunction, BackendInstruction, BackendLayout, BackendModule,
+    BackendParameter, BackendPassingMode, BackendReturn, BackendReturnMode, BackendValueId,
+    BackendValueType, SymbolIdentity, SymbolKind, lower_scalar_program,
+    lower_scalar_program_for_target,
 };
 use actus::configuration::CompilerConfiguration;
 #[cfg(feature = "cranelift")]
@@ -74,9 +73,6 @@ fn has_symbol<'data>(object: &object::File<'data>, expected: &str) -> bool {
         .filter_map(|symbol| symbol.name().ok())
         .any(|actual| symbol_name_matches(object.format(), actual, expected))
 }
-
-#[cfg(all(feature = "cranelift", target_os = "linux"))]
-use actus::codegen::BackendCleanupResolvedDescriptor;
 
 use std::fs;
 use std::path::{Path, PathBuf};

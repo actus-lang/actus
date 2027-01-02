@@ -163,7 +163,6 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         for (argument, parameter_index) in arguments.iter().zip(parameter_indices) {
             self.validate_call_argument(callee, argument, *parameter_index, signature)?;
-            self.record_lent_contents(argument, &signature.params[*parameter_index]);
         }
         self.validate_argument_aliases(arguments, parameter_indices, signature)?;
         self.validate_given_arenas(arguments, parameter_indices, signature)?;

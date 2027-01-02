@@ -259,12 +259,8 @@ impl FunctionWriter<'_> {
             }
             let (subject, payload_type) =
                 (self.word_at(&whole, span)?, required_word(stored, span)?);
-            let payload = self.made(payload_type, |result| BackendInstruction::EnumPayload {
-                result,
-                subject,
-                layout,
-                payload_type,
-                span,
+            let payload = self.made(payload_type, |result| {
+                BackendInstruction::AddressOptionPayload { result, subject, span }
             });
             return found(Spot::Word(payload));
         }

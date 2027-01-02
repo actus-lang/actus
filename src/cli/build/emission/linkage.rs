@@ -100,7 +100,6 @@ fn native_class(parameter: &BackendParameter) -> NativeClass<'_> {
         | BackendPassingMode::Borrowed { .. }
         | BackendPassingMode::ExclusiveLoan { .. }
         | BackendPassingMode::OwnershipTransfer { .. }
-        | BackendPassingMode::RuntimeBridge { .. }
         | BackendPassingMode::ExclusiveScalarLoan { .. } => NativeClass::Pointer,
     }
 }

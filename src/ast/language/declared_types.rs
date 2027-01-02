@@ -109,14 +109,6 @@ impl TypeName {
         self.name == "Void" && declared.is_none()
     }
 
-    /// Whether the type is the `Buffer` of the language. What the name names decides, never its
-    /// spelling alone, as in [`TypeName::holds_nothing`].
-    /// REQ-CG-0049
-    pub(crate) fn is_buffer(&self) -> bool {
-        let declared = self.resolved_identity().and_then(DeclarationIdentity::declared_name);
-        self.name == "Buffer" && declared.is_none()
-    }
-
     /// Whether the type is an owner that the language declares: a buffer, an arena, a region or a
     /// box. Its value holds what the runtime keeps for it, so it moves when an owner takes it, and
     /// one owner releases it. What the name names decides, as in [`TypeName::holds_nothing`]. An

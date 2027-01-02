@@ -46,7 +46,6 @@ pub(super) fn declare_functions(
         let lowered = declaration(module, id, &function.parameters, &function.return_value)?;
         declarations.insert(function.symbol.as_str().to_owned(), lowered);
     }
-    super::cleanup::declare_cleanup_bridges(module, backend_module, &mut declarations)?;
     Ok(declarations)
 }
 
@@ -123,8 +122,7 @@ pub(crate) fn parameter_types(
         BackendPassingMode::Indirect { layout }
         | BackendPassingMode::Borrowed { layout }
         | BackendPassingMode::ExclusiveLoan { layout }
-        | BackendPassingMode::OwnershipTransfer { layout }
-        | BackendPassingMode::RuntimeBridge { layout } => {
+        | BackendPassingMode::OwnershipTransfer { layout } => {
             layout.validate().map_err(|error| BackendEmitError(error.to_string()))?;
             match parameter.ty {
                 BackendValueType::Pointer => Ok(vec![module.isa().pointer_type()]),

@@ -95,23 +95,6 @@ impl Analyzer {
             && self.type_of(expression).is_some_and(|found| self.holds_contents(found, expected))
     }
 
-    /// REQ-STD-0020: records that `argument` lends the contents of a box to `parameter`, so
-    /// that code generation passes their place and not the box.
-    pub(in crate::semantic) fn record_lent_contents(
-        &mut self,
-        argument: &Argument,
-        (_, role, expected): &(String, Role, TypeName),
-    ) {
-        if !self.lends_boxed_contents(role, expected, &argument.expression) {
-            return;
-        }
-        let span = expression_span(&argument.expression);
-        let start = self.model.verb_cleanups.last().map_or(0, |record| record.lent.start);
-        if !self.model.lent_contents[start..].contains(&span) {
-            self.model.lent_contents.push(span);
-        }
-    }
-
     /// REQ-STD-0020: whether a value of `type_name` takes part as the receiver of `role`: its type
     /// performs the role, or it is a box whose contents do and no method of the role takes its
     /// receiver as an owner, which the contents of a box never are.

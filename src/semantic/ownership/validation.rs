@@ -196,15 +196,11 @@ impl Analyzer {
     /// REQ-CLEAN-0068: an arena binding keeps its provenance and the arena it replaces is released.
     /// REQ-CLEAN-0089, BUG-0274: so is the value of a participant lent with `ins`, whose place the
     /// caller owns. A type parameter is judged for the worst case, a resource.
-    /// REQ-CG-0024: the assignment to a moved or dropped owner is recorded, so that code
-    /// generation builds the new value in storage of its own, unless it `keeps_storage`
-    /// (REQ-CLEAN-0068).
     /// REQ-OWN-0116: the owner holds a value again on this path, whatever the paths before it did.
     /// REQ-CLEAN-0107: the value that the assignment ends is whole when it has a drop contract.
     pub(in crate::semantic) fn replace_owned_value(
         &mut self,
         index: usize,
-        keeps_storage: bool,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         self.ensure_binding_ends_whole(index, span)?;
@@ -222,11 +218,6 @@ impl Analyzer {
         let released = moved_fields.filter(|_| holds_resource);
         let was_owned = matches!(binding.ownership, OwnershipState::Active);
         self.ended_apart.remove(&index);
-        if matches!(binding.ownership, OwnershipState::Moved | OwnershipState::Dropped)
-            && !keeps_storage
-        {
-            self.model.reviving_assignments.push(span);
-        }
         if !was_owned {
             self.ownership_change_spans.insert(index, span);
         }

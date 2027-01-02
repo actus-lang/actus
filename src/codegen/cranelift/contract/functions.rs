@@ -71,7 +71,7 @@ fn definition_error(
                 callee.as_str(),
                 arguments.len(),
                 declared.map_or(0, |value| value.parameter_fragments.len()),
-                declared.is_some_and(|value| value.return_slot.is_some()),
+                declared.is_some_and(|value| value.return_slot),
             ))
         }
         _ => None,

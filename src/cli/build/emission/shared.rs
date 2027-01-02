@@ -262,7 +262,7 @@ fn called_symbols_in_function(
 }
 
 fn retain_referenced_externals(module: &mut crate::codegen::BackendModule) {
-    let mut referenced = module
+    let referenced = module
         .functions
         .iter()
         .flat_map(|function| function.blocks.iter())
@@ -270,18 +270,5 @@ fn retain_referenced_externals(module: &mut crate::codegen::BackendModule) {
         .flat_map(|instruction| instruction.referenced_functions())
         .map(|callee| callee.as_str().to_owned())
         .collect::<std::collections::BTreeSet<_>>();
-    if referenced.contains(crate::runtime::REGION_OPEN_SYMBOL)
-        || module.functions.iter().any(|function| {
-            function.parameters.iter().any(|parameter| {
-                parameter.ty == crate::codegen::BackendValueType::Pointer
-                    && matches!(
-                        parameter.passing,
-                        crate::codegen::BackendPassingMode::OwnershipTransfer { .. }
-                    )
-            })
-        })
-    {
-        referenced.insert(crate::runtime::BUFFER_DROP_SYMBOL.to_owned());
-    }
     module.externals.retain(|external| referenced.contains(external.symbol.as_str()));
 }

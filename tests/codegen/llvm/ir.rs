@@ -20,7 +20,6 @@ fn emits_a_valid_unit_function_as_llvm_ir() {
                 id: BackendBlockId(0),
                 instructions: Vec::new(),
             }],
-            cleanup: Vec::new(),
         }],
         ..Default::default()
     };
@@ -62,7 +61,6 @@ fn emits_a_neutral_integer_constant_and_returns_it() {
                     },
                 ],
             }],
-            cleanup: Vec::new(),
         }],
         ..Default::default()
     };
@@ -71,128 +69,51 @@ fn emits_a_neutral_integer_constant_and_returns_it() {
     assert!(ir.contains("ret i32 42"));
 }
 
+/// An `Option` whose payload is an address is that address, and null is its `None`.
 #[test]
-fn emits_neutral_enum_discriminant_and_payload_extraction() {
-    let enum_layout = BackendEnumLayout {
-        layout: BackendLayout { size: 8, alignment: 4 },
-        discriminant_offset: 0,
-        discriminant_size: 4,
-        payload_offset: 4,
-        payload: Some(BackendLayout { size: 4, alignment: 4 }),
-        niche_pointer: false,
-    };
-    let enum_type = BackendValueType::Enum { layout: enum_layout };
-    let integer = BackendValueType::Integer { signed: true, width: 32 };
-    let symbol =
-        SymbolIdentity::new("test", SymbolKind::Verb, "enum_extract").expect("valid symbol");
-    let function = BackendFunction {
-        symbol,
+fn reads_the_tag_and_the_payload_of_an_address_option_from_one_word() {
+    let span = actus::lexer::SourceSpan::new(0, 1);
+    let layout = BackendLayout { size: 8, alignment: 8 };
+    let (subject, payload) = (BackendValueId(0), BackendValueId(1));
+    let (tag, chosen) = (BackendValueId(2), BackendValueId(3));
+    let function = |name, ty, instructions| BackendFunction {
+        symbol: SymbolIdentity::new("test", SymbolKind::Verb, name).expect("valid symbol"),
         hosted_entry_return: false,
         parameters: vec![BackendParameter {
-            name: "result".to_owned(),
+            name: "option".to_owned(),
             role: Role::Erg,
-            ty: enum_type,
+            ty: BackendValueType::NichePointerOption { layout },
             passing: actus::codegen::BackendPassingMode::Direct,
         }],
         return_value: BackendReturn {
             role: Some(Role::Erg),
-            ty: integer,
+            ty,
             passing: BackendReturnMode::Direct,
         },
         entry: BackendBlockId(0),
-        blocks: vec![BackendBlock {
-            parameters: Vec::new(),
-            id: BackendBlockId(0),
-            instructions: vec![
-                BackendInstruction::EnumDiscriminant {
-                    result: BackendValueId(1),
-                    subject: BackendValueId(0),
-                    layout: enum_layout,
-                    span: actus::lexer::SourceSpan::new(0, 1),
-                },
-                BackendInstruction::EnumPayload {
-                    result: BackendValueId(2),
-                    subject: BackendValueId(0),
-                    layout: enum_layout,
-                    payload_type: integer,
-                    span: actus::lexer::SourceSpan::new(1, 2),
-                },
-                BackendInstruction::Return {
-                    value: Some(BackendValueId(2)),
-                    span: actus::lexer::SourceSpan::new(2, 3),
-                },
-            ],
-        }],
-        cleanup: Vec::new(),
+        blocks: vec![BackendBlock { parameters: Vec::new(), id: BackendBlockId(0), instructions }],
     };
+    let word = BackendValueType::Integer { signed: false, width: 32 };
+    let tags = vec![
+        BackendInstruction::AddressOptionTag { result: tag, subject, span },
+        BackendInstruction::Return { value: Some(tag), span },
+    ];
+    let payloads = vec![
+        BackendInstruction::AddressOptionPayload { result: payload, subject, span },
+        BackendInstruction::AddressOptionConstruct { result: chosen, payload: Some(payload), span },
+        BackendInstruction::Return { value: Some(chosen), span },
+    ];
     let ir = emit_module(&BackendModule {
-        externals: Vec::new(),
-        functions: vec![function],
+        functions: vec![
+            function("tag", word, tags),
+            function("payload", BackendValueType::NichePointerOption { layout }, payloads),
+        ],
         ..Default::default()
     })
-    .expect("LLVM should emit neutral enum extraction");
-    assert!(ir.contains("load i32"));
-    assert!(ir.contains("getelementptr i8"));
-}
-
-#[test]
-fn emits_neutral_enum_payload_binding_with_ownership_mode() {
-    let enum_layout = BackendEnumLayout {
-        layout: BackendLayout { size: 8, alignment: 4 },
-        discriminant_offset: 0,
-        discriminant_size: 4,
-        payload_offset: 4,
-        payload: Some(BackendLayout { size: 4, alignment: 4 }),
-        niche_pointer: false,
-    };
-    let enum_type = BackendValueType::Enum { layout: enum_layout };
-    let integer = BackendValueType::Integer { signed: true, width: 32 };
-    let symbol =
-        SymbolIdentity::new("test", SymbolKind::Verb, "enum_binding").expect("valid symbol");
-    let function = BackendFunction {
-        symbol,
-        hosted_entry_return: false,
-        parameters: vec![BackendParameter {
-            name: "result".to_owned(),
-            role: Role::Erg,
-            ty: enum_type,
-            passing: actus::codegen::BackendPassingMode::Direct,
-        }],
-        return_value: BackendReturn {
-            role: Some(Role::Erg),
-            ty: integer,
-            passing: BackendReturnMode::Direct,
-        },
-        entry: BackendBlockId(0),
-        blocks: vec![BackendBlock {
-            parameters: Vec::new(),
-            id: BackendBlockId(0),
-            instructions: vec![
-                BackendInstruction::EnumPayloadBinding {
-                    result: BackendValueId(1),
-                    subject: BackendValueId(0),
-                    layout: enum_layout,
-                    payload_type: integer,
-                    payload_offset: 0,
-                    mode: BackendCaseMode::Dat,
-                    span: actus::lexer::SourceSpan::new(0, 1),
-                },
-                BackendInstruction::Return {
-                    value: Some(BackendValueId(1)),
-                    span: actus::lexer::SourceSpan::new(1, 2),
-                },
-            ],
-        }],
-        cleanup: Vec::new(),
-    };
-    let ir = emit_module(&BackendModule {
-        externals: Vec::new(),
-        functions: vec![function],
-        ..Default::default()
-    })
-    .expect("LLVM should emit enum payload binding");
-    assert!(ir.contains("load i32"));
-    assert!(ir.contains("getelementptr i8"));
+    .expect("LLVM should emit an address option");
+    assert!(ir.contains("%option.none = icmp eq ptr %0, null"), "{ir}");
+    assert!(ir.contains("select i1 %option.none, i32 0, i32 1"), "{ir}");
+    assert!(ir.contains("ret ptr %0"), "{ir}");
 }
 
 #[test]
@@ -240,21 +161,40 @@ fn emits_neutral_result_constructor_with_payload() {
                     value: 7,
                     span: actus::lexer::SourceSpan::new(0, 1),
                 },
-                BackendInstruction::EnumConstruct {
+                BackendInstruction::Constant {
                     result: BackendValueId(1),
-                    discriminant: 0,
-                    payload: Some(BackendValueId(0)),
-                    layout: enum_layout,
-                    payload_type: Some(integer),
+                    ty: BackendValueType::Integer { signed: true, width: 32 },
+                    value: 0,
+                    span: actus::lexer::SourceSpan::new(0, 1),
+                },
+                BackendInstruction::ReturnSlotAddress {
+                    result: BackendValueId(2),
+                    span: actus::lexer::SourceSpan::new(0, 1),
+                },
+                BackendInstruction::AggregateFieldStore {
+                    base: BackendValueId(2),
+                    aggregate_layout: enum_layout.layout,
+                    offset: 0,
+                    field_layout: BackendLayout { size: 4, alignment: 4 },
+                    value: BackendValueId(1),
+                    ty: BackendValueType::Integer { signed: true, width: 32 },
+                    span: actus::lexer::SourceSpan::new(1, 2),
+                },
+                BackendInstruction::AggregateFieldStore {
+                    base: BackendValueId(2),
+                    aggregate_layout: enum_layout.layout,
+                    offset: 4,
+                    field_layout: BackendLayout { size: 4, alignment: 4 },
+                    value: BackendValueId(0),
+                    ty: BackendValueType::Integer { signed: true, width: 32 },
                     span: actus::lexer::SourceSpan::new(1, 2),
                 },
                 BackendInstruction::Return {
-                    value: Some(BackendValueId(1)),
+                    value: None,
                     span: actus::lexer::SourceSpan::new(2, 3),
                 },
             ],
         }],
-        cleanup: Vec::new(),
     };
     let ir = emit_module(&BackendModule {
         externals: Vec::new(),
@@ -347,7 +287,6 @@ fn emits_signed_division_overflow_guard_for_runtime_operands() {
                     },
                 ],
             }],
-            cleanup: Vec::new(),
         }],
         ..Default::default()
     };
@@ -389,7 +328,6 @@ fn emits_scalar_parameter_return_and_direct_call() {
                 span: actus::lexer::SourceSpan::new(0, 1),
             }],
         }],
-        cleanup: Vec::new(),
     };
     let caller = BackendFunction {
         symbol: caller_symbol,
@@ -417,7 +355,6 @@ fn emits_scalar_parameter_return_and_direct_call() {
                 },
             ],
         }],
-        cleanup: Vec::new(),
     };
     let ir = emit_module(&BackendModule {
         externals: Vec::new(),
@@ -480,7 +417,6 @@ fn declares_and_calls_a_neutral_external_runtime_symbol() {
                 },
             ],
         }],
-        cleanup: Vec::new(),
     };
     let ir = emit_module(&BackendModule {
         externals: vec![external],
@@ -571,7 +507,6 @@ fn emits_block_parameter_phi_from_typed_edge_arguments() {
                 }],
             },
         ],
-        cleanup: Vec::new(),
     };
     let module =
         BackendModule { externals: Vec::new(), functions: vec![function], ..Default::default() };
@@ -647,7 +582,6 @@ fn emits_scalar_branch_jump_and_trap_terminators() {
                 }],
             },
         ],
-        cleanup: Vec::new(),
     };
     let ir = emit_module(&BackendModule {
         externals: Vec::new(),
@@ -661,157 +595,14 @@ fn emits_scalar_branch_jump_and_trap_terminators() {
 }
 
 #[test]
-fn lowers_end_borrow_cleanup_as_a_compile_time_boundary() {
-    let symbol = SymbolIdentity::new("test", SymbolKind::Verb, "cleanup").expect("valid symbol");
-    let function = BackendFunction {
-        symbol,
-        hosted_entry_return: false,
-        parameters: Vec::new(),
-        return_value: BackendReturn {
-            role: None,
-            ty: BackendValueType::Unit,
-            passing: BackendReturnMode::Direct,
-        },
-        entry: BackendBlockId(0),
-        blocks: vec![BackendBlock {
-            parameters: Vec::new(),
-            id: BackendBlockId(0),
-            instructions: vec![
-                BackendInstruction::Cleanup {
-                    action: LoweredCleanupInstruction::EndBorrow { borrow_id: 3 },
-                    operand: None,
-                    span: actus::lexer::SourceSpan::new(0, 1),
-                },
-                BackendInstruction::Return {
-                    value: None,
-                    span: actus::lexer::SourceSpan::new(1, 2),
-                },
-            ],
-        }],
-        cleanup: Vec::new(),
-    };
-    let ir = emit_module(&BackendModule {
-        externals: Vec::new(),
-        functions: vec![function],
-        ..Default::default()
-    })
-    .expect("end-borrow cleanup should lower without a runtime call");
-    assert!(ir.contains("define void @test__verb_cleanup()"));
-    assert!(ir.contains("ret void"));
-}
-
-#[test]
-fn emits_region_runtime_cleanup_bridge_call() {
-    let symbol =
-        SymbolIdentity::new("test", SymbolKind::Verb, "runtime_cleanup").expect("valid symbol");
-    let function = BackendFunction {
-        symbol,
-        hosted_entry_return: false,
-        parameters: vec![BackendParameter {
-            name: "region".to_owned(),
-            role: Role::Erg,
-            ty: BackendValueType::Pointer,
-            passing: actus::codegen::BackendPassingMode::Direct,
-        }],
-        return_value: BackendReturn {
-            role: None,
-            ty: BackendValueType::Unit,
-            passing: BackendReturnMode::Direct,
-        },
-        entry: BackendBlockId(0),
-        blocks: vec![BackendBlock {
-            parameters: Vec::new(),
-            id: BackendBlockId(0),
-            instructions: vec![
-                BackendInstruction::Cleanup {
-                    action: LoweredCleanupInstruction::DropBinding {
-                        binding_index: 0,
-                        name: "region".to_owned(),
-                    },
-                    operand: Some(BackendCleanupOperand {
-                        value: BackendValueId(0),
-                        layout: BackendLayout { size: 16, alignment: 8 },
-                        field: None,
-                        performance_symbol: None,
-                        bridge: BackendCleanupBridge::RegionDrop,
-                        argument: BackendCleanupArgument::Address,
-                        result: BackendCleanupResult::Status,
-                    }),
-                    span: actus::lexer::SourceSpan::new(0, 1),
-                },
-                BackendInstruction::Return {
-                    value: None,
-                    span: actus::lexer::SourceSpan::new(1, 2),
-                },
-            ],
-        }],
-        cleanup: Vec::new(),
-    };
-
-    let ir = emit_module(&BackendModule {
-        externals: Vec::new(),
-        functions: vec![function],
-        ..Default::default()
-    })
-    .expect("region cleanup bridge should lower to an LLVM call");
-    assert!(ir.contains("declare i32 @actus_region_drop(ptr)"));
-    assert!(ir.contains("call i32 @actus_region_drop(ptr %0)"));
-}
-
-#[test]
-fn emits_target_width_sized_runtime_cleanup_bridge_call() {
-    let symbol =
-        SymbolIdentity::new("test", SymbolKind::Verb, "sized_cleanup").expect("valid symbol");
-    let function = BackendFunction {
-        symbol,
-        hosted_entry_return: false,
-        parameters: vec![BackendParameter {
-            name: "value".to_owned(),
-            role: Role::Erg,
-            ty: BackendValueType::Pointer,
-            passing: actus::codegen::BackendPassingMode::Direct,
-        }],
-        return_value: BackendReturn {
-            role: None,
-            ty: BackendValueType::Unit,
-            passing: BackendReturnMode::Direct,
-        },
-        entry: BackendBlockId(0),
-        blocks: vec![BackendBlock {
-            parameters: Vec::new(),
-            id: BackendBlockId(0),
-            instructions: vec![
-                BackendInstruction::Cleanup {
-                    action: LoweredCleanupInstruction::DropBinding {
-                        binding_index: 0,
-                        name: "value".to_owned(),
-                    },
-                    operand: Some(BackendCleanupOperand {
-                        value: BackendValueId(0),
-                        layout: BackendLayout { size: 24, alignment: 8 },
-                        field: None,
-                        performance_symbol: None,
-                        bridge: BackendCleanupBridge::SecureZero { size: 24 },
-                        argument: BackendCleanupArgument::Address,
-                        result: BackendCleanupResult::Ignored,
-                    }),
-                    span: actus::lexer::SourceSpan::new(0, 1),
-                },
-                BackendInstruction::Return {
-                    value: None,
-                    span: actus::lexer::SourceSpan::new(1, 2),
-                },
-            ],
-        }],
-        cleanup: Vec::new(),
-    };
-
-    let ir = emit_module(&BackendModule {
-        externals: Vec::new(),
-        functions: vec![function],
-        ..Default::default()
-    })
-    .expect("sized cleanup bridge should lower to an LLVM call");
+fn wipes_a_secret_with_its_size_in_the_width_of_the_target() {
+    let source = "meta repr(C) meta zero_on_drop struct Key { a: u64, b: u64, c: u64, } verb ended(dat key: Key) { }";
+    let (tokens, errors) = scan(source);
+    assert!(errors.is_empty(), "secret fixture should lex: {errors:?}");
+    let program = parse(tokens).expect("secret fixture should parse");
+    let module = lower_scalar_program("actus_root", &program, None)
+        .expect("the end of a secret should lower through the neutral contract");
+    let ir = emit_module(&module).expect("LLVM should emit the end of a secret");
     assert!(ir.contains("declare void @actus_secure_zero(ptr, i64)"));
     assert!(ir.contains("call void @actus_secure_zero(ptr %0, i64 24)"));
 }
@@ -855,7 +646,6 @@ fn lowers_pointer_memory_copy_with_declared_extent_and_alignment() {
                 },
             ],
         }],
-        cleanup: Vec::new(),
     };
     let ir = emit_module(&BackendModule {
         externals: Vec::new(),
@@ -894,7 +684,6 @@ fn zeroing(size: u32) -> String {
                 BackendInstruction::Return { value: None, span },
             ],
         }],
-        cleanup: Vec::new(),
     };
     let module = BackendModule { functions: vec![function], ..Default::default() };
     emit_module(&module).expect("storage is zeroed")
@@ -920,61 +709,7 @@ fn a_small_place_is_zeroed_by_stores() {
 }
 
 #[test]
-fn lowers_regular_enum_failure_with_discriminant_and_integer_payload() {
-    let layout = actus::codegen::BackendLayout { size: 16, alignment: 8 };
-    let enum_layout = BackendEnumLayout {
-        layout,
-        discriminant_offset: 0,
-        discriminant_size: 4,
-        payload_offset: 8,
-        payload: Some(actus::codegen::BackendLayout { size: 4, alignment: 4 }),
-        niche_pointer: false,
-    };
-    let symbol = SymbolIdentity::new("test", SymbolKind::Verb, "failure").expect("valid symbol");
-    let function = BackendFunction {
-        symbol,
-        hosted_entry_return: false,
-        parameters: vec![BackendParameter {
-            name: "error".to_owned(),
-            role: Role::Erg,
-            ty: BackendValueType::Integer { signed: true, width: 32 },
-            passing: actus::codegen::BackendPassingMode::Direct,
-        }],
-        return_value: BackendReturn {
-            role: Some(Role::Erg),
-            ty: BackendValueType::Aggregate { layout },
-            passing: BackendReturnMode::Direct,
-        },
-        entry: BackendBlockId(0),
-        blocks: vec![BackendBlock {
-            parameters: Vec::new(),
-            id: BackendBlockId(0),
-            instructions: vec![BackendInstruction::Fail {
-                failure: BackendFailure {
-                    result_type: SymbolIdentity::new("std", SymbolKind::Enum, "Result")
-                        .expect("valid result symbol"),
-                    discriminant: 1,
-                    payload: Some(BackendValueId(0)),
-                    layout: enum_layout,
-                },
-                span: actus::lexer::SourceSpan::new(0, 1),
-            }],
-        }],
-        cleanup: Vec::new(),
-    };
-    let ir = emit_module(&BackendModule {
-        externals: Vec::new(),
-        functions: vec![function],
-        ..Default::default()
-    })
-    .expect("regular enum failure should lower to an aggregate return");
-    assert!(ir.contains("store i32 1"));
-    assert!(ir.contains("store i32 %0"));
-    assert!(ir.contains("ret [2 x i64]"));
-}
-
-#[test]
-fn lowers_niche_option_failure_to_a_null_pointer() {
+fn lowers_an_absent_address_to_a_null_pointer() {
     let layout = actus::codegen::BackendLayout { size: 8, alignment: 8 };
     let symbol =
         SymbolIdentity::new("test", SymbolKind::Verb, "niche_failure").expect("valid symbol");
@@ -991,25 +726,18 @@ fn lowers_niche_option_failure_to_a_null_pointer() {
         blocks: vec![BackendBlock {
             parameters: Vec::new(),
             id: BackendBlockId(0),
-            instructions: vec![BackendInstruction::Fail {
-                failure: BackendFailure {
-                    result_type: SymbolIdentity::new("std", SymbolKind::Enum, "Option")
-                        .expect("valid option symbol"),
-                    discriminant: 0,
+            instructions: vec![
+                BackendInstruction::AddressOptionConstruct {
+                    result: BackendValueId(0),
                     payload: None,
-                    layout: BackendEnumLayout {
-                        layout,
-                        discriminant_offset: 0,
-                        discriminant_size: 4,
-                        payload_offset: 0,
-                        payload: None,
-                        niche_pointer: true,
-                    },
+                    span: actus::lexer::SourceSpan::new(0, 1),
                 },
-                span: actus::lexer::SourceSpan::new(0, 1),
-            }],
+                BackendInstruction::Return {
+                    value: Some(BackendValueId(0)),
+                    span: actus::lexer::SourceSpan::new(1, 2),
+                },
+            ],
         }],
-        cleanup: Vec::new(),
     };
     let ir = emit_module(&BackendModule {
         externals: Vec::new(),
@@ -1040,7 +768,6 @@ fn rejects_floating_point_types_before_llvm_lowering() {
                 id: BackendBlockId(0),
                 instructions: Vec::new(),
             }],
-            cleanup: Vec::new(),
         }],
         ..Default::default()
     };
@@ -1107,7 +834,6 @@ fn emits_fixed_layout_aggregate_parameter_and_return() {
                 span: actus::lexer::SourceSpan::new(0, 1),
             }],
         }],
-        cleanup: Vec::new(),
     };
     let ir = emit_module(&BackendModule {
         externals: Vec::new(),
@@ -1143,7 +869,6 @@ fn emits_non_direct_aggregate_parameter_as_aligned_pointer() {
             id: BackendBlockId(0),
             instructions: Vec::new(),
         }],
-        cleanup: Vec::new(),
     };
     let ir = emit_module(&BackendModule {
         externals: Vec::new(),
@@ -1166,7 +891,7 @@ fn lowers_aggregate_return_slot_between_caller_and_callee() {
         name: "value".to_owned(),
         role: Role::Erg,
         ty: aggregate,
-        passing: actus::codegen::BackendPassingMode::Direct,
+        passing: actus::codegen::BackendPassingMode::Indirect { layout },
     };
     let callee = BackendFunction {
         symbol: callee_symbol.clone(),
@@ -1181,12 +906,24 @@ fn lowers_aggregate_return_slot_between_caller_and_callee() {
         blocks: vec![BackendBlock {
             parameters: Vec::new(),
             id: BackendBlockId(0),
-            instructions: vec![BackendInstruction::Return {
-                value: Some(BackendValueId(0)),
-                span: actus::lexer::SourceSpan::new(0, 1),
-            }],
+            instructions: vec![
+                BackendInstruction::ReturnSlotAddress {
+                    result: BackendValueId(1),
+                    span: actus::lexer::SourceSpan::new(0, 1),
+                },
+                BackendInstruction::MemoryCopy {
+                    destination: BackendValueId(1),
+                    source: BackendValueId(0),
+                    size: layout.size,
+                    alignment: layout.alignment,
+                    span: actus::lexer::SourceSpan::new(0, 1),
+                },
+                BackendInstruction::Return {
+                    value: None,
+                    span: actus::lexer::SourceSpan::new(0, 1),
+                },
+            ],
         }],
-        cleanup: Vec::new(),
     };
     let caller = BackendFunction {
         symbol: caller_symbol,
@@ -1202,10 +939,15 @@ fn lowers_aggregate_return_slot_between_caller_and_callee() {
             parameters: Vec::new(),
             id: BackendBlockId(0),
             instructions: vec![
+                BackendInstruction::FrameSlot {
+                    result: BackendValueId(1),
+                    layout,
+                    span: actus::lexer::SourceSpan::new(0, 1),
+                },
                 BackendInstruction::Call {
                     callee: callee_symbol,
-                    arguments: vec![BackendValueId(0)],
-                    result: Some(BackendValueId(1)),
+                    arguments: vec![BackendValueId(1), BackendValueId(0)],
+                    result: None,
                     span: actus::lexer::SourceSpan::new(0, 1),
                 },
                 BackendInstruction::Return {
@@ -1214,7 +956,6 @@ fn lowers_aggregate_return_slot_between_caller_and_callee() {
                 },
             ],
         }],
-        cleanup: Vec::new(),
     };
     let ir = emit_module(&BackendModule {
         externals: Vec::new(),
@@ -1223,7 +964,9 @@ fn lowers_aggregate_return_slot_between_caller_and_callee() {
     })
     .expect("aggregate return slot should lower to LLVM IR");
     assert!(ir.contains("define void @test__verb_make(ptr align 8"));
-    assert!(ir.contains("call void @test__verb_make(ptr"));
-    assert!(ir.contains("store "));
+    assert!(ir.contains("call void @test__verb_make(ptr %slot1, ptr %0)"));
+    assert!(
+        ir.contains("call void @llvm.memmove.p0.p0.i64(ptr align 8 %0, ptr align 8 %1, i64 16")
+    );
     assert!(ir.contains("load [2 x i64]"));
 }

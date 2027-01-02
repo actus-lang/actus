@@ -80,19 +80,11 @@ impl BodyLowering<'_> {
         if matches!(word, BackendValueType::Integer { .. }) {
             return Ok(self.writer.tag_value(word, tag, span));
         }
-        let layout =
-            self.writer.types.layouts.enum_layout_for(&self.writer.types.named(owned, span));
-        let layout =
-            layout.ok_or_else(|| unsupported(span, "internal error: an enum without a layout"))?;
         let payload = parts.first().map(|(slot, operand)| self.part_word(slot, operand, span));
         let payload = payload.transpose()?;
-        let payload_type = payload.map(|payload| self.writer.values.ty(payload));
-        Ok(self.writer.made(word, |result| BackendInstruction::EnumConstruct {
+        Ok(self.writer.made(word, |result| BackendInstruction::AddressOptionConstruct {
             result,
-            discriminant: tag,
             payload,
-            layout,
-            payload_type,
             span,
         }))
     }
@@ -327,18 +319,18 @@ impl FunctionWriter<'_> {
         if matches!(found.stored, Stored::Word(BackendValueType::Integer { .. })) {
             return self.word_at(&found, span);
         }
-        let layout = self.enum_layout(&found, span)?;
-        let size = layout.discriminant_size;
-        let ty = BackendValueType::Integer { signed: false, width: size * 8 };
         if matches!(found.stored, Stored::Word(_)) {
             let subject = self.word_at(&found, span)?;
-            return Ok(self.made(ty, |result| BackendInstruction::EnumDiscriminant {
+            let ty = BackendValueType::Integer { signed: false, width: 32 };
+            return Ok(self.made(ty, |result| BackendInstruction::AddressOptionTag {
                 result,
                 subject,
-                layout,
                 span,
             }));
         }
+        let layout = self.enum_layout(&found, span)?;
+        let size = layout.discriminant_size;
+        let ty = BackendValueType::Integer { signed: false, width: size * 8 };
         let access = BackendLayout { size: size.into(), alignment: size.into() };
         let place = match found.spot {
             Spot::Memory(address) => address.part(layout.discriminant_offset, access),

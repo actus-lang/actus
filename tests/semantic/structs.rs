@@ -302,18 +302,14 @@ fn tracks_nested_partial_moves_as_paths_for_lifo_cleanup() {
             if fields == &["inner.first".to_owned(), "inner.second".to_owned()]
     ));
 
-    let native_plans = actus::codegen::lower_cleanup_plans(&model);
-    let partial_drop = native_plans
-        .iter()
-        .flat_map(|plan| plan.instructions.iter())
-        .find_map(|instruction| match instruction {
-            actus::codegen::LoweredCleanupInstruction::DropBindingFields {
-                moved_fields, ..
-            } => Some(moved_fields),
-            _ => None,
-        })
-        .expect("nested partial moves should reach native cleanup");
-    assert_eq!(partial_drop, &["inner.first", "inner.second"]);
+    let moved = model.cleanup_plans.iter().flat_map(|plan| &plan.actions);
+    let moved = moved.filter_map(|action| match action {
+        actus::semantic::CleanupAction::DropRemainingFields { moved_fields, .. } => {
+            Some(moved_fields.as_slice())
+        }
+        _ => None,
+    });
+    assert_eq!(moved.collect::<Vec<_>>(), [["inner.first", "inner.second"]]);
 }
 
 /// REQ-OWN-0009

@@ -224,11 +224,6 @@ pub struct SemanticModel {
     /// Assignments to a live owner: the value the owner held is released
     /// before the new one is stored (ADR-0125). `span` is the assignment's.
     pub replacement_drops: Vec<ExplicitDrop>,
-    /// The spans of the assignments to an owner whose value was moved or
-    /// dropped before them (ADR-0046, REQ-CG-0024). The owner holds no value
-    /// there, and the storage it had may hold the value it moved to another
-    /// owner, so code generation builds the new value in storage of its own.
-    pub reviving_assignments: Vec<crate::lexer::SourceSpan>,
     /// Assignments to a field or an array element that hold an owned value:
     /// the value is released before the new one is stored (ADR-0125).
     pub place_replacements: Vec<super::cleanup::PlaceReplacement>,
@@ -237,16 +232,6 @@ pub struct SemanticModel {
     pub temporary_releases: Vec<super::cleanup::TemporaryRelease>,
     /// The calls of `box`, which build a value in a block (ADR-0147).
     pub box_calls: Vec<super::cleanup::BoxCall>,
-    /// The arguments that observe or borrow the contents of a box, not the box (ADR-0147).
-    pub lent_contents: Vec<crate::lexer::SourceSpan>,
-    /// The places of boxes that a view observes as their contents (ADR-0147).
-    pub viewed_contents: Vec<crate::lexer::SourceSpan>,
-    /// The `abs` bindings that observe a place of another owner, by the span of
-    /// their declarations (ADR-0146).
-    pub observing_bindings: Vec<crate::lexer::SourceSpan>,
-    /// The views in the arms of a conditional whose other arms make the value that the `abs`
-    /// binding keeps: the binding keeps a copy of what such an arm observes.
-    pub copied_views: Vec<crate::lexer::SourceSpan>,
     /// The `abs` bindings that hold a box and observe its contents (ADR-0146).
     pub held_boxes: Vec<super::cleanup::HeldBox>,
     /// Where the exit lists of each analysed verb body lie (ADR-0125).

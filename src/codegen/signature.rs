@@ -102,7 +102,6 @@ impl BackendSignature {
             hosted_entry_return: false,
             entry,
             blocks,
-            cleanup: Vec::new(),
         }
     }
 }

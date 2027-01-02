@@ -3,7 +3,7 @@ use crate::lexer::SourceSpan;
 
 use super::analyzer::{Analyzer, ScopeFrame};
 use super::errors::{SemanticError, SemanticErrorKind};
-use super::model::{Binding, SemanticModel};
+use super::model::Binding;
 use super::state::OwnershipState;
 
 /// One step of an exit list (ADR-0125). Every action names its binding by
@@ -68,8 +68,6 @@ pub struct VerbCleanup {
     pub drops: std::ops::Range<usize>,
     /// Assignments that release the value an owner held, in `replacement_drops`.
     pub replacements: std::ops::Range<usize>,
-    /// Assignments to an owner that held no value, in `reviving_assignments`.
-    pub revivals: std::ops::Range<usize>,
     /// Assignments to a field or an element that release the value the place
     /// held, in `place_replacements`.
     pub places: std::ops::Range<usize>,
@@ -77,14 +75,6 @@ pub struct VerbCleanup {
     pub temporaries: std::ops::Range<usize>,
     /// Calls of `box`, in `box_calls`.
     pub boxes: std::ops::Range<usize>,
-    /// Arguments that lend the contents of a box, in `lent_contents`.
-    pub lent: std::ops::Range<usize>,
-    /// The places of boxes that are viewed as their contents, in `viewed_contents`.
-    pub viewed: std::ops::Range<usize>,
-    /// The `abs` bindings that observe a place, in `observing_bindings`.
-    pub observing: std::ops::Range<usize>,
-    /// The views whose value an `abs` binding keeps, in `copied_views`.
-    pub copied: std::ops::Range<usize>,
     /// The boxes that an `abs` binding holds, in `held_boxes`.
     pub held: std::ops::Range<usize>,
 }
@@ -97,15 +87,6 @@ pub struct HeldBox {
     pub binding_index: usize,
     pub span: SourceSpan,
     pub type_name: TypeName,
-}
-
-impl SemanticModel {
-    /// The type of the value that the release of the binding `binding_index` ends: the box that
-    /// it holds, or the value of the type of the binding.
-    pub(crate) fn released_type(&self, binding_index: usize) -> Option<&TypeName> {
-        let held = self.held_boxes.iter().find(|held| held.binding_index == binding_index);
-        held.map(|held| &held.type_name).or_else(|| self.binding_type_names.get(&binding_index))
-    }
 }
 
 /// A value that an expression produces and no binding receives (ADR-0125,
@@ -303,14 +284,9 @@ impl Analyzer {
             loops: model.loop_unwind_plans.len()..model.loop_unwind_plans.len(),
             drops: model.explicit_drops.len()..model.explicit_drops.len(),
             replacements: model.replacement_drops.len()..model.replacement_drops.len(),
-            revivals: model.reviving_assignments.len()..model.reviving_assignments.len(),
             places: model.place_replacements.len()..model.place_replacements.len(),
             temporaries: model.temporary_releases.len()..model.temporary_releases.len(),
             boxes: model.box_calls.len()..model.box_calls.len(),
-            lent: model.lent_contents.len()..model.lent_contents.len(),
-            viewed: model.viewed_contents.len()..model.viewed_contents.len(),
-            observing: model.observing_bindings.len()..model.observing_bindings.len(),
-            copied: model.copied_views.len()..model.copied_views.len(),
             held: model.held_boxes.len()..model.held_boxes.len(),
         };
         self.model.verb_cleanups.push(record);
@@ -320,7 +296,6 @@ impl Analyzer {
     /// analysed, so that it covers every exit list the body produced.
     pub(super) fn end_verb_cleanup(&mut self) {
         let temporaries = self.model.temporary_releases.len();
-        let revivals = self.model.reviving_assignments.len();
         let (scopes, returns, loops, drops, replacements, places) = (
             self.model.cleanup_plans.len(),
             self.model.return_unwind_plans.len(),
@@ -337,12 +312,7 @@ impl Analyzer {
             record.replacements.end = replacements;
             record.places.end = places;
             record.temporaries.end = temporaries;
-            record.revivals.end = revivals;
             record.boxes.end = self.model.box_calls.len();
-            record.lent.end = self.model.lent_contents.len();
-            record.viewed.end = self.model.viewed_contents.len();
-            record.observing.end = self.model.observing_bindings.len();
-            record.copied.end = self.model.copied_views.len();
             record.held.end = self.model.held_boxes.len();
         }
     }

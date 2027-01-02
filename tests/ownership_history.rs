@@ -164,6 +164,7 @@ fn the_analysis_and_code_generation_never_read_the_history() {
     // decides nothing, so it is not a read this test looks for.
     let mut lines = Vec::new();
     source_lines(&repository("src/semantic"), &["history", "facts"], &mut lines);
+    source_lines(&repository("src/mira"), &[], &mut lines);
     source_lines(&repository("src/codegen"), &[], &mut lines);
     assert!(lines.len() > 1000, "only {} lines scanned", lines.len());
     let reads = [".history", "history_disagreements", "state_at(", ".events(", "event_count"];
@@ -173,39 +174,4 @@ fn the_analysis_and_code_generation_never_read_the_history() {
         .map(|(place, line)| format!("{place}: {}", line.trim()))
         .collect();
     assert!(found.is_empty(), "the analysis or code generation reads the history: {found:#?}");
-}
-
-/// REQ-OWN-0075
-#[test]
-fn code_generation_from_the_model_is_the_same_without_the_history() {
-    let source = "verb take(dat bytes: Buffer) { drop(bytes); } \
-        verb inspect(abs bytes: Buffer) -> Int { return buffer_length(buffer: abs bytes); } \
-        verb main() -> Int { erg kept = Buffer[2]; erg count = 0; \
-        { abs view = ref kept; count += inspect(bytes: abs view); } \
-        erg moved = Buffer[3]; loop { count += 1; if count > 4 { take(bytes: dat moved); break; } } \
-        if count > 9 { return 1; } return count; }";
-    let (tokens, errors) = actus::lexer::scan(source);
-    assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
-    let model = analyze(&actus::parser::parse(tokens).expect("source should parse"))
-        .expect("source should analyze");
-    assert!(model.history.event_count() > 5, "the program records a history");
-    let mut without = model.clone();
-    without.history = Default::default();
-    assert_eq!(without.history.event_count(), 0);
-    assert_eq!(
-        actus::codegen::lower_cleanup_plans(&model),
-        actus::codegen::lower_cleanup_plans(&without)
-    );
-    assert_eq!(
-        actus::codegen::lower_return_unwind_plans(&model),
-        actus::codegen::lower_return_unwind_plans(&without)
-    );
-    assert_eq!(
-        actus::codegen::lower_loop_unwind_plans(&model),
-        actus::codegen::lower_loop_unwind_plans(&without)
-    );
-    assert_eq!(
-        actus::codegen::lower_semantic_cleanup(&model),
-        actus::codegen::lower_semantic_cleanup(&without)
-    );
 }

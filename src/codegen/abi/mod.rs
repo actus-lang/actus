@@ -7,5 +7,4 @@ pub use aggregate::{
     LARGE_AGGREGATE_THRESHOLD,
 };
 pub use enum_layout::BackendEnumLayout;
-pub(crate) use enum_layout::validate_failure;
 pub(crate) use variant_tags::{OPTION_NONE, OPTION_SOME, RESULT_OK, language_variants};

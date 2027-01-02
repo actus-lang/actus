@@ -1,9 +1,7 @@
 use std::collections::BTreeMap;
 
 use llvm_sys::LLVMRealPredicate;
-use llvm_sys::core::{
-    LLVMBuildFCmp, LLVMBuildFNeg, LLVMBuildFPExt, LLVMBuildFPTrunc, LLVMConstReal,
-};
+use llvm_sys::core::{LLVMBuildFCmp, LLVMBuildFNeg, LLVMConstReal};
 use llvm_sys::prelude::{LLVMBuilderRef, LLVMContextRef, LLVMValueRef};
 
 use super::super::super::{
@@ -66,45 +64,6 @@ pub(in crate::codegen::llvm) fn emit_float_compare(
         unsafe { LLVMBuildFCmp(builder, predicate, left, right, c"actus.float.compare".as_ptr()) };
     if value.is_null() {
         return Err(BackendEmitError("LLVM failed to emit float comparison".to_owned()));
-    }
-    values.insert(*result, value);
-    Ok(false)
-}
-
-pub(in crate::codegen::llvm) fn emit_float_cast(
-    context: LLVMContextRef,
-    builder: LLVMBuilderRef,
-    instruction: &BackendInstruction,
-    values: &mut BTreeMap<BackendValueId, LLVMValueRef>,
-) -> Result<bool, BackendEmitError> {
-    let BackendInstruction::FloatCast { result, source, source_type, target_type, .. } =
-        instruction
-    else {
-        return Err(BackendEmitError("LLVM float cast expected".to_owned()));
-    };
-    let source = values.get(source).copied().ok_or_else(|| {
-        BackendEmitError(format!("LLVM float cast source {} is unavailable", source.0))
-    })?;
-    let (source_width, target_width) = match (source_type, target_type) {
-        (BackendValueType::Float { width: source }, BackendValueType::Float { width: target }) => {
-            (*source, *target)
-        }
-        _ => return Err(BackendEmitError("LLVM float cast requires f32 or f64".to_owned())),
-    };
-    let target = match target_width {
-        32 => unsafe { llvm_sys::core::LLVMFloatTypeInContext(context) },
-        64 => unsafe { llvm_sys::core::LLVMDoubleTypeInContext(context) },
-        _ => return Err(BackendEmitError("LLVM float cast width is invalid".to_owned())),
-    };
-    let value = if source_width == target_width {
-        source
-    } else if target_width == 64 {
-        unsafe { LLVMBuildFPExt(builder, source, target, c"actus.float.extend".as_ptr()) }
-    } else {
-        unsafe { LLVMBuildFPTrunc(builder, source, target, c"actus.float.truncate".as_ptr()) }
-    };
-    if value.is_null() {
-        return Err(BackendEmitError("LLVM failed to emit float cast".to_owned()));
     }
     values.insert(*result, value);
     Ok(false)

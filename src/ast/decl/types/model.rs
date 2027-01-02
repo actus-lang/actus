@@ -327,16 +327,6 @@ impl TypeName {
         )
     }
 
-    /// Canonical key for compiler-internal lookup tables and caches.
-    pub fn canonical_lookup_key(&self) -> String {
-        assert!(
-            self.resolved.is_some(),
-            "unresolved TypeName `{}` reached canonical lookup",
-            self.name
-        );
-        self.canonical_key()
-    }
-
     pub fn identity(&self) -> TypeIdentity {
         TypeIdentity::from_type_name(self)
     }
