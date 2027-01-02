@@ -63,6 +63,11 @@ impl<'p> Declarations<'p> {
         self.contracts.iter().copied()
     }
 
+    /// Whether a drop contract is performed for `ty`, with any type arguments.
+    pub(super) fn has_contract(&self, ty: TypeId) -> bool {
+        self.contracts.iter().any(|contract| contract.declaration() == ty.declaration())
+    }
+
     /// Whether the storage of a value of the type `ty` holds only zeroes when the value has ended.
     /// REQ-CLEAN-0078
     pub(crate) fn is_zero_on_drop(&self, ty: TypeId) -> bool {
@@ -118,6 +123,27 @@ impl<'p> Declarations<'p> {
             })
         });
         slots.collect()
+    }
+
+    /// Whether a value of the type `ty` is an arena or owns one, at any depth: in a field, a
+    /// payload, an element or a box.
+    /// REQ-OWN-0042
+    pub(super) fn holds_arena(&self, ty: TypeId) -> bool {
+        let (mut seen, mut waiting) = (BTreeSet::from([ty]), vec![ty]);
+        while let Some(ty) = waiting.pop() {
+            let whole = HeldType { ty, holding: Holding::Owned };
+            if whole.language_name() == Some("Arena") {
+                return true;
+            }
+            let mut parts = self.slots(ty).into_iter().map(|slot| slot.held).collect::<Vec<_>>();
+            if parts.is_empty() {
+                // The elements of an array, and the contents of a box.
+                parts.extend_from_slice(ty.arguments());
+            }
+            let owned = parts.iter().filter(|held| held.holding == Holding::Owned);
+            waiting.extend(owned.map(|held| held.ty).filter(|part| seen.insert(*part)));
+        }
+        false
     }
 
     /// The place of the variant `name` in the declaration of the enum `owner`.

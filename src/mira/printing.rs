@@ -40,7 +40,7 @@ impl Display for Body {
 impl Display for Local {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match &self.kind {
-            LocalKind::Parameter { name } => write!(formatter, "parameter {name}, ")?,
+            LocalKind::Parameter { name, .. } => write!(formatter, "parameter {name}, ")?,
             LocalKind::Result => write!(formatter, "result, ")?,
             LocalKind::Binding { name } => write!(formatter, "binding {name}, ")?,
             LocalKind::Temporary => write!(formatter, "temporary, ")?,

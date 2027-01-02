@@ -312,8 +312,8 @@ impl Walk<'_> {
     /// The places that `local` still owns and that have to end before its storage does.
     /// REQ-CG-0112
     pub(super) fn owned_by(&self, local: LocalId) -> Vec<Ending> {
-        let owns =
-            self.body.local(local).is_some_and(|local| local.held().holding == Holding::Owned);
+        let role = self.body.local(local).and_then(|local| local.role.clone());
+        let owns = matches!(role, Some(Role::Erg | Role::Dat));
         match self.locals.get(&local).filter(|_| owns) {
             Some(held) => self.ends.left_at(&Place::whole(local), held),
             None => Vec::new(),

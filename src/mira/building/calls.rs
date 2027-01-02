@@ -4,7 +4,7 @@
 use crate::ast::{Argument as WrittenArgument, DispatchMode, Expr, HeldType, NodeId, Role};
 use crate::lexer::SourceSpan;
 use crate::mira::action::{Argument, Origin, Parameter, StatementKind};
-use crate::mira::place::Place;
+use crate::mira::place::{Place, contents};
 use crate::semantic::{Callee, LanguageAction, NodeYield, Resolution, ResolvedCall};
 
 use super::actions::Making;
@@ -76,9 +76,31 @@ impl BodyBuilder<'_> {
         if self.handed(expression.id()) == NodeYield::Nothing {
             return self.performed(expression);
         }
+        if let Some(pack) = self.pack_around(expression) {
+            return self.unread(pack);
+        }
         let stays = is_place(expression) || matches!(expression, Expr::Borrow { .. });
         let taking = if stays { Taking::Observed(None) } else { Taking::Whole };
         self.temporary_value(expression, taking).map(|_| ())
+    }
+
+    /// The pack whose array field `expression` names. The field is bits of the pack and lies nowhere
+    /// as an array, so who only names it names the pack.
+    /// REQ-CG-0076
+    fn pack_around<'e>(&self, expression: &'e Expr) -> Option<&'e Expr> {
+        match expression {
+            Expr::Grouping { expression, .. } | Expr::Borrow { expression, .. } => {
+                self.pack_around(expression)
+            }
+            Expr::FieldAccess { object, .. } => {
+                let NodeYield::Value(held) = self.handed(expression.id()) else { return None };
+                let NodeYield::Value(owner) = self.handed(object.id()) else { return None };
+                let owner = contents(owner).unwrap_or(owner);
+                let is_array = !self.body.is_value(held.ty) && self.declarations.is_pack(owner.ty);
+                is_array.then_some(&**object)
+            }
+            _ => None,
+        }
     }
 
     /// Performs `expression`, which hands nothing over. A `drop` of a value ends it.

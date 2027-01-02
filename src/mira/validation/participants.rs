@@ -19,7 +19,7 @@ impl Body {
             check.site = Site::Local(LocalId(place));
             let is_value = self.is_value(local.ty);
             let fits = match local.role {
-                None => is_value,
+                None => is_value || types.is_plain_enum(local.ty),
                 Some(Role::Ins) => true,
                 Some(Role::Erg | Role::Dat | Role::Abs) => !is_value,
             };

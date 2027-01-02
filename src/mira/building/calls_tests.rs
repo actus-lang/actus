@@ -316,3 +316,34 @@ block 1:
 "#;
     assert_eq!(bodies_named(&["measured"], source), expected.trim_start());
 }
+
+/// An array field of a pack lies nowhere as an array, so a statement that only names it observes
+/// the pack.
+/// REQ-CG-0076
+#[test]
+fn a_statement_that_names_an_array_field_observes_its_pack() {
+    let source = "pack Row { erg storage: u32; layout little; fields { erg cells: Array[u5, 3] at 0; erg rest: u17 at 15; } }
+verb seen(abs row: Row) { row.cells; ref row.cells; row.rest; }";
+    assert_eq!(
+        bodies_named(&["seen"], source),
+        r#"
+body seen
+    _0: parameter row, abs <root>::Row
+    _1: temporary, abs <root>::Row
+    _2: temporary, abs <root>::Row
+    _3: temporary, u17
+block 0:
+    storage _1
+    _1 = observe _0
+    no storage _1    # of the end of a scope
+    storage _2
+    _2 = observe _0
+    no storage _2    # of the end of a scope
+    storage _3
+    _3 = _0.rest
+    no storage _3    # of the end of a scope
+    return    # of the end of a scope
+"#
+        .trim_start()
+    );
+}

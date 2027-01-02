@@ -1,6 +1,8 @@
 //! The body of a callable: its participants and its blocks.
 
-use crate::ast::{DeclarationIdentity, HeldType, Holding, Role, TypeId, names_value_type};
+use crate::ast::{
+    DeclarationIdentity, DispatchMode, HeldType, Holding, Role, TypeId, names_value_type,
+};
 use crate::lexer::SourceSpan;
 use crate::semantic::CallableId;
 
@@ -49,7 +51,9 @@ pub struct Local {
     pub kind: LocalKind,
     pub ty: TypeId,
     /// How the participant takes part: `erg` and `dat` own their value, `abs` observes one and
-    /// `ins` is lent one. A value that is not lent has no role (ADR-0126).
+    /// `ins` is lent one. A value that is not lent has no role (ADR-0126), nor has what was read
+    /// of an enum without payloads: it owns nothing, and nothing of it is released.
+    /// REQ-CG-0071, REQ-CG-0116
     pub role: Option<Role>,
     /// Where the participant is written, or the expression whose value a temporary holds. For a
     /// temporary that holds the number of an element, it is the expression of the element.
@@ -61,8 +65,9 @@ pub struct Local {
 /// REQ-CG-0098, REQ-CG-0101
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum LocalKind {
-    /// The caller gives it. It holds its value where the body begins.
-    Parameter { name: String },
+    /// The caller gives it. It holds its value where the body begins. A dynamic one is any type
+    /// that performs a role, and has the role as its type.
+    Parameter { name: String, dispatch: DispatchMode },
     /// What the body gives to the caller.
     Result,
     /// A binding that the program declares.
@@ -127,10 +132,16 @@ impl LocalKind {
         matches!(self, Self::Parameter { .. } | Self::Result)
     }
 
+    /// Whether the participant is a dynamic object.
+    /// REQ-CG-0107
+    pub fn is_dynamic(&self) -> bool {
+        matches!(self, Self::Parameter { dispatch: DispatchMode::Dynamic, .. })
+    }
+
     /// The name that the program writes, when it writes one.
     pub fn name(&self) -> Option<&str> {
         match self {
-            Self::Parameter { name } | Self::Binding { name } => Some(name),
+            Self::Parameter { name, .. } | Self::Binding { name } => Some(name),
             Self::Result | Self::Temporary => None,
         }
     }

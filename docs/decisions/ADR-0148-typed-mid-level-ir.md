@@ -1143,16 +1143,19 @@ In M2 bodies are built and checked, and programs are still lowered from the AST.
   temporary. What a field or a payload takes over is settled in the same way. A participant
   that an argument names waits for the action (REQ-CG-0039 in ADR-0133): only the numbers of
   the elements on the way to it are evaluated in its turn, and the call takes what the later
-  parts left. The first part of a compound assignment is what it changes, so
-  `number += grow(number: ins number)` adds to the number that was there before the
-  call. A plain assignment reads nothing from its target; the numbers of the elements
-  on the way to it are evaluated first, and an element that is not there stops the
-  program when the value is ready.
+  parts left. An arena that a later part changes may leave nothing of the values that
+  lie in it, so a part that reads one of them, or takes it over, is settled before. The
+  first part of a compound assignment is what it changes, so `number += grow(number: ins
+  number)` adds to the number that was there before the call. A plain assignment reads
+  nothing from its target; the numbers of the elements on the way to it are evaluated
+  first, and an element that is not there stops the program when the value is ready.
 - [REQ-CG-0116] An enum in which no variant has a payload is one word. Where a comparison
   reads it, or an argument names it, it is read in its turn if a later part may change
   it (REQ-CG-0071 and the table in ADR-0133), and the action takes what was read. The
   participant stays where it is; when the argument hands it over, it leaves when the
-  call acts. No other participant is read.
+  call acts. What was read owns nothing, so nothing of it is released. An argument that names
+  an enum with a drop contract is not read: it waits for the call like any participant, and
+  its value is released once. No other participant is read.
 - [REQ-CG-0107] A call performs its callee when every participant is ready. They are
   evaluated in the order in which they are written, and take part in the order in
   which the callee declares its parameters (REQ-CG-0090). Each one has the role and

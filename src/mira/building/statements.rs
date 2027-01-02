@@ -42,7 +42,7 @@ impl BodyBuilder<'_> {
                     false => LocalKind::Binding { name: name.clone() },
                 };
                 if *origin == BindingOrigin::Read {
-                    let read = self.local(kind, (held.ty, Role::Erg), *span);
+                    let read = self.read_local(kind, held.ty, *span);
                     self.give(Place::whole(read), (initializer, Taking::Read), *span)?;
                     self.name(name, read);
                     return Ok(());

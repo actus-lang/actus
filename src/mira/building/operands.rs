@@ -1,6 +1,10 @@
 //! How the parts of an action take part in it.
 
-use crate::ast::{DispatchMode, Expr, HeldType, Holding, Role, TypeId, UnaryOp};
+use std::collections::BTreeSet;
+
+use crate::ast::{
+    DispatchMode, Expr, HeldType, Holding, PrimitiveType, Role, TypeId, UnaryOp, primitive_type,
+};
 use crate::mira::action::{Constant, Operand, Parameter, Rvalue};
 use crate::mira::body::LocalKind;
 use crate::mira::place::{Part, Place, contents};
@@ -115,7 +119,9 @@ impl BodyBuilder<'_> {
         for (position, (part, taking)) in parts.iter().enumerate() {
             operands.push(match self.is_unsettled(part, &written_after(parts, position)) {
                 true if matches!(taking, Taking::Observed(_)) && self.is_plain(part) => {
-                    let read = self.temporary_value(part, Taking::Read)?;
+                    let (ty, span) = (self.value_of(part)?.ty, part.span());
+                    let read = self.read_local(LocalKind::Temporary, ty, span);
+                    self.give(Place::whole(read), (part, Taking::Read), span)?;
                     self.taken(Place::whole(read), *taking)
                 }
                 true => {
@@ -137,7 +143,9 @@ impl BodyBuilder<'_> {
         let mut leaving = Vec::new();
         for (position, (part, taking)) in parts.iter().enumerate() {
             let held = self.value_of(part)?;
-            let is_read = self.body.is_value(held.ty) || self.is_plain(part);
+            // What has a drop contract takes part itself: a copy of it would be released again.
+            let is_plain = self.is_plain(part) && !self.declarations.has_contract(held.ty);
+            let is_read = self.body.is_value(held.ty) || is_plain;
             let waits = matches!(taking, Taking::Lent(_)) || !is_read;
             if waits || !self.is_unsettled(part, &written_after(parts, position)) {
                 operands.push(self.operand(part, *taking)?);
@@ -149,7 +157,7 @@ impl BodyBuilder<'_> {
                 continue;
             }
             let place = self.place(part)?;
-            let read = self.local(LocalKind::Temporary, (held.ty, Role::Erg), part.span());
+            let read = self.read_local(LocalKind::Temporary, held.ty, part.span());
             let value = Making::Value(Rvalue::Use(Operand::Read(place.clone())));
             self.put(Some(Place::whole(read)), value, part.span());
             operands.push(self.taken(Place::whole(read), *taking));
@@ -173,15 +181,33 @@ impl BodyBuilder<'_> {
     }
 
     /// Whether the place that `part` reads has to be read before the parts `later` are evaluated:
-    /// one of them may change it or take it over, or stop the program before the place does.
+    /// one of them may change it or take it over, or stop the program before the place does. An
+    /// arena that changes may leave every value that lies in it behind, whatever names the value.
     /// REQ-CG-0106
     pub(super) fn is_unsettled(&self, part: &Expr, later: &[&Expr]) -> bool {
-        let changed =
-            |root: &str| later.iter().any(|later| later.bindings_not_kept().contains(root));
-        is_place(part)
-            && self.constant(part).is_none()
-            && (part.place_root().is_some_and(changed)
-                || part.is_element_place() && !later.iter().all(|later| later.is_harmless_value()))
+        if !is_place(part) || self.constant(part).is_some() {
+            return false;
+        }
+        let changed = later.iter().flat_map(|later| later.bindings_not_kept());
+        let changed = changed.collect::<BTreeSet<_>>();
+        part.place_root().is_some_and(|root| changed.contains(root))
+            || part.is_element_place() && !later.iter().all(|later| later.is_harmless_value())
+            || self.may_lie_in_an_arena(part) && changed.iter().any(|name| self.names_arena(name))
+    }
+
+    /// Whether `part` may be bytes that an arena has. A binding that holds a scalar or a `String`
+    /// is a value of its own.
+    /// REQ-CG-0124
+    fn may_lie_in_an_arena(&self, part: &Expr) -> bool {
+        !matches!(part, Expr::Identifier { .. })
+            || !matches!(self.handed(part.id()), NodeYield::Value(held)
+                if self.body.is_value(held.ty))
+    }
+
+    /// Whether `name` is a participant that is an arena or owns one.
+    fn names_arena(&self, name: &str) -> bool {
+        let local = self.named(name).and_then(|local| self.body.local(local));
+        local.is_some_and(|local| self.declarations.holds_arena(local.ty))
     }
 
     /// The operand that `expression` is for an action that takes it as `taking` says. An
@@ -257,6 +283,7 @@ impl BodyBuilder<'_> {
 
     /// The value that `expression` has whenever it is evaluated; `None` when an action makes it or
     /// a participant holds it. A number under any number of `-` is one literal (REQ-CG-0055).
+    /// REQ-CG-0066
     pub(super) fn constant(&self, expression: &Expr) -> Option<Constant> {
         let ty = match self.handed(expression.id()) {
             NodeYield::Value(held) => held.ty,
@@ -273,7 +300,11 @@ impl BodyBuilder<'_> {
                 else {
                     return None;
                 };
-                Some(Constant::Integer { magnitude, negative: !negative && magnitude != 0, ty })
+                let negative = !negative && magnitude != 0;
+                // No number below zero is one of an unsigned type. Only an instance has one here,
+                // from a number that it is given, and the run stops where it is negated.
+                let is_one = !negative || !is_unsigned(ty);
+                is_one.then_some(Constant::Integer { magnitude, negative, ty })
             }
             Expr::FloatLiteral { value, .. } => {
                 let single =
@@ -297,6 +328,13 @@ impl BodyBuilder<'_> {
             _ => None,
         }
     }
+}
+
+/// Whether `ty` is an integer type without numbers below zero.
+fn is_unsigned(ty: TypeId) -> bool {
+    let name = HeldType { ty, holding: Holding::Owned }.language_name();
+    let primitive = name.and_then(primitive_type);
+    matches!(primitive, Some(PrimitiveType::Integer { signed: false, .. }))
 }
 
 /// The parts that are written after the one at `position`.
