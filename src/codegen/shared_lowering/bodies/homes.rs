@@ -194,10 +194,15 @@ fn names(program: &Program) -> BTreeMap<DeclarationId, &str> {
 }
 
 /// The home of each participant of `body`.
+/// REQ-CG-0013, REQ-CG-0118
 pub(super) fn homes(body: &Body, types: &UnitTypes<'_>) -> Result<Vec<Home>, BackendContractError> {
     let lent = participants_with_a_lent_part(body);
     let placed = placed_participants(body);
     let homes = body.locals.iter().enumerate().map(|(place, local)| {
+        // The address of the record of the object.
+        if local.kind.is_dynamic() {
+            return Ok(Home::Word(Stored::Word(BackendValueType::Pointer), Holding::Observed));
+        }
         let stored = types.stored(local.held(), local.span)?;
         Ok(match stored {
             Stored::Nothing => Home::Nothing,

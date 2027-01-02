@@ -9,7 +9,6 @@ use crate::mira::Operand;
 use super::super::errors::unsupported;
 use super::super::lowered_callees::LoweredParameter;
 use super::blocks::BodyLowering;
-use super::functions::not_lowered;
 use super::homes::Stored;
 use super::memory::Address;
 use super::places::{Found, Spot};
@@ -33,8 +32,14 @@ enum Back {
 }
 
 impl Handed {
-    fn only(value: BackendValueId) -> Self {
+    pub(super) fn only(value: BackendValueId) -> Self {
         Self { value, back: None, beside: None }
+    }
+
+    /// The dynamic object that `record` makes of what is handed over.
+    /// REQ-CG-0012
+    pub(super) fn into_object(self, record: impl FnOnce(BackendValueId) -> BackendValueId) -> Self {
+        Self { value: record(self.value), ..self }
     }
 
     /// Whether the callee gets a place that is there for the call only.
@@ -53,9 +58,6 @@ impl BodyLowering<'_> {
         parameter: &LoweredParameter,
         span: SourceSpan,
     ) -> Result<Handed, BackendContractError> {
-        if parameter.dynamic_role.is_some() {
-            return Err(not_lowered(span, "a dynamic participant"));
-        }
         let word = parameter.mode.lent_word(parameter.ty);
         let made = match (operand, word) {
             (Operand::Lent(place), _) => {

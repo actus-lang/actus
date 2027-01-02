@@ -103,16 +103,7 @@ pub(super) fn lower_call(
         BackendEmitError(format!("Cranelift call `{}` is undeclared", callee.as_str()))
     })?;
     let reference = module.declare_func_in_func(declaration.id, builder.func);
-    // The caller hands the slot of the result over.
-    let (slot, arguments) = match arguments.split_first() {
-        Some((slot, rest)) if declaration.return_slot.is_some() && result.is_none() => {
-            let slot = values.get(slot).copied().ok_or_else(|| {
-                BackendEmitError(format!("Cranelift return slot {} is unavailable", slot.0))
-            })?;
-            (Some(slot), rest)
-        }
-        _ => (None, arguments.as_slice()),
-    };
+    let (slot, arguments) = handed_slot(declaration, (arguments, result), values)?;
     let native_arguments = collect_call_arguments(
         builder,
         callee.as_str(),
@@ -131,6 +122,24 @@ pub(super) fn lower_call(
     let call = builder.ins().call(reference, &native_arguments);
     record_call_results(builder, call, result, return_slot, declaration, values, aggregate_values)?;
     Ok(())
+}
+
+/// The slot of the result, which stands before the other arguments when the caller hands it over,
+/// and these arguments.
+/// REQ-CG-0122
+pub(super) fn handed_slot<'a>(
+    declaration: &Declaration,
+    (arguments, result): (&'a [BackendValueId], &Option<BackendValueId>),
+    values: &BTreeMap<BackendValueId, cranelift_codegen::ir::Value>,
+) -> Result<(Option<cranelift_codegen::ir::Value>, &'a [BackendValueId]), BackendEmitError> {
+    let Some((slot, rest)) = arguments.split_first() else { return Ok((None, arguments)) };
+    if declaration.return_slot.is_none() || result.is_some() {
+        return Ok((None, arguments));
+    }
+    let slot = values.get(slot).copied().ok_or_else(|| {
+        BackendEmitError(format!("Cranelift return slot {} is unavailable", slot.0))
+    })?;
+    Ok((Some(slot), rest))
 }
 
 pub(super) fn prepare_call_arguments(

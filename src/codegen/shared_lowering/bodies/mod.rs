@@ -21,6 +21,7 @@ mod functions;
 mod homes;
 mod liveness;
 mod memory;
+mod objects;
 mod operators;
 mod places;
 mod storage;

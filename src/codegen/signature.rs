@@ -230,7 +230,7 @@ fn lower_verb_signature_as(
 /// of a type parameter that it gives `Void`, as a value without bytes.
 pub(crate) fn lower_parameter(
     parameter: &Param,
-    layouts: &impl BackendLayoutProvider,
+    layouts: &(impl BackendLayoutProvider + ?Sized),
 ) -> Result<BackendParameter, BackendContractError> {
     if parameter.dispatch == crate::ast::DispatchMode::Dynamic {
         return Ok(BackendParameter {
@@ -258,7 +258,7 @@ pub(crate) fn lower_parameter(
 /// Its value is one word, and a receiver is taken at its address, so that a dynamic object can
 /// stand for it.
 /// REQ-CG-0012
-fn is_word_receiver(parameter: &Param, layouts: &impl BackendLayoutProvider) -> bool {
+fn is_word_receiver(parameter: &Param, layouts: &(impl BackendLayoutProvider + ?Sized)) -> bool {
     parameter.name == "self"
         && parameter.role == Role::Abs
         && layouts.enum_layout_for(&parameter.ty).is_some_and(|layout| layout.is_tag())
@@ -364,7 +364,7 @@ impl BackendPassingMode {
 /// itself ([`is_one_address`]), and so does an `Option` of a view (REQ-CG-0032).
 fn lower_type(
     type_name: &TypeName,
-    layouts: &impl BackendLayoutProvider,
+    layouts: &(impl BackendLayoutProvider + ?Sized),
 ) -> Result<(BackendValueType, Option<BackendLayout>), BackendContractError> {
     if type_name.name == "Region" {
         let layout = layouts.layout_for(type_name).ok_or_else(|| {

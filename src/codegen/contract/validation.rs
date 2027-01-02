@@ -144,7 +144,6 @@ fn validate_dynamic_instruction(
     let valid = match instruction {
         BackendInstruction::DynamicObjectConstruct { vtable, slots, .. } => {
             vtable.kind() == crate::codegen::SymbolKind::Vtable
-                && !slots.is_empty()
                 && slots.iter().all(|slot| slot.kind() == performance)
         }
         BackendInstruction::DynamicCall { callee, .. } => callee.kind() == performance,

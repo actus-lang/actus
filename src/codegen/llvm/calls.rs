@@ -37,7 +37,9 @@ pub(super) fn emit_call(
 }
 
 /// REQ-CG-0012: calls `function` with the ABI of the declaration of `callee`,
-/// whose receiver is `data`, followed by the lowered `argument_ids`.
+/// whose receiver is `data`, followed by the lowered `argument_ids`. The caller that hands the slot
+/// of the result over names it before them.
+/// REQ-CG-0122
 pub(super) fn emit_indirect_call(
     builder: LLVMBuilderRef,
     (callee, function, data): (&str, LLVMValueRef, LLVMValueRef),
@@ -50,11 +52,16 @@ pub(super) fn emit_indirect_call(
         .get(callee)
         .copied()
         .ok_or_else(|| BackendEmitError(format!("LLVM callee `{callee}` is unavailable")))?;
-    validate_argument_count(callee, argument_ids, declaration.parameter_count.saturating_sub(1))?;
-    let mut arguments = vec![data];
-    arguments.extend(collect_arguments(callee, argument_ids, values)?);
-    let return_slot = prepare_return_slot(builder, declaration, result, &mut arguments)?;
     let indirect = FunctionDeclaration { value: function, ..declaration };
+    let mut arguments = collect_arguments(callee, argument_ids, values)?;
+    if declaration.return_slot && result.is_none() {
+        validate_argument_count(callee, argument_ids, declaration.parameter_count)?;
+        arguments.insert(1, data);
+        return build_call(builder, indirect, None, &mut arguments).map(|_| ());
+    }
+    validate_argument_count(callee, argument_ids, declaration.parameter_count.saturating_sub(1))?;
+    arguments.insert(0, data);
+    let return_slot = prepare_return_slot(builder, declaration, result, &mut arguments)?;
     let call = build_call(builder, indirect, result, &mut arguments)?;
     record_call_result(declaration, result, return_slot, call, values)
 }

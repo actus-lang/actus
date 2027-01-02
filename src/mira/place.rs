@@ -83,6 +83,6 @@ impl Place {
 }
 
 /// What a box holds; `None` for a value that is no box.
-pub(super) fn contents(held: HeldType) -> Option<HeldType> {
+pub(crate) fn contents(held: HeldType) -> Option<HeldType> {
     (held.language_name() == Some(BOXED_TYPE_NAME)).then(|| held.ty.arguments().first().copied())?
 }

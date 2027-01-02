@@ -1,5 +1,6 @@
 //! Programs that are made by both lowerings, from the syntax tree and from MIRA (ADR-0148, step
-//! M3), on every back end that is built in, and then run.
+//! M3), on every back end that is built in, and then run. No test target uses every check.
+#![allow(dead_code)]
 
 use std::fs;
 use std::path::PathBuf;
@@ -15,7 +16,7 @@ pub const BACKENDS: &[&str] = &[
 ];
 
 /// The lowerings, by the value of `ACTUS_LOWERING`.
-const LOWERINGS: [&str; 2] = ["ast", "mira"];
+pub const LOWERINGS: [&str; 2] = ["ast", "mira"];
 
 /// A number no other call in this test process has used, so that tests that run in parallel never
 /// share a file.

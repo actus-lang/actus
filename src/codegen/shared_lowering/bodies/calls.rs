@@ -1,19 +1,19 @@
 //! Calls: the callee performs its action with the participants, and what was lent comes back.
 
-use crate::ast::TypeName;
+use crate::ast::{DispatchMode, TypeName};
 use crate::codegen::{
     BackendContractError, BackendInstruction, BackendReturnMode, BackendValueId, BackendValueType,
 };
 use crate::lexer::SourceSpan;
 use crate::mira::{Argument, Place};
-use crate::semantic::{CallableId, Callee, LanguageAction};
+use crate::semantic::{Callee, LanguageAction, MethodId};
 
 use super::super::errors::unsupported;
 use super::super::lowered_callees::{GivenBack, LoweredCallee};
 use super::arguments::Handed;
 use super::blocks::BodyLowering;
-use super::functions::not_lowered;
 use super::homes::Stored;
+use super::objects::DynamicReceiver;
 use super::places::Spot;
 use super::storage::{Beside, ResultPlace};
 use super::transfers::Made;
@@ -39,8 +39,12 @@ impl BodyLowering<'_> {
     ) -> Result<(), BackendContractError> {
         let given = match callee {
             Callee::Callable(callable) => {
-                return self.performed(callable, arguments, result, span);
+                let callee = self.callees.of(callable).ok_or_else(|| {
+                    unsupported(span, "internal error: a callee without a symbol")
+                })?;
+                return self.performed((callee, None), arguments, result, span);
             }
+            Callee::Dynamic { method } => return self.dynamic(method, arguments, result, span),
             Callee::Language(LanguageAction::MakeArray) => return self.new_array(result, span),
             Callee::Language(LanguageAction::Copy) => {
                 return self.duplicate(arguments, result, span);
@@ -53,9 +57,6 @@ impl BodyLowering<'_> {
                 return self.placed(arguments, result, span);
             }
             Callee::Language(action) => self.action(*action, arguments, span)?,
-            Callee::Dynamic { .. } => {
-                return Err(not_lowered(span, "a method of a dynamic participant"));
-            }
             Callee::Bound { .. } => {
                 return Err(unsupported(span, "internal error: a callee without a type"));
             }
@@ -72,24 +73,42 @@ impl BodyLowering<'_> {
         self.writer.put(found, Made::Word(given), span)
     }
 
-    /// Calls the function of `callable`, and puts what it gives at `result`.
-    /// REQ-CG-0076, REQ-CG-0119, REQ-CG-0122
-    fn performed(
+    /// Calls the method `method` of the type of the dynamic object that is the first of
+    /// `arguments`.
+    /// REQ-CG-0012
+    fn dynamic(
         &mut self,
-        callable: &CallableId,
+        method: &MethodId,
         arguments: &[Argument],
         result: Option<&Place>,
         span: SourceSpan,
     ) -> Result<(), BackendContractError> {
-        let callee = self.callees.of(callable);
-        let callee =
-            callee.ok_or_else(|| unsupported(span, "internal error: a callee without a symbol"))?;
+        let receiver = arguments.first();
+        let receiver = receiver
+            .ok_or_else(|| unsupported(span, "internal error: a method without an object"))?;
+        let (callee, object) = self.dynamic_method(method, &receiver.operand, span)?;
+        self.performed((callee, Some(object)), arguments, result, span)
+    }
+
+    /// Calls the function of `callee`, or for a dynamic object the one of its own type, and puts
+    /// what it gives at `result`.
+    /// REQ-CG-0076, REQ-CG-0119, REQ-CG-0122
+    fn performed(
+        &mut self,
+        (callee, object): (&LoweredCallee, Option<DynamicReceiver>),
+        arguments: &[Argument],
+        result: Option<&Place>,
+        span: SourceSpan,
+    ) -> Result<(), BackendContractError> {
         if callee.parameters.len() != arguments.len() {
             return Err(unsupported(span, "internal error: a call without all its participants"));
         }
-        let handed = arguments.iter().zip(&callee.parameters);
+        let handed = arguments.iter().zip(&callee.parameters).skip(usize::from(object.is_some()));
         let handed =
-            handed.map(|(argument, parameter)| self.handed(&argument.operand, parameter, span));
+            handed.map(|(Argument { operand, parameter }, lowered)| match parameter.dispatch {
+                DispatchMode::Static => self.handed(operand, lowered, span),
+                DispatchMode::Dynamic => self.object(operand, parameter.ty, span),
+            });
         let handed = handed.collect::<Result<Vec<_>, _>>()?;
         let place = match (&callee.gives.passing, callee.gives.ty) {
             (_, None) => None,
@@ -109,7 +128,7 @@ impl BodyLowering<'_> {
             return Err(unsupported(span, "internal error: a view of a part that is not aligned"));
         }
         let values = handed.iter().map(|handed| handed.value).collect();
-        let given = self.called(callee, values, place, span)?;
+        let given = self.called((callee, object), values, place, span)?;
         handed.into_iter().try_for_each(|handed| self.writer.comes_back(handed, span))?;
         match (given, result) {
             (Given::Beside(beside), result) => {
@@ -140,10 +159,10 @@ impl BodyLowering<'_> {
     }
 
     /// Calls `callee` with `values`. A result that is no word goes to `place`.
-    /// REQ-CG-0021, REQ-CG-0043, REQ-CG-0122
+    /// REQ-CG-0012, REQ-CG-0021, REQ-CG-0043, REQ-CG-0122
     fn called(
         &mut self,
-        callee: &LoweredCallee,
+        (callee, object): (&LoweredCallee, Option<DynamicReceiver>),
         mut values: Vec<BackendValueId>,
         place: Option<ResultPlace>,
         span: SourceSpan,
@@ -161,7 +180,10 @@ impl BodyLowering<'_> {
         }
         let result = ty.map(|ty| self.writer.values.allocate(ty));
         let (callee, arguments) = (callee.symbol.clone(), values);
-        self.writer.instructions.push(BackendInstruction::Call { callee, arguments, result, span });
+        self.writer.instructions.push(match object {
+            Some(object) => object.call(callee, arguments, result, span),
+            None => BackendInstruction::Call { callee, arguments, result, span },
+        });
         Ok(match (place, result) {
             (Some(ResultPlace::Beside(beside)), _) => Given::Beside(beside),
             (Some(ResultPlace::Header(_)), _) => slot.map_or(Given::Nothing, Given::Word),

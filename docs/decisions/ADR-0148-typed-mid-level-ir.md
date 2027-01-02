@@ -1272,7 +1272,7 @@ each participant lies, and which instructions perform an action there.
 | M3a | scalars and `String`: operators, casts, choices, loops, calls, words that are lent, the console | done |
 | M3b | structs, packs, enums, arrays, views and large values, handed over and given back in every role | done |
 | M3c | the end of owners: drop contracts, `Boxed`, `Buffer`, `Region`, `Arena` | done |
-| M3d | dynamic participants, C functions, modules, serialization and instances of generic verbs; every native test passes through MIRA on both back ends | |
+| M3d | dynamic participants, C functions, modules, serialization and instances of generic verbs; every native test passes through MIRA on both back ends | done |
 | M3e | the speed of the compiler and of its programs is compared, the lowering of MIRA becomes the only one, the other one is deleted | |
 
 Until M3e both lowerings are there. A build of the compiler with debug assertions takes

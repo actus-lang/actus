@@ -185,7 +185,8 @@ pub enum BackendInstruction {
     /// dynamic object at `receiver` with the object's data address first and
     /// `arguments` after it. `callee` is a performer of the role whose
     /// signature (with the receiver passed by address) is the signature of
-    /// the indirect call; it is never the function that runs.
+    /// the indirect call; it is never the function that runs. Without `result`, the first of
+    /// `arguments` is the place for a result that the callee writes there (REQ-CG-0122).
     DynamicCall {
         callee: SymbolIdentity,
         receiver: super::BackendValueId,

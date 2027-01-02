@@ -261,3 +261,59 @@ verb key() -> Key { return Key { a: 1, b: 2, }; }
     assert_eq!(wiped("verb moved(dat key: Key) -> u64 { erg next = key; return next.b; }"), 2);
     assert_eq!(wiped("verb kept(dat holder: Holder) { }"), 1);
 }
+
+/// A participant becomes a dynamic object where a verb takes one, and an object is given on as it
+/// is.
+/// REQ-CG-0012, REQ-CG-0013
+#[test]
+fn a_dynamic_object_is_made_once() {
+    let source = "struct Page { erg size: Int, }
+role Sized { verb size(abs self: Self) -> Int; verb grow(ins self: Self); }
+perform Sized for Page {
+    verb size(abs self: Page) -> Int { return self.size; }
+    verb grow(ins self: Page) { self.size += 1; }
+}
+verb one(abs page: Page) -> Int { return two(value: abs page); }
+verb two(abs value: dynamic Sized) -> Int { return three(value: abs value); }
+verb three(abs value: dynamic Sized) -> Int { return size(self: abs value); }";
+    let functions = functions(source).expect("lower the verbs");
+    let count = |wanted: fn(&BackendInstruction) -> bool| {
+        functions.iter().map(|function| all(function, wanted).len()).collect::<Vec<_>>()
+    };
+    let made = count(
+        |made| matches!(made, BackendInstruction::DynamicObjectConstruct { slots, .. } if slots.len() == 2),
+    );
+    assert_eq!(made, [0, 0, 1, 0, 0], "the methods come before the verbs");
+    let called = count(|made| matches!(made, BackendInstruction::DynamicCall { slot: 1, .. }));
+    assert_eq!(called, [0, 0, 0, 0, 1], "`grow` has the slot before `size`");
+}
+
+/// A role without methods has an object all the same: its table is empty.
+/// REQ-CG-0012
+#[test]
+fn a_role_without_methods_has_an_empty_table() {
+    let source = "struct Page { erg size: Int, }
+role Mark { }
+perform Mark for Page { }
+verb seen(abs value: dynamic Mark) -> Int { return 3; }
+verb given(abs page: Page) -> Int { return seen(value: abs page); }";
+    let functions = functions(source).expect("lower the verbs");
+    let is_empty = |made: &BackendInstruction| matches!(made, BackendInstruction::DynamicObjectConstruct { slots, .. } if slots.is_empty());
+    assert_eq!(all(&functions[1], is_empty).len(), 1);
+    assert!(all(&functions[0], |made| matches!(made, BackendInstruction::Trap { .. })).is_empty());
+}
+
+/// A scalar is no dynamic object, so nothing makes one of a role that only scalars perform.
+/// REQ-CG-0012, REQ-TYPE-0049
+#[test]
+fn a_body_whose_object_is_never_made_is_a_trap() {
+    let source = "role Sized { verb size(abs self: Self) -> Int; }
+perform Sized for Int { verb size(abs self: Int) -> Int { return self; } }
+verb seen(abs value: dynamic Sized) -> Int { return size(self: abs value); }";
+    let functions = functions(source).expect("lower the verbs");
+    let [block] = functions[1].blocks.as_slice() else { panic!("one block") };
+    let [BackendInstruction::Trap { reason, .. }] = block.instructions.as_slice() else {
+        panic!("one trap: {:?}", block.instructions)
+    };
+    assert_eq!(reason, "no program makes a dynamic object of the role `Sized`");
+}

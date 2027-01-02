@@ -2,10 +2,9 @@
 
 use crate::ast::Role;
 use crate::codegen::{
-    BackendBlockId, BackendContractError, BackendFunction, BackendLayoutProvider, BackendSignature,
-    SymbolIdentity,
+    BackendBlock, BackendBlockId, BackendContractError, BackendFunction, BackendInstruction,
+    BackendLayoutProvider, BackendSignature, SymbolIdentity,
 };
-use crate::lexer::SourceSpan;
 use crate::mira::{Body, LocalId, MissingRecord, bodies_of};
 use crate::semantic::{Analysis, CallableId};
 
@@ -16,6 +15,11 @@ use super::blocks::BodyLowering;
 use super::ends::EndFunctions;
 use super::homes::{Home, UnitTypes, homes, is_parameter};
 use super::liveness::Liveness;
+use super::objects::DynamicObjects;
+
+/// What the bodies of a unit call: the functions that end values, those of the callees, and the
+/// methods of dynamic objects.
+pub(super) type UnitParts<'a> = (&'a EndFunctions<'a>, &'a LoweredCallees, &'a DynamicObjects);
 
 /// What every body of a unit is lowered beside.
 pub(in crate::codegen::shared_lowering) struct BodyUnit<'a> {
@@ -32,11 +36,6 @@ pub(in crate::codegen::shared_lowering) fn is_lowered_from_mira() -> bool {
     cfg!(debug_assertions) && std::env::var_os("ACTUS_LOWERING").is_some_and(|way| way == "mira")
 }
 
-/// What this way does not make yet.
-pub(super) fn not_lowered(span: SourceSpan, what: &str) -> BackendContractError {
-    unsupported(span, format!("{what} is not lowered from MIRA yet"))
-}
-
 /// The functions of the callables that `analysis` judged: the verbs of `declarations`, which have
 /// the symbols `verb_symbols`, and the methods that the unit performs itself. The functions that end their values stand behind them.
 /// REQ-CG-0117, REQ-CG-0125
@@ -48,6 +47,8 @@ pub(in crate::codegen::shared_lowering) fn lower_bodies(
 ) -> Result<Vec<BackendFunction>, BackendContractError> {
     let types = UnitTypes::of(analysis, unit.layouts);
     let ends = EndFunctions::of(&types, unit.callees, unit.namespace);
+    let objects =
+        DynamicObjects::of(&analysis.program, (unit.callees, unit.layouts), unit.namespace)?;
     let mut verbs = declarations.verbs.iter().map(|(_, signature)| signature).zip(verb_symbols);
     let methods = declarations.performances.iter();
     let mut methods = methods
@@ -63,7 +64,7 @@ pub(in crate::codegen::shared_lowering) fn lower_bodies(
         };
         let (signature, symbol) = declared
             .ok_or_else(|| unsupported(body.span, "internal error: a body without a signature"))?;
-        lower_body(&body, (&ends, unit.callees), signature, symbol)
+        lower_body(&body, (&ends, unit.callees, &objects), signature, symbol)
     });
     let mut functions = functions.collect::<Result<Vec<_>, _>>()?;
     functions.extend(ends.functions()?);
@@ -71,13 +72,25 @@ pub(in crate::codegen::shared_lowering) fn lower_bodies(
 }
 
 /// The function `symbol` of `body`, whose caller hands the participants over as `signature` says.
-/// REQ-CG-0117
+/// REQ-CG-0012, REQ-CG-0117
 fn lower_body(
     body: &Body,
-    (ends, callees): (&EndFunctions<'_>, &LoweredCallees),
+    unit: UnitParts<'_>,
     signature: &BackendSignature,
     symbol: SymbolIdentity,
 ) -> Result<BackendFunction, BackendContractError> {
+    let (ends, _, objects) = unit;
+    let signature = BackendSignature { symbol, ..signature.clone() };
+    if let Some(participant) = objects.never_made(body) {
+        let role = ends.types.named(participant.held().owned(), body.span);
+        let reason = format!("no program makes a dynamic object of the role `{role}`");
+        let trap = BackendInstruction::Trap { reason, span: body.span };
+        let id = BackendBlockId(Body::ENTRY.0 as u32);
+        let block = BackendBlock { id, parameters: Vec::new(), instructions: vec![trap] };
+        let function = signature.into_function(id, vec![block]);
+        function.validate()?;
+        return Ok(function);
+    }
     let homes = homes(body, ends.types)?;
     let parameters = body.locals.iter().enumerate().filter(|(_, local)| is_parameter(local));
     let lent = parameters.zip(&signature.parameters).filter(|((place, _), parameter)| {
@@ -88,8 +101,7 @@ fn lower_body(
     });
     let returned = lent.map(|((place, _), _)| LocalId(place)).chain(body.result());
     let liveness = Liveness::of(body, &homes, &returned.collect::<Vec<_>>());
-    let lowering = BodyLowering::new((body, ends, callees), &homes, liveness);
-    let signature = BackendSignature { symbol, ..signature.clone() };
+    let lowering = BodyLowering::new(body, unit, &homes, liveness);
     let blocks = lowering.blocks(&signature)?;
     let function = signature.into_function(BackendBlockId(Body::ENTRY.0 as u32), blocks);
     function.validate()?;

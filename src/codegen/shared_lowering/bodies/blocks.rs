@@ -13,10 +13,11 @@ use crate::mira::{
 
 use super::super::errors::unsupported;
 use super::super::lowered_callees::LoweredCallees;
-use super::ends::EndFunctions;
+use super::functions::UnitParts;
 use super::homes::{Home, Stored, required_word};
 use super::liveness::Liveness;
 use super::memory::Address;
+use super::objects::DynamicObjects;
 use super::storage::{Occupied, occupied_before};
 use super::transfers::Made;
 use super::writer::{FunctionWriter, Held};
@@ -32,6 +33,7 @@ pub(super) struct BodyLowering<'a> {
     pub(super) body: &'a Body,
     pub(super) writer: FunctionWriter<'a>,
     pub(super) callees: &'a LoweredCallees,
+    pub(super) objects: &'a DynamicObjects,
     /// The home of each participant, and the address of those that have a place.
     pub(super) homes: &'a [Home],
     pub(super) addresses: Held,
@@ -48,7 +50,8 @@ pub(super) struct BodyLowering<'a> {
 
 impl<'a> BodyLowering<'a> {
     pub(super) fn new(
-        (body, ends, callees): (&'a Body, &'a EndFunctions<'a>, &'a LoweredCallees),
+        body: &'a Body,
+        (ends, callees, objects): UnitParts<'a>,
         homes: &'a [Home],
         liveness: Liveness,
     ) -> Self {
@@ -56,6 +59,7 @@ impl<'a> BodyLowering<'a> {
             body,
             writer: FunctionWriter::new(ends, body.blocks.len() as u32),
             callees,
+            objects,
             homes,
             addresses: Held::new(),
             lent: BTreeMap::new(),
