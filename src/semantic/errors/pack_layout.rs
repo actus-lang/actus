@@ -38,4 +38,10 @@ pub enum PackLayoutError {
         pack: String,
         field: String,
     },
+    /// REQ-VIEW-0120: a view is kept of a part of a packed struct, which can lie at an address that
+    /// is not aligned for a value of the type of the part.
+    KeptUnalignedPart {
+        owner: String,
+        part: String,
+    },
 }

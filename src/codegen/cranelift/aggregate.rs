@@ -17,7 +17,7 @@ pub(super) struct Declaration {
     pub(super) parameter_fragments: Vec<usize>,
     pub(super) parameter_types: Vec<Vec<Type>>,
     pub(super) return_fragments: usize,
-    pub(super) return_slot: Option<crate::codegen::BackendLayout>,
+    pub(super) return_slot: bool,
 }
 
 type NativeValue = cranelift_codegen::ir::Value;
@@ -36,9 +36,9 @@ pub(super) fn declaration(
     let return_slot = match &return_value.passing {
         crate::codegen::BackendReturnMode::ReturnSlot { layout } => {
             layout.validate().map_err(|error| BackendEmitError(error.to_string()))?;
-            Some(*layout)
+            true
         }
-        _ => None,
+        _ => false,
     };
     Ok(Declaration {
         id,
@@ -83,11 +83,10 @@ fn return_fragment_count(
     }
 }
 
-/// Calls a function. A callee that returns an aggregate or an enum, an Actus
-/// verb or a C function alike, writes it into a slot of this frame passed as
-/// the hidden first argument, and the result is the address of that slot.
+/// Calls a function. A callee that returns an aggregate or an enum, an Actus verb or a C function
+/// alike, writes it into the slot whose address is the first argument, and the call makes no value.
 ///
-/// REQ-CG-0032, REQ-FFI-0001
+/// REQ-CG-0032, REQ-FFI-0001, REQ-CG-0122
 pub(super) fn lower_call(
     module: &mut ObjectModule,
     builder: &mut FunctionBuilder<'_>,
@@ -103,7 +102,8 @@ pub(super) fn lower_call(
         BackendEmitError(format!("Cranelift call `{}` is undeclared", callee.as_str()))
     })?;
     let reference = module.declare_func_in_func(declaration.id, builder.func);
-    let native_arguments = collect_call_arguments(
+    let (slot, arguments) = result_slot(callee.as_str(), arguments, declaration, values)?;
+    let mut native_arguments = collect_call_arguments(
         builder,
         callee.as_str(),
         (arguments, 0),
@@ -111,50 +111,28 @@ pub(super) fn lower_call(
         values,
         aggregate_values,
     )?;
-    let (return_slot, native_arguments) =
-        prepare_call_arguments(module, builder, native_arguments, declaration)?;
+    native_arguments.splice(0..0, slot);
     let call = builder.ins().call(reference, &native_arguments);
-    record_call_results(builder, call, result, return_slot, declaration, values, aggregate_values)?;
-    Ok(())
+    record_call_results(builder, call, result, declaration, values, aggregate_values)
 }
 
-pub(super) fn prepare_call_arguments(
-    module: &ObjectModule,
-    builder: &mut FunctionBuilder<'_>,
-    native_arguments: Vec<cranelift_codegen::ir::Value>,
+/// The slot that a call of `callee` hands over for the result, which is the first of `arguments`
+/// when the callee has one, and the other arguments.
+/// REQ-CG-0122
+pub(super) fn result_slot<'a>(
+    callee: &str,
+    arguments: &'a [BackendValueId],
     declaration: &Declaration,
-) -> Result<
-    (Option<cranelift_codegen::ir::Value>, Vec<cranelift_codegen::ir::Value>),
-    BackendEmitError,
-> {
-    let address = match declaration.return_slot {
-        Some(layout) => {
-            let slot = create_return_slot(builder, layout)?;
-            Some(builder.ins().stack_addr(module.isa().pointer_type(), slot, 0))
-        }
-        None => None,
-    };
-    let Some(address) = address else {
-        return Ok((None, native_arguments));
-    };
-    let mut arguments = Vec::with_capacity(native_arguments.len() + 1);
-    arguments.push(address);
-    arguments.extend(native_arguments);
-    Ok((Some(address), arguments))
-}
-
-fn create_return_slot(
-    builder: &mut FunctionBuilder<'_>,
-    layout: crate::codegen::BackendLayout,
-) -> Result<cranelift_codegen::ir::StackSlot, BackendEmitError> {
-    let alignment = u8::try_from(layout.alignment)
-        .map_err(|_| BackendEmitError("Cranelift return slot alignment exceeds u8".to_owned()))?;
-    let align_shift = alignment.trailing_zeros() as u8;
-    Ok(builder.func.create_sized_stack_slot(cranelift_codegen::ir::StackSlotData::new(
-        cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
-        layout.size,
-        align_shift,
-    )))
+    values: &BTreeMap<BackendValueId, cranelift_codegen::ir::Value>,
+) -> Result<(Option<cranelift_codegen::ir::Value>, &'a [BackendValueId]), BackendEmitError> {
+    if !declaration.return_slot {
+        return Ok((None, arguments));
+    }
+    let handed = arguments.split_first();
+    let handed = handed.and_then(|(slot, rest)| Some((Some(*values.get(slot)?), rest)));
+    handed.ok_or_else(|| {
+        BackendEmitError(format!("Cranelift call `{callee}` has no place for its result"))
+    })
 }
 
 /// The native values of `arguments`, which are the arguments of `callee`
@@ -233,23 +211,11 @@ pub(super) fn record_call_results(
     builder: &mut FunctionBuilder<'_>,
     call: cranelift_codegen::ir::Inst,
     result: &Option<BackendValueId>,
-    return_slot: Option<cranelift_codegen::ir::Value>,
     declaration: &Declaration,
     values: &mut BTreeMap<BackendValueId, cranelift_codegen::ir::Value>,
     aggregate_values: &mut BTreeMap<BackendValueId, Vec<cranelift_codegen::ir::Value>>,
 ) -> Result<(), BackendEmitError> {
-    let Some(result) = result else {
-        if return_slot.is_some() {
-            return Err(BackendEmitError(
-                "Cranelift return-slot call requires a result value".to_owned(),
-            ));
-        }
-        return Ok(());
-    };
-    if let Some(return_slot) = return_slot {
-        values.insert(*result, return_slot);
-        return Ok(());
-    }
+    let Some(result) = result else { return Ok(()) };
     let results = builder.inst_results(call).to_vec();
     if declaration.return_fragments > 1 {
         if results.len() != declaration.return_fragments {

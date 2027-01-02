@@ -161,7 +161,8 @@ fn declared_body(callable: CallableId, name: String, verb: &VerbDecl) -> Option<
     for parameter in &verb.params {
         let ty = HeldType::of(&parameter.ty).ok()?.ty;
         let role = role_of(&body, ty, parameter.role.clone());
-        let kind = LocalKind::Parameter { name: parameter.name.clone() };
+        let kind =
+            LocalKind::Parameter { name: parameter.name.clone(), dispatch: parameter.dispatch };
         body.locals.push(Local { kind, ty, role, span: parameter.span });
     }
     Some(body)

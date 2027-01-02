@@ -61,17 +61,6 @@ pub(in crate::codegen) struct LiteralNumber {
 }
 
 impl LiteralNumber {
-    pub(in crate::codegen) fn parse(text: &str) -> Option<Self> {
-        let digits = text.strip_prefix('-');
-        let (negative, digits) = (digits.is_some(), digits.unwrap_or(text));
-        let hexadecimal = digits.strip_prefix("0x").or_else(|| digits.strip_prefix("0X"));
-        let magnitude = match hexadecimal {
-            Some(digits) => u128::from_str_radix(digits, 16),
-            None => digits.parse(),
-        };
-        Some(Self { negative, magnitude: magnitude.ok()? })
-    }
-
     /// The number in two's complement at 128 bits.
     pub(in crate::codegen) fn bits(self) -> u128 {
         if self.negative { self.magnitude.wrapping_neg() } else { self.magnitude }

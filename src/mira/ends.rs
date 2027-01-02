@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use crate::ast::{DeclarationIdentity, HeldType, Holding, TypeId};
 
-use super::body::Body;
+use super::body::{Body, is_value};
 use super::declarations::Declarations;
 use super::holdings::Held;
 use super::place::{Part, Place, Projection, contents};
@@ -14,13 +14,21 @@ use super::place::{Part, Place, Projection, contents};
 /// The types of the language whose values own storage or hold what was placed in them.
 const LANGUAGE_OWNERS: [&str; 4] = ["Arena", "Boxed", "Buffer", "Region"];
 
-/// What the end of a value does, for the values of one body.
-pub(super) struct Ends<'a> {
+/// Which values of a program have an end that acts.
+pub(crate) struct TypeEnds<'a> {
     types: &'a Declarations<'a>,
-    pub(super) body: &'a Body,
+    /// The type parameters that only a number can be given for, where the types are those of a
+    /// generic verb.
+    numeric_parameters: &'a [String],
     /// The types that were judged so far, and whether the end of an owner of each one acts. Types
     /// that hold one another many times are judged once.
     judged: RefCell<BTreeMap<TypeId, bool>>,
+}
+
+/// What the end of a value does, for the values of one body.
+pub(super) struct Ends<'a> {
+    of_types: TypeEnds<'a>,
+    pub(super) body: &'a Body,
 }
 
 /// One end that is left to perform.
@@ -41,19 +49,31 @@ impl Ending {
     }
 }
 
-impl<'a> Ends<'a> {
-    pub(super) fn of(types: &'a Declarations<'a>, body: &'a Body) -> Self {
-        Self { types, body, judged: RefCell::new(BTreeMap::new()) }
+impl<'a> TypeEnds<'a> {
+    /// For the values of a program in which every type parameter has its type.
+    pub(crate) fn of(types: &'a Declarations<'a>) -> Self {
+        Self::among(types, &[])
+    }
+
+    fn among(types: &'a Declarations<'a>, numeric_parameters: &'a [String]) -> Self {
+        Self { types, numeric_parameters, judged: RefCell::new(BTreeMap::new()) }
     }
 }
 
-impl Ends<'_> {
-    /// Whether the end of what a slot holds acts: it releases storage or performs a drop contract,
-    /// for the value or for a part that it owns. A view and a loan belong to another owner. A
-    /// value of a type parameter is judged for the worst case, a type whose end acts.
-    /// REQ-CG-0112, REQ-CLEAN-0103, REQ-VIEW-0098
-    pub(super) fn act(&self, held: HeldType) -> bool {
-        if held.holding != Holding::Owned || self.body.is_value(held.ty) {
+impl<'a> Ends<'a> {
+    pub(super) fn of(types: &'a Declarations<'a>, body: &'a Body) -> Self {
+        Self { of_types: TypeEnds::among(types, &body.numeric_parameters), body }
+    }
+}
+
+impl TypeEnds<'_> {
+    /// Whether the end of what a slot holds acts: it releases storage, performs a drop contract or
+    /// leaves only zeroes behind, for the value or for a part that it owns. A view and a loan
+    /// belong to another owner. A value of a type parameter is judged for the worst case, a type
+    /// whose end acts.
+    /// REQ-CG-0112, REQ-CLEAN-0020, REQ-CLEAN-0079, REQ-CLEAN-0103, REQ-VIEW-0098
+    pub(crate) fn act(&self, held: HeldType) -> bool {
+        if held.holding != Holding::Owned || self.is_value(held.ty) {
             return false;
         }
         if let Some(acts) = self.judged.borrow().get(&held.ty) {
@@ -73,7 +93,7 @@ impl Ends<'_> {
             }
             _ => {}
         }
-        if self.by_contract(held.ty) {
+        if self.by_contract(held.ty) || self.types.is_zero_on_drop(held.ty) {
             return true;
         }
         match held.ty.declaration().identity() {
@@ -87,7 +107,7 @@ impl Ends<'_> {
     /// Whether a drop contract ends a value of the type `ty`. It takes the whole value, so no part
     /// of it ends by itself.
     /// REQ-CLEAN-0102, REQ-CLEAN-0107
-    pub(super) fn by_contract(&self, ty: TypeId) -> bool {
+    fn by_contract(&self, ty: TypeId) -> bool {
         self.types.contracts().any(|contract| self.may_be(ty, contract))
     }
 
@@ -97,13 +117,29 @@ impl Ends<'_> {
         let may_hold =
             |(held, given): (&HeldType, &HeldType)| match held.ty.declaration().identity() {
                 DeclarationIdentity::GenericParameter { .. } => {
-                    !self.body.is_value(held.ty) || self.body.is_value(given.ty)
+                    !self.is_value(held.ty) || self.is_value(given.ty)
                 }
                 _ => held.holding == given.holding && self.may_be(held.ty, given.ty),
             };
         ty.declaration() == instance.declaration()
             && ty.arguments().len() == instance.arguments().len()
             && ty.arguments().iter().zip(instance.arguments()).all(may_hold)
+    }
+
+    fn is_value(&self, ty: TypeId) -> bool {
+        is_value(ty, self.numeric_parameters)
+    }
+}
+
+impl Ends<'_> {
+    /// [`TypeEnds::act`] for the values of the body.
+    pub(super) fn act(&self, held: HeldType) -> bool {
+        self.of_types.act(held)
+    }
+
+    /// [`TypeEnds::by_contract`] for the types of the body.
+    pub(super) fn by_contract(&self, ty: TypeId) -> bool {
+        self.of_types.by_contract(ty)
     }
 
     /// The places that an end of the value at `place` has to end, when `held` says what has left
@@ -124,7 +160,7 @@ impl Ends<'_> {
             return left;
         }
         let known = held.variant_at(place);
-        let slots = self.types.slots(ty);
+        let slots = self.of_types.types.slots(ty);
         if slots.is_empty() || is_whole && (known.is_none() || self.by_contract(ty)) {
             return vec![Ending::Value(place.clone())];
         }

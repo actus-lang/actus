@@ -3,10 +3,8 @@ use std::collections::BTreeMap;
 use super::super::{BackendEmitError, BackendFunction, BackendInstruction, BackendValueId};
 use super::branches::{emit_branch, emit_jump};
 use super::calls::{emit_call, emit_indirect_call};
-use super::cleanup::emit_cleanup;
 use super::control_flow::BlockParameters;
 use super::declarations::FunctionDeclaration;
-use super::failures::emit_failure;
 use super::memory::emit_memory_copy;
 use super::returns::emit_return;
 use llvm_sys::prelude::{LLVMBuilderRef, LLVMValueRef};
@@ -14,7 +12,6 @@ use llvm_sys::prelude::{LLVMBuilderRef, LLVMValueRef};
 pub(super) struct InstructionContext<'a> {
     pub(super) context: llvm_sys::prelude::LLVMContextRef,
     pub(super) builder: LLVMBuilderRef,
-    pub(super) pointer_width: u8,
     pub(super) function: &'a BackendFunction,
     pub(super) declaration: FunctionDeclaration,
     pub(super) declarations: &'a BTreeMap<String, FunctionDeclaration>,
@@ -65,19 +62,6 @@ fn emit_non_control_instruction(
     context: &mut InstructionContext<'_>,
     instruction: &BackendInstruction,
 ) -> Result<bool, BackendEmitError> {
-    if let BackendInstruction::ArenaConstruct { .. } | BackendInstruction::ArenaPlace { .. } =
-        instruction
-    {
-        let failure = context.runtime_checks.failure(instruction);
-        return super::arena::emit(
-            context.context,
-            context.builder,
-            context.pointer_width,
-            instruction,
-            context.values,
-            failure.as_deref(),
-        );
-    }
     if let BackendInstruction::DynamicObjectConstruct { .. }
     | BackendInstruction::DynamicCall { .. } = instruction
     {
@@ -88,24 +72,54 @@ fn emit_non_control_instruction(
             context.context,
             context.builder,
             instruction,
-            context.declarations,
             context.values,
         );
     }
     match instruction {
         BackendInstruction::Return { .. }
         | BackendInstruction::Call { .. }
-        | BackendInstruction::Trap { .. }
-        | BackendInstruction::Fail { .. } => emit_terminal_instruction(context, instruction),
-        BackendInstruction::Cleanup { .. }
-        | BackendInstruction::CleanupWhen { .. }
-        | BackendInstruction::EachElement { .. }
-        | BackendInstruction::MemoryCopy { .. }
-        | BackendInstruction::AggregateFieldStore { .. } => {
+        | BackendInstruction::Trap { .. } => emit_terminal_instruction(context, instruction),
+        BackendInstruction::MemoryCopy { .. } | BackendInstruction::AggregateFieldStore { .. } => {
             emit_runtime_instruction(context, instruction)
         }
+        BackendInstruction::FrameSlot { .. }
+        | BackendInstruction::ReturnSlotAddress { .. }
+        | BackendInstruction::StorageZero { .. } => emit_storage_instruction(context, instruction),
         _ => unreachable!("scalar instruction was not dispatched"),
     }
+}
+
+/// The places that the function writes its values to.
+/// REQ-CG-0121, REQ-CG-0122, REQ-CG-0123
+fn emit_storage_instruction(
+    context: &mut InstructionContext<'_>,
+    instruction: &BackendInstruction,
+) -> Result<bool, BackendEmitError> {
+    match instruction {
+        BackendInstruction::FrameSlot { result, layout, .. } => {
+            let slot =
+                super::aggregate::frame_slot(context.context, context.builder, *result, *layout)?;
+            context.values.insert(*result, slot);
+        }
+        BackendInstruction::ReturnSlotAddress { result, .. } => {
+            if !context.declaration.return_slot {
+                return Err(BackendEmitError("LLVM function has no return slot".to_owned()));
+            }
+            let slot = unsafe { llvm_sys::core::LLVMGetParam(context.declaration.value, 0) };
+            context.values.insert(*result, slot);
+        }
+        BackendInstruction::StorageZero { address, size, alignment, .. } => {
+            let zeroed = (*address, *size, *alignment);
+            super::memory::emit_storage_zero(
+                context.context,
+                context.builder,
+                zeroed,
+                context.values,
+            )?;
+        }
+        _ => return Err(BackendEmitError("LLVM storage instruction expected".to_owned())),
+    }
+    Ok(false)
 }
 
 /// REQ-CG-0012: the record of a dynamic object, and a call through its vtable.
@@ -152,12 +166,6 @@ fn emit_terminal_instruction(
     instruction: &BackendInstruction,
 ) -> Result<bool, BackendEmitError> {
     match instruction {
-        BackendInstruction::Return { value: Some(value), .. }
-            if let Some(release) = context.function.return_value.returned_block_release(*value) =>
-        {
-            super::returns::emit_owned_heap_return(context, *value, release)?;
-            Ok(true)
-        }
         BackendInstruction::Return { value, .. } => {
             emit_return(
                 context.context,
@@ -189,17 +197,6 @@ fn emit_terminal_instruction(
             )?;
             Ok(true)
         }
-        BackendInstruction::Fail { failure, .. } => {
-            emit_failure(
-                context.context,
-                context.builder,
-                context.function,
-                context.declaration,
-                failure,
-                context.values,
-            )?;
-            Ok(true)
-        }
         _ => Err(BackendEmitError("LLVM terminal instruction expected".to_owned())),
     }
 }
@@ -209,26 +206,6 @@ fn emit_runtime_instruction(
     instruction: &BackendInstruction,
 ) -> Result<bool, BackendEmitError> {
     match instruction {
-        BackendInstruction::Cleanup { action, operand, .. } => emit_cleanup(
-            context.context,
-            context.builder,
-            context.pointer_width,
-            action,
-            operand.clone(),
-            context.declarations,
-            context.values,
-        ),
-        BackendInstruction::CleanupWhen { condition, action, operand, .. } => {
-            super::cleanup::emit_conditional_cleanup(
-                context.context,
-                context.builder,
-                context.pointer_width,
-                (*condition, action, operand.clone()),
-                context.declarations,
-                context.values,
-            )
-        }
-        BackendInstruction::EachElement { .. } => super::each_element::emit(context, instruction),
         BackendInstruction::MemoryCopy { .. } => emit_memory_copy_instruction(
             context.context,
             context.builder,
@@ -250,15 +227,9 @@ fn emit_runtime_instruction(
 fn is_aggregate_instruction(instruction: &BackendInstruction) -> bool {
     matches!(
         instruction,
-        BackendInstruction::AggregateConstruct { .. }
-            | BackendInstruction::AggregateCopy { .. }
-            | BackendInstruction::AggregateFieldLoad { .. }
-            | BackendInstruction::AggregateFieldLoadWhen { .. }
-            | BackendInstruction::AggregateInitializeWhen { .. }
+        BackendInstruction::AggregateFieldLoad { .. }
             | BackendInstruction::PackedFieldLoad { .. }
             | BackendInstruction::PackedFieldStore { .. }
-            | BackendInstruction::ArenaConstruct { .. }
-            | BackendInstruction::ArenaPlace { .. }
             | BackendInstruction::ArrayElementLoad { .. }
             | BackendInstruction::ArrayElementStore { .. }
     )

@@ -145,8 +145,8 @@ an enum by its active variant and an array last element first.
 [REQ-CLEAN-0015] The semantic analyzer produces an ordered cleanup plan for
 every exit.
 
-[REQ-CG-0001] Code generation emits the corresponding native release calls on
-that exit edge and derives nothing itself (ADR-0125).
+[REQ-CG-0001] Code generation emits the release calls of an end exactly where the
+body has that end (REQ-CG-0112 in ADR-0148) and derives no end itself.
 
 [REQ-CLEAN-0016] Cleanup is not a background task, does not require a
 collector thread, and does not allocate a drop record at runtime.

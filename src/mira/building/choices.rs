@@ -79,7 +79,7 @@ impl BodyBuilder<'_> {
     /// Evaluates the `if` or the `case` `expression`. The arm that is taken hands its value to
     /// `receiver`. Where nothing takes the value, an arm of an `if` hands over what it names, and an
     /// arm of a `case` leaves it where it is.
-    /// REQ-CG-0108, REQ-CLEAN-0098
+    /// REQ-CG-0011, REQ-CG-0063, REQ-CG-0065, REQ-CG-0108, REQ-CLEAN-0098
     pub(super) fn choice(&mut self, expression: &Expr, receiver: &Receiver) -> Result<(), Stop> {
         let span = expression.span();
         match expression {
@@ -103,7 +103,7 @@ impl BodyBuilder<'_> {
 
     /// The `if` at `span` with its arms `then` and `otherwise`. Where there is no `otherwise`,
     /// control goes on behind the `if`.
-    /// REQ-CG-0108
+    /// REQ-CG-0009, REQ-CG-0010, REQ-CG-0108, REQ-CLEAN-0051
     pub(super) fn if_taken(
         &mut self,
         condition: &Expr,
@@ -159,7 +159,7 @@ impl BodyBuilder<'_> {
 
     /// The arm `body` of a `case`. What a block declares stands beside what the pattern names, in
     /// the scope of the arm.
-    /// REQ-CG-0112
+    /// REQ-CG-0112, REQ-CLEAN-0051
     pub(super) fn case_arm(&mut self, body: &CaseBody, receiver: &Receiver) -> Result<(), Stop> {
         match body {
             CaseBody::Block(block) => self.arm_statements(block, receiver),

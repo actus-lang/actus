@@ -450,7 +450,7 @@ fn a_call_hands_over_what_its_action_says() {
     for (call, name) in [
         ("append(handle: ins b, byte: 1)", "Int"),
         ("buffer_length(buffer: abs b)", "Int"),
-        ("crc32(buffer: abs b, start: 0, end: 1)", "Int"),
+        ("crc32(buffer: abs b, start: 0, end: 1)", "i64"),
         ("crc32_matches(buffer: abs b, start: 0, end: 1, expected: 0)", "Int"),
         ("copy(value: abs one)", "u8"),
         ("same[u32](v: 5)", "u32"),

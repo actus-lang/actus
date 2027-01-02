@@ -94,7 +94,7 @@ fn a_binding_moved_on_one_path_is_released_on_the_other_before_the_assignment() 
     let released = model.implied_releases.iter().map(|release| release.arm).collect::<Vec<_>>();
     assert_eq!(released, [1], "the `else` that the `if` lacks");
     assert_eq!(ownership_of(&model, "b"), OwnershipState::Active);
-    assert_eq!(model.reviving_assignments.len(), 1);
+    assert!(model.replacement_drops.is_empty(), "{:?}", model.replacement_drops);
 }
 
 /// REQ-OWN-0050
@@ -216,24 +216,23 @@ fn a_whole_assignment_to_a_partially_moved_binding_makes_it_whole() {
     .expect("partially moved");
 }
 
-/// The model names each assignment that gives a value to an owner whose value was moved or
-/// dropped, and no assignment to an owner that holds its value: code generation builds the
-/// value of the first kind in storage of its own (ADR-0046).
+/// An assignment to an owner that holds its value ends that value, and an assignment to an owner
+/// whose value was moved or dropped ends nothing (ADR-0046).
 /// REQ-CG-0024, REQ-OWN-0049, BUG-0235
 #[test]
-fn the_model_names_each_assignment_that_revives_an_owner() {
-    for (body, revivals) in [
-        ("erg h = Holder { held: Buffer[1], }; erg o = h; h = Holder { held: Buffer[2], };", 1),
-        ("erg h = Holder { held: Buffer[1], }; drop(h); h = Holder { held: Buffer[2], };", 1),
-        ("erg h = Holder { held: Buffer[1], }; h = Holder { held: Buffer[2], };", 0),
+fn only_an_assignment_to_an_owner_that_holds_its_value_ends_one() {
+    for (body, ended) in [
+        ("erg h = Holder { held: Buffer[1], }; erg o = h; h = Holder { held: Buffer[2], };", 0),
+        ("erg h = Holder { held: Buffer[1], }; drop(h); h = Holder { held: Buffer[2], };", 0),
+        ("erg h = Holder { held: Buffer[1], }; h = Holder { held: Buffer[2], };", 1),
         (
             "erg h = Holder { held: Buffer[1], }; erg o = h; h = Holder { held: Buffer[2], }; \
              h = Holder { held: Buffer[3], };",
             1,
         ),
-        ("erg b: Buffer = Buffer[1]; erg r = take(b: dat b); b = Buffer[2];", 1),
+        ("erg b: Buffer = Buffer[1]; erg r = take(b: dat b); b = Buffer[2];", 0),
     ] {
         let model = analyze_main(body).unwrap_or_else(|error| panic!("{body}: {error:?}"));
-        assert_eq!(model.reviving_assignments.len(), revivals, "{body}");
+        assert_eq!(model.replacement_drops.len(), ended, "{body}");
     }
 }

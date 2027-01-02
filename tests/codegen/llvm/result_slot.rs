@@ -75,8 +75,8 @@ verb boot() -> Int {
 #[test]
 fn a_result_is_read_where_the_target_writes_it() {
     let expected = [
-        ("thumbv7em-none-eabihf", ["%slot1 = alloca [3 x i32], align 4", "i64 4", "align 4"]),
-        ("x86_64-unknown-linux-gnu", ["%slot1 = alloca [3 x i64], align 8", "i64 8", "align 8"]),
+        ("thumbv7em-none-eabihf", ["%slot0 = alloca [3 x i32], align 4", "i64 4", "align 4"]),
+        ("x86_64-unknown-linux-gnu", ["%slot0 = alloca [3 x i64], align 8", "i64 8", "align 8"]),
     ];
     let (tokens, errors) = scan(POINTER_RESULT);
     assert!(errors.is_empty(), "target fixture should lex: {errors:?}");
@@ -85,10 +85,10 @@ fn a_result_is_read_where_the_target_writes_it() {
         let ir = llvm_ir_for(target, &program, "boot");
         for line in [
             format!("declare void @probe_bytes(ptr {alignment}, i32)"),
-            "%slot3 = alloca [2 x i".to_owned(),
+            "%slot1 = alloca [2 x i".to_owned(),
             held.to_owned(),
-            format!("%enum.field1 = getelementptr i8, ptr %slot3, {offset}"),
-            format!("%payload = load ptr, ptr %enum.field1, {alignment}"),
+            format!("%aggregate.field1 = getelementptr i8, ptr %slot1, {offset}"),
+            format!("load ptr, ptr %aggregate.field1, {alignment}"),
         ] {
             assert!(ir.contains(&line), "{target}: no `{line}`: {ir}");
         }

@@ -1,10 +1,7 @@
 use std::collections::BTreeMap;
 
-use crate::ast::{
-    ExternalVerbDecl, IntrinsicVerb, PerformDecl, Program, Role, TopLevelDecl, TypeName, VerbDecl,
-};
+use crate::ast::{ExternalVerbDecl, PerformDecl, Program, Role, TopLevelDecl, TypeName, VerbDecl};
 
-use super::dynamic_dispatch::DynamicDispatch;
 use super::errors::unsupported;
 use super::{
     BackendContractError, BackendExternal, BackendLayoutProvider, BackendParameter,
@@ -18,12 +15,8 @@ pub(crate) struct SharedDeclarations<'program> {
     pub(crate) verbs: Vec<(&'program VerbDecl, BackendSignature)>,
     /// The verbs that a function performs, in C or in another unit.
     pub(crate) externals: Vec<(&'program ExternalVerbDecl, BackendSignature)>,
-    /// REQ-TYPE-0043: the instances of `box`, which the language performs.
-    pub(crate) boxing: Vec<(&'program ExternalVerbDecl, BackendSignature)>,
     pub(crate) performances: Vec<(&'program PerformDecl, &'program VerbDecl, BackendSignature)>,
     pub(crate) performance_externals: Vec<BackendExternal>,
-    /// The vtables of the program (REQ-CG-0012).
-    pub(crate) dynamic: DynamicDispatch,
 }
 
 impl<'program> SharedDeclarations<'program> {
@@ -32,19 +25,17 @@ impl<'program> SharedDeclarations<'program> {
         program: &'program Program,
         layouts: &impl BackendLayoutProvider,
     ) -> Result<Self, BackendContractError> {
-        let (mut verbs, mut externals, mut boxing) = (Vec::new(), Vec::new(), Vec::new());
-        let mut performances = Vec::new();
+        let (mut verbs, mut externals, mut performances) = (Vec::new(), Vec::new(), Vec::new());
         for declaration in &program.declarations {
             match declaration {
                 TopLevelDecl::Verb(verb) => {
                     verbs.push((verb, lower_verb_signature(namespace, verb, layouts)?));
                 }
                 TopLevelDecl::ExternalVerb(external) => {
-                    let performed = match external.intrinsic() {
-                        Some(IntrinsicVerb::Box) => &mut boxing,
-                        None => &mut externals,
-                    };
-                    performed.push((external, lower_external_signature(external, layouts)?));
+                    // The language performs `box` itself.
+                    if external.intrinsic().is_none() {
+                        externals.push((external, lower_external_signature(external, layouts)?));
+                    }
                 }
                 TopLevelDecl::Perform(perform) => {
                     for method in &perform.methods {
@@ -57,8 +48,7 @@ impl<'program> SharedDeclarations<'program> {
             }
         }
         let performance_externals = performance_externals(&performances)?;
-        let dynamic = DynamicDispatch::new(namespace, program, &performances, layouts);
-        Ok(Self { verbs, externals, boxing, performances, performance_externals, dynamic })
+        Ok(Self { verbs, externals, performances, performance_externals })
     }
 }
 

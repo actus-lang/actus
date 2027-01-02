@@ -4,6 +4,7 @@ use crate::ast::{Argument, Expr, NodeId, StructFieldInit, TypeId};
 use crate::lexer::SourceSpan;
 use crate::mira::action::Rvalue;
 use crate::mira::place::Place;
+use crate::semantic::{Callee, LanguageAction, Resolution, ResolvedCall};
 
 use super::actions::Making;
 use super::bodies::{BodyBuilder, MissingRecord, Stop};
@@ -36,11 +37,9 @@ impl BodyBuilder<'_> {
                 self.choice(expression, &Receiver::Place { target, taking })
             }
             _ if taking.reaches() && !self.is_read(made.ty, taking) => {
-                self.put_made(target, (expression, taking), span)
+                self.put_made(target, expression, taking)
             }
-            _ => {
-                self.in_scope(span, |builder| builder.put_made(target, (expression, taking), span))
-            }
+            _ => self.in_scope(span, |builder| builder.put_made(target, expression, taking)),
         }
     }
 
@@ -50,14 +49,12 @@ impl BodyBuilder<'_> {
         self.body.is_value(ty) && !matches!(taking, Taking::Lent(_))
     }
 
-    fn put_made(
-        &mut self,
-        target: Place,
-        (expression, taking): (&Expr, Taking),
-        span: SourceSpan,
-    ) -> Result<(), Stop> {
+    /// The action that makes the value is where `expression` is written, so that a program that
+    /// stops there says where.
+    /// REQ-CG-0101
+    fn put_made(&mut self, target: Place, expression: &Expr, taking: Taking) -> Result<(), Stop> {
         let making = self.making(expression, taking)?;
-        self.put(Some(target), making, span);
+        self.put(Some(target), making, expression.span());
         Ok(())
     }
 
@@ -78,7 +75,13 @@ impl BodyBuilder<'_> {
                 .map(|operand| Making::Value(Rvalue::Use(operand)));
         }
         match expression {
-            Expr::Call { arguments, span, id, .. } => self.call(*id, arguments, *span),
+            Expr::Call { arguments, span, id, .. } => match self.named.of_node(*id) {
+                Some(Resolution::Call(ResolvedCall {
+                    callee: Callee::Language(LanguageAction::Box(contents)),
+                    ..
+                })) => self.boxed(*contents, arguments, *span),
+                _ => self.call(*id, arguments, *span),
+            },
             _ => self.rvalue(expression, made.ty).map(Making::Value),
         }
     }

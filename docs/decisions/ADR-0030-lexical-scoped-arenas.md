@@ -59,7 +59,8 @@ value (`E1079`).
 
 The representation and alignment of arena objects are target contracts. The
 arena API does not define a general-purpose global allocator and does not
-permit hidden process-wide storage.
+permit hidden process-wide storage. The storage of an arena is aligned for 16 bytes,
+which is the widest alignment of a type of the language (REQ-CG-0124 in ADR-0148).
 
 ## Arena parameters
 
@@ -180,7 +181,7 @@ frame of `make`.
 
 ## Constraints and verification
 
-- [ ] Define `Arena[N]` layout and target alignment rules.
+- [x] Define `Arena[N]` layout and target alignment rules (REQ-CG-0124 in ADR-0148).
 - [x] Track arena provenance in semantic analysis (declared and inferred
   bindings, assignments, `ins`/`erg`/`dat` parameters).
 - [ ] Enforce non-escaping `ins` and `abs` references.

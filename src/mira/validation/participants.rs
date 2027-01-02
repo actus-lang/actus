@@ -1,7 +1,9 @@
 //! How the participants of a body take part: each in its role, and with its type.
 
 use crate::ast::{BinaryOp, DispatchMode, HeldType, Holding, Role, UnaryOp};
-use crate::mira::action::{Argument, Operand, Parameter, Rvalue, StatementKind, TerminatorKind};
+use crate::mira::action::{
+    Argument, BuiltValue, Operand, Parameter, Rvalue, StatementKind, TerminatorKind,
+};
 use crate::mira::body::{BlockId, Body, LocalId};
 use crate::mira::declarations::Declarations;
 use crate::mira::place::{Part, Place};
@@ -17,7 +19,7 @@ impl Body {
             check.site = Site::Local(LocalId(place));
             let is_value = self.is_value(local.ty);
             let fits = match local.role {
-                None => is_value,
+                None => is_value || types.is_plain_enum(local.ty),
                 Some(Role::Ins) => true,
                 Some(Role::Erg | Role::Dat | Role::Abs) => !is_value,
             };
@@ -92,6 +94,12 @@ impl ParticipantCheck<'_> {
                     self.place(result);
                 });
             }
+            TerminatorKind::Box { contents, value, result, .. } => {
+                if let Some(made) = self.built(value) {
+                    self.agree(*contents, made);
+                }
+                self.place(result);
+            }
             TerminatorKind::Goto(_) | TerminatorKind::Return => {}
         }
     }
@@ -164,6 +172,28 @@ impl ParticipantCheck<'_> {
                 made(*ty)
             }
         }
+    }
+
+    /// The type of the value that is built as `value` says. Each part has the type of its slot.
+    fn built(&mut self, value: &BuiltValue) -> Option<HeldType> {
+        let (ty, parts) = match value {
+            BuiltValue::Part(operand) => return self.operand(operand),
+            BuiltValue::Zeroes { ty } => (*ty, Vec::new()),
+            BuiltValue::Struct { ty, fields } => {
+                let parts = fields.iter().map(|(name, part)| (self.types.field(*ty, name), part));
+                (*ty, parts.collect())
+            }
+            BuiltValue::Variant { ty, variant, slots } => {
+                let payload = |slot: usize| self.types.payload(*ty, *variant, slot);
+                (*ty, slots.iter().map(|(slot, part)| (payload(*slot), part)).collect())
+            }
+        };
+        for (slot, part) in parts {
+            if let Some((slot, made)) = slot.zip(self.built(part)) {
+                self.agree(slot, made);
+            }
+        }
+        Some(HeldType { ty, holding: Holding::Owned })
     }
 
     /// The type of what `operator` makes of its two sides. The number of places that a shift moves

@@ -183,8 +183,34 @@ pub enum TerminatorKind {
         result: Option<Place>,
         next: BlockId,
     },
+    /// Builds `value`, of the type `contents`, in a block of its own. Either it happens: the parts
+    /// are handed over, `result` holds `Ok` with the box, and control goes on in `built`. Or there
+    /// is no block: no part is handed over, `result` holds `Err`, and control goes on in `refused`.
+    /// REQ-STD-0019, REQ-STD-0022
+    Box {
+        contents: HeldType,
+        value: BuiltValue,
+        result: Place,
+        built: BlockId,
+        refused: BlockId,
+    },
     /// Gives the result to the caller. Every owner of the body has ended or was handed over.
     Return,
+}
+
+/// A value that is built where it stays: each of its parts goes to its own place there, and the
+/// whole value is nowhere before.
+/// REQ-STD-0019
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum BuiltValue {
+    /// A part that is ready.
+    Part(Operand),
+    /// A struct of the type `ty`, with a value for each field that is named.
+    Struct { ty: TypeId, fields: Vec<(String, BuiltValue)> },
+    /// The variant `variant` of the enum `ty`, with a value for each payload slot.
+    Variant { ty: TypeId, variant: usize, slots: Vec<(usize, BuiltValue)> },
+    /// An array of the type `ty`, whose bytes are all zero.
+    Zeroes { ty: TypeId },
 }
 
 /// The block that a `switch` goes on in for one variant of an enum.
@@ -264,6 +290,22 @@ impl Rvalue {
     }
 }
 
+impl BuiltValue {
+    /// The parts, in the order in which they are written.
+    pub fn operands(&self) -> Vec<&Operand> {
+        match self {
+            Self::Part(operand) => vec![operand],
+            Self::Struct { fields, .. } => {
+                fields.iter().flat_map(|(_, value)| value.operands()).collect()
+            }
+            Self::Variant { slots, .. } => {
+                slots.iter().flat_map(|(_, value)| value.operands()).collect()
+            }
+            Self::Zeroes { .. } => Vec::new(),
+        }
+    }
+}
+
 impl TerminatorKind {
     /// The blocks that control can go on in, in the order in which the terminator names them.
     pub fn successors(&self) -> Vec<BlockId> {
@@ -273,6 +315,7 @@ impl TerminatorKind {
             Self::SwitchTag { arms, otherwise, .. } => {
                 arms.iter().map(|arm| arm.block).chain(*otherwise).collect()
             }
+            Self::Box { built, refused, .. } => vec![*built, *refused],
             Self::Return => Vec::new(),
         }
     }

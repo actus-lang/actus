@@ -50,7 +50,6 @@ fn llvm_rejects_invalid_integer_width_with_stable_error() {
                     span: actus::lexer::SourceSpan::new(0, 1),
                 }],
             }],
-            cleanup: Vec::new(),
         }],
         ..Default::default()
     };

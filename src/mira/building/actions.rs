@@ -3,8 +3,8 @@
 use crate::ast::HeldType;
 use crate::lexer::SourceSpan;
 use crate::mira::action::{
-    Argument, Constant, Operand, Origin, Rvalue, Source, Statement, StatementKind, Terminator,
-    TerminatorKind,
+    Argument, BuiltValue, Constant, Operand, Origin, Rvalue, Source, Statement, StatementKind,
+    Terminator, TerminatorKind,
 };
 use crate::mira::body::{Block, BlockId};
 use crate::mira::place::Place;
@@ -28,7 +28,15 @@ impl OpenBlock {
 /// The action that makes a value, with its participants ready.
 pub(super) enum Making {
     Value(Rvalue),
-    Call { callee: Callee, arguments: Vec<Argument> },
+    Call {
+        callee: Callee,
+        arguments: Vec<Argument>,
+    },
+    /// A value of the type `contents` in a block of its own.
+    Box {
+        contents: HeldType,
+        value: BuiltValue,
+    },
 }
 
 impl BodyBuilder<'_> {
@@ -54,7 +62,10 @@ impl BodyBuilder<'_> {
             (Making::Value(value), Some(target)) => {
                 self.act(StatementKind::Assign { target, value }, span, Origin::Written);
             }
-            (Making::Value(_), None) => {}
+            (Making::Box { contents, value }, Some(target)) => {
+                self.build((contents, value), target, span);
+            }
+            (Making::Value(_) | Making::Box { .. }, None) => {}
             (Making::Call { callee, arguments }, result) if self.open.is_some() => {
                 let next = self.new_block();
                 let call = TerminatorKind::Call { callee, arguments, result, next };

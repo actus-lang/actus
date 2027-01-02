@@ -1,157 +1,23 @@
 use actus::ast::{
-    BindingOrigin, Block, DispatchMode, Expr, ForBinding, NodeIds, Param, ReturnAccess, ReturnType,
-    Role, Stmt, TypeName, VerbDecl,
+    Block, DispatchMode, NodeIds, Param, ReturnAccess, ReturnType, Role, TypeName, VerbDecl,
 };
 use actus::codegen::{
     BackendAggregateFragment, BackendAggregateLocation, BackendBlock, BackendBlockId,
-    BackendBlockParameter, BackendBodyProvider, BackendCleanupAction, BackendCleanupProvider,
-    BackendCleanupResolvedDescriptor, BackendContractError, BackendDirectAggregateAbi,
-    BackendEdgeArgument, BackendEnumLayout, BackendExpressionProvider, BackendExternal,
-    BackendFailure, BackendFunction, BackendInstruction, BackendLayout, BackendLayoutProvider,
-    BackendModule, BackendParameter, BackendPassingMode, BackendReturn, BackendReturnMode,
-    BackendTargetContext, BackendUnsupportedOperation, BackendValueId, BackendValueType,
-    LoweredCleanupInstruction, RuntimeCheckReporting, SymbolIdentity, SymbolKind,
-    lower_scalar_program, lower_semantic_cleanup, lower_semantic_cleanup_with_provider, lower_verb,
-    lower_verb_body, lower_verb_body_with_expressions, lower_verb_signature,
-    lower_verb_with_cleanup, runtime_check, validate_edge_arguments,
+    BackendBlockParameter, BackendContractError, BackendDirectAggregateAbi, BackendEdgeArgument,
+    BackendEnumLayout, BackendExternal, BackendFunction, BackendInstruction, BackendLayout,
+    BackendLayoutProvider, BackendModule, BackendParameter, BackendPassingMode, BackendReturn,
+    BackendReturnMode, BackendTargetContext, BackendUnsupportedOperation, BackendValueId,
+    BackendValueType, RuntimeCheckReporting, SymbolIdentity, SymbolKind, lower_scalar_program,
+    lower_verb_signature, runtime_check, validate_edge_arguments,
 };
 use actus::lexer::{SourceSpan, scan};
 use actus::parser::parse;
-use actus::semantic::{
-    AccessState, Binding, CleanupAction, OwnershipState, ScopeCleanup, SemanticModel,
-};
 
 fn verb_symbol() -> SymbolIdentity {
     SymbolIdentity::new("test", SymbolKind::Verb, "run").expect("valid verb symbol")
 }
 
 struct TestLayouts;
-
-struct TestCleanupProvider;
-
-impl BackendCleanupProvider for TestCleanupProvider {
-    fn resolve_binding(
-        &self,
-        type_name: Option<&TypeName>,
-    ) -> Result<Option<actus::codegen::BackendCleanupResolvedDescriptor>, BackendContractError>
-    {
-        let descriptor = if type_name.is_some_and(|name| name.name == "Buffer") {
-            actus::codegen::BackendCleanupBridgeDescriptor {
-                bridge: actus::codegen::BackendCleanupBridge::BufferDrop,
-                argument: actus::codegen::BackendCleanupArgument::Value,
-                result: actus::codegen::BackendCleanupResult::Ignored,
-            }
-        } else if type_name.is_some_and(|name| name.name == "Region") {
-            actus::codegen::BackendCleanupBridgeDescriptor {
-                bridge: actus::codegen::BackendCleanupBridge::RegionDrop,
-                argument: actus::codegen::BackendCleanupArgument::Address,
-                result: actus::codegen::BackendCleanupResult::Status,
-            }
-        } else {
-            return Ok(None);
-        };
-        Ok(Some(actus::codegen::BackendCleanupResolvedDescriptor {
-            descriptor,
-            layout: BackendLayout { size: 8, alignment: 8 },
-            field: None,
-            performance_symbol: None,
-        }))
-    }
-
-    fn resolve_field(
-        &self,
-        _root_type: &TypeName,
-        path: &str,
-    ) -> Result<Option<actus::codegen::BackendCleanupResolvedDescriptor>, BackendContractError>
-    {
-        if !matches!(path, "inner.first" | "inner.second") {
-            return Ok(None);
-        }
-        let offset = if path == "inner.first" { 0 } else { 8 };
-        Ok(Some(actus::codegen::BackendCleanupResolvedDescriptor {
-            descriptor: actus::codegen::BackendCleanupBridgeDescriptor {
-                bridge: actus::codegen::BackendCleanupBridge::BufferDrop,
-                argument: actus::codegen::BackendCleanupArgument::FieldAddress,
-                result: actus::codegen::BackendCleanupResult::Ignored,
-            },
-            layout: BackendLayout { size: 16, alignment: 8 },
-            field: Some(actus::codegen::BackendCleanupField { offset, size: 8, alignment: 8 }),
-            performance_symbol: None,
-        }))
-    }
-}
-
-struct TestBodyProvider;
-
-struct ConstantExpressionProvider;
-
-impl BackendExpressionProvider for ConstantExpressionProvider {
-    fn lower_expression(
-        &mut self,
-        expression: &Expr,
-        instructions: &mut Vec<BackendInstruction>,
-    ) -> Result<actus::codegen::BackendValueId, BackendContractError> {
-        let Expr::Integer { value, span, .. } = expression else {
-            return Err(BackendContractError::InvalidValueType);
-        };
-        let value = value.parse::<u64>().map_err(|_| BackendContractError::InvalidValueType)?;
-        let result = actus::codegen::BackendValueId(instructions.len() as u32);
-        instructions.push(BackendInstruction::Constant {
-            result,
-            ty: BackendValueType::Integer { signed: true, width: 32 },
-            value,
-            span: *span,
-        });
-        Ok(result)
-    }
-}
-
-impl BackendBodyProvider for TestBodyProvider {
-    fn value_for(
-        &self,
-        _expression: &Expr,
-    ) -> Result<actus::codegen::BackendValueId, BackendContractError> {
-        Ok(actus::codegen::BackendValueId(7))
-    }
-
-    fn callee_for(&self, call: &Expr) -> Result<SymbolIdentity, BackendContractError> {
-        let Expr::Call { callee, .. } = call else {
-            return Err(BackendContractError::InvalidCallSymbol);
-        };
-        SymbolIdentity::new("test", SymbolKind::Verb, callee)
-            .map_err(|_| BackendContractError::InvalidCallSymbol)
-    }
-
-    fn failure_for(
-        &self,
-        expression: &Expr,
-    ) -> Result<Option<BackendFailure>, BackendContractError> {
-        let Expr::Call { callee, .. } = expression else {
-            return Ok(None);
-        };
-        if callee != "Err" {
-            return Ok(None);
-        }
-        Ok(Some(BackendFailure {
-            result_type: SymbolIdentity::new("std", SymbolKind::Enum, "Result")
-                .expect("valid result symbol"),
-            discriminant: 1,
-            payload: Some(actus::codegen::BackendValueId(7)),
-            layout: result_layout(),
-        }))
-    }
-}
-
-fn result_layout() -> BackendEnumLayout {
-    BackendEnumLayout {
-        layout: BackendLayout { size: 16, alignment: 8 },
-        discriminant_offset: 0,
-        discriminant_size: 4,
-        payload_offset: 8,
-        payload: Some(BackendLayout { size: 4, alignment: 4 }),
-        niche_pointer: false,
-    }
-}
 
 impl BackendLayoutProvider for TestLayouts {
     fn layout_for(&self, type_name: &TypeName) -> Option<actus::codegen::BackendLayout> {
@@ -162,16 +28,6 @@ impl BackendLayoutProvider for TestLayouts {
 
 fn type_name(name: &str, role: Option<Role>) -> TypeName {
     TypeName::unresolved(name, Vec::new(), role, SourceSpan::new(0, name.len()))
-}
-
-/// The value that a `return` of a test body names (REQ-OWN-0108).
-fn returned_integer(node_ids: &mut NodeIds, value: &str) -> Expr {
-    Expr::Integer {
-        value: value.to_owned(),
-        suffix: Some("u32".to_owned()),
-        span: SourceSpan::new(0, 1),
-        id: node_ids.fresh(),
-    }
 }
 
 fn verb_with_signature() -> VerbDecl {
@@ -238,7 +94,6 @@ fn unit_function(parameters: Vec<BackendParameter>, blocks: Vec<BackendBlock>) -
         },
         entry: BackendBlockId(0),
         blocks,
-        cleanup: Vec::new(),
     }
 }
 
@@ -372,6 +227,48 @@ fn rejects_zero_or_misaligned_memory_copy_extents() {
     assert_eq!(function.validate(), Err(BackendContractError::InvalidMemoryCopy));
 }
 
+/// REQ-CG-0121
+#[test]
+fn rejects_a_frame_slot_outside_the_entry_block() {
+    let span = SourceSpan::new(0, 1);
+    let slot = BackendInstruction::FrameSlot {
+        result: BackendValueId(0),
+        layout: BackendLayout { size: 16, alignment: 8 },
+        span,
+    };
+    let leave = BackendInstruction::Return { value: None, span };
+    let jump = BackendInstruction::Jump { target: BackendBlockId(1), arguments: vec![], span };
+    let verdict = |first: Vec<BackendInstruction>, second: Vec<BackendInstruction>| {
+        let block = |id, instructions| BackendBlock {
+            parameters: Vec::new(),
+            id: BackendBlockId(id),
+            instructions,
+        };
+        unit_function(Vec::new(), vec![block(0, first), block(1, second)]).validate()
+    };
+    assert_eq!(verdict(vec![slot.clone(), jump.clone()], vec![leave.clone()]), Ok(()));
+    let outside = verdict(vec![jump], vec![slot, leave]);
+    assert_eq!(outside, Err(BackendContractError::FrameSlotOutsideEntry));
+}
+
+/// REQ-CG-0123
+#[test]
+fn rejects_zeroed_storage_without_bytes() {
+    let zero = |size, alignment| {
+        let instructions = vec![BackendInstruction::StorageZero {
+            address: BackendValueId(0),
+            size,
+            alignment,
+            span: SourceSpan::new(0, 1),
+        }];
+        let block = BackendBlock { parameters: Vec::new(), id: BackendBlockId(0), instructions };
+        unit_function(Vec::new(), vec![block]).validate()
+    };
+    assert_eq!(zero(12, 8), Ok(()));
+    assert_eq!(zero(0, 8), Err(BackendContractError::InvalidStorageZero));
+    assert_eq!(zero(12, 3), Err(BackendContractError::InvalidStorageZero));
+}
+
 #[test]
 fn rejects_aggregate_field_loads_outside_declared_layout() {
     let function = unit_function(
@@ -410,48 +307,6 @@ fn validates_niche_pointer_layout_boundaries() {
 }
 
 #[test]
-fn accepts_niche_pointer_payload_without_inline_enum_storage() {
-    let layout = BackendLayout { size: 8, alignment: 8 };
-    let failure = BackendFailure {
-        result_type: SymbolIdentity::new("std", SymbolKind::Enum, "Option")
-            .expect("valid option symbol"),
-        discriminant: 1,
-        payload: Some(BackendValueId(1)),
-        layout: BackendEnumLayout {
-            layout,
-            discriminant_offset: 0,
-            discriminant_size: 4,
-            payload_offset: 0,
-            payload: None,
-            niche_pointer: true,
-        },
-    };
-    let function = BackendFunction {
-        symbol: verb_symbol(),
-        hosted_entry_return: false,
-        parameters: vec![BackendParameter {
-            name: "payload".to_owned(),
-            role: Role::Erg,
-            ty: BackendValueType::Pointer,
-            passing: BackendPassingMode::Direct,
-        }],
-        return_value: BackendReturn {
-            role: Some(Role::Erg),
-            ty: BackendValueType::NichePointerOption { layout },
-            passing: BackendReturnMode::Direct,
-        },
-        entry: BackendBlockId(0),
-        blocks: vec![BackendBlock {
-            parameters: Vec::new(),
-            id: BackendBlockId(0),
-            instructions: vec![BackendInstruction::Fail { failure, span: SourceSpan::new(0, 1) }],
-        }],
-        cleanup: Vec::new(),
-    };
-    assert!(function.validate().is_ok());
-}
-
-#[test]
 fn rejects_direct_aggregate_descriptor_for_a_scalar() {
     let layout = BackendLayout { size: 8, alignment: 8 };
     let abi = BackendDirectAggregateAbi {
@@ -484,7 +339,6 @@ fn rejects_direct_aggregate_descriptor_for_a_scalar() {
             id: BackendBlockId(0),
             instructions: Vec::new(),
         }],
-        cleanup: Vec::new(),
     };
     assert_eq!(function.validate(), Err(BackendContractError::DirectAggregateTypeMismatch));
 }
@@ -572,7 +426,7 @@ fn rejects_role_and_passing_mode_mismatches() {
 }
 
 #[test]
-fn preserves_capability_passing_modes_and_cleanup_actions() {
+fn preserves_capability_passing_modes() {
     let layout = BackendLayout { size: 16, alignment: 8 };
     let function = unit_function(
         vec![
@@ -598,147 +452,13 @@ fn preserves_capability_passing_modes_and_cleanup_actions() {
         vec![BackendBlock {
             parameters: Vec::new(),
             id: BackendBlockId(0),
-            instructions: vec![BackendInstruction::Cleanup {
-                action: LoweredCleanupInstruction::ResetArena {
-                    binding_index: 2,
-                    name: "region".to_owned(),
-                },
-                operand: Some(actus::codegen::BackendCleanupOperand {
-                    value: BackendValueId(0),
-                    layout,
-                    field: Some(actus::codegen::BackendCleanupField {
-                        offset: 0,
-                        size: 8,
-                        alignment: 8,
-                    }),
-                    performance_symbol: None,
-                    bridge: actus::codegen::BackendCleanupBridge::RegionDrop,
-                    argument: actus::codegen::BackendCleanupArgument::FieldAddress,
-                    result: actus::codegen::BackendCleanupResult::Status,
-                }),
+            instructions: vec![BackendInstruction::Return {
+                value: None,
                 span: SourceSpan::new(4, 10),
             }],
         }],
     );
     assert!(function.validate().is_ok());
-}
-
-#[test]
-fn rejects_runtime_cleanup_without_a_lowered_value_operand() {
-    let function = unit_function(
-        Vec::new(),
-        vec![BackendBlock {
-            parameters: Vec::new(),
-            id: BackendBlockId(0),
-            instructions: vec![BackendInstruction::Cleanup {
-                action: LoweredCleanupInstruction::ResetArena {
-                    binding_index: 0,
-                    name: "region".to_owned(),
-                },
-                operand: None,
-                span: SourceSpan::new(0, 1),
-            }],
-        }],
-    );
-    assert_eq!(function.validate(), Err(BackendContractError::InvalidCleanupOperand));
-}
-
-#[test]
-fn rejects_cleanup_field_outside_the_declared_layout() {
-    let layout = BackendLayout { size: 16, alignment: 8 };
-    let function = unit_function(
-        Vec::new(),
-        vec![BackendBlock {
-            parameters: Vec::new(),
-            id: BackendBlockId(0),
-            instructions: vec![BackendInstruction::Cleanup {
-                action: LoweredCleanupInstruction::ResetArena {
-                    binding_index: 0,
-                    name: "region".to_owned(),
-                },
-                operand: Some(actus::codegen::BackendCleanupOperand {
-                    value: BackendValueId(0),
-                    layout,
-                    field: Some(actus::codegen::BackendCleanupField {
-                        offset: 8,
-                        size: 16,
-                        alignment: 8,
-                    }),
-                    performance_symbol: None,
-                    bridge: actus::codegen::BackendCleanupBridge::RegionDrop,
-                    argument: actus::codegen::BackendCleanupArgument::FieldAddress,
-                    result: actus::codegen::BackendCleanupResult::Status,
-                }),
-                span: SourceSpan::new(0, 1),
-            }],
-        }],
-    );
-    assert_eq!(function.validate(), Err(BackendContractError::InvalidCleanupOperand));
-}
-
-#[test]
-fn rejects_cleanup_bridge_with_zero_secure_zero_extent() {
-    let layout = BackendLayout { size: 8, alignment: 8 };
-    // The operand names a defined parameter, so the zero extent is the only
-    // fault the validation can find.
-    let function = unit_function(
-        vec![BackendParameter {
-            name: "value".to_owned(),
-            role: Role::Erg,
-            ty: BackendValueType::Pointer,
-            passing: BackendPassingMode::Direct,
-        }],
-        vec![BackendBlock {
-            parameters: Vec::new(),
-            id: BackendBlockId(0),
-            instructions: vec![BackendInstruction::Cleanup {
-                action: LoweredCleanupInstruction::DropBinding {
-                    binding_index: 0,
-                    name: "value".to_owned(),
-                },
-                operand: Some(actus::codegen::BackendCleanupOperand {
-                    value: BackendValueId(0),
-                    layout,
-                    field: None,
-                    bridge: actus::codegen::BackendCleanupBridge::SecureZero { size: 0 },
-                    performance_symbol: None,
-                    argument: actus::codegen::BackendCleanupArgument::Address,
-                    result: actus::codegen::BackendCleanupResult::Ignored,
-                }),
-                span: SourceSpan::new(0, 1),
-            }],
-        }],
-    );
-    assert_eq!(function.validate(), Err(BackendContractError::InvalidCleanupOperand));
-}
-
-#[test]
-fn rejects_field_address_bridge_without_a_field_sublayout() {
-    let layout = BackendLayout { size: 8, alignment: 8 };
-    let function = unit_function(
-        Vec::new(),
-        vec![BackendBlock {
-            parameters: Vec::new(),
-            id: BackendBlockId(0),
-            instructions: vec![BackendInstruction::Cleanup {
-                action: LoweredCleanupInstruction::DropBinding {
-                    binding_index: 0,
-                    name: "value".to_owned(),
-                },
-                operand: Some(actus::codegen::BackendCleanupOperand {
-                    value: BackendValueId(0),
-                    layout,
-                    field: None,
-                    bridge: actus::codegen::BackendCleanupBridge::RegionDrop,
-                    performance_symbol: None,
-                    argument: actus::codegen::BackendCleanupArgument::FieldAddress,
-                    result: actus::codegen::BackendCleanupResult::Status,
-                }),
-                span: SourceSpan::new(0, 1),
-            }],
-        }],
-    );
-    assert_eq!(function.validate(), Err(BackendContractError::InvalidCleanupOperand));
 }
 
 #[test]
@@ -759,9 +479,38 @@ fn validates_aggregate_return_slots_without_a_backend() {
             id: BackendBlockId(0),
             instructions: Vec::new(),
         }],
-        cleanup: Vec::new(),
     };
     assert!(function.validate().is_ok());
+}
+
+/// REQ-CG-0122
+#[test]
+fn rejects_a_value_that_is_returned_beside_the_return_slot() {
+    let layout = BackendLayout { size: 16, alignment: 8 };
+    let span = SourceSpan::new(0, 1);
+    let verdict = |passing, value| {
+        let mut function = unit_function(
+            vec![BackendParameter {
+                name: "value".to_owned(),
+                role: Role::Erg,
+                ty: BackendValueType::Aggregate { layout },
+                passing: BackendPassingMode::Indirect { layout },
+            }],
+            vec![BackendBlock {
+                parameters: Vec::new(),
+                id: BackendBlockId(0),
+                instructions: vec![BackendInstruction::Return { value, span }],
+            }],
+        );
+        function.return_value =
+            BackendReturn { role: None, ty: BackendValueType::Aggregate { layout }, passing };
+        function.validate()
+    };
+    let slot = BackendReturnMode::ReturnSlot { layout };
+    assert_eq!(verdict(slot.clone(), None), Ok(()));
+    let beside = verdict(slot, Some(BackendValueId(0)));
+    assert_eq!(beside, Err(BackendContractError::ReturnedBesideSlot));
+    assert_eq!(verdict(BackendReturnMode::Direct, Some(BackendValueId(0))), Ok(()));
 }
 
 #[test]
@@ -783,7 +532,6 @@ fn rejects_return_slots_for_non_aggregate_values() {
             id: BackendBlockId(0),
             instructions: Vec::new(),
         }],
-        cleanup: Vec::new(),
     };
     assert_eq!(function.validate(), Err(BackendContractError::ReturnSlotTypeMismatch));
 }
@@ -868,208 +616,6 @@ fn validates_control_flow_targets_without_a_machine_backend() {
 }
 
 #[test]
-fn preserves_typed_failures_without_a_machine_backend() {
-    let result_type =
-        SymbolIdentity::new("std", SymbolKind::Enum, "Result").expect("valid enum symbol");
-    let function = unit_function(
-        Vec::new(),
-        vec![BackendBlock {
-            parameters: Vec::new(),
-            id: BackendBlockId(0),
-            instructions: vec![BackendInstruction::Fail {
-                failure: BackendFailure {
-                    result_type: result_type.clone(),
-                    discriminant: 1,
-                    payload: Some(BackendValueId(7)),
-                    layout: result_layout(),
-                },
-                span: SourceSpan::new(8, 18),
-            }],
-        }],
-    );
-    assert!(function.validate().is_ok());
-
-    let invalid = unit_function(
-        Vec::new(),
-        vec![BackendBlock {
-            parameters: Vec::new(),
-            id: BackendBlockId(0),
-            instructions: vec![BackendInstruction::Fail {
-                failure: BackendFailure {
-                    result_type: verb_symbol(),
-                    discriminant: 1,
-                    payload: Some(BackendValueId(7)),
-                    layout: result_layout(),
-                },
-                span: SourceSpan::new(8, 18),
-            }],
-        }],
-    );
-    assert_eq!(invalid.validate(), Err(BackendContractError::InvalidFailureType));
-}
-
-/// REQ-CG-0001
-#[test]
-fn adapts_validated_semantic_cleanup_to_the_neutral_contract() {
-    let mut model = SemanticModel::default();
-    model.bindings.push(Binding {
-        origin: BindingOrigin::Written,
-        name: "arena".to_owned(),
-        role: Role::Erg,
-        span: SourceSpan::new(0, 5),
-        ownership: OwnershipState::Active,
-        access: AccessState::Mutable,
-    });
-    let int = TypeName::unresolved("Int", Vec::new(), None, SourceSpan::new(0, 5));
-    model.binding_type_names.insert(0, int);
-    model.cleanup_plans.push(ScopeCleanup {
-        depth: 1,
-        span: SourceSpan::new(0, 5),
-        actions: vec![CleanupAction::DropBinding { binding_index: 0 }],
-    });
-
-    let plans = lower_semantic_cleanup(&model).expect("valid cleanup should lower");
-    assert_eq!(plans.len(), 1);
-    assert_eq!(plans[0].depth, 1);
-    assert_eq!(
-        plans[0].actions,
-        vec![BackendCleanupAction::DropBinding { binding_index: 0, name: "arena".to_owned() }]
-    );
-    assert_eq!(plans[0].bridges, vec![None]);
-}
-
-#[test]
-fn derives_runtime_cleanup_bridges_from_authoritative_binding_types() {
-    let mut model = SemanticModel::default();
-    model.bindings.extend([
-        Binding {
-            origin: BindingOrigin::Written,
-            name: "buffer".to_owned(),
-            role: Role::Erg,
-            span: SourceSpan::new(0, 6),
-            ownership: OwnershipState::Active,
-            access: AccessState::Mutable,
-        },
-        Binding {
-            origin: BindingOrigin::Written,
-            name: "region".to_owned(),
-            role: Role::Erg,
-            span: SourceSpan::new(7, 13),
-            ownership: OwnershipState::Active,
-            access: AccessState::Mutable,
-        },
-    ]);
-    for (index, (name, span)) in
-        [("Buffer", SourceSpan::new(0, 6)), ("Region", SourceSpan::new(7, 13))]
-            .into_iter()
-            .enumerate()
-    {
-        let ty = TypeName::unresolved(name, Vec::new(), None, span);
-        model.binding_type_names.insert(index, ty);
-    }
-    model.cleanup_plans.push(ScopeCleanup {
-        depth: 1,
-        span: SourceSpan::new(0, 13),
-        actions: vec![
-            CleanupAction::DropBinding { binding_index: 0 },
-            CleanupAction::DropBinding { binding_index: 1 },
-        ],
-    });
-
-    let plans = lower_semantic_cleanup(&model).expect("typed cleanup should lower");
-    assert_eq!(
-        plans[0].bridges,
-        vec![
-            Some(actus::codegen::BackendCleanupBridgeDescriptor {
-                bridge: actus::codegen::BackendCleanupBridge::BufferDrop,
-                argument: actus::codegen::BackendCleanupArgument::Value,
-                result: actus::codegen::BackendCleanupResult::Ignored,
-            }),
-            Some(actus::codegen::BackendCleanupBridgeDescriptor {
-                bridge: actus::codegen::BackendCleanupBridge::RegionDrop,
-                argument: actus::codegen::BackendCleanupArgument::Address,
-                result: actus::codegen::BackendCleanupResult::Status,
-            }),
-        ]
-    );
-}
-
-#[test]
-fn rejects_invalid_semantic_cleanup_before_backend_lowering() {
-    let mut model = SemanticModel::default();
-    model.cleanup_plans.push(ScopeCleanup {
-        depth: 1,
-        span: SourceSpan::new(0, 1),
-        actions: vec![CleanupAction::DropBinding { binding_index: 99 }],
-    });
-
-    assert!(matches!(
-        lower_semantic_cleanup(&model),
-        Err(BackendContractError::InvalidCleanupContract(_))
-    ));
-}
-
-#[test]
-fn validates_complete_resolved_cleanup_descriptor_metadata() {
-    let layout = BackendLayout { size: 16, alignment: 8 };
-    let descriptor = actus::codegen::BackendCleanupBridgeDescriptor {
-        bridge: actus::codegen::BackendCleanupBridge::RegionDrop,
-        argument: actus::codegen::BackendCleanupArgument::FieldAddress,
-        result: actus::codegen::BackendCleanupResult::Status,
-    };
-    let resolved = BackendCleanupResolvedDescriptor {
-        descriptor,
-        layout,
-        field: Some(actus::codegen::BackendCleanupField { offset: 8, size: 8, alignment: 8 }),
-        performance_symbol: None,
-    };
-    assert!(resolved.validate().is_ok());
-    let operand = resolved.operand(BackendValueId(7));
-    assert_eq!(operand.value, BackendValueId(7));
-    assert_eq!(operand.layout, resolved.layout);
-    assert_eq!(operand.field, resolved.field);
-    assert_eq!(operand.bridge, resolved.descriptor.bridge);
-    assert_eq!(operand.argument, resolved.descriptor.argument);
-    assert_eq!(operand.result, resolved.descriptor.result);
-
-    let invalid = BackendCleanupResolvedDescriptor {
-        field: Some(actus::codegen::BackendCleanupField { offset: 12, size: 8, alignment: 4 }),
-        performance_symbol: None,
-        ..resolved
-    };
-    assert_eq!(invalid.validate(), Err(BackendContractError::InvalidCleanupOperand));
-}
-
-#[test]
-fn lowers_semantic_moved_fields_through_the_cleanup_provider() {
-    let mut model = SemanticModel::default();
-    model.bindings.push(Binding {
-        origin: BindingOrigin::Written,
-        name: "outer".to_owned(),
-        role: Role::Erg,
-        span: SourceSpan::new(0, 5),
-        ownership: OwnershipState::PartiallyMoved {
-            fields: vec!["inner.first".to_owned(), "inner.second".to_owned()],
-        },
-        access: AccessState::Mutable,
-    });
-    model
-        .binding_type_names
-        .insert(0, TypeName::unresolved("Outer", Vec::new(), None, SourceSpan::new(0, 5)));
-    model.cleanup_plans.push(ScopeCleanup {
-        depth: 1,
-        span: SourceSpan::new(0, 5),
-        actions: vec![CleanupAction::DropBinding { binding_index: 0 }],
-    });
-
-    let plans = lower_semantic_cleanup_with_provider(&model, &TestCleanupProvider)
-        .expect("semantic moved fields should resolve through the provider");
-    assert_eq!(plans[0].resolved_bridges[0].len(), 2);
-    assert_eq!(plans[0].resolved_bridges[0][0].field.unwrap().offset, 0);
-    assert_eq!(plans[0].resolved_bridges[0][1].field.unwrap().offset, 8);
-}
-
-#[test]
 fn lowers_callable_roles_and_layouts_without_a_machine_backend() {
     let signature = lower_verb_signature("app", &verb_with_signature(), &TestLayouts)
         .expect("signature should lower through the neutral provider");
@@ -1148,330 +694,6 @@ fn validates_functions_and_external_symbols_as_one_neutral_module() {
         ..Default::default()
     };
     assert_eq!(duplicate.validate(), Err(BackendContractError::DuplicateModuleSymbol));
-}
-
-#[test]
-fn lowers_return_and_direct_calls_through_a_neutral_body_provider() {
-    let mut verb = verb_with_signature();
-    verb.return_type = None;
-    verb.body = Block {
-        statements: vec![Stmt::Expression {
-            expression: Expr::Call {
-                callee: "emit".to_owned(),
-                resolved_type: None,
-                generic_arguments: Vec::new(),
-                arguments: Vec::new(),
-                span: SourceSpan::new(40, 44),
-                id: verb.node_ids.fresh(),
-            },
-            span: SourceSpan::new(40, 45),
-            id: verb.node_ids.fresh(),
-        }],
-        span: SourceSpan::new(40, 52),
-        id: verb.node_ids.fresh(),
-    };
-
-    let blocks = lower_verb_body(&verb, &TestBodyProvider).expect("body should lower");
-    assert_eq!(blocks.len(), 1);
-    assert!(matches!(blocks[0].instructions[0], BackendInstruction::Call { .. }));
-    assert!(matches!(blocks[0].instructions[1], BackendInstruction::Return { value: None, .. }));
-}
-
-#[test]
-fn lowers_expression_values_into_neutral_instructions() {
-    let mut verb = verb_with_signature();
-    verb.params.clear();
-    verb.return_type = Some(ReturnType {
-        access: ReturnAccess::Owned,
-        ty: type_name("u32", None),
-        span: SourceSpan::new(0, 3),
-    });
-    verb.body = Block {
-        statements: vec![Stmt::Return {
-            value: Expr::Integer {
-                value: "42".to_owned(),
-                suffix: Some("u32".to_owned()),
-                span: SourceSpan::new(0, 2),
-                id: verb.node_ids.fresh(),
-            },
-            span: SourceSpan::new(0, 2),
-            id: verb.node_ids.fresh(),
-        }],
-        span: SourceSpan::new(0, 2),
-        id: verb.node_ids.fresh(),
-    };
-
-    let blocks = lower_verb_body_with_expressions(&verb, &mut ConstantExpressionProvider)
-        .expect("expression provider should lower integer values");
-    assert!(matches!(blocks[0].instructions[0], BackendInstruction::Constant { value: 42, .. }));
-    assert!(matches!(blocks[0].instructions[1], BackendInstruction::Return { value: Some(_), .. }));
-}
-
-#[test]
-fn lowers_if_control_flow_with_explicit_value_provider() {
-    let mut verb = verb_with_signature();
-    verb.body = Block {
-        statements: vec![
-            Stmt::If {
-                condition: Expr::BoolLiteral {
-                    value: true,
-                    span: SourceSpan::new(0, 4),
-                    id: verb.node_ids.fresh(),
-                },
-                then_branch: Block {
-                    statements: vec![Stmt::Return {
-                        value: returned_integer(&mut verb.node_ids, "1"),
-                        span: SourceSpan::new(5, 11),
-                        id: verb.node_ids.fresh(),
-                    }],
-                    span: SourceSpan::new(5, 11),
-                    id: verb.node_ids.fresh(),
-                },
-                else_branch: Some(actus::ast::IfBranch::Block(Block {
-                    statements: vec![Stmt::Return {
-                        value: returned_integer(&mut verb.node_ids, "2"),
-                        span: SourceSpan::new(12, 18),
-                        id: verb.node_ids.fresh(),
-                    }],
-                    span: SourceSpan::new(12, 18),
-                    id: verb.node_ids.fresh(),
-                })),
-                span: SourceSpan::new(0, 18),
-                id: verb.node_ids.fresh(),
-            },
-            Stmt::Return {
-                value: returned_integer(&mut verb.node_ids, "3"),
-                span: SourceSpan::new(19, 25),
-                id: verb.node_ids.fresh(),
-            },
-        ],
-        span: SourceSpan::new(0, 25),
-        id: verb.node_ids.fresh(),
-    };
-
-    let blocks = lower_verb_body(&verb, &TestBodyProvider).expect("if should lower");
-    assert_eq!(blocks.len(), 3);
-    assert!(matches!(blocks[0].instructions[0], BackendInstruction::Branch { .. }));
-    assert!(matches!(blocks[1].instructions[0], BackendInstruction::Return { .. }));
-    assert!(matches!(blocks[2].instructions[0], BackendInstruction::Return { .. }));
-}
-
-#[test]
-fn preserves_fallthrough_continuation_block_when_both_if_branches_jump_to_it() {
-    let mut verb = verb_with_signature();
-    verb.body = Block {
-        statements: vec![Stmt::If {
-            condition: Expr::BoolLiteral {
-                value: true,
-                span: SourceSpan::new(0, 4),
-                id: verb.node_ids.fresh(),
-            },
-            then_branch: Block {
-                statements: vec![Stmt::Expression {
-                    expression: Expr::Call {
-                        callee: "emit".to_owned(),
-                        resolved_type: None,
-                        generic_arguments: Vec::new(),
-                        arguments: Vec::new(),
-                        span: SourceSpan::new(5, 9),
-                        id: verb.node_ids.fresh(),
-                    },
-                    span: SourceSpan::new(5, 9),
-                    id: verb.node_ids.fresh(),
-                }],
-                span: SourceSpan::new(5, 9),
-                id: verb.node_ids.fresh(),
-            },
-            else_branch: Some(actus::ast::IfBranch::Block(Block {
-                statements: vec![Stmt::Expression {
-                    expression: Expr::Call {
-                        callee: "emit".to_owned(),
-                        resolved_type: None,
-                        generic_arguments: Vec::new(),
-                        arguments: Vec::new(),
-                        span: SourceSpan::new(10, 14),
-                        id: verb.node_ids.fresh(),
-                    },
-                    span: SourceSpan::new(10, 14),
-                    id: verb.node_ids.fresh(),
-                }],
-                span: SourceSpan::new(10, 14),
-                id: verb.node_ids.fresh(),
-            })),
-            span: SourceSpan::new(0, 14),
-            id: verb.node_ids.fresh(),
-        }],
-        span: SourceSpan::new(0, 14),
-        id: verb.node_ids.fresh(),
-    };
-
-    let blocks = lower_verb_body(&verb, &TestBodyProvider).expect("if should lower");
-    let function = unit_function(Vec::new(), blocks);
-    assert!(function.validate().is_ok());
-    assert!(function.blocks.iter().any(|block| block.id == BackendBlockId(1)));
-}
-
-#[test]
-fn integrates_signature_and_body_into_a_valid_neutral_function() {
-    let mut verb = verb_with_signature();
-    verb.return_type = None;
-    verb.body =
-        Block { statements: Vec::new(), span: SourceSpan::new(0, 6), id: verb.node_ids.fresh() };
-
-    let function = lower_verb("app", &verb, &TestLayouts, &TestBodyProvider, BackendBlockId(0))
-        .expect("signature and body should form a valid function");
-    assert_eq!(function.symbol.as_str(), "app__verb_process");
-    assert_eq!(function.blocks.len(), 1);
-    assert!(function.validate().is_ok());
-}
-
-#[test]
-fn preserves_cleanup_plans_on_the_neutral_function_contract() {
-    let mut verb = verb_with_signature();
-    verb.return_type = None;
-    verb.body =
-        Block { statements: Vec::new(), span: SourceSpan::new(0, 6), id: verb.node_ids.fresh() };
-    let cleanup = vec![actus::codegen::BackendCleanupPlan {
-        depth: 2,
-        span: SourceSpan::new(0, 6),
-        origin: actus::codegen::BackendCleanupOrigin::Scope,
-        actions: vec![BackendCleanupAction::DropBinding {
-            binding_index: 0,
-            name: "resource".to_owned(),
-        }],
-        bridges: vec![None],
-        resolved_bridges: vec![Vec::new()],
-    }];
-
-    let function = lower_verb_with_cleanup(
-        "app",
-        &verb,
-        &TestLayouts,
-        &TestBodyProvider,
-        BackendBlockId(0),
-        cleanup.clone(),
-    )
-    .expect("cleanup should remain part of the neutral function");
-    assert_eq!(function.cleanup, cleanup);
-    assert!(function.validate().is_ok());
-}
-
-#[test]
-fn rejects_cleanup_plans_without_one_bridge_descriptor_per_action() {
-    let error = lower_verb_with_cleanup(
-        "app",
-        &verb_with_signature(),
-        &TestLayouts,
-        &TestBodyProvider,
-        BackendBlockId(0),
-        vec![actus::codegen::BackendCleanupPlan {
-            depth: 1,
-            span: SourceSpan::new(0, 1),
-            origin: actus::codegen::BackendCleanupOrigin::Scope,
-            actions: vec![BackendCleanupAction::DropBinding {
-                binding_index: 0,
-                name: "resource".to_owned(),
-            }],
-            bridges: Vec::new(),
-            resolved_bridges: vec![Vec::new()],
-        }],
-    )
-    .expect_err("misaligned cleanup plans must be rejected");
-    assert_eq!(error, BackendContractError::InvalidCleanupPlan);
-}
-
-#[test]
-fn lowers_typed_failures_without_backend_specific_handles() {
-    let mut verb = verb_with_signature();
-    verb.body = Block {
-        statements: vec![Stmt::Return {
-            value: Expr::Call {
-                callee: "Err".to_owned(),
-                resolved_type: None,
-                generic_arguments: Vec::new(),
-                arguments: Vec::new(),
-                span: SourceSpan::new(0, 6),
-                id: verb.node_ids.fresh(),
-            },
-            span: SourceSpan::new(0, 10),
-            id: verb.node_ids.fresh(),
-        }],
-        span: SourceSpan::new(0, 10),
-        id: verb.node_ids.fresh(),
-    };
-
-    let function = lower_verb("app", &verb, &TestLayouts, &TestBodyProvider, BackendBlockId(0))
-        .expect("typed failure should lower through the neutral contract");
-    let BackendInstruction::Fail { failure, .. } = &function.blocks[0].instructions[0] else {
-        panic!("expected a typed failure instruction");
-    };
-    assert_eq!(failure.discriminant, 1);
-    assert!(function.validate().is_ok());
-}
-
-#[test]
-fn rejects_body_constructs_without_a_neutral_lowering_contract() {
-    let mut verb = verb_with_signature();
-    verb.body = Block {
-        statements: vec![Stmt::Drop {
-            name: "resource".to_owned(),
-            span: SourceSpan::new(0, 4),
-            id: verb.node_ids.fresh(),
-        }],
-        span: SourceSpan::new(0, 4),
-        id: verb.node_ids.fresh(),
-    };
-
-    let error =
-        lower_verb_body(&verb, &TestBodyProvider).expect_err("legacy provider has no drop hook");
-    assert!(matches!(error, BackendContractError::Unsupported(_)));
-    assert!(error.to_string().contains("explicit drop"));
-}
-
-#[test]
-fn reports_range_loop_as_a_typed_neutral_contract_gap() {
-    let mut verb = verb_with_signature();
-    let span = SourceSpan::new(40, 72);
-    verb.body = Block {
-        statements: vec![Stmt::ForRange {
-            binding: ForBinding {
-                role: Role::Erg,
-                name: "index".to_owned(),
-                ty: Some("u32".to_owned()),
-                written_type: None,
-                span,
-                id: verb.node_ids.fresh(),
-            },
-            start: Expr::Integer {
-                value: "0".to_owned(),
-                suffix: Some("u32".to_owned()),
-                span,
-                id: verb.node_ids.fresh(),
-            },
-            end: Box::new(Expr::Integer {
-                value: "4".to_owned(),
-                suffix: Some("u32".to_owned()),
-                span,
-                id: verb.node_ids.fresh(),
-            }),
-            body: Block { statements: Vec::new(), span, id: verb.node_ids.fresh() },
-            span,
-            id: verb.node_ids.fresh(),
-        }],
-        span,
-        id: verb.node_ids.fresh(),
-    };
-
-    let error = lower_verb_body(&verb, &TestBodyProvider)
-        .expect_err("range loops must not bypass the neutral lowering contract");
-    let BackendContractError::Unsupported(operation) = error else {
-        panic!("expected a typed unsupported-operation diagnostic");
-    };
-    assert_eq!(operation.operation, "body-lowering");
-    assert_eq!(operation.span, span);
-    assert_eq!(operation.context.backend, "neutral-contract");
-    assert_eq!(operation.context.target, "semantic-model");
-    assert!(operation.reason.contains("range loop"));
 }
 
 #[test]

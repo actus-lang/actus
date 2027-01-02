@@ -163,13 +163,12 @@ impl Analyzer {
         let replaced_arena = self.binding_arena_provenance.get(&index).copied();
         self.record_binding_provenance(index, value)?;
         self.end_views_of_replaced(index, mark, span);
-        let mut keeps_storage = false;
         if self.binding_holds_arena(index) {
-            keeps_storage = self.give_arena((index, name), value, span)?;
+            self.give_arena((index, name), value, span)?;
             self.replace_arena(index, replaced_arena);
         }
         self.plan_try_unwind(value)?;
-        self.replace_owned_value(index, keeps_storage, span)
+        self.replace_owned_value(index, span)
     }
 
     /// Moves the source of a move-only value that an assignment stores into the owner

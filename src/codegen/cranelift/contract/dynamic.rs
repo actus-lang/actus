@@ -10,7 +10,7 @@ use cranelift_module::{DataDescription, DataId, FuncOrDataId, Linkage, Module};
 use cranelift_object::ObjectModule;
 
 use super::super::aggregate::{
-    Declaration, collect_call_arguments, prepare_call_arguments, record_call_results,
+    Declaration, collect_call_arguments, record_call_results, result_slot,
 };
 use crate::codegen::BackendEmitError;
 use crate::codegen::{BackendInstruction, BackendValueId, SymbolIdentity};
@@ -81,7 +81,9 @@ pub(super) fn lower_object_construct(
 
 /// REQ-CG-0012: loads the function in the slot of the vtable of the record at
 /// `receiver` and calls it with the data address first and the lowered
-/// arguments after it, with the ABI of the declaration of `callee`.
+/// arguments after it, with the ABI of the declaration of `callee`. The slot
+/// of the result stands before these arguments.
+/// REQ-CG-0122
 pub(super) fn lower_dynamic_call(
     module: &mut ObjectModule,
     builder: &mut FunctionBuilder<'_>,
@@ -108,6 +110,7 @@ pub(super) fn lower_dynamic_call(
     let data = builder.ins().load(pointer, MemFlagsData::new(), record, 0);
     let table = builder.ins().load(pointer, MemFlagsData::new(), record, word as i32);
     let function = builder.ins().load(pointer, MemFlagsData::new(), table, (slot * word) as i32);
+    let (result_slot, arguments) = result_slot(callee.as_str(), arguments, declaration, values)?;
     let mut native_arguments = collect_call_arguments(
         builder,
         callee.as_str(),
@@ -116,11 +119,9 @@ pub(super) fn lower_dynamic_call(
         values,
         aggregate_values,
     )?;
-    native_arguments.insert(0, data);
-    let (return_slot, native_arguments) =
-        prepare_call_arguments(module, builder, native_arguments, declaration)?;
+    native_arguments.splice(0..0, result_slot.into_iter().chain([data]));
     let signature = module.declarations().get_function_decl(declaration.id).signature.clone();
     let signature = builder.import_signature(signature);
     let call = builder.ins().call_indirect(signature, function, &native_arguments);
-    record_call_results(builder, call, result, return_slot, declaration, values, aggregate_values)
+    record_call_results(builder, call, result, declaration, values, aggregate_values)
 }

@@ -32,6 +32,10 @@ released or becomes unreachable. The operation uses the native runtime's
 volatile byte-store bridge so an optimizer cannot remove it as a dead ordinary
 store.
 
+A value that is handed over leaves no copy behind: when it is at its new place, the
+bytes where it lay are overwritten in the same way. This holds for a `zero_on_drop` value
+inside another struct, an enum, an array or a box too.
+
 Moving a field out of a `zero_on_drop` owner (`dat owner.field`) is rejected
 with `E1145`, because the owner is zeroed as a whole.
 

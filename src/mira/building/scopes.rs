@@ -178,6 +178,15 @@ impl BodyBuilder<'_> {
         local
     }
 
+    /// A new local like the one before, for what is read of a place that keeps its value. It owns
+    /// nothing.
+    /// REQ-CG-0071, REQ-CG-0116
+    pub(super) fn read_local(&mut self, kind: LocalKind, ty: TypeId, span: SourceSpan) -> LocalId {
+        let local = self.local(kind, (ty, Role::Erg), span);
+        self.body.locals[local.0].role = None;
+        local
+    }
+
     /// A new temporary that has its storage as long as `stay` says.
     /// REQ-CG-0098, REQ-CG-0113
     pub(super) fn temporary(

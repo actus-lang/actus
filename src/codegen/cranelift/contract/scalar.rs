@@ -58,27 +58,6 @@ pub(super) fn lower_constant(
     Ok(())
 }
 
-pub(super) fn lower_float_cast(
-    _builder: &mut FunctionBuilder<'_>,
-    instruction: &BackendInstruction,
-    values: &mut BTreeMap<BackendValueId, cranelift_codegen::ir::Value>,
-) -> Result<(), BackendEmitError> {
-    let BackendInstruction::FloatCast { result, source, source_type, target_type, .. } =
-        instruction
-    else {
-        return Err(BackendEmitError(
-            "Cranelift float cast instruction is not supported".to_owned(),
-        ));
-    };
-    let source_value = values.get(source).copied().ok_or_else(|| {
-        BackendEmitError(format!("Cranelift float cast source {} is unavailable", source.0))
-    })?;
-    let _ = (result, source_type, target_type, source_value, values);
-    Err(BackendEmitError(
-        "Cranelift shared float conversion is not available for a non-literal value".to_owned(),
-    ))
-}
-
 pub(super) fn lower_float_constant(
     builder: &mut FunctionBuilder<'_>,
     instruction: &BackendInstruction,

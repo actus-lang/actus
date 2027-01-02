@@ -344,3 +344,23 @@ fn an_arena_that_comes_back_keeps_its_values() {
         "2 275 107",
     );
 }
+
+/// The storage of an arena is aligned for 16 bytes, so a number of 128 bits is placed at an address
+/// that is aligned for it, wherever the arena lies in the frame.
+///
+/// REQ-CG-0124
+#[test]
+fn a_number_of_128_bits_is_aligned_in_an_arena() {
+    let source = "struct Wide { erg small: u8, erg wide: i128, }
+verb run(erg n: Int) {
+    erg first = Arena[24](); erg before = place(arena: ins first, value: 3u8);
+    erg arena = Arena[64]();
+    erg placed = place(arena: ins arena, value: dat Wide { small: before, wide: n as i128, });
+    erg copied = Wide { small: placed.small, wide: placed.wide * 2i128, };
+    erg wide = copied.wide;
+    println(int: wide as Int);
+}
+verb main() -> Int { run(n: 5); run(n: 6); return 0; }
+";
+    assert_prints("wide", source, "10 12");
+}

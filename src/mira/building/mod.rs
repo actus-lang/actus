@@ -5,6 +5,7 @@
 
 mod actions;
 mod bodies;
+mod boxes;
 #[cfg(test)]
 mod boxes_tests;
 mod calls;

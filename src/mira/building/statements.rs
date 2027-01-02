@@ -7,7 +7,7 @@ use crate::lexer::SourceSpan;
 use crate::mira::action::{Operand, Origin, Rvalue, TerminatorKind};
 use crate::mira::body::LocalKind;
 use crate::mira::place::Place;
-use crate::semantic::NodeYield;
+use crate::semantic::{Callee, LanguageAction, NodeYield, Resolution};
 
 use super::actions::Making;
 use super::bodies::{BodyBuilder, MissingRecord, Stop};
@@ -23,6 +23,7 @@ impl BodyBuilder<'_> {
     }
 
     /// The actions of `statements` in the scope that is open.
+    /// REQ-CG-0041
     pub(super) fn statements(&mut self, statements: &[Stmt]) -> Result<(), Stop> {
         for statement in statements {
             if self.open.is_some() {
@@ -42,7 +43,7 @@ impl BodyBuilder<'_> {
                     false => LocalKind::Binding { name: name.clone() },
                 };
                 if *origin == BindingOrigin::Read {
-                    let read = self.local(kind, (held.ty, Role::Erg), *span);
+                    let read = self.read_local(kind, held.ty, *span);
                     self.give(Place::whole(read), (initializer, Taking::Read), *span)?;
                     self.name(name, read);
                     return Ok(());
@@ -120,7 +121,7 @@ impl BodyBuilder<'_> {
             false => {
                 let value = self.making(initializer, taking)?;
                 let local = self.local(kind, (held.ty, role), span);
-                self.put(Some(Place::whole(local)), value, span);
+                self.put(Some(Place::whole(local)), value, initializer.span());
                 local
             }
         };
@@ -129,8 +130,8 @@ impl BodyBuilder<'_> {
     }
 
     /// Puts `value` at `target`. What the place owns until then ends when the new value is ready, so
-    /// an owner whose end acts is ready in a temporary first.
-    /// REQ-CG-0112, REQ-CLEAN-0036
+    /// an owner whose end acts is ready in a temporary first. A new arena needs nothing to get ready.
+    /// REQ-CG-0024, REQ-CG-0025, REQ-CG-0112, REQ-CLEAN-0021, REQ-CLEAN-0036, REQ-CLEAN-0068
     fn assignment(
         &mut self,
         target: &WrittenPlace,
@@ -140,13 +141,20 @@ impl BodyBuilder<'_> {
         let target = self.place(&target.to_expr())?;
         let slot = target.slot(&self.body);
         let slot = slot.ok_or(MissingRecord { what: "the type of a target", span })?;
-        if !self.ends_by_action(slot.ty) {
+        if !self.ends_by_action(slot.ty) || self.makes_arena(value) {
             return self.give(target, (value, Taking::of(slot)), span);
         }
         let made = Place::whole(self.temporary_value(value, Taking::of(slot))?);
         let value = Rvalue::Use(self.taken(made, Taking::of(slot)));
         self.put(Some(target), Making::Value(value), span);
         Ok(())
+    }
+
+    /// Whether `value` is an `Arena[N]()`.
+    fn makes_arena(&self, value: &Expr) -> bool {
+        let Expr::Call { id, .. } = value.ungrouped() else { return false };
+        matches!(self.named.of_node(*id), Some(Resolution::Call(call))
+            if call.callee == Callee::Language(LanguageAction::MakeArena))
     }
 
     /// Changes the scalar at `target` by `operator` and `value`. The scalar is read first.

@@ -5,7 +5,7 @@ executables through one ordered pipeline:
 
 ```text
 lexer -> parser -> AST -> semantic analysis -> ownership and cleanup
-       -> native lowering -> object/linker -> executable or object artifact
+       -> MIRA -> native lowering -> object/linker -> executable or object artifact
 ```
 
 Use the compiler to validate the language contract before asking it to emit

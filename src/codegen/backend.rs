@@ -62,29 +62,6 @@ impl BackendIntegerBinaryOp {
             | BinaryOp::NotEquals => return None,
         })
     }
-
-    /// The operation `target op= value` applies.
-    pub const fn from_compound(operator: crate::ast::CompoundAssignmentOp) -> Self {
-        use crate::ast::CompoundAssignmentOp;
-        match operator {
-            CompoundAssignmentOp::Add => Self::TrappingAdd,
-            CompoundAssignmentOp::Subtract => Self::TrappingSubtract,
-            CompoundAssignmentOp::Multiply => Self::TrappingMultiply,
-            CompoundAssignmentOp::WrappingAdd => Self::Add,
-            CompoundAssignmentOp::WrappingSubtract => Self::Subtract,
-            CompoundAssignmentOp::WrappingMultiply => Self::Multiply,
-            CompoundAssignmentOp::SaturatingAdd => Self::SaturatingAdd,
-            CompoundAssignmentOp::SaturatingSubtract => Self::SaturatingSubtract,
-            CompoundAssignmentOp::SaturatingMultiply => Self::SaturatingMultiply,
-            CompoundAssignmentOp::Divide => Self::Divide,
-            CompoundAssignmentOp::Remainder => Self::Remainder,
-            CompoundAssignmentOp::ShiftLeft => Self::ShiftLeft,
-            CompoundAssignmentOp::ShiftRight => Self::ShiftRight,
-            CompoundAssignmentOp::BitwiseAnd => Self::BitwiseAnd,
-            CompoundAssignmentOp::BitwiseOr => Self::BitwiseOr,
-            CompoundAssignmentOp::BitwiseXor => Self::BitwiseXor,
-        }
-    }
 }
 
 /// `Negate` wraps (`-%`); `TrappingNegate` traps on `-MIN` and on any
@@ -105,6 +82,22 @@ pub enum BackendIntegerCompareOp {
     GreaterEquals,
     Equals,
     NotEquals,
+}
+
+impl BackendIntegerCompareOp {
+    /// The comparison a source operator lowers to; `None` for every other operator.
+    pub const fn from_source(operator: crate::ast::BinaryOp) -> Option<Self> {
+        use crate::ast::BinaryOp;
+        Some(match operator {
+            BinaryOp::LessThan => Self::LessThan,
+            BinaryOp::LessEquals => Self::LessEquals,
+            BinaryOp::GreaterThan => Self::GreaterThan,
+            BinaryOp::GreaterEquals => Self::GreaterEquals,
+            BinaryOp::Equals => Self::Equals,
+            BinaryOp::NotEquals => Self::NotEquals,
+            _ => return None,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]

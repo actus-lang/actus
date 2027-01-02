@@ -16,7 +16,6 @@ pub(super) type BlockParameters = BTreeMap<BackendBlockId, Vec<(BackendValueId, 
 
 /// What every function of a module is emitted with.
 pub(super) struct ModuleEmission<'a> {
-    pub(super) pointer_width: u8,
     pub(super) declarations: &'a BTreeMap<String, FunctionDeclaration>,
     pub(super) runtime_checks: &'a RuntimeCheckReporting,
 }
@@ -46,7 +45,6 @@ pub(super) fn emit_blocks(
                 &mut InstructionContext {
                     context,
                     builder,
-                    pointer_width: emission.pointer_width,
                     function,
                     declaration,
                     declarations: emission.declarations,

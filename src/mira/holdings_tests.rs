@@ -2,7 +2,7 @@
 //! changed.
 
 use crate::ast::Role;
-use crate::semantic::analyze_program;
+use crate::semantic::{JudgedBodies, analyze_accepted};
 
 use super::*;
 
@@ -14,14 +14,21 @@ struct Pair { erg left: Page, erg right: Page, }
 enum Shape { Empty, Sheet(Page, Page), }
 verb made(erg n: Int) -> Page { return Page { size: n, }; }
 verb eat(dat page: Page) { println(int: page.size); }
+enum BoxedError { AllocationFailure, }
+meta effect("allocation")
+meta intrinsic("box")
+open verb box[T](dat value: T) -> Result[Boxed[T], BoxedError];
 "#;
 
 /// The faults of the body of the verb `tried` of `source` after `change`. It has none before.
 fn faults_after(source: &str, change: impl FnOnce(&mut Body)) -> Vec<(Site, BodyFaultKind)> {
     let (tokens, errors) = crate::lexer::scan(&format!("{TYPES}{source}"));
     assert!(errors.is_empty(), "{errors:?}");
-    let program = crate::parser::parse(tokens).expect("the program parses");
-    let analysis = analyze_program(&program).expect("the program is accepted");
+    let mut program = crate::parser::parse(tokens).expect("the program parses");
+    // Only the standard library declares a verb that the language performs, such as `box`.
+    crate::modules::DeclarationRegistry::resolve_only_module("std", &mut program);
+    let analysis = analyze_accepted(&program, &JudgedBodies::default());
+    let analysis = analysis.expect("the program is accepted");
     let declarations = Declarations::of(&analysis);
     let mut bodies = bodies_of(&analysis).into_iter().filter_map(|(_, body)| body.ok());
     let mut body = bodies.find(|body| body.name == "tried").expect("the body is built");
@@ -266,4 +273,30 @@ fn only_an_enum_without_a_payload_is_read() {
     let taken = Site::Statement(BlockId(0), 0);
     let refused = |fault: &(Site, BodyFaultKind)| matches!(fault, (site, BodyFaultKind::ReadOfParticipant(_)) if *site == taken);
     assert!(faults.iter().any(refused), "{faults:?}");
+}
+
+/// REQ-STD-0022, REQ-CG-0112
+#[test]
+fn the_parts_of_a_box_are_still_there_where_it_got_no_block() {
+    let source = "meta effect(\"allocation\")
+verb tried(dat left: Page, dat right: Page) -> Result[Boxed[Pair], BoxedError] {
+    return box(value: dat Pair { left: left, right: right, });
+}";
+    let refused = BlockId(2);
+    let ended = |body: &Body| {
+        let ends = ends_of(body).into_iter().map(|(block, _, place)| (BlockId(block), place));
+        ends.collect::<Vec<_>>()
+    };
+    let (left, right) = (Place::whole(LocalId(1)), Place::whole(LocalId(2)));
+    let kept = faults_after(source, |body| {
+        assert_eq!(ended(body), [(refused, right.clone()), (refused, left.clone())]);
+        body.blocks[refused.0].statements.pop();
+    });
+    assert_eq!(kept, [(Site::Block(BlockId(1)), BodyFaultKind::HoldingDiffers(left.local))]);
+
+    let twice = faults_after(source, |body| {
+        let end = body.blocks[refused.0].statements[0].clone();
+        body.blocks[1].statements.push(end);
+    });
+    assert_eq!(twice, [(Site::Statement(BlockId(1), 0), BodyFaultKind::NoValue(LocalId(2)))]);
 }

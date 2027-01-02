@@ -20,11 +20,15 @@ mod validation;
 #[cfg(test)]
 mod tests;
 
-pub use action::{Argument, Constant, Origin, Rvalue, Source, Statement, StatementKind};
+pub use action::{
+    Argument, BuiltValue, Constant, Origin, Rvalue, Source, Statement, StatementKind,
+};
 pub use action::{Operand, Parameter, TagArm, Terminator, TerminatorKind};
 pub use body::{Block, BlockId, Body, Local, LocalId, LocalKind};
 pub(crate) use building::assert_bodies_hold;
 pub use building::{BuiltBody, MissingRecord, bodies_of};
 pub use declarations::Declarations;
+pub(crate) use ends::TypeEnds;
+pub(crate) use place::contents;
 pub use place::{Part, Place, Projection};
 pub use validation::{BodyFault, BodyFaultKind, Site};

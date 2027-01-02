@@ -59,8 +59,24 @@ impl<'p> Declarations<'p> {
 
     /// The types that a drop contract is performed for.
     /// REQ-CLEAN-0104
-    pub(super) fn contracts(&self) -> impl Iterator<Item = TypeId> + '_ {
+    pub(crate) fn contracts(&self) -> impl Iterator<Item = TypeId> + '_ {
         self.contracts.iter().copied()
+    }
+
+    /// Whether a drop contract is performed for `ty`, with any type arguments.
+    pub(super) fn has_contract(&self, ty: TypeId) -> bool {
+        self.contracts.iter().any(|contract| contract.declaration() == ty.declaration())
+    }
+
+    /// Whether the storage of a value of the type `ty` holds only zeroes when the value has ended.
+    /// REQ-CLEAN-0078
+    pub(crate) fn is_zero_on_drop(&self, ty: TypeId) -> bool {
+        self.structs.get(&ty.declaration()).is_some_and(|declared| declared.is_zero_on_drop())
+    }
+
+    /// Whether the type `ty` is a pack, whose fields are bits of one number.
+    pub(super) fn is_pack(&self, ty: TypeId) -> bool {
+        self.packs.contains_key(&ty.declaration())
     }
 
     pub(super) fn constant(&self, name: &str) -> Option<DeclarationId> {
@@ -70,7 +86,7 @@ impl<'p> Declarations<'p> {
     /// What the field `field` of a value of the type `owner` holds: the type with the type
     /// arguments of the owner, and the holding that the field declares. A field of a pack is a
     /// scalar, and its storage has a name like a field.
-    pub(super) fn field(&self, owner: TypeId, field: &str) -> Option<HeldType> {
+    pub(crate) fn field(&self, owner: TypeId, field: &str) -> Option<HeldType> {
         if let Some(pack) = self.packs.get(&owner.declaration()) {
             let declared = pack.fields.iter().find(|declared| declared.name == field);
             let storage = (pack.storage_name == field).then(|| pack.storage.type_name());
@@ -90,7 +106,7 @@ impl<'p> Declarations<'p> {
 
     /// The fields of a value of the type `owner`, or the payload slots of each of its variants, in
     /// the order of the declaration. An enum holds the slots of one variant at a time.
-    pub(super) fn slots(&self, owner: TypeId) -> Vec<Projection> {
+    pub(crate) fn slots(&self, owner: TypeId) -> Vec<Projection> {
         if let Some(declaration) = self.structs.get(&owner.declaration()) {
             let names = declaration.fields.iter().map(|field| &field.name);
             let slots = names.filter_map(|name| {
@@ -109,10 +125,37 @@ impl<'p> Declarations<'p> {
         slots.collect()
     }
 
+    /// Whether a value of the type `ty` is an arena or owns one, at any depth: in a field, a
+    /// payload, an element or a box.
+    /// REQ-OWN-0042
+    pub(super) fn holds_arena(&self, ty: TypeId) -> bool {
+        let (mut seen, mut waiting) = (BTreeSet::from([ty]), vec![ty]);
+        while let Some(ty) = waiting.pop() {
+            let whole = HeldType { ty, holding: Holding::Owned };
+            if whole.language_name() == Some("Arena") {
+                return true;
+            }
+            let mut parts = self.slots(ty).into_iter().map(|slot| slot.held).collect::<Vec<_>>();
+            if parts.is_empty() {
+                // The elements of an array, and the contents of a box.
+                parts.extend_from_slice(ty.arguments());
+            }
+            let owned = parts.iter().filter(|held| held.holding == Holding::Owned);
+            waiting.extend(owned.map(|held| held.ty).filter(|part| seen.insert(*part)));
+        }
+        false
+    }
+
     /// The place of the variant `name` in the declaration of the enum `owner`.
-    pub(super) fn variant(&self, owner: TypeId, name: &str) -> Option<usize> {
+    pub(crate) fn variant(&self, owner: TypeId, name: &str) -> Option<usize> {
         let variants = &self.enumeration(owner)?.variants;
         variants.iter().position(|variant| variant.name == name)
+    }
+
+    /// The name of the variant `variant`, by its place in the declaration of the enum `owner`.
+    pub(crate) fn variant_name(&self, owner: TypeId, variant: usize) -> Option<&str> {
+        let variant = self.enumeration(owner)?.variants.get(variant)?;
+        Some(&variant.name)
     }
 
     pub(super) fn is_enum(&self, ty: TypeId) -> bool {
@@ -139,7 +182,7 @@ impl<'p> Declarations<'p> {
 
     /// What the payload slot `slot` of the variant `variant` of a value of the type `owner` holds,
     /// both by their place in the declaration.
-    pub(super) fn payload(&self, owner: TypeId, variant: usize, slot: usize) -> Option<HeldType> {
+    pub(crate) fn payload(&self, owner: TypeId, variant: usize, slot: usize) -> Option<HeldType> {
         let declaration = self.enumeration(owner)?;
         let written = match &declaration.variants.get(variant)?.payload {
             EnumPayload::Unit => return None,

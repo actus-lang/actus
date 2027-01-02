@@ -19,10 +19,6 @@ impl BackendLayoutProvider for ProgramLayouts<'_> {
         self.part_is_view(type_name)
     }
 
-    fn type_key(&self, type_name: &TypeName) -> String {
-        self.lookup_key(type_name)
-    }
-
     fn enum_layout_for(
         &self,
         type_name: &TypeName,
@@ -66,21 +62,6 @@ impl BackendLayoutProvider for ProgramLayouts<'_> {
             return fields;
         }
         named_enum_payload_fields(self, &normalized, variant)
-    }
-
-    fn type_for_layout(&self, layout: BackendLayout) -> Option<TypeName> {
-        self.packs
-            .values()
-            .find_map(|definition| {
-                let type_name = self.declaration_type_name(&definition.name, definition.span);
-                (self.layout_for(&type_name) == Some(layout)).then_some(type_name)
-            })
-            .or_else(|| {
-                self.structs.values().find_map(|definition| {
-                    let type_name = self.declaration_type_name(&definition.name, definition.span);
-                    (self.layout_for(&type_name) == Some(layout)).then_some(type_name)
-                })
-            })
     }
 
     /// The bits of a field, or of each element of an array field, as a number of the type and the

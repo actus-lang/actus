@@ -1,16 +1,10 @@
 use target_lexicon::PointerWidth;
 
-use super::{
-    BackendLayout, BackendLayoutProvider, ProgramLayouts,
-    lower_program_to_backend_module_with_layouts,
-};
-use crate::ast::TypeName;
-use crate::codegen::{
-    BackendCleanupAction, BackendInstruction, BackendPassingMode, BackendReturnMode,
-    BackendValueType,
-};
+use super::{BackendLayout, BackendLayoutProvider, ProgramLayouts};
+use crate::codegen::{BackendInstruction, BackendPassingMode, BackendReturnMode, BackendValueType};
 use crate::lexer::scan;
 use crate::parser::parse;
+use crate::runtime::{BUFFER_DROP_SYMBOL, REGION_DROP_SYMBOL};
 
 #[test]
 fn lowers_result_layouts_for_scalar_and_region_payloads() {
@@ -24,7 +18,7 @@ fn lowers_result_layouts_for_scalar_and_region_payloads() {
             crate::ast::TopLevelDecl::Verb(verb) => verb,
             _ => unreachable!(),
         },
-        &ProgramLayouts::new(&program, "test", "test", "root", PointerWidth::U64),
+        &ProgramLayouts::new(&program, "test", "root", PointerWidth::U64),
     )
     .expect("scalar Result signature should lower");
     let region = super::super::signature::lower_verb_signature(
@@ -33,7 +27,7 @@ fn lowers_result_layouts_for_scalar_and_region_payloads() {
             crate::ast::TopLevelDecl::Verb(verb) => verb,
             _ => unreachable!(),
         },
-        &ProgramLayouts::new(&program, "test", "test", "root", PointerWidth::U64),
+        &ProgramLayouts::new(&program, "test", "root", PointerWidth::U64),
     )
     .expect("Region Result signature should lower");
 
@@ -74,7 +68,7 @@ fn derives_array_layout_from_pack_storage_in_the_neutral_contract() {
     let (tokens, errors) = crate::lexer::scan(source);
     assert!(errors.is_empty(), "pack layout fixture should lex: {errors:?}");
     let program = crate::parser::parse(tokens).expect("pack layout fixture should parse");
-    let layouts = ProgramLayouts::new(&program, "test", "test", "root", PointerWidth::U64);
+    let layouts = ProgramLayouts::new(&program, "test", "root", PointerWidth::U64);
     let array = crate::semantic::parse_type_name_key(
         "Array[Register, 2]",
         crate::lexer::SourceSpan::new(0, 0),
@@ -89,7 +83,7 @@ fn exposes_pack_bit_field_metadata_to_the_neutral_contract() {
     let (tokens, errors) = crate::lexer::scan(source);
     assert!(errors.is_empty(), "pack field fixture should lex: {errors:?}");
     let program = crate::parser::parse(tokens).expect("pack field fixture should parse");
-    let layouts = ProgramLayouts::new(&program, "test", "test", "root", PointerWidth::U64);
+    let layouts = ProgramLayouts::new(&program, "test", "root", PointerWidth::U64);
     let register =
         crate::semantic::parse_type_name_key("Register", crate::lexer::SourceSpan::new(0, 0))
             .expect("pack type should parse");
@@ -100,28 +94,6 @@ fn exposes_pack_bit_field_metadata_to_the_neutral_contract() {
     assert_eq!(field.bit_offset, 0);
     assert_eq!(field.width, 1);
     assert!(!field.big_endian);
-}
-
-#[test]
-fn lowers_result_constructor_to_neutral_enum_instruction() {
-    let source = "verb main() -> Result[Int, Int] { return Result[Int, Int].Ok(7); }";
-    let (tokens, errors) = scan(source);
-    assert!(errors.is_empty(), "Result constructor fixture should lex: {errors:?}");
-    let program = parse(tokens).expect("Result constructor fixture should parse");
-    let module = super::super::lower_program_to_backend_module("actus_root", &program, None, None)
-        .expect("Result constructor should lower through the neutral contract");
-    assert!(matches!(
-        module.functions[0].blocks[0].instructions.as_slice(),
-        [
-            BackendInstruction::Constant { .. },
-            BackendInstruction::EnumConstruct {
-                discriminant: 0,
-                payload_type: Some(BackendValueType::Integer { signed: true, width: 32 }),
-                ..
-            },
-            BackendInstruction::Return { value: Some(_), .. }
-        ]
-    ));
 }
 
 #[test]
@@ -137,12 +109,6 @@ fn lowers_plain_result_case_into_neutral_branches() {
         .iter()
         .find(|function| function.symbol.as_str().ends_with("main"))
         .expect("main function should be present");
-    assert!(main.blocks.iter().any(|block| {
-        block
-            .instructions
-            .iter()
-            .any(|instruction| matches!(instruction, BackendInstruction::EnumDiscriminant { .. }))
-    }));
     assert!(main.blocks.iter().any(|block| {
         block
             .instructions
@@ -165,20 +131,13 @@ fn lowers_drop_cleanup_with_case_branch_and_loop_control_flow() {
         .iter()
         .find(|function| function.symbol.as_str().ends_with("main"))
         .expect("main function should be present");
-    let terminal_cleanup_counts = main.blocks.iter().filter_map(|block| {
-        block.instructions.last().and_then(|instruction| {
-            matches!(instruction, BackendInstruction::Return { .. }).then(|| {
-                block
-                    .instructions
-                    .iter()
-                    .filter(|instruction| matches!(instruction, BackendInstruction::Cleanup { .. }))
-                    .count()
-            })
-        })
-    });
-    let counts = terminal_cleanup_counts.collect::<Vec<_>>();
-    assert!(counts.contains(&1));
-    assert!(counts.iter().all(|count| *count <= 1));
+    let drops = |block: &crate::codegen::BackendBlock| {
+        let called = |made: &&BackendInstruction| matches!(made, BackendInstruction::Call { callee, .. } if callee.kind() == crate::codegen::SymbolKind::Performance);
+        block.instructions.iter().filter(called).count()
+    };
+    let counts = main.blocks.iter().map(drops).collect::<Vec<_>>();
+    assert!(counts.contains(&1), "{counts:?}");
+    assert!(counts.iter().all(|count| *count <= 1), "{counts:?}");
 }
 
 #[test]
@@ -218,12 +177,15 @@ fn lowers_statement_case_calls_as_discarded_calls() {
     );
 }
 
-struct RegionLayouts;
-
-impl BackendLayoutProvider for RegionLayouts {
-    fn layout_for(&self, type_name: &TypeName) -> Option<BackendLayout> {
-        (type_name.name == "Region").then_some(BackendLayout { size: 32, alignment: 8 })
-    }
+/// How many calls of `symbol` stand in each function.
+fn calls_of(module: &crate::codegen::BackendModule, symbol: &str) -> Vec<usize> {
+    let calls = |function: &crate::codegen::BackendFunction| {
+        let instructions = function.blocks.iter().flat_map(|block| &block.instructions);
+        instructions
+            .filter(|made| matches!(made, BackendInstruction::Call { callee, .. } if callee.as_str() == symbol))
+            .count()
+    };
+    module.functions.iter().map(calls).collect()
 }
 
 #[test]
@@ -232,30 +194,13 @@ fn lowers_region_signature_and_cleanup_through_shared_pipeline() {
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty(), "lexer errors: {errors:?}");
     let program = parse(tokens).expect("Region fixture should parse");
-    let module = lower_program_to_backend_module_with_layouts(
-        "actus_root",
-        &program,
-        None,
-        None,
-        &RegionLayouts,
-    )
-    .expect("Region signature should lower through the shared pipeline");
+    let module = super::super::lower_program_to_backend_module("actus_root", &program, None, None)
+        .expect("Region signature should lower through the shared pipeline");
     let function = &module.functions[0];
     assert!(matches!(function.parameters[0].ty, BackendValueType::Region { .. }));
     assert!(matches!(function.parameters[0].passing, BackendPassingMode::Indirect { .. }));
     assert!(matches!(function.return_value.passing, BackendReturnMode::Direct));
-    assert!(
-        function
-            .cleanup
-            .iter()
-            .flat_map(|plan| plan.resolved_bridges.iter().flatten())
-            .any(|descriptor| descriptor.descriptor.bridge
-                == super::BackendCleanupBridge::RegionDrop)
-    );
-    assert!(matches!(
-        function.blocks[0].instructions.as_slice(),
-        [BackendInstruction::Cleanup { .. }, BackendInstruction::Return { value: None, .. }]
-    ));
+    assert_eq!(calls_of(&module, REGION_DROP_SYMBOL), [1]);
 }
 
 #[test]
@@ -264,31 +209,17 @@ fn lowers_region_call_and_return_through_shared_pipeline() {
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty(), "lexer errors: {errors:?}");
     let program = parse(tokens).expect("Region call fixture should parse");
-    let module = lower_program_to_backend_module_with_layouts(
-        "actus_root",
-        &program,
-        None,
-        None,
-        &RegionLayouts,
-    )
-    .expect("Region call should lower through the shared pipeline");
+    let module = super::super::lower_program_to_backend_module("actus_root", &program, None, None)
+        .expect("Region call should lower through the shared pipeline");
     let main = module
         .functions
         .iter()
         .find(|function| function.symbol.as_str().ends_with("main"))
         .expect("main function should be present");
-    assert!(main.blocks.iter().flat_map(|block| block.instructions.iter()).any(
-        |instruction| matches!(
-            instruction,
-            crate::codegen::BackendInstruction::Call { result: Some(_), .. }
-        )
+    assert!(main.blocks.iter().flat_map(|block| &block.instructions).any(
+        |instruction| matches!(instruction, BackendInstruction::Call { callee, .. } if callee.as_str().ends_with("forward"))
     ));
-    assert!(
-        main.blocks
-            .iter()
-            .flat_map(|block| block.instructions.iter())
-            .all(|instruction| !matches!(instruction, BackendInstruction::Cleanup { .. }))
-    );
+    assert_eq!(calls_of(&module, REGION_DROP_SYMBOL), [0, 0]);
 }
 
 #[test]
@@ -299,19 +230,7 @@ fn lowers_buffer_cleanup_before_shared_return() {
     let program = parse(tokens).expect("Buffer fixture should parse");
     let module = super::super::lower_program_to_backend_module("actus_root", &program, None, None)
         .expect("Buffer cleanup should lower through the shared pipeline");
-    assert!(matches!(
-        module.functions[0].blocks[0].instructions.as_slice(),
-        [BackendInstruction::Cleanup { .. }, BackendInstruction::Return { value: None, .. }]
-    ));
-    assert!(
-        module.functions[0]
-            .cleanup
-            .iter()
-            .flat_map(|plan| { plan.resolved_bridges.iter().flatten() })
-            .any(|descriptor| {
-                descriptor.descriptor.bridge == super::BackendCleanupBridge::BufferDrop
-            })
-    );
+    assert_eq!(calls_of(&module, BUFFER_DROP_SYMBOL), [1]);
 }
 
 #[test]
@@ -323,22 +242,27 @@ fn lowers_partial_aggregate_cleanup_with_remaining_field_descriptor() {
     let module =
         super::super::lower_program_to_backend_module("actus_root", &program, Some("main"), None)
             .expect("partial aggregate cleanup should lower through the shared pipeline");
-    let cleanup = module
+    let main = module
         .functions
         .iter()
-        .flat_map(|function| function.blocks.iter().flat_map(|block| block.instructions.iter()))
-        .find_map(|instruction| match instruction {
-            BackendInstruction::Cleanup {
-                action: BackendCleanupAction::DropBindingFields { .. },
-                operand: Some(operand),
-                ..
-            } => Some(operand),
-            _ => None,
-        })
-        .expect("remaining aggregate field should have a neutral cleanup descriptor");
-    assert_eq!(cleanup.bridge, super::BackendCleanupBridge::BufferDrop);
-    assert_eq!(cleanup.argument, super::BackendCleanupArgument::FieldAddress);
-    assert_eq!(cleanup.field.expect("remaining field metadata").offset, 8);
+        .find(|function| function.symbol.as_str().ends_with("main"))
+        .expect("main function should be present");
+    let instructions = main.blocks.iter().flat_map(|block| &block.instructions).collect::<Vec<_>>();
+    let dropped = instructions.iter().filter_map(|made| match made {
+        BackendInstruction::Call { callee, arguments, .. }
+            if callee.as_str() == BUFFER_DROP_SYMBOL =>
+        {
+            Some(arguments[0])
+        }
+        _ => None,
+    });
+    let dropped = dropped.collect::<Vec<_>>();
+    let second = instructions.iter().filter_map(|made| match made {
+        BackendInstruction::AggregateFieldLoad { result, offset: 8, .. } => Some(*result),
+        _ => None,
+    });
+    assert_eq!(dropped, second.collect::<Vec<_>>(), "only the buffer that did not leave ends");
+    assert_eq!(dropped.len(), 1);
 }
 
 #[test]
@@ -380,19 +304,6 @@ fn lowers_runtime_integer_casts_with_checked_neutral_instruction() {
             BackendInstruction::Return { value: Some(_), .. }
         ]
     ));
-}
-
-#[test]
-fn a_case_subject_that_is_not_an_enum_keeps_the_neutral_enum_rejection() {
-    let span = crate::lexer::SourceSpan { start: 0, end: 1 };
-    for subject in [BackendValueType::Pointer, BackendValueType::Bool] {
-        let error = super::constructors::enum_case_layout(subject, span)
-            .expect_err("a non-enum subject must not yield an enum layout");
-        assert!(
-            error.to_string().ends_with("enum case subject is not a neutral enum value"),
-            "unexpected message for {subject:?}: {error}"
-        );
-    }
 }
 
 fn imported_size(provider: &str) -> crate::ast::ExternalVerbDecl {
@@ -462,7 +373,7 @@ fn two_structs_of_one_spelled_name_have_their_own_layouts() {
     for (definition, spelling) in structs.zip(spellings) {
         definition.name = spelling.to_owned();
     }
-    let layouts = ProgramLayouts::new(&program, "test", "test", "root", PointerWidth::U64);
+    let layouts = ProgramLayouts::new(&program, "test", "root", PointerWidth::U64);
     let layout = |name: &str| {
         let type_name =
             crate::semantic::parse_type_name_key(name, crate::lexer::SourceSpan::new(0, 0))
@@ -479,7 +390,7 @@ fn a_view_return_fills_a_slot_of_the_caller_unless_a_c_function_returns_it() {
     let source = "verb head(abs input: Buffer) -> abs Buffer { return input; } \
                   unsafe extern \"C\" verb view_of(abs input: Buffer) -> abs Buffer;";
     let program = parse(scan(source).0).expect("view return fixture should parse");
-    let layouts = ProgramLayouts::new(&program, "test", "test", "root", PointerWidth::U64);
+    let layouts = ProgramLayouts::new(&program, "test", "root", PointerWidth::U64);
     let crate::ast::TopLevelDecl::Verb(verb) = &program.declarations[0] else { panic!() };
     let crate::ast::TopLevelDecl::ExternalVerb(c) = &program.declarations[1] else { panic!() };
     let slot = BackendReturnMode::ReturnSlot { layout: BackendLayout { size: 24, alignment: 8 } };

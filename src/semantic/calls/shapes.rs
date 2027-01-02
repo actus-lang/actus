@@ -22,7 +22,7 @@ fn float_literal_takes_type(expected: &str, expression: &Expr) -> bool {
 
 /// True when `value` is an integer or a floating literal that takes the numeric type `expected`
 /// of the place that receives it: a binding, or the value of an arm of a conditional.
-/// REQ-TYPE-0056, REQ-TYPE-0064
+/// REQ-TYPE-0029, REQ-TYPE-0056, REQ-TYPE-0064
 pub(in crate::semantic) fn literal_takes_type(expected: &str, value: &Expr) -> bool {
     integer_literal_takes_type(expected, value) || float_literal_takes_type(expected, value)
 }

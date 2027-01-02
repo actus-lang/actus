@@ -3,14 +3,16 @@
 //! A trapping add, subtract, multiply or negate calls the matching
 //! `llvm.{s,u}{add,sub,mul}.with.overflow` intrinsic and branches to
 //! `llvm.trap` when its overflow bit is set. Saturating add and subtract call
-//! `llvm.{s,u}{add,sub}.sat`; saturating multiply selects the crossed bound
-//! from the overflow bit, because LLVM has no saturating multiply.
+//! `llvm.{s,u}{add,sub}.sat`, except a signed one of two machine words, which
+//! finds the overflow from the signs; saturating multiply selects the crossed
+//! bound from the overflow bit, because LLVM has no saturating multiply.
 
 use llvm_sys::LLVMIntPredicate;
 use llvm_sys::core::{
-    LLVMAppendBasicBlockInContext, LLVMBuildCall2, LLVMBuildCondBr, LLVMBuildExtractValue,
-    LLVMBuildICmp, LLVMBuildSelect, LLVMBuildXor, LLVMConstNull, LLVMGetGlobalParent,
-    LLVMGetIntTypeWidth, LLVMGetIntrinsicDeclaration, LLVMIntrinsicGetType, LLVMLookupIntrinsicID,
+    LLVMAppendBasicBlockInContext, LLVMBuildAShr, LLVMBuildAdd, LLVMBuildAnd, LLVMBuildCall2,
+    LLVMBuildCondBr, LLVMBuildExtractValue, LLVMBuildICmp, LLVMBuildSelect, LLVMBuildSub,
+    LLVMBuildXor, LLVMConstInt, LLVMConstNull, LLVMGetGlobalParent, LLVMGetIntTypeWidth,
+    LLVMGetIntrinsicDeclaration, LLVMIntrinsicGetType, LLVMLookupIntrinsicID,
     LLVMPositionBuilderAtEnd, LLVMTypeOf,
 };
 use llvm_sys::prelude::{LLVMBuilderRef, LLVMContextRef, LLVMTypeRef, LLVMValueRef};
@@ -47,6 +49,9 @@ pub(super) fn emit_checked_arithmetic(
             left,
             right,
         ),
+        SaturatingAdd | SaturatingSubtract if signed && is_wider_than_a_word(left) => {
+            emit_saturating_by_signs(site, operation == SaturatingSubtract, left, right)
+        }
         SaturatingAdd | SaturatingSubtract => {
             call_intrinsic(site, &format!("llvm.{sign}{}.sat", stem(operation)), left, right)
         }
@@ -104,6 +109,49 @@ fn emit_trapping(
     )?;
     unsafe { LLVMPositionBuilderAtEnd(site.builder, ok_block) };
     Ok(value)
+}
+
+fn is_wider_than_a_word(operand: LLVMValueRef) -> bool {
+    unsafe { LLVMGetIntTypeWidth(LLVMTypeOf(operand)) > 64 }
+}
+
+/// The signed sum or difference, or the bound that it crosses. Two operands cross a bound when the
+/// wrapped result has a sign that the exact result cannot have. Without optimization, LLVM 23.1
+/// stops with "Unable to copy EFLAGS physical register" on the intrinsic for 128 bits.
+/// REQ-CG-0120
+fn emit_saturating_by_signs(
+    site: &OverflowSite,
+    is_difference: bool,
+    left: LLVMValueRef,
+    right: LLVMValueRef,
+) -> Result<LLVMValueRef, BackendEmitError> {
+    let (builder, ty) = (site.builder, unsafe { LLVMTypeOf(left) });
+    let sign_bit = unsafe { LLVMGetIntTypeWidth(ty) } - 1;
+    let minimum = super::integer_constant(ty, 1_u128 << sign_bit);
+    let result = unsafe {
+        let wrapped = if is_difference {
+            LLVMBuildSub(builder, left, right, c"actus.wrapped".as_ptr())
+        } else {
+            LLVMBuildAdd(builder, left, right, c"actus.wrapped".as_ptr())
+        };
+        // A difference crosses a bound only when the signs of its operands differ, and a sum only
+        // when they agree.
+        let other = if is_difference { right } else { wrapped };
+        let changed = LLVMBuildXor(builder, left, other, c"actus.sat.signs".as_ptr());
+        let against = if is_difference { left } else { right };
+        let crossed = LLVMBuildXor(builder, against, wrapped, c"actus.sat.signs".as_ptr());
+        let signs = LLVMBuildAnd(builder, changed, crossed, c"actus.sat.signs".as_ptr());
+        let (below, zero) = (LLVMIntPredicate::LLVMIntSLT, LLVMConstNull(ty));
+        let overflow = LLVMBuildICmp(builder, below, signs, zero, c"actus.overflow".as_ptr());
+        // The wrapped result has the sign opposite to the bound that the exact one crosses.
+        let count = LLVMConstInt(ty, u64::from(sign_bit), 0);
+        let sign = LLVMBuildAShr(builder, wrapped, count, c"actus.sat.sign".as_ptr());
+        let bound = LLVMBuildXor(builder, sign, minimum, c"actus.sat.bound".as_ptr());
+        LLVMBuildSelect(builder, overflow, bound, wrapped, c"actus.arith".as_ptr())
+    };
+    (!result.is_null())
+        .then_some(result)
+        .ok_or_else(|| BackendEmitError("LLVM failed to emit saturating arithmetic".to_owned()))
 }
 
 fn emit_saturating_multiply(

@@ -167,7 +167,6 @@ impl Analyzer {
         if fresh == 0 {
             self.judge_observed_part(value, binding_index)?;
             self.reject_held_part(value)?;
-            self.record_observing_binding(binding_index, value);
             return Ok(());
         }
         let held_type = self.binding_type_names.get(&binding_index);
@@ -187,9 +186,7 @@ impl Analyzer {
         }
         self.judge_observed_part(value, binding_index)?;
         for (arm, _) in arms {
-            if !self.makes_fresh_owner_for(value, arm) {
-                self.record_copied_view(arm);
-            } else if holds_resource {
+            if holds_resource && self.makes_fresh_owner_for(value, arm) {
                 self.reject_held_part(borrowed_value(arm))?;
             }
         }
@@ -198,39 +195,9 @@ impl Analyzer {
         }
         if let Some(type_name) = made_box {
             let span = self.model.bindings[binding_index].span;
-            self.record_observing(vec![span]);
             self.model.held_boxes.push(HeldBox { binding_index, span, type_name });
         }
         Ok(())
-    }
-
-    /// Records that the binding which is declared keeps a copy of what `view`, an arm of its
-    /// value, observes.
-    /// REQ-VIEW-0094, REQ-CG-0043
-    fn record_copied_view(&mut self, view: &Expr) {
-        let span = crate::parser::expression_span(borrowed_value(view));
-        let start = self.model.verb_cleanups.last().map_or(0, |record| record.copied.start);
-        if !self.model.copied_views[start..].contains(&span) {
-            self.model.copied_views.push(span);
-        }
-    }
-
-    /// REQ-CG-0043: the binding `binding_index` observes a place of another owner, so code
-    /// generation gives it the place and no storage of its own, and neither to the conditionals
-    /// in its `value`.
-    fn record_observing_binding(&mut self, binding_index: usize, value: &Expr) {
-        let mut observing = vec![self.model.bindings[binding_index].span];
-        conditional_spans(value, &mut observing);
-        self.record_observing(observing);
-    }
-
-    fn record_observing(&mut self, observing: Vec<SourceSpan>) {
-        let start = self.model.verb_cleanups.last().map_or(0, |record| record.observing.start);
-        for span in observing {
-            if !self.model.observing_bindings[start..].contains(&span) {
-                self.model.observing_bindings.push(span);
-            }
-        }
     }
 }
 
@@ -276,32 +243,12 @@ impl Analyzer {
                 Err(SemanticError { kind, span: crate::parser::expression_span(value) })
             }
         };
-        let Err(error) = judged else {
-            self.record_viewed_arms(held, &arms);
-            return Ok(());
-        };
+        let Err(error) = judged else { return Ok(()) };
         if self.analyses_returned_value {
             self.deferred_fresh_view_field.get_or_insert(error);
             return Ok(());
         }
         Err(error)
-    }
-
-    /// Records how the value `value` of a field or a payload that observes it yields one of its
-    /// `arms`: the place that the arm names, or, beside an arm that makes a value, a copy.
-    /// REQ-CG-0043
-    fn record_viewed_arms(&mut self, value: &Expr, arms: &[(&Expr, Option<&Block>)]) {
-        if !matches!(value, Expr::If { .. } | Expr::Case { .. }) {
-            return;
-        }
-        let (made, named): (Vec<&Expr>, Vec<&Expr>) =
-            arms.iter().map(|(arm, _)| *arm).partition(|arm| self.arm_makes_fresh_owner(arm));
-        if made.is_empty() {
-            let mut observing = Vec::new();
-            conditional_spans(value, &mut observing);
-            return self.record_observing(observing);
-        }
-        named.into_iter().for_each(|arm| self.record_copied_view(arm));
     }
 
     /// Whether `arm`, which is `value` or the value of one of its arms, makes a fresh owner.
@@ -449,47 +396,6 @@ fn block_arms<'a>(block: &'a Block, arms: &mut Vec<(&'a Expr, Option<&'a Block>)
         Some(Stmt::Expression { expression, .. }) => branch_arms(expression, Some(block), arms),
         Some(Stmt::If { then_branch, else_branch, .. }) => {
             if_arms(then_branch, else_branch.as_ref(), arms);
-        }
-        _ => {}
-    }
-}
-
-/// The spans of `value`, when it is a conditional, and of the conditionals that its arms yield.
-fn conditional_spans(value: &Expr, spans: &mut Vec<SourceSpan>) {
-    match value {
-        Expr::Grouping { expression, .. } => conditional_spans(expression, spans),
-        Expr::If { then_branch, else_branch, span, .. } => {
-            spans.push(*span);
-            if_spans(then_branch, else_branch.as_ref(), spans);
-        }
-        Expr::Case { branches, span, .. } => {
-            spans.push(*span);
-            for branch in branches {
-                match &branch.body {
-                    CaseBody::Expression(value) => conditional_spans(value, spans),
-                    CaseBody::Block(block) => block_spans(block, spans),
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-fn if_spans(then_branch: &Block, else_branch: Option<&IfBranch>, spans: &mut Vec<SourceSpan>) {
-    block_spans(then_branch, spans);
-    match else_branch {
-        Some(IfBranch::Block(block)) => block_spans(block, spans),
-        Some(IfBranch::ElseIf(nested)) => conditional_spans(nested, spans),
-        None => {}
-    }
-}
-
-fn block_spans(block: &Block, spans: &mut Vec<SourceSpan>) {
-    match block.statements.last() {
-        Some(Stmt::Expression { expression, .. }) => conditional_spans(expression, spans),
-        Some(Stmt::If { then_branch, else_branch, span, .. }) => {
-            spans.push(*span);
-            if_spans(then_branch, else_branch.as_ref(), spans);
         }
         _ => {}
     }

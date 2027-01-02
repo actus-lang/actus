@@ -52,7 +52,6 @@ fn emits_a_host_object_with_a_stable_public_symbol() {
                 id: BackendBlockId(0),
                 instructions: Vec::new(),
             }],
-            cleanup: Vec::new(),
         }],
         ..Default::default()
     };
@@ -179,7 +178,6 @@ fn emits_an_arm32_thumb_object_for_the_cortex_m_profile() {
                 id: BackendBlockId(0),
                 instructions: Vec::new(),
             }],
-            cleanup: Vec::new(),
         }],
         ..Default::default()
     };
@@ -226,7 +224,6 @@ fn emits_arm32_thumb_scalar_and_aggregate_call_fixtures() {
                 span: actus::lexer::SourceSpan::new(0, 1),
             }],
         }],
-        cleanup: Vec::new(),
     };
     let scalar_caller = BackendFunction {
         symbol: scalar_caller_symbol,
@@ -254,7 +251,6 @@ fn emits_arm32_thumb_scalar_and_aggregate_call_fixtures() {
                 },
             ],
         }],
-        cleanup: Vec::new(),
     };
 
     let aggregate_layout = actus::codegen::BackendLayout { size: 8, alignment: 4 };
@@ -293,7 +289,6 @@ fn emits_arm32_thumb_scalar_and_aggregate_call_fixtures() {
                 span: actus::lexer::SourceSpan::new(0, 1),
             }],
         }],
-        cleanup: Vec::new(),
     };
     let aggregate_caller = BackendFunction {
         symbol: aggregate_caller_symbol,
@@ -328,7 +323,6 @@ fn emits_arm32_thumb_scalar_and_aggregate_call_fixtures() {
                 },
             ],
         }],
-        cleanup: Vec::new(),
     };
 
     let module = BackendModule {
@@ -484,7 +478,6 @@ module asm ".syntax unified\0A.cpu cortex-m7\0A.thumb\0A.section .isr_vector,\22
                 id: BackendBlockId(0),
                 instructions: Vec::new(),
             }],
-            cleanup: Vec::new(),
         }],
         ..Default::default()
     };
@@ -641,7 +634,6 @@ module asm ".syntax unified\0A.cpu cortex-m7\0A.thumb\0A.section .text.Reset_Han
                     },
                 ],
             }],
-            cleanup: Vec::new(),
         }],
         ..Default::default()
     };
@@ -897,7 +889,6 @@ fn links_and_runs_a_host_object_through_the_shared_linker() {
                 id: BackendBlockId(0),
                 instructions: Vec::new(),
             }],
-            cleanup: Vec::new(),
         }],
         ..Default::default()
     };
@@ -992,25 +983,18 @@ fn compares_llvm_and_cranelift_on_niche_option_none_fixture() {
         blocks: vec![BackendBlock {
             parameters: Vec::new(),
             id: BackendBlockId(0),
-            instructions: vec![BackendInstruction::Fail {
-                failure: BackendFailure {
-                    result_type: SymbolIdentity::new("std", SymbolKind::Enum, "Option")
-                        .expect("valid option symbol"),
-                    discriminant: 0,
+            instructions: vec![
+                BackendInstruction::AddressOptionConstruct {
+                    result: BackendValueId(0),
                     payload: None,
-                    layout: BackendEnumLayout {
-                        layout,
-                        discriminant_offset: 0,
-                        discriminant_size: 4,
-                        payload_offset: 0,
-                        payload: None,
-                        niche_pointer: true,
-                    },
+                    span: actus::lexer::SourceSpan::new(0, 1),
                 },
-                span: actus::lexer::SourceSpan::new(0, 1),
-            }],
+                BackendInstruction::Return {
+                    value: Some(BackendValueId(0)),
+                    span: actus::lexer::SourceSpan::new(1, 2),
+                },
+            ],
         }],
-        cleanup: Vec::new(),
     };
     let module =
         BackendModule { externals: Vec::new(), functions: vec![function], ..Default::default() };
@@ -1091,25 +1075,18 @@ fn compares_llvm_and_cranelift_on_niche_option_some_fixture() {
         blocks: vec![BackendBlock {
             parameters: Vec::new(),
             id: BackendBlockId(0),
-            instructions: vec![BackendInstruction::Fail {
-                failure: BackendFailure {
-                    result_type: SymbolIdentity::new("std", SymbolKind::Enum, "Option")
-                        .expect("valid option symbol"),
-                    discriminant: 1,
+            instructions: vec![
+                BackendInstruction::AddressOptionConstruct {
+                    result: BackendValueId(1),
                     payload: Some(BackendValueId(0)),
-                    layout: BackendEnumLayout {
-                        layout,
-                        discriminant_offset: 0,
-                        discriminant_size: 4,
-                        payload_offset: 0,
-                        payload: None,
-                        niche_pointer: true,
-                    },
+                    span: actus::lexer::SourceSpan::new(0, 1),
                 },
-                span: actus::lexer::SourceSpan::new(0, 1),
-            }],
+                BackendInstruction::Return {
+                    value: Some(BackendValueId(1)),
+                    span: actus::lexer::SourceSpan::new(1, 2),
+                },
+            ],
         }],
-        cleanup: Vec::new(),
     };
     let module =
         BackendModule { externals: Vec::new(), functions: vec![function], ..Default::default() };
@@ -1201,7 +1178,6 @@ fn compares_llvm_and_cranelift_on_the_same_scalar_contract_fixture() {
                 span: actus::lexer::SourceSpan::new(0, 1),
             }],
         }],
-        cleanup: Vec::new(),
     };
     let entry = BackendFunction {
         symbol: entry_symbol,
@@ -1229,7 +1205,6 @@ fn compares_llvm_and_cranelift_on_the_same_scalar_contract_fixture() {
                 },
             ],
         }],
-        cleanup: Vec::new(),
     };
     let control = BackendFunction {
         symbol: control_symbol,
@@ -1285,7 +1260,6 @@ fn compares_llvm_and_cranelift_on_the_same_scalar_contract_fixture() {
                 }],
             },
         ],
-        cleanup: Vec::new(),
     };
     let module = BackendModule {
         externals: Vec::new(),
@@ -1318,155 +1292,6 @@ fn compares_llvm_and_cranelift_on_the_same_scalar_contract_fixture() {
         .expect("Cranelift parity executable should run");
     assert_eq!(llvm_status.code(), Some(0));
     assert_eq!(cranelift_status.code(), Some(0));
-    remove_fixture(
-        &root,
-        [
-            &manifest,
-            &shim_source,
-            &shim_object,
-            &llvm_object,
-            &cranelift_object,
-            &llvm_executable,
-            &cranelift_executable,
-        ],
-    );
-}
-
-#[cfg(all(target_os = "linux", feature = "cranelift"))]
-#[test]
-fn compares_llvm_and_cranelift_on_runtime_cleanup_order_fixture() {
-    use std::process::Command;
-
-    let root = std::env::temp_dir().join(format!("actus-cleanup-parity-{}", unique_suffix()));
-    fs::create_dir_all(&root).expect("cleanup parity fixture directory should be created");
-    let manifest = root.join("Actus.toml");
-    fs::write(&manifest, "[package]\nname = \"cleanup_parity_fixture\"\nversion = \"0.1.0\"\n")
-        .expect("cleanup parity manifest should be written");
-    let shim_source = root.join("entry.c");
-    fs::write(
-        &shim_source,
-        "#include <stdint.h>\nstatic int order; static int status; static void *expected_buffer; static void *expected_region; static void *expected_secret; static uint64_t expected_secret_size; void actus_buffer_drop(void *value) { if (value == expected_buffer) order = order * 10 + 1; else order = -1; } int32_t actus_region_drop(void *value) { if (value == expected_region) { order = order * 10 + 2; status = 0; } else { order = -1; status = -1; } return status; } void actus_secure_zero(void *value, uint64_t size) { if (value == expected_secret && size == expected_secret_size) order = order * 10 + 3; else order = -1; } extern void test__verb_cleanup(void *, void *, void *); int main(void) { uint64_t buffer = 1; uint64_t region = 2; uint64_t secret[2] = { 3, 4 }; expected_buffer = &buffer; expected_region = &region; expected_secret = secret; expected_secret_size = sizeof(secret); test__verb_cleanup(&buffer, &region, secret); return order == 123 && status == 0 ? 0 : 1; }\n",
-    )
-    .expect("cleanup parity entry shim should be written");
-    let shim_object = root.join("entry.o");
-    run_native_command(
-        Command::new("cc").args(["-c"]).arg(&shim_source).arg("-o").arg(&shim_object),
-    );
-
-    let pointer_layout = actus::codegen::BackendLayout { size: 8, alignment: 8 };
-    let pointer = BackendValueType::Pointer;
-    let symbol = SymbolIdentity::new("test", SymbolKind::Verb, "cleanup").expect("symbol");
-    let parameter = |name: &str| BackendParameter {
-        name: name.to_owned(),
-        role: Role::Erg,
-        ty: pointer,
-        passing: actus::codegen::BackendPassingMode::Direct,
-    };
-    let buffer_descriptor = BackendCleanupResolvedDescriptor {
-        descriptor: actus::codegen::BackendCleanupBridgeDescriptor {
-            bridge: BackendCleanupBridge::BufferDrop,
-            argument: BackendCleanupArgument::Value,
-            result: BackendCleanupResult::Ignored,
-        },
-        layout: pointer_layout,
-        field: None,
-        performance_symbol: None,
-    };
-    let region_descriptor = BackendCleanupResolvedDescriptor {
-        descriptor: actus::codegen::BackendCleanupBridgeDescriptor {
-            bridge: BackendCleanupBridge::RegionDrop,
-            argument: BackendCleanupArgument::Address,
-            result: BackendCleanupResult::Status,
-        },
-        layout: pointer_layout,
-        field: None,
-        performance_symbol: None,
-    };
-    let secret_descriptor = BackendCleanupResolvedDescriptor {
-        descriptor: actus::codegen::BackendCleanupBridgeDescriptor {
-            bridge: BackendCleanupBridge::SecureZero { size: 16 },
-            argument: BackendCleanupArgument::Address,
-            result: BackendCleanupResult::Ignored,
-        },
-        layout: actus::codegen::BackendLayout { size: 16, alignment: 8 },
-        field: None,
-        performance_symbol: None,
-    };
-    buffer_descriptor.validate().expect("buffer descriptor should validate");
-    region_descriptor.validate().expect("region descriptor should validate");
-    secret_descriptor.validate().expect("secret descriptor should validate");
-    let module = BackendModule {
-        externals: Vec::new(),
-        functions: vec![BackendFunction {
-            symbol,
-            hosted_entry_return: false,
-            parameters: vec![parameter("buffer"), parameter("region"), parameter("secret")],
-            return_value: BackendReturn {
-                role: None,
-                ty: BackendValueType::Unit,
-                passing: BackendReturnMode::Direct,
-            },
-            entry: BackendBlockId(0),
-            blocks: vec![BackendBlock {
-                parameters: Vec::new(),
-                id: BackendBlockId(0),
-                instructions: vec![
-                    BackendInstruction::Cleanup {
-                        action: LoweredCleanupInstruction::DropBinding {
-                            binding_index: 0,
-                            name: "buffer".to_owned(),
-                        },
-                        operand: Some(buffer_descriptor.operand(BackendValueId(0))),
-                        span: actus::lexer::SourceSpan::new(0, 1),
-                    },
-                    BackendInstruction::Cleanup {
-                        action: LoweredCleanupInstruction::DropBinding {
-                            binding_index: 1,
-                            name: "region".to_owned(),
-                        },
-                        operand: Some(region_descriptor.operand(BackendValueId(1))),
-                        span: actus::lexer::SourceSpan::new(1, 2),
-                    },
-                    BackendInstruction::Cleanup {
-                        action: LoweredCleanupInstruction::DropBinding {
-                            binding_index: 2,
-                            name: "secret".to_owned(),
-                        },
-                        operand: Some(secret_descriptor.operand(BackendValueId(2))),
-                        span: actus::lexer::SourceSpan::new(2, 3),
-                    },
-                    BackendInstruction::Return {
-                        value: None,
-                        span: actus::lexer::SourceSpan::new(3, 4),
-                    },
-                ],
-            }],
-            cleanup: Vec::new(),
-        }],
-        ..Default::default()
-    };
-    let target = actus::target::TargetSpec::host().expect("host target should parse");
-    let configuration = CompilerConfiguration::from_manifest(&manifest)
-        .expect("cleanup parity configuration should load");
-    let llvm_object = root.join("llvm.o");
-    let cranelift_object = root.join("cranelift.o");
-    emit_object(&module, &target, &llvm_object).expect("LLVM cleanup object should be emitted");
-    let cranelift_bytes =
-        emit_contract_module_object(&module, configuration.native_backend(), &target)
-            .expect("Cranelift cleanup object should be emitted");
-    fs::write(&cranelift_object, cranelift_bytes)
-        .expect("Cranelift cleanup object should be written");
-
-    let llvm_executable = root.join("llvm-linked");
-    let cranelift_executable = root.join("cranelift-linked");
-    let llvm_objects: [&Path; 2] = [llvm_object.as_path(), shim_object.as_path()];
-    let cranelift_objects: [&Path; 2] = [cranelift_object.as_path(), shim_object.as_path()];
-    link_objects(&llvm_objects, &llvm_executable, &configuration)
-        .expect("LLVM cleanup objects should link");
-    link_objects(&cranelift_objects, &cranelift_executable, &configuration)
-        .expect("Cranelift cleanup objects should link");
-    assert_eq!(Command::new(&llvm_executable).status().unwrap().code(), Some(0));
-    assert_eq!(Command::new(&cranelift_executable).status().unwrap().code(), Some(0));
     remove_fixture(
         &root,
         [
@@ -1532,7 +1357,6 @@ fn compares_llvm_and_cranelift_on_direct_register_aggregate_fixture() {
                 span: actus::lexer::SourceSpan::new(0, 1),
             }],
         }],
-        cleanup: Vec::new(),
     };
     let caller = BackendFunction {
         symbol: SymbolIdentity::new("test", SymbolKind::Verb, "caller").expect("symbol"),
@@ -1566,7 +1390,6 @@ fn compares_llvm_and_cranelift_on_direct_register_aggregate_fixture() {
                 },
             ],
         }],
-        cleanup: Vec::new(),
     };
     let module = BackendModule {
         externals: Vec::new(),
@@ -1622,7 +1445,7 @@ fn compares_llvm_and_cranelift_on_result_return_slot_call_fixture() {
     let shim_source = root.join("entry.c");
     fs::write(
         &shim_source,
-        "#include <stdint.h>\nextern int32_t test__verb_caller(void); int main(void) { return test__verb_caller() == 0 ? 0 : 1; }\n",
+        "#include <stdint.h>\nextern int32_t test__verb_caller(void); int main(void) { return test__verb_caller() == 7 ? 0 : 1; }\n",
     )
     .expect("Result call entry shim should be written");
     let shim_object = root.join("entry.o");
@@ -1666,24 +1489,40 @@ fn compares_llvm_and_cranelift_on_result_return_slot_call_fixture() {
                     value: 7,
                     span: actus::lexer::SourceSpan::new(0, 1),
                 },
-                BackendInstruction::EnumConstruct {
+                BackendInstruction::Constant {
                     result: BackendValueId(1),
-                    discriminant: 0,
-                    payload: Some(BackendValueId(0)),
-                    layout: match result_type {
-                        BackendValueType::Enum { layout } => layout,
-                        _ => unreachable!(),
-                    },
-                    payload_type: Some(payload_type),
+                    ty: BackendValueType::Integer { signed: true, width: 32 },
+                    value: 0,
+                    span: actus::lexer::SourceSpan::new(0, 1),
+                },
+                BackendInstruction::ReturnSlotAddress {
+                    result: BackendValueId(2),
+                    span: actus::lexer::SourceSpan::new(0, 1),
+                },
+                BackendInstruction::AggregateFieldStore {
+                    base: BackendValueId(2),
+                    aggregate_layout: result_layout,
+                    offset: 0,
+                    field_layout: BackendLayout { size: 4, alignment: 4 },
+                    value: BackendValueId(1),
+                    ty: BackendValueType::Integer { signed: true, width: 32 },
+                    span: actus::lexer::SourceSpan::new(1, 2),
+                },
+                BackendInstruction::AggregateFieldStore {
+                    base: BackendValueId(2),
+                    aggregate_layout: result_layout,
+                    offset: 8,
+                    field_layout: BackendLayout { size: 4, alignment: 4 },
+                    value: BackendValueId(0),
+                    ty: BackendValueType::Integer { signed: true, width: 32 },
                     span: actus::lexer::SourceSpan::new(1, 2),
                 },
                 BackendInstruction::Return {
-                    value: Some(BackendValueId(1)),
+                    value: None,
                     span: actus::lexer::SourceSpan::new(2, 3),
                 },
             ],
         }],
-        cleanup: Vec::new(),
     };
     let caller = BackendFunction {
         symbol: caller_symbol,
@@ -1699,19 +1538,24 @@ fn compares_llvm_and_cranelift_on_result_return_slot_call_fixture() {
             parameters: Vec::new(),
             id: BackendBlockId(0),
             instructions: vec![
-                BackendInstruction::Call {
-                    callee: callee_symbol,
-                    arguments: Vec::new(),
-                    result: Some(BackendValueId(2)),
+                BackendInstruction::FrameSlot {
+                    result: BackendValueId(2),
+                    layout: result_layout,
                     span: actus::lexer::SourceSpan::new(3, 4),
                 },
-                BackendInstruction::EnumDiscriminant {
+                BackendInstruction::Call {
+                    callee: callee_symbol,
+                    arguments: vec![BackendValueId(2)],
+                    result: None,
+                    span: actus::lexer::SourceSpan::new(3, 4),
+                },
+                BackendInstruction::AggregateFieldLoad {
                     result: BackendValueId(3),
-                    subject: BackendValueId(2),
-                    layout: match result_type {
-                        BackendValueType::Enum { layout } => layout,
-                        _ => unreachable!(),
-                    },
+                    base: BackendValueId(2),
+                    aggregate_layout: result_layout,
+                    offset: 8,
+                    field_layout: BackendLayout { size: 4, alignment: 4 },
+                    ty: payload_type,
                     span: actus::lexer::SourceSpan::new(4, 5),
                 },
                 BackendInstruction::Return {
@@ -1720,7 +1564,6 @@ fn compares_llvm_and_cranelift_on_result_return_slot_call_fixture() {
                 },
             ],
         }],
-        cleanup: Vec::new(),
     };
     let module = BackendModule {
         externals: Vec::new(),
@@ -1862,7 +1705,6 @@ fn compares_llvm_and_cranelift_on_the_same_indirect_aggregate_copy_fixture() {
                     },
                 ],
             }],
-            cleanup: Vec::new(),
         }],
         ..Default::default()
     };
@@ -1929,14 +1771,6 @@ fn compares_llvm_and_cranelift_on_the_same_return_slot_failure_fixture() {
     );
 
     let aggregate_layout = actus::codegen::BackendLayout { size: 16, alignment: 8 };
-    let enum_layout = BackendEnumLayout {
-        layout: aggregate_layout,
-        discriminant_offset: 0,
-        discriminant_size: 4,
-        payload_offset: 8,
-        payload: Some(actus::codegen::BackendLayout { size: 4, alignment: 4 }),
-        niche_pointer: false,
-    };
     let symbol = SymbolIdentity::new("test", SymbolKind::Verb, "fail").expect("fail symbol");
     let module = BackendModule {
         externals: Vec::new(),
@@ -1958,18 +1792,41 @@ fn compares_llvm_and_cranelift_on_the_same_return_slot_failure_fixture() {
             blocks: vec![BackendBlock {
                 parameters: Vec::new(),
                 id: BackendBlockId(0),
-                instructions: vec![BackendInstruction::Fail {
-                    failure: BackendFailure {
-                        result_type: SymbolIdentity::new("std", SymbolKind::Enum, "Result")
-                            .expect("result symbol"),
-                        discriminant: 7,
-                        payload: Some(BackendValueId(0)),
-                        layout: enum_layout,
+                instructions: vec![
+                    BackendInstruction::Constant {
+                        result: BackendValueId(1),
+                        ty: BackendValueType::Integer { signed: true, width: 32 },
+                        value: 7,
+                        span: actus::lexer::SourceSpan::new(0, 1),
                     },
-                    span: actus::lexer::SourceSpan::new(0, 1),
-                }],
+                    BackendInstruction::ReturnSlotAddress {
+                        result: BackendValueId(2),
+                        span: actus::lexer::SourceSpan::new(0, 1),
+                    },
+                    BackendInstruction::AggregateFieldStore {
+                        base: BackendValueId(2),
+                        aggregate_layout,
+                        offset: 0,
+                        field_layout: BackendLayout { size: 4, alignment: 4 },
+                        value: BackendValueId(1),
+                        ty: BackendValueType::Integer { signed: true, width: 32 },
+                        span: actus::lexer::SourceSpan::new(1, 2),
+                    },
+                    BackendInstruction::AggregateFieldStore {
+                        base: BackendValueId(2),
+                        aggregate_layout,
+                        offset: 8,
+                        field_layout: BackendLayout { size: 4, alignment: 4 },
+                        value: BackendValueId(0),
+                        ty: BackendValueType::Integer { signed: true, width: 32 },
+                        span: actus::lexer::SourceSpan::new(1, 2),
+                    },
+                    BackendInstruction::Return {
+                        value: None,
+                        span: actus::lexer::SourceSpan::new(2, 3),
+                    },
+                ],
             }],
-            cleanup: Vec::new(),
         }],
         ..Default::default()
     };

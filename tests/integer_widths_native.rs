@@ -319,6 +319,43 @@ fn wide_numbers_are_computed_at_their_whole_width() {
     }
 }
 
+/// A signed sum or difference that crosses a bound of its type is that bound, whatever the signs of
+/// its operands are, and it builds also in a branch whose condition compares a number with itself.
+///
+/// REQ-CG-0120
+#[test]
+fn a_wide_signed_number_stays_within_its_bounds() {
+    for width in [65_u32, 100, 128] {
+        let (least, most) = (i128::MIN >> (128 - width), i128::MAX >> (128 - width));
+        let numbers = [least, least + 1, -1, 0, 1, most - 1, most];
+        let pairs = numbers.iter().flat_map(|left| numbers.map(|right| (*left, right)));
+        let checks = pairs.map(|(left, right)| {
+            let sum = left.saturating_add(right).clamp(least, most);
+            let difference = left.saturating_sub(right).clamp(least, most);
+            format!("    wrong += judged(a: {left}, b: {right}, c: {sum}, d: {difference});\n")
+        });
+        let program = format!(
+            "verb judged(dat a: i{width}, dat b: i{width}, dat c: i{width}, dat d: i{width}) -> Int {{
+    erg sum = a;
+    erg difference = a;
+    if b > b {{ sum = sum +| sum; }}
+    if b > b {{ difference = difference -| b; }}
+    sum = sum +| b;
+    difference = difference -| b;
+    return if sum == c && difference == d {{ 0 }} else {{ 1 }};
+}}
+verb main() -> Int {{
+    erg wrong = 0;
+{}    println(int: wrong);
+    return 0;
+}}
+",
+            checks.collect::<String>()
+        );
+        assert_prints(&format!("wide-bounds-i{width}"), &program, "0");
+    }
+}
+
 /// A wide number is counted by a loop, stored in an array and a structure, lent for a call and used
 /// as an index, which is compared with the capacity before any bit of it is left out.
 ///

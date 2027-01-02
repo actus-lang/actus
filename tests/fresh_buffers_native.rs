@@ -141,3 +141,20 @@ verb main() -> Int {
 ";
     assert_prints("matched", source, "3421780262 -1 1 1 0 0 0 10 1 0 0 0 0");
 }
+
+/// The checksum of one byte of zero is above the limit of an `Int`, and a verb takes it whole.
+///
+/// REQ-TYPE-0105
+#[test]
+fn a_checksum_has_all_its_bits() {
+    let source = "
+verb shown(erg sum: i64) { println(value: sum); }
+verb main() -> Int {
+    erg bytes = Buffer[1];
+    shown(sum: crc32(buffer: abs bytes, start: 0, end: 1));
+    shown(sum: crc32(buffer: abs bytes, start: 0, end: 2));
+    return 0;
+}
+";
+    assert_prints("bits", source, "3523407757 -1");
+}

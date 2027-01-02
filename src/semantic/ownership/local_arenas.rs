@@ -99,16 +99,15 @@ impl Analyzer {
         Ok(())
     }
 
-    /// Gives the whole binding `name`, which holds arenas, the value `value`. Returns whether it
-    /// keeps its storage: an `Arena[N]()` empties the arena that the binding holds, or held until
-    /// it was dropped.
+    /// Gives the whole binding `name`, which holds arenas, the value `value`: an `Arena[N]()`
+    /// empties the arena that the binding holds, or held until it was dropped.
     /// REQ-CLEAN-0068
     pub(in crate::semantic) fn give_arena(
         &mut self,
         (index, name): (usize, &str),
         value: &Expr,
         span: SourceSpan,
-    ) -> Result<bool, SemanticError> {
+    ) -> Result<(), SemanticError> {
         let held = self.binding_type_names[&index].clone();
         self.reject_replaced_loan(index, &held, span)?;
         let moved = self.model.bindings[index].ownership == OwnershipState::Moved;
@@ -181,7 +180,6 @@ impl Analyzer {
     /// Stores `value` in a place of the binding `index` that holds an arena. An `Arena[N]()`
     /// empties the arena that the place has, unless that one moved away; any other value brings
     /// its own storage, which is made once for every turn of a loop, so it cannot leave the turn.
-    /// Returns whether the arena is emptied.
     /// REQ-CLEAN-0068, REQ-OWN-0102
     fn refill_arena(
         &mut self,
@@ -189,17 +187,17 @@ impl Analyzer {
         value: &Expr,
         moved: bool,
         span: SourceSpan,
-    ) -> Result<bool, SemanticError> {
+    ) -> Result<(), SemanticError> {
         let fresh = matches!(value.ungrouped(), Expr::Call { id, .. }
             if self.names_action(*id, LanguageAction::MakeArena));
         if fresh && !moved {
-            return Ok(true);
+            return Ok(());
         }
-        let Some(made) = self.local_arena_in(value) else { return Ok(false) };
+        let Some(made) = self.local_arena_in(value) else { return Ok(()) };
         let depth = self.binding_scope_depth[&index];
         let leaves = self.loop_boundaries.iter().any(|turn| depth <= *turn && *turn < made.depth);
         if !leaves {
-            return Ok(false);
+            return Ok(());
         }
         let error = ArenaHolderError::TurnArena(made.escape_to(Some(destination)));
         Err(SemanticError { kind: SemanticErrorKind::ArenaHolder(error), span })
@@ -272,9 +270,7 @@ impl Analyzer {
         let depth = self.binding_scope_depth[&index];
         let arena = match self.model.bindings[index].origin {
             BindingOrigin::Written => place_label(place),
-            BindingOrigin::Analysis | BindingOrigin::Read | BindingOrigin::Lowering => {
-                self.found_name(place)
-            }
+            BindingOrigin::Analysis | BindingOrigin::Read => self.found_name(place),
         };
         Some(LocalArena { arena, holder: None, depth })
     }

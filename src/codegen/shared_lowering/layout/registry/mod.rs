@@ -6,22 +6,13 @@ use crate::ast::{
 };
 
 use super::super::super::BackendFieldLayout;
-use super::super::super::symbols::{SymbolIdentity, SymbolKind};
-use super::super::{
-    BackendCleanupArgument, BackendCleanupBridge, BackendCleanupBridgeDescriptor,
-    BackendCleanupField, BackendCleanupProvider, BackendCleanupResolvedDescriptor,
-    BackendCleanupResult, BackendContractError, BackendLayout, BackendLayoutProvider,
-};
+use super::super::{BackendLayout, BackendLayoutProvider};
 
-mod cleanup;
 mod options;
 mod program_layouts;
-mod program_symbols;
 mod provider;
-mod release;
 mod type_layouts;
 
 use super::super::super::abi::language_variants;
-use program_symbols::collect_drop_symbols;
 
 pub(crate) use program_layouts::ProgramLayouts;

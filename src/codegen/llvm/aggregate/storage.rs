@@ -1,230 +1,38 @@
 use std::collections::BTreeMap;
 
-use super::super::declarations::FunctionDeclaration;
 use llvm_sys::core::{
-    LLVMBuildGEP2, LLVMBuildLoad2, LLVMBuildMemMove, LLVMBuildMemSet, LLVMBuildStore,
-    LLVMBuildTrunc, LLVMBuildZExt, LLVMConstInt, LLVMGetIntTypeWidth, LLVMInt8TypeInContext,
-    LLVMInt64TypeInContext, LLVMSetAlignment, LLVMTypeOf,
+    LLVMBuildGEP2, LLVMBuildLoad2, LLVMBuildMemMove, LLVMBuildStore, LLVMBuildTrunc, LLVMBuildZExt,
+    LLVMConstInt, LLVMGetIntTypeWidth, LLVMInt8TypeInContext, LLVMInt64TypeInContext,
+    LLVMSetAlignment, LLVMTypeOf,
 };
-use llvm_sys::prelude::{LLVMBuilderRef, LLVMContextRef, LLVMTypeRef, LLVMValueRef};
+use llvm_sys::prelude::{LLVMBuilderRef, LLVMContextRef, LLVMValueRef};
 
 use super::super::super::{BackendEmitError, BackendInstruction, BackendValueId, BackendValueType};
 
-pub(super) fn emit_aggregate_construct(
+/// The slot `id` of the frame of the verb, for a value of `layout`.
+/// REQ-CG-0121
+pub(in crate::codegen::llvm) fn frame_slot(
     context: LLVMContextRef,
     builder: LLVMBuilderRef,
-    instruction: &BackendInstruction,
-    declarations: &BTreeMap<String, FunctionDeclaration>,
-    values: &mut BTreeMap<BackendValueId, LLVMValueRef>,
-) -> Result<bool, BackendEmitError> {
-    let BackendInstruction::AggregateConstruct { result, layout, fields, .. } = instruction else {
-        return Err(BackendEmitError("LLVM aggregate construction expected".to_owned()));
-    };
-    let aggregate_type =
-        super::super::values::llvm_type(context, BackendValueType::Aggregate { layout: *layout })?;
-    let address =
-        allocate_aggregate_storage(context, builder, *layout, aggregate_type, declarations)?;
-    if address.is_null() {
-        return Err(BackendEmitError("LLVM failed to allocate aggregate value".to_owned()));
-    }
-    initialize_aggregate_storage(context, builder, address, *layout, fields, values)?;
-    values.insert(*result, address);
-    Ok(false)
-}
-
-pub(super) fn emit_aggregate_copy(
-    context: LLVMContextRef,
-    builder: LLVMBuilderRef,
-    instruction: &BackendInstruction,
-    declarations: &BTreeMap<String, FunctionDeclaration>,
-    values: &mut BTreeMap<BackendValueId, LLVMValueRef>,
-) -> Result<bool, BackendEmitError> {
-    let BackendInstruction::AggregateCopy { result, source, layout, frame, .. } = instruction
-    else {
-        return Err(BackendEmitError("LLVM aggregate copy expected".to_owned()));
-    };
-    let source = values.get(source).copied().ok_or_else(|| {
-        BackendEmitError(format!("LLVM aggregate copy source {} is unavailable", source.0))
-    })?;
-    let aggregate_type =
-        super::super::values::llvm_type(context, BackendValueType::Aggregate { layout: *layout })?;
-    let destination = if *frame {
-        frame_storage(builder, *layout, aggregate_type)?
-    } else {
-        allocate_aggregate_storage(context, builder, *layout, aggregate_type, declarations)?
-    };
-    if destination.is_null() {
-        return Err(BackendEmitError("LLVM failed to allocate aggregate copy".to_owned()));
-    }
-    let size = unsafe { LLVMConstInt(LLVMInt64TypeInContext(context), u64::from(layout.size), 0) };
-    if unsafe {
-        LLVMBuildMemMove(builder, destination, layout.alignment, source, layout.alignment, size)
-    }
-    .is_null()
-    {
-        return Err(BackendEmitError("LLVM failed to copy aggregate value".to_owned()));
-    }
-    values.insert(*result, destination);
-    Ok(false)
-}
-
-/// A slot of the verb's frame for a value of `layout`.
-fn frame_storage(
-    builder: LLVMBuilderRef,
+    id: BackendValueId,
     layout: crate::codegen::BackendLayout,
-    aggregate_type: LLVMTypeRef,
 ) -> Result<LLVMValueRef, BackendEmitError> {
-    let address =
-        crate::codegen::llvm::memory::entry_slot(builder, aggregate_type, c"aggregate.construct")?;
+    let ty = super::super::values::llvm_type(context, BackendValueType::Aggregate { layout })?;
+    let name = std::ffi::CString::new(format!("slot{}", id.0)).expect("a number has no NUL byte");
+    let address = crate::codegen::llvm::memory::entry_slot(builder, ty, &name)?;
     unsafe { LLVMSetAlignment(address, layout.alignment) };
     Ok(address)
-}
-
-fn allocate_aggregate_storage(
-    context: LLVMContextRef,
-    builder: LLVMBuilderRef,
-    layout: crate::codegen::BackendLayout,
-    aggregate_type: LLVMTypeRef,
-    declarations: &BTreeMap<String, FunctionDeclaration>,
-) -> Result<LLVMValueRef, BackendEmitError> {
-    if layout.size < crate::codegen::LARGE_AGGREGATE_THRESHOLD {
-        return frame_storage(builder, layout, aggregate_type);
-    }
-    let declaration = declarations
-        .get(crate::runtime::AGGREGATE_ALLOCATE_SYMBOL)
-        .ok_or_else(|| BackendEmitError("large aggregate allocator is unavailable".to_owned()))?;
-    let size = unsafe { LLVMConstInt(LLVMInt64TypeInContext(context), u64::from(layout.size), 0) };
-    let alignment =
-        unsafe { LLVMConstInt(LLVMInt64TypeInContext(context), u64::from(layout.alignment), 0) };
-    let mut arguments = [size, alignment];
-    Ok(unsafe {
-        llvm_sys::core::LLVMBuildCall2(
-            builder,
-            declaration.function_type,
-            declaration.value,
-            arguments.as_mut_ptr(),
-            2,
-            c"aggregate.allocate".as_ptr().cast(),
-        )
-    })
-}
-
-fn initialize_aggregate_storage(
-    context: LLVMContextRef,
-    builder: LLVMBuilderRef,
-    address: LLVMValueRef,
-    layout: crate::codegen::BackendLayout,
-    fields: &[crate::codegen::BackendAggregateField],
-    values: &BTreeMap<BackendValueId, LLVMValueRef>,
-) -> Result<(), BackendEmitError> {
-    if layout.size <= 4096 {
-        let byte_type = unsafe { LLVMInt8TypeInContext(context) };
-        let zero = unsafe { LLVMConstInt(byte_type, 0, 0) };
-        for offset in 0..layout.size {
-            let index =
-                unsafe { LLVMConstInt(LLVMInt64TypeInContext(context), u64::from(offset), 0) };
-            let destination = unsafe {
-                LLVMBuildGEP2(
-                    builder,
-                    byte_type,
-                    address,
-                    &index as *const _ as *mut _,
-                    1,
-                    c"aggregate.zero".as_ptr().cast(),
-                )
-            };
-            if destination.is_null() {
-                return Err(BackendEmitError(
-                    "LLVM failed to address aggregate zero byte".to_owned(),
-                ));
-            }
-            let store = unsafe { LLVMBuildStore(builder, zero, destination) };
-            if store.is_null() {
-                return Err(BackendEmitError(
-                    "LLVM failed to zero-initialize aggregate value".to_owned(),
-                ));
-            }
-            unsafe { LLVMSetAlignment(store, 1) };
-        }
-    } else {
-        let zero = unsafe { LLVMConstInt(LLVMInt8TypeInContext(context), 0, 0) };
-        let size =
-            unsafe { LLVMConstInt(LLVMInt64TypeInContext(context), u64::from(layout.size), 0) };
-        if unsafe { LLVMBuildMemSet(builder, address, zero, size, layout.alignment) }.is_null() {
-            return Err(BackendEmitError(
-                "LLVM failed to zero-initialize aggregate value".to_owned(),
-            ));
-        }
-    }
-    for field in fields {
-        initialize_aggregate_field(context, builder, address, field, values)?;
-    }
-    Ok(())
-}
-
-pub(super) fn initialize_aggregate_field(
-    context: LLVMContextRef,
-    builder: LLVMBuilderRef,
-    address: LLVMValueRef,
-    field: &crate::codegen::BackendAggregateField,
-    values: &BTreeMap<BackendValueId, LLVMValueRef>,
-) -> Result<(), BackendEmitError> {
-    let value = values.get(&field.value).copied().ok_or_else(|| {
-        BackendEmitError(format!("LLVM aggregate field value {} is unavailable", field.value.0))
-    })?;
-    let destination = field_address(context, builder, address, field.offset)?;
-    if matches!(field.ty, BackendValueType::Aggregate { .. } | BackendValueType::Enum { .. }) {
-        let size = unsafe {
-            LLVMConstInt(LLVMInt64TypeInContext(context), u64::from(field.layout.size), 0)
-        };
-        let copy = unsafe {
-            LLVMBuildMemMove(
-                builder,
-                destination,
-                aggregate_field_alignment(field.offset, field.layout.alignment),
-                value,
-                field.layout.alignment,
-                size,
-            )
-        };
-        if copy.is_null() {
-            return Err(BackendEmitError("LLVM failed to copy aggregate field".to_owned()));
-        }
-    } else {
-        let value = coerce_scalar_value(context, builder, value, field.ty)?;
-        let store = unsafe { LLVMBuildStore(builder, value, destination) };
-        if store.is_null() {
-            return Err(BackendEmitError("LLVM failed to store aggregate field".to_owned()));
-        }
-        unsafe {
-            LLVMSetAlignment(store, aggregate_field_alignment(field.offset, field.layout.alignment))
-        };
-    }
-    Ok(())
 }
 
 pub(in crate::codegen::llvm) fn emit_aggregate_instruction(
     context: LLVMContextRef,
     builder: LLVMBuilderRef,
     instruction: &BackendInstruction,
-    declarations: &BTreeMap<String, FunctionDeclaration>,
     values: &mut BTreeMap<BackendValueId, LLVMValueRef>,
 ) -> Result<bool, BackendEmitError> {
     match instruction {
-        BackendInstruction::AggregateConstruct { .. } => {
-            emit_aggregate_construct(context, builder, instruction, declarations, values)
-        }
-        BackendInstruction::AggregateCopy { .. } => {
-            emit_aggregate_copy(context, builder, instruction, declarations, values)
-        }
         BackendInstruction::AggregateFieldLoad { .. } => {
             emit_aggregate_field_load(context, builder, instruction, values)
-        }
-        BackendInstruction::AggregateFieldLoadWhen { .. } => {
-            super::conditional::emit_field_load_when(context, builder, instruction, values)
-        }
-        BackendInstruction::AggregateInitializeWhen { .. } => {
-            super::conditional::emit_initialize_when(context, builder, instruction, values)
         }
         BackendInstruction::PackedFieldLoad { .. } => {
             super::packed::emit_packed_field_load(context, builder, instruction, values)

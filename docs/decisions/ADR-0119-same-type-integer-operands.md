@@ -245,6 +245,14 @@ program: `Buffer[n as Int]`; the conversion stops the program at a number that i
 no `Int`. The value of a constant parameter is a `Usize`, so `N` sizes a buffer as
 `Buffer[N as Int]`.
 
+[REQ-TYPE-0105] `crc32` gives an `i64`. Its answer is a checksum, a number from 0 to
+2^32 - 1, or `-1` for a range that the buffer does not have, and `i64` is the smallest
+signed type that holds all of them. A place of another type gets it by a conversion, which
+says what happens to a number that does not fit: `crc32(buffer: abs b, start: 0, end: 2) as
+Int` stops the program there. (Changed 2027-01-01. The type was `Int`, which does not hold
+one half of all checksums. `show(x: sum)` with such a `sum` stopped the program at the
+call, and the source says nowhere that a number is converted there.)
+
 [REQ-TYPE-0091] So a literal without a suffix that no `Int` holds is `E1068` for the
 byte of `append`, for every number of `crc32`, `crc32_matches` and
 `validate_fixed_frame`, for the start and the length of `raw_slice` and for the value of

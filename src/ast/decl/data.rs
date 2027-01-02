@@ -152,7 +152,8 @@ impl PackDecl {
     }
 
     /// The byte of the storage at which the elements of the array field `name` lie as those of an
-    /// array do: each is the bytes of a number of its type, at an address that a machine can reach.
+    /// array do: each is the bytes of a number of its type, at an address that is aligned for it
+    /// wherever a pack of this type lies.
     /// `None` for any other field: its elements are bits of the storage and no array in memory.
     /// REQ-CG-0076, REQ-VIEW-0120
     pub fn array_place(&self, name: &str) -> Option<u32> {
@@ -165,18 +166,21 @@ impl PackDecl {
         let size = capacity.name.parse::<u32>().ok()?.checked_mul(width / 8)?;
         // The first byte of a number that has more than one is its lowest.
         let ordered = width == 8 || self.endianness == LayoutEndianness::Little;
-        // Of the storages, only a number of 128 bits is aligned for an element of 16 bytes.
-        let reached = width <= 64 || matches!(self.storage, PackStorage::Scalar(_));
         let is_number = width >= 8 && width.is_power_of_two() && first.is_multiple_of(8);
-        if !is_number || !ordered || !reached {
+        if !is_number || !ordered {
             return None;
         }
-        match self.endianness {
-            LayoutEndianness::Little => Some(first / 8),
+        let place = match self.endianness {
+            LayoutEndianness::Little => first / 8,
             LayoutEndianness::Big => {
-                u32::try_from(self.storage.byte_capacity()?).ok()?.checked_sub(first / 8 + size)
+                let capacity = u32::try_from(self.storage.byte_capacity()?).ok()?;
+                capacity.checked_sub(first / 8 + size)?
             }
-        }
+        };
+        let alignment = u64::from(width / 8);
+        let is_aligned = self.storage.alignment_bytes()?.is_multiple_of(alignment)
+            && u64::from(place).is_multiple_of(alignment);
+        is_aligned.then_some(place)
     }
 }
 
@@ -229,7 +233,7 @@ impl PackStorage {
             Self::Scalar(type_name) => {
                 primitive_type(&type_name.name).and_then(|primitive| match primitive {
                     PrimitiveType::Integer { width, .. } if width.is_multiple_of(8) => {
-                        Some(u64::from((width / 8).min(8)))
+                        Some(u64::from(width / 8))
                     }
                     _ => None,
                 })

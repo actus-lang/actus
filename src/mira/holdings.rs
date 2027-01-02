@@ -33,6 +33,7 @@ impl Held {
     }
 
     /// Whether the value at `place`, or one that it is a part of, has left.
+    /// REQ-CLEAN-0062
     pub(super) fn lacks(&self, place: &Place) -> bool {
         let path = Self::path(place);
         self.left.iter().any(|left| path.starts_with(left))
@@ -184,13 +185,18 @@ impl Walk<'_> {
                 self.operands(arguments.iter().map(|argument| &argument.operand).collect());
                 result.iter().for_each(|result| self.fill(result));
             }
+            TerminatorKind::Box { value, result, .. } => {
+                self.operands(value.operands());
+                self.fill(result);
+            }
             TerminatorKind::Return => self.returned(),
             TerminatorKind::Goto(_) => {}
         }
     }
 
     /// Where control goes from `terminator`, and what the locals hold there. The block of a variant
-    /// knows which one its subject holds.
+    /// knows which one its subject holds. Where a value got no block, its parts are still there.
+    /// REQ-STD-0022
     pub(super) fn ways(&self, terminator: &TerminatorKind) -> Vec<(BlockId, Locals)> {
         let plain = |next: BlockId| (next, self.locals.clone());
         match terminator {
@@ -203,6 +209,17 @@ impl Walk<'_> {
                     (next, locals)
                 });
                 arms.chain(otherwise.iter().copied().map(plain)).collect()
+            }
+            TerminatorKind::Box { value, built, refused, .. } => {
+                let (_, mut kept) = plain(*refused);
+                for operand in value.operands() {
+                    if let Operand::HandedOver(place) = operand
+                        && let Some(held) = kept.get_mut(&place.local)
+                    {
+                        held.fill(place);
+                    }
+                }
+                vec![plain(*built), (*refused, kept)]
             }
             _ => terminator.successors().into_iter().map(plain).collect(),
         }
@@ -296,8 +313,8 @@ impl Walk<'_> {
     /// The places that `local` still owns and that have to end before its storage does.
     /// REQ-CG-0112
     pub(super) fn owned_by(&self, local: LocalId) -> Vec<Ending> {
-        let owns =
-            self.body.local(local).is_some_and(|local| local.held().holding == Holding::Owned);
+        let role = self.body.local(local).and_then(|local| local.role.clone());
+        let owns = matches!(role, Some(Role::Erg | Role::Dat));
         match self.locals.get(&local).filter(|_| owns) {
             Some(held) => self.ends.left_at(&Place::whole(local), held),
             None => Vec::new(),

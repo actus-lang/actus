@@ -80,7 +80,7 @@ return look(mode: abs mode, by: turn(mode: ins mode)); }";
 body run
     _0: result, Int
     _1: parameter mode, ins <root>::Mode
-    _2: temporary, erg <root>::Mode
+    _2: temporary, <root>::Mode
     _3: temporary, Int
 block 0:
     storage _2
@@ -111,7 +111,7 @@ return store(mode: dat mode, by: turn(mode: ins mode)); }";
 body run
     _0: result, Int
     _1: parameter mode, dat <root>::Mode
-    _2: temporary, erg <root>::Mode
+    _2: temporary, <root>::Mode
     _3: temporary, Int
     _4: temporary, erg <root>::Mode
 block 0:
@@ -144,7 +144,7 @@ verb run(ins mode: Mode) -> Bool { return mode == turned(mode: ins mode); }";
 body run
     _0: result, Bool
     _1: parameter mode, ins <root>::Mode
-    _2: temporary, erg <root>::Mode
+    _2: temporary, <root>::Mode
     _3: temporary, erg <root>::Mode
 block 0:
     storage _2
@@ -175,7 +175,7 @@ if mode == other()? { return Err(1); } return Ok(mode); }";
 body run
     _0: result, erg Result[<root>::Mode, Int]
     _1: parameter mode, dat <root>::Mode
-    _2: temporary, erg <root>::Mode
+    _2: temporary, <root>::Mode
     _3: temporary, erg <root>::Mode
     _4: temporary, erg Result[<root>::Mode, Int]
     _5: temporary, Bool
@@ -325,6 +325,89 @@ block 2:
     go to block 3    # of a choice
 block 3:
     return    # of the end of a scope
+"#,
+    );
+}
+
+/// The value of an enum with a drop contract is released once, so it is not read: the call is
+/// handed what the later argument left.
+/// REQ-CG-0116
+#[test]
+fn an_enum_with_a_drop_contract_waits_for_the_call() {
+    let source = "perform Drop for Mode { verb drop(ins self: Mode) { println(int: 1); } }
+verb run(dat mode: Mode) -> Int { return store(mode: dat mode, by: turn(mode: ins mode)); }";
+    assert_body(
+        "run",
+        source,
+        r#"
+body run
+    _0: result, Int
+    _1: parameter mode, dat <root>::Mode
+    _2: temporary, Int
+block 0:
+    storage _2
+    _2 = call <root>::turn(ins lend _1), go to block 1
+block 1:
+    _0 = call <root>::store(dat hand over _1, _2), go to block 2
+block 2:
+    no storage _2    # of the end of a scope
+    return
+"#,
+    );
+}
+
+/// An arena that takes another one leaves nothing of what lies in it, so a part of it is read
+/// before.
+/// REQ-CG-0106
+#[test]
+fn what_an_arena_has_is_read_before_the_arena_changes() {
+    let source = "verb run(erg again: Bool) -> Int {
+    erg arena = Arena[64]();
+    erg page = place(arena: ins arena, value: Page { number: 7 });
+    return page.number + if again { arena = Arena[64](); 1 } else { 2 };
+}";
+    assert_body(
+        "run",
+        source,
+        r#"
+body run
+    _0: result, Int
+    _1: parameter again, Bool
+    _2: binding arena, erg Arena[64]
+    _3: binding page, erg <root>::Page
+    _4: temporary, erg <root>::Page
+    _5: temporary, Int
+    _6: temporary, Int
+block 0:
+    storage _2
+    _2 = call make arena(), go to block 1
+block 1:
+    storage _3
+    storage _4
+    _4 = <root>::Page { number: 7: Int }
+    _3 = call place(ins lend _2, dat hand over _4), go to block 2
+block 2:
+    no storage _4    # of the end of a scope
+    storage _5
+    _5 = _3.number
+    storage _6
+    if _1 go to block 3, otherwise block 4    # of a choice
+block 3:
+    call empty arena(ins lend _2), go to block 5
+block 4:
+    _6 = 2: Int
+    go to block 6    # of a choice
+block 5:
+    _6 = 1: Int
+    go to block 6    # of a choice
+block 6:
+    _0 = _5 + _6
+    no storage _6    # of the end of a scope
+    no storage _5    # of the end of a scope
+    no storage _3    # of the end of a scope
+    end _2    # of the end of a scope
+    no storage _2    # of the end of a scope
+    return
 "#,
     );
 }

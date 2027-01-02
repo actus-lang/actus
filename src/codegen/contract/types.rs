@@ -1,15 +1,10 @@
 use super::validation;
-use super::{
-    BackendBlockParameter, BackendCleanupBridgeDescriptor, BackendCleanupResolvedDescriptor,
-    BackendContractError, BackendInstruction,
-};
+use super::{BackendBlockParameter, BackendContractError, BackendInstruction};
 use crate::ast::Role;
-use crate::lexer::SourceSpan;
 use std::collections::BTreeSet;
 
 use super::super::abi::BackendDirectAggregateAbi;
 use super::super::abi::BackendEnumLayout;
-use super::super::model::LoweredCleanupInstruction;
 use super::super::symbols::{SymbolIdentity, SymbolKind};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -38,7 +33,6 @@ pub(crate) fn reject_float_ir(
                     BackendInstruction::FloatConstant { .. }
                         | BackendInstruction::FloatCompare { .. }
                         | BackendInstruction::FloatNegate { .. }
-                        | BackendInstruction::FloatCast { .. }
                 )
             })
         }) {
@@ -92,13 +86,6 @@ pub enum BackendValueType {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BackendCaseMode {
-    Plain,
-    Abs,
-    Dat,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BackendLayout {
     pub size: u32,
     pub alignment: u32,
@@ -138,7 +125,6 @@ pub enum BackendPassingMode {
     ExclusiveLoan { layout: BackendLayout },
     ExclusiveScalarLoan { ty: BackendValueType },
     OwnershipTransfer { layout: BackendLayout },
-    RuntimeBridge { layout: BackendLayout },
 }
 
 impl BackendPassingMode {
@@ -149,8 +135,7 @@ impl BackendPassingMode {
             Self::Indirect { layout }
             | Self::Borrowed { layout }
             | Self::ExclusiveLoan { layout }
-            | Self::OwnershipTransfer { layout }
-            | Self::RuntimeBridge { layout } => Some(*layout),
+            | Self::OwnershipTransfer { layout } => Some(*layout),
             Self::ExclusiveScalarLoan { .. } => None,
         }
     }
@@ -184,60 +169,6 @@ pub struct BackendValueId(pub u32);
 pub struct BackendBlockId(pub u32);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BackendFailure {
-    pub result_type: SymbolIdentity,
-    pub discriminant: u32,
-    pub payload: Option<BackendValueId>,
-    pub layout: BackendEnumLayout,
-}
-
-pub type BackendCleanupAction = LoweredCleanupInstruction;
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum BackendCleanupOrigin {
-    Scope,
-    Explicit { span: SourceSpan },
-    Return { span: SourceSpan },
-    Loop { span: SourceSpan, kind: crate::semantic::LoopExitKind },
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BackendCleanupPlan {
-    pub depth: usize,
-    pub span: SourceSpan,
-    pub origin: BackendCleanupOrigin,
-    pub actions: Vec<BackendCleanupAction>,
-    pub bridges: Vec<Option<BackendCleanupBridgeDescriptor>>,
-    pub resolved_bridges: Vec<Vec<BackendCleanupResolvedDescriptor>>,
-}
-
-pub fn lower_semantic_cleanup(
-    model: &crate::semantic::SemanticModel,
-) -> Result<Vec<BackendCleanupPlan>, BackendContractError> {
-    super::super::model::validate_cleanup_plans(model)
-        .map_err(BackendContractError::InvalidCleanupContract)?;
-    Ok(super::super::model::lower_cleanup_plans(model)
-        .into_iter()
-        .map(|plan| {
-            let action_count = plan.instructions.len();
-            let bridges = plan
-                .instructions
-                .iter()
-                .map(|action| super::super::model::cleanup_bridge_descriptor(action, model))
-                .collect();
-            BackendCleanupPlan {
-                depth: plan.depth,
-                span: plan.span,
-                origin: BackendCleanupOrigin::Scope,
-                actions: plan.instructions,
-                bridges,
-                resolved_bridges: vec![Vec::new(); action_count],
-            }
-        })
-        .collect())
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BackendBlock {
     pub id: BackendBlockId,
     pub parameters: Vec<BackendBlockParameter>,
@@ -252,7 +183,6 @@ pub struct BackendFunction {
     pub hosted_entry_return: bool,
     pub entry: BackendBlockId,
     pub blocks: Vec<BackendBlock>,
-    pub cleanup: Vec<BackendCleanupPlan>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -296,25 +226,10 @@ impl BackendFunction {
         validate_function_symbol(&self.symbol)?;
         validate_signature(&self.parameters, &self.return_value)?;
         let block_ids = validate_blocks(&self.blocks, self.entry)?;
-        validation::validate_instructions(self.entry, &self.parameters, &self.blocks, &block_ids)?;
-        validate_cleanup_plans(&self.cleanup)?;
+        validation::validate_instructions(self.entry, &self.blocks, &block_ids)?;
+        validate_returned_values(&self.return_value, &self.blocks)?;
         Ok(())
     }
-}
-
-fn validate_cleanup_plans(plans: &[BackendCleanupPlan]) -> Result<(), BackendContractError> {
-    if plans.iter().any(|plan| {
-        plan.actions.len() != plan.bridges.len()
-            || plan.actions.len() != plan.resolved_bridges.len()
-    }) {
-        return Err(BackendContractError::InvalidCleanupPlan);
-    }
-    for plan in plans {
-        for descriptor in plan.resolved_bridges.iter().flatten() {
-            descriptor.validate()?;
-        }
-    }
-    Ok(())
 }
 
 fn validate_signature(
@@ -326,11 +241,11 @@ fn validate_signature(
 }
 
 fn validate_function_symbol(symbol: &SymbolIdentity) -> Result<(), BackendContractError> {
-    if matches!(symbol.kind(), SymbolKind::Verb | SymbolKind::External | SymbolKind::Performance) {
-        Ok(())
-    } else {
-        Err(BackendContractError::InvalidFunctionSymbol)
-    }
+    let has_body = matches!(
+        symbol.kind(),
+        SymbolKind::Verb | SymbolKind::External | SymbolKind::Performance | SymbolKind::Cleanup
+    );
+    if has_body { Ok(()) } else { Err(BackendContractError::InvalidFunctionSymbol) }
 }
 
 fn validate_parameters(parameters: &[BackendParameter]) -> Result<(), BackendContractError> {
@@ -377,6 +292,19 @@ fn validate_return(return_value: &BackendReturn) -> Result<(), BackendContractEr
     Ok(())
 }
 
+/// What a function writes to its return slot is its result, and it returns no value beside it.
+/// REQ-CG-0122
+fn validate_returned_values(
+    return_value: &BackendReturn,
+    blocks: &[BackendBlock],
+) -> Result<(), BackendContractError> {
+    let has_slot = matches!(return_value.passing, BackendReturnMode::ReturnSlot { .. });
+    let mut instructions = blocks.iter().flat_map(|block| &block.instructions);
+    let beside =
+        instructions.any(|made| matches!(made, BackendInstruction::Return { value: Some(_), .. }));
+    if has_slot && beside { Err(BackendContractError::ReturnedBesideSlot) } else { Ok(()) }
+}
+
 fn validate_blocks(
     blocks: &[BackendBlock],
     entry: BackendBlockId,
@@ -415,7 +343,6 @@ fn validate_parameter(parameter: &BackendParameter) -> Result<(), BackendContrac
             BackendPassingMode::Direct
                 | BackendPassingMode::DirectAggregate { .. }
                 | BackendPassingMode::Indirect { .. }
-                | BackendPassingMode::RuntimeBridge { .. }
         ),
         Role::Abs => matches!(
             &parameter.passing,
@@ -423,7 +350,6 @@ fn validate_parameter(parameter: &BackendParameter) -> Result<(), BackendContrac
                 | BackendPassingMode::DirectAggregate { .. }
                 | BackendPassingMode::Indirect { .. }
                 | BackendPassingMode::Borrowed { .. }
-                | BackendPassingMode::RuntimeBridge { .. }
                 | BackendPassingMode::ExclusiveScalarLoan { .. }
         ),
         // A C function gets the address that a lent participant is.

@@ -55,6 +55,9 @@ pub enum LanguageAction {
     MakeArray,
     /// Makes an arena, `Arena[Region]()`.
     MakeArena,
+    /// Empties an arena, whose storage stays: an `Arena[N]()` that is assigned to a place with an
+    /// arena (REQ-CLEAN-0068).
+    EmptyArena,
 }
 
 /// The console stream that a console action writes to.
@@ -148,6 +151,7 @@ impl LanguageAction {
             Self::Drop => IntrinsicKind::Drop.spec().roles,
             Self::Box(_) => &[Some(Role::Dat)],
             Self::Place => &[Some(Role::Ins), Some(Role::Dat)],
+            Self::EmptyArena => &[Some(Role::Ins)],
             Self::RawSlice => &[Some(Role::Abs), None, None],
             Self::Flush
             | Self::SizeOf(_)

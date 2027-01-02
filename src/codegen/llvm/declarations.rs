@@ -2,15 +2,15 @@ use std::ffi::CString;
 
 use llvm_sys::LLVMAttributeFunctionIndex;
 use llvm_sys::core::{
-    LLVMAddAttributeAtIndex, LLVMAddFunction, LLVMCreateEnumAttribute, LLVMFunctionType,
-    LLVMGetEnumAttributeKindForName, LLVMGetParam, LLVMPointerTypeInContext, LLVMSetParamAlignment,
-    LLVMVoidTypeInContext,
+    LLVMAddAttributeAtIndex, LLVMAddFunction, LLVMCreateEnumAttribute, LLVMCreateStringAttribute,
+    LLVMFunctionType, LLVMGetEnumAttributeKindForName, LLVMGetParam, LLVMPointerTypeInContext,
+    LLVMSetParamAlignment, LLVMVoidTypeInContext,
 };
 use llvm_sys::prelude::{LLVMContextRef, LLVMModuleRef, LLVMTypeRef, LLVMValueRef};
 
 use super::super::{
-    BackendCleanupBridge, BackendEmitError, BackendParameter, BackendPassingMode, BackendReturn,
-    BackendReturnMode, BackendValueType,
+    BackendEmitError, BackendParameter, BackendPassingMode, BackendReturn, BackendReturnMode,
+    BackendValueType,
 };
 use super::values::llvm_type;
 
@@ -21,8 +21,6 @@ pub(super) struct FunctionDeclaration {
     pub(super) return_type: LLVMTypeRef,
     pub(super) parameter_count: usize,
     pub(super) return_slot: bool,
-    pub(super) return_size: Option<u32>,
-    pub(super) return_alignment: Option<u32>,
     pub(super) returns_void: bool,
 }
 
@@ -30,8 +28,6 @@ struct ReturnAbi {
     slot_type: LLVMTypeRef,
     return_type: LLVMTypeRef,
     return_slot: bool,
-    size: Option<u32>,
-    alignment: Option<u32>,
     returns_void: bool,
 }
 
@@ -72,13 +68,14 @@ pub(super) fn declare_function(
         return_type: abi.slot_type,
         parameter_count: parameters.len(),
         return_slot: abi.return_slot,
-        return_size: abi.size,
-        return_alignment: abi.alignment,
         returns_void: abi.returns_void,
     })
 }
 
-pub(super) fn apply_freestanding_attribute(
+/// The code of a target without a C library raises nothing, and no pass of LLVM may bring a call
+/// of a function of the C library into it.
+/// REQ-CG-0126
+pub(super) fn apply_freestanding_attributes(
     context: LLVMContextRef,
     function: LLVMValueRef,
 ) -> Result<(), BackendEmitError> {
@@ -90,7 +87,19 @@ pub(super) fn apply_freestanding_attribute(
     if attribute.is_null() {
         return Err(BackendEmitError("LLVM failed to create the nounwind attribute".to_owned()));
     }
-    unsafe { LLVMAddAttributeAtIndex(function, LLVMAttributeFunctionIndex, attribute) };
+    let name = c"no-builtins";
+    let no_library = unsafe {
+        LLVMCreateStringAttribute(
+            context,
+            name.as_ptr(),
+            name.count_bytes() as u32,
+            c"".as_ptr(),
+            0,
+        )
+    };
+    for attribute in [attribute, no_library] {
+        unsafe { LLVMAddAttributeAtIndex(function, LLVMAttributeFunctionIndex, attribute) };
+    }
     Ok(())
 }
 
@@ -124,118 +133,12 @@ fn return_abi(
     } else {
         value_type
     };
-    let (size, alignment) = match return_value.passing {
-        BackendReturnMode::ReturnSlot { layout } => (Some(layout.size), Some(layout.alignment)),
-        _ => (None, None),
-    };
     Ok(ReturnAbi {
         slot_type,
         return_type,
         return_slot,
-        size,
-        alignment,
         returns_void: matches!(return_value.ty, BackendValueType::Unit) || return_slot,
     })
-}
-
-pub(super) fn declare_cleanup_bridge(
-    context: LLVMContextRef,
-    module: LLVMModuleRef,
-    bridge: BackendCleanupBridge,
-    pointer_width: u8,
-) -> Result<FunctionDeclaration, BackendEmitError> {
-    let (symbol, parameters, return_value) = cleanup_signature(bridge, pointer_width);
-    declare_function(context, module, symbol, &parameters, &return_value, false)
-}
-
-fn cleanup_signature(
-    bridge: BackendCleanupBridge,
-    pointer_width: u8,
-) -> (&'static str, Vec<BackendParameter>, BackendReturn) {
-    match bridge {
-        BackendCleanupBridge::BufferDrop => {
-            cleanup_pointer_signature(crate::runtime::BUFFER_DROP_SYMBOL, "handle", unit_return())
-        }
-        BackendCleanupBridge::RegionDrop => cleanup_pointer_signature(
-            crate::runtime::REGION_DROP_SYMBOL,
-            "region",
-            BackendReturn {
-                role: None,
-                ty: BackendValueType::Integer { signed: true, width: 32 },
-                passing: BackendReturnMode::Direct,
-            },
-        ),
-        BackendCleanupBridge::AggregateDrop { .. } => {
-            cleanup_drop_signature(crate::runtime::AGGREGATE_DROP_SYMBOL, pointer_width, true)
-        }
-        BackendCleanupBridge::BoxedDrop { .. } => {
-            cleanup_drop_signature(crate::runtime::BOXED_DROP_SYMBOL, pointer_width, true)
-        }
-        BackendCleanupBridge::SecureZero { .. } => {
-            cleanup_drop_signature(crate::runtime::SECURE_ZERO_SYMBOL, pointer_width, false)
-        }
-        BackendCleanupBridge::PerformanceDrop => performance_cleanup_signature(),
-    }
-}
-
-fn cleanup_pointer_signature(
-    symbol: &'static str,
-    parameter_name: &'static str,
-    return_value: BackendReturn,
-) -> (&'static str, Vec<BackendParameter>, BackendReturn) {
-    (symbol, vec![pointer_parameter(parameter_name)], return_value)
-}
-
-fn cleanup_drop_signature(
-    symbol: &'static str,
-    pointer_width: u8,
-    includes_alignment: bool,
-) -> (&'static str, Vec<BackendParameter>, BackendReturn) {
-    let mut parameters =
-        vec![pointer_parameter("pointer"), integer_parameter("size", pointer_width)];
-    if includes_alignment {
-        parameters.push(integer_parameter("alignment", pointer_width));
-    }
-    (symbol, parameters, unit_return())
-}
-
-fn pointer_parameter(name: &str) -> BackendParameter {
-    BackendParameter {
-        name: name.to_owned(),
-        role: crate::ast::Role::Erg,
-        ty: BackendValueType::Pointer,
-        passing: BackendPassingMode::Direct,
-    }
-}
-
-fn integer_parameter(name: &str, width: u8) -> BackendParameter {
-    BackendParameter {
-        name: name.to_owned(),
-        role: crate::ast::Role::Erg,
-        ty: BackendValueType::Integer { signed: false, width },
-        passing: BackendPassingMode::Direct,
-    }
-}
-
-fn unit_return() -> BackendReturn {
-    BackendReturn { role: None, ty: BackendValueType::Unit, passing: BackendReturnMode::Direct }
-}
-
-fn performance_cleanup_signature() -> (&'static str, Vec<BackendParameter>, BackendReturn) {
-    (
-        "",
-        vec![BackendParameter {
-            name: "value".to_owned(),
-            role: crate::ast::Role::Erg,
-            ty: BackendValueType::Pointer,
-            passing: BackendPassingMode::Direct,
-        }],
-        BackendReturn {
-            role: None,
-            ty: BackendValueType::Unit,
-            passing: BackendReturnMode::Direct,
-        },
-    )
 }
 
 fn parameter_type(
@@ -249,8 +152,7 @@ fn parameter_type(
         BackendPassingMode::Indirect { .. }
         | BackendPassingMode::Borrowed { .. }
         | BackendPassingMode::ExclusiveLoan { .. }
-        | BackendPassingMode::OwnershipTransfer { .. }
-        | BackendPassingMode::RuntimeBridge { .. } => {
+        | BackendPassingMode::OwnershipTransfer { .. } => {
             Ok(unsafe { LLVMPointerTypeInContext(context, 0) })
         }
         BackendPassingMode::ExclusiveScalarLoan { .. } => {
@@ -274,8 +176,7 @@ fn apply_parameter_alignments(
             BackendPassingMode::Indirect { layout }
             | BackendPassingMode::Borrowed { layout }
             | BackendPassingMode::ExclusiveLoan { layout }
-            | BackendPassingMode::OwnershipTransfer { layout }
-            | BackendPassingMode::RuntimeBridge { layout } => Some(*layout),
+            | BackendPassingMode::OwnershipTransfer { layout } => Some(*layout),
             BackendPassingMode::ExclusiveScalarLoan { .. } => None,
             BackendPassingMode::Direct | BackendPassingMode::DirectAggregate { .. } => None,
         };

@@ -72,6 +72,10 @@ fn field(owner: LocalId, name: &str, ty: TypeId) -> Place {
     Place::whole(owner).then(Part::Field { name: name.to_owned() }, owned(ty))
 }
 
+fn parameter(name: &str) -> LocalKind {
+    LocalKind::Parameter { name: name.to_owned(), dispatch: DispatchMode::Static }
+}
+
 /// ```text
 /// verb total(page: abs Page, count: Int) -> Int {
 ///     if count < 3 { return page.size + count; }
@@ -84,8 +88,8 @@ fn total() -> Body {
     let named = |name: &str| name.to_owned();
     let locals = vec![
         local(LocalKind::Result, None, int),
-        local(LocalKind::Parameter { name: named("page") }, Some(Role::Abs), page()),
-        local(LocalKind::Parameter { name: named("count") }, None, int),
+        local(parameter("page"), Some(Role::Abs), page()),
+        local(parameter("count"), None, int),
         local(LocalKind::Binding { name: named("held") }, Some(Role::Erg), page()),
         local(LocalKind::Temporary, None, language_type("Bool")),
     ];

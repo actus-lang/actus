@@ -246,9 +246,11 @@ ones. In both layouts the elements lie in the storage from the first byte on.
 
 The whole field is an array of its type. It is assigned from one, copied with
 `copy(value: abs levels.level)`, and handed to a verb as `abs` or `ins`. When the
-elements are not whole bytes, the verb works on an array that the compiler fills
-from the bits and, for `ins`, writes back when the call ends. A view of such a
-field cannot be kept after the call, because the bits are not an array in memory:
+elements are not whole bytes, or are numbers of several bytes that the storage
+does not align, the verb works on an array that the compiler fills from the bits
+and, for `ins`, writes back when the call ends. A storage of bytes, such as
+`Array[u8, 16]`, aligns elements of one byte only. A view of such a field cannot
+be kept after the call, because the bits are not an array in memory:
 a binding, an `abs` field or payload, or a `-> abs` result of it is rejected with
 [`E1174`](../../language/diagnostics/E1174.md). Keep a view of the pack, or a copy
 of the field.

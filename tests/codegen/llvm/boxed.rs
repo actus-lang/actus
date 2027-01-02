@@ -101,7 +101,7 @@ fn the_block_of_a_box_is_read_where_the_target_writes_it() {
         assert!(ir.contains(&allocate), "{target}: {ir}");
         let make = function(&ir, "actus_root__verb_make").join("\n");
         let load = make.lines().find(|line| line.contains("load ptr, ptr")).unwrap_or_default();
-        let field = format!("getelementptr i8, ptr %slot4, i64 {word}\n");
+        let field = format!("getelementptr i8, ptr %0, i64 {word}\n");
         assert!(
             load.ends_with(&format!("align {word}")) && make.contains(&field),
             "{target}: {ir}"

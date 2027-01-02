@@ -63,7 +63,7 @@ fn both_backends_consume_shared_fixed_array_iteration() {
         .expect("fixed-array iteration should lower through the shared contract");
 
     let llvm_ir = emit_module(&module).expect("LLVM should consume fixed-array iteration");
-    assert!(llvm_ir.contains("array.element.load"));
+    assert!(llvm_ir.contains("%array.element = getelementptr i8, ptr %0"));
 
     let target = actus::target::TargetSpec::host().expect("host target should parse");
     let configuration = NativeBackendConfiguration::default();

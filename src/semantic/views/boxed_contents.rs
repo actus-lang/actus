@@ -7,15 +7,13 @@ use crate::ast::{Block, Expr, HeldType, TypeName};
 
 use super::values::branch_arms;
 use crate::semantic::analyzer::Analyzer;
-use crate::semantic::calls::shapes::expression_span;
 
 impl Analyzer {
     /// REQ-STD-0020: whether `value`, where a view of `expected` is taken, is
     /// a view of the contents of a box: it names a box of `expected`, or every
-    /// branch of it names one. If it is, each place that names one is recorded,
-    /// so that code generation takes the address of the contents.
+    /// branch of it names one.
     pub(in crate::semantic) fn views_boxed_contents(
-        &mut self,
+        &self,
         expected: &TypeName,
         value: &Expr,
     ) -> bool {
@@ -29,23 +27,7 @@ impl Analyzer {
             };
             self.names_box_of(expected, branch, found)
         };
-        if !branches.iter().all(names_box) {
-            return false;
-        }
-        let start = self.model.verb_cleanups.last().map_or(0, |record| record.viewed.start);
-        for (branch, _) in branches {
-            // What the arm makes has no place: the holder of the view decides who holds it.
-            if matches!(value, Expr::If { .. } | Expr::Case { .. })
-                && self.arm_makes_fresh_owner(branch)
-            {
-                continue;
-            }
-            let span = expression_span(unborrowed(branch));
-            if !self.model.viewed_contents[start..].contains(&span) {
-                self.model.viewed_contents.push(span);
-            }
-        }
-        true
+        branches.iter().all(names_box)
     }
 
     /// Whether `value` names a place that holds a box of `expected`. A value

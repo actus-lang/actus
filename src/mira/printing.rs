@@ -7,7 +7,7 @@ use std::fmt::{self, Display, Formatter};
 use crate::ast::{DeclarationIdentity, DispatchMode, HeldType, Role, TypeId, UnaryOp};
 use crate::semantic::{CallableId, Callee, ConsoleForm, ConsoleStream, LanguageAction};
 
-use super::action::{Argument, Constant, Operand, Origin, Rvalue, Source};
+use super::action::{Argument, BuiltValue, Constant, Operand, Origin, Rvalue, Source};
 use super::action::{Statement, StatementKind, Terminator, TerminatorKind};
 use super::body::{Block, BlockId, Body, Local, LocalId, LocalKind};
 use super::place::{Part, Place};
@@ -40,7 +40,7 @@ impl Display for Body {
 impl Display for Local {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match &self.kind {
-            LocalKind::Parameter { name } => write!(formatter, "parameter {name}, ")?,
+            LocalKind::Parameter { name, .. } => write!(formatter, "parameter {name}, ")?,
             LocalKind::Result => write!(formatter, "result, ")?,
             LocalKind::Binding { name } => write!(formatter, "binding {name}, ")?,
             LocalKind::Temporary => write!(formatter, "temporary, ")?,
@@ -110,6 +110,13 @@ impl Display for TerminatorKind {
                 write_callee(formatter, callee)?;
                 write_list(formatter, ("(", ")"), arguments)?;
                 write!(formatter, ", go to {next}")
+            }
+            Self::Box { value, result, built, refused, .. } => {
+                write!(formatter, "{result} = box {value}, go to {built}")?;
+                match built == refused {
+                    true => Ok(()),
+                    false => write!(formatter, ", without a block go to {refused}"),
+                }
             }
             Self::Return => write!(formatter, "return"),
         }
@@ -197,6 +204,29 @@ impl Display for Rvalue {
     }
 }
 
+impl Display for BuiltValue {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Part(operand) => write!(formatter, "{operand}"),
+            Self::Struct { ty, fields } => {
+                write_type(formatter, *ty)?;
+                let fields = fields.iter().map(|(name, value)| format!("{name}: {value}"));
+                write_list(formatter, (" { ", " }"), &fields.collect::<Vec<_>>())
+            }
+            Self::Variant { ty, variant, slots } => {
+                write_type(formatter, *ty)?;
+                write!(formatter, " variant {variant}")?;
+                let slots = slots.iter().map(|(slot, value)| format!("{slot}: {value}"));
+                write_list(formatter, ("(", ")"), &slots.collect::<Vec<_>>())
+            }
+            Self::Zeroes { ty } => {
+                write_type(formatter, *ty)?;
+                write!(formatter, " of zeroes")
+            }
+        }
+    }
+}
+
 impl Display for Place {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         write!(formatter, "{}", self.local)?;
@@ -257,6 +287,7 @@ fn write_action(formatter: &mut Formatter<'_>, action: LanguageAction) -> fmt::R
         LanguageAction::RawSlice => "raw_slice",
         LanguageAction::MakeArray => "make array",
         LanguageAction::MakeArena => "make arena",
+        LanguageAction::EmptyArena => "empty arena",
     };
     formatter.write_str(name)?;
     match action {

@@ -265,7 +265,7 @@ that changes its check result is shown to the owner before the step lands.
 | M0 (0.8.0) | adopt this ADR | none | docs only |
 | M1 (done on 2026-12-28) | node ids on expressions and statements; the type checker records the type of every expression, the resolved callee of every call and the resolved constructor type; interned type ids next to `TypeName` | a test asserts every expression of the corpus has a type | +1 200 lines |
 | M2 (done on 2027-01-01) | MIRA types, builder from (AST, typed table, `SemanticModel`), validator (typed locals, terminated blocks, spans present), printer for tests | every program of the corpus builds valid MIRA (REQ-CG-0114); ~40 MIRA snapshot tests | +3 000 lines |
-| M3 | MIRA to `BackendModule`; both lowerings run side by side; switch when outputs agree; delete the AST lowering, hoisting and `result_constructors` | every native test runs both pipelines on both back ends and compares exit status and output; then the old path is deleted | +7 000, -13 000 lines |
+| M3 (done on 2027-01-02) | MIRA to `BackendModule`; both lowerings run side by side; switch when outputs agree; delete the AST lowering, hoisting and `result_constructors` | every native test runs both pipelines on both back ends and compares exit status and output; then the old path is deleted | +7 000, -13 000 lines |
 | M4 | ownership, views, loans and cleanup as MIRA dataflow, in shadow mode; then authoritative | diagnostics (code and span) and exit lists equal on the whole corpus, std and the downstream corpus; deviations listed for the owner | +9 000, -11 000 lines |
 | M5 | delete the rewrites before analysis (`?`, arms; the generated locals for `abs` arguments went in M1) | as M4 | -3 000 lines |
 | M6 | monomorphization on MIRA; delete `src/codegen/generic` specialization and the repeated analyses in `generic_inputs` and `orchestration.rs` | as M3 | +1 500, -2 000 lines |
@@ -287,6 +287,8 @@ that were repaired on the way and the files that moved, `src` differs from relea
 M2 has six parts (see "M2: MIRA"). `src/mira` has 4 900 lines and 158 tests in
 5 700 more, over the estimate because the body also holds the end of every owner
 on every path, which M3 lowers and M4 judges.
+
+M3 has five parts (see "M3: from MIRA to the back ends").
 
 In total roughly +23 000 and -31 000 lines. M3 and M4 carry the risk; each is
 split into sub-steps by construct (straight-line code, calls, conditionals,
@@ -1141,16 +1143,19 @@ In M2 bodies are built and checked, and programs are still lowered from the AST.
   temporary. What a field or a payload takes over is settled in the same way. A participant
   that an argument names waits for the action (REQ-CG-0039 in ADR-0133): only the numbers of
   the elements on the way to it are evaluated in its turn, and the call takes what the later
-  parts left. The first part of a compound assignment is what it changes, so
-  `number += grow(number: ins number)` adds to the number that was there before the
-  call. A plain assignment reads nothing from its target; the numbers of the elements
-  on the way to it are evaluated first, and an element that is not there stops the
-  program when the value is ready.
+  parts left. An arena that a later part changes may leave nothing of the values that
+  lie in it, so a part that reads one of them, or takes it over, is settled before. The
+  first part of a compound assignment is what it changes, so `number += grow(number: ins
+  number)` adds to the number that was there before the call. A plain assignment reads
+  nothing from its target; the numbers of the elements on the way to it are evaluated
+  first, and an element that is not there stops the program when the value is ready.
 - [REQ-CG-0116] An enum in which no variant has a payload is one word. Where a comparison
   reads it, or an argument names it, it is read in its turn if a later part may change
   it (REQ-CG-0071 and the table in ADR-0133), and the action takes what was read. The
   participant stays where it is; when the argument hands it over, it leaves when the
-  call acts. No other participant is read.
+  call acts. What was read owns nothing, so nothing of it is released. An argument that names
+  an enum with a drop contract is not read: it waits for the call like any participant, and
+  its value is released once. No other participant is read.
 - [REQ-CG-0107] A call performs its callee when every participant is ready. They are
   evaluated in the order in which they are written, and take part in the order in
   which the callee declares its parameters (REQ-CG-0090). Each one has the role and
@@ -1254,6 +1259,76 @@ statement, and no terminator `Trap` exists.
 **Constructors and operators are statements, calls are terminators.** A constructor
 makes a value of its operands and always goes on. A call performs another body or an
 action of the language, and what comes after it is a block of its own.
+
+## M3: from MIRA to the back ends
+
+`src/codegen/shared_lowering/bodies` makes the functions of a unit from its bodies. A
+body already says what happens, in which order, and who takes part in which role, so
+the lowering decides none of it. It answers two questions only: where the value of
+each participant lies, and which instructions perform an action there.
+
+| part | content | state |
+| --- | --- | --- |
+| M3a | scalars and `String`: operators, casts, choices, loops, calls, words that are lent, the console | done |
+| M3b | structs, packs, enums, arrays, views and large values, handed over and given back in every role | done |
+| M3c | the end of owners: drop contracts, `Boxed`, `Buffer`, `Region`, `Arena` | done |
+| M3d | dynamic participants, C functions, modules, serialization and instances of generic verbs; every native test passes through MIRA on both back ends | done |
+| M3e | the speed of the compiler and of its programs is compared, the lowering of MIRA becomes the only one, the other one is deleted | done |
+
+Until M3e both lowerings were there, and a debug build of the compiler took the one that
+the environment asked for. It never went back to the other one by itself, so a program
+that ran was made in one way, and the two could be compared. Since M3e the lowering of
+MIRA is the only one. Four rules described how the other one worked and are retired:
+REQ-CG-0008, REQ-CG-0028, REQ-CG-0042 and REQ-CLEAN-0076, each with the rule that
+replaces it beside it in its ADR.
+
+- [REQ-CG-0117] Every body becomes one function, and every action of it the
+  instructions that perform it, in the order of the body. Blocks that one way joins are
+  one block. An action that stops the program says the place of the construct that it
+  comes from (REQ-CG-0101), which is the operator and not the statement around it.
+- [REQ-CG-0118] A scalar, a `String`, an enum without payloads and the address of what
+  is observed or lent are one word each, and the participant holds the word itself and
+  no place in memory. One that is lent, or has a part that is, has a place for the whole
+  body. Where several ways meet, each of them brings the words that a later action takes,
+  and no others.
+- [REQ-CG-0119] A participant that is lent a word gets the place where the word lies. A
+  verb takes the word when it begins, and what it has made of it goes back to the place
+  on every way on which the verb returns. The participant of the caller holds then
+  what the verb left there. A part that lies at no address where a value of its type can
+  lie, such as a field of a packed struct or the bits of a pack, is lent and observed at
+  a place beside it for as long as the callee acts.
+- [REQ-CG-0121] A value of several parts lies at one place of the frame, which is there
+  from the beginning of the verb, so a turn of a loop takes no new one. A value of 64 KiB
+  or more has a block of its own instead while its participant has storage. The parts of a
+  new value are ready before its place gets any of them, so a value can be made of parts
+  of the one that it replaces.
+- [REQ-CG-0122] A callee writes a result of several parts where the caller says. This is
+  the place of the participant that takes the result, when nothing lies there yet and
+  nothing in the call takes part from there, and a place beside it otherwise. The value
+  that a verb returns is made in that place from the beginning.
+- [REQ-CG-0123] No byte of a new value stays as it was at its place before: the bytes that
+  no part covers are zero. Each element of a new array is zero.
+- [REQ-CG-0124] An arena of `N` bytes is a place of the frame: `N` bytes that are aligned
+  for 16, and behind them the number of bytes that are given away. `place` takes the next
+  bytes that are aligned for the type of the value, writes the value there, and stops the
+  program where the rest of the arena is too small. A participant that gets every value
+  from a placement has no storage of its own: it is the value in the arena. An arena that
+  is given to a place which holds one empties that arena, whose storage stays
+  (REQ-CLEAN-0068 in ADR-0030).
+- [REQ-CG-0125] The end of a value of several parts is the call of a function, one for
+  each type in a unit, that takes the address of the value. It runs the drop contract of
+  the type and then ends the parts, the one that is declared last first. An enum ends the
+  payload of the variant that it holds, an array its elements from the last one to the first
+  one, and a box its contents before its block is freed. A value that is one word, and a
+  type whose end is a single step, end where the action stands.
+
+**A box is built by a terminator.** Whether there is a block for the value is known only
+when the program runs, and the two answers leave different things behind: with a block the
+parts are in the box, and without one they still lie where they were and have to end
+(REQ-STD-0022 in ADR-0147). So `box` is no call. The terminator `box` names the value as a
+tree of its parts, because no place holds the whole value before the block does
+(REQ-STD-0019), and it has two ways out. On the way without a block the parts that were to
+be handed over are still there, and each one whose end acts ends there.
 
 ## Programs that change
 
@@ -1951,11 +2026,25 @@ at the end of an arm of an `if` that has left before it:
 `erg x: u8 = if a { return 1; 300 } else { return 2; 3 };` is `E1068`, as it was in a
 `case` and where one arm only leaves. No path reaches the literal.
 
-**To settle with step M3.** The place of an argument is an element that is not there,
-and a later argument prints: `see(page: abs pages[9], n: shout())`. MIRA takes the
-participant when the call acts (REQ-CG-0039), so `shout` prints first and the program
-stops then. The pipeline of today does so when the later argument is an `if`, and
-stops before `shout` when it is a plain call. Both programs stop with the same error.
+### Step M3
+
+**Rejected now, the type of a checksum** (REQ-TYPE-0105 in ADR-0119). `crc32` gives an
+`i64` and no `Int`. So `erg sum: Int = crc32(buffer: abs b, start: 0, end: 4);` is
+`E1027`, and the sum of a checksum and an `Int` is `E1140`. The program writes the
+conversion, `crc32(buffer: abs b, start: 0, end: 4) as Int`, which stops it at a checksum
+above 2147483647. Before, the program stopped at the next call that took such an `Int`, and
+the console wrote a number that the type does not have.
+
+**Stops later, with the same error** (REQ-CG-0039 in ADR-0133). The place of an argument
+is an element that is not there, and a later argument prints:
+`see(page: abs pages[9], n: shout())`. The participant is taken when the call acts, so
+`shout` prints first and the program stops then. Before, this was so when the later
+argument was an `if`, and the program stopped ahead of `shout` when it was a plain call.
+
+**Different bytes, the same results.** What a `zero_on_drop` value leaves behind is
+overwritten in every place (REQ-CLEAN-0108 in ADR-0102). An `i128` in an arena lies at an
+address that is aligned for 16 bytes (REQ-CG-0124). The LLVM back end stopped such a program
+with a segmentation fault, where the address was aligned for 8.
 
 ## What changes besides code
 
@@ -1963,8 +2052,8 @@ stops before `shout` when it is a plain call. Both programs stop with the same e
   arm from a text or matched a record without the type that it names were
   rewritten or removed with the function. No assertion about a program changed.
 - **Public types.** `Binding` of the lowered program has no kind any more: its
-  name says the type, and `TypeName::is_buffer` says whether it is the `Buffer` of
-  the language (REQ-CG-0049). A cleanup provider is asked with that name alone.
+  name says the type (REQ-CG-0049). Since M3e the public module has no cleanup plan:
+  an end is an instruction like every other one.
 - **The editor.** The type of a literal in `actus/semanticModel` is the one of its
   record (REQ-DIAG-0035 in ADR-0127). Definition, hover, references, rename, signature
   help and the call hierarchy take the callee of a call from its record, so the method of

@@ -101,7 +101,7 @@ fn large_return_slot_aggregate_has_a_real_caller_frame() {
         name: "value".to_owned(),
         role: Role::Erg,
         ty: aggregate,
-        passing: actus::codegen::BackendPassingMode::Direct,
+        passing: actus::codegen::BackendPassingMode::Indirect { layout },
     };
     let callee = BackendFunction {
         symbol: callee_symbol.clone(),
@@ -116,12 +116,24 @@ fn large_return_slot_aggregate_has_a_real_caller_frame() {
         blocks: vec![BackendBlock {
             parameters: Vec::new(),
             id: BackendBlockId(0),
-            instructions: vec![BackendInstruction::Return {
-                value: Some(BackendValueId(0)),
-                span: actus::lexer::SourceSpan::new(0, 1),
-            }],
+            instructions: vec![
+                BackendInstruction::ReturnSlotAddress {
+                    result: BackendValueId(1),
+                    span: actus::lexer::SourceSpan::new(0, 1),
+                },
+                BackendInstruction::MemoryCopy {
+                    destination: BackendValueId(1),
+                    source: BackendValueId(0),
+                    size: layout.size,
+                    alignment: layout.alignment,
+                    span: actus::lexer::SourceSpan::new(0, 1),
+                },
+                BackendInstruction::Return {
+                    value: None,
+                    span: actus::lexer::SourceSpan::new(0, 1),
+                },
+            ],
         }],
-        cleanup: Vec::new(),
     };
     let caller = BackendFunction {
         symbol: caller_symbol,
@@ -137,10 +149,15 @@ fn large_return_slot_aggregate_has_a_real_caller_frame() {
             parameters: Vec::new(),
             id: BackendBlockId(0),
             instructions: vec![
+                BackendInstruction::FrameSlot {
+                    result: BackendValueId(1),
+                    layout,
+                    span: actus::lexer::SourceSpan::new(0, 1),
+                },
                 BackendInstruction::Call {
                     callee: callee_symbol,
-                    arguments: vec![BackendValueId(0)],
-                    result: Some(BackendValueId(1)),
+                    arguments: vec![BackendValueId(1), BackendValueId(0)],
+                    result: None,
                     span: actus::lexer::SourceSpan::new(0, 1),
                 },
                 BackendInstruction::Return {
@@ -149,7 +166,6 @@ fn large_return_slot_aggregate_has_a_real_caller_frame() {
                 },
             ],
         }],
-        cleanup: Vec::new(),
     };
     let module = BackendModule {
         externals: Vec::new(),
@@ -165,7 +181,7 @@ fn large_return_slot_aggregate_has_a_real_caller_frame() {
     );
     assert_eq!(
         stack_size(&records, "stack__verb_large_5fcaller"),
-        0x298,
+        0x1c8,
         "large caller report must include saved registers and its frame"
     );
     let disassembly = Command::new(llvm_tool("llvm-objdump"))
@@ -176,7 +192,7 @@ fn large_return_slot_aggregate_has_a_real_caller_frame() {
     assert!(disassembly.status.success(), "llvm-objdump failed");
     let disassembly = String::from_utf8(disassembly.stdout).expect("disassembly should be UTF-8");
     assert!(
-        disassembly.contains("subq\t$0x268, %rsp"),
+        disassembly.contains("subq\t$0x198, %rsp"),
         "large caller must reserve its frame and sret slot: {disassembly}"
     );
     if std::env::var_os("ACTUS_KEEP_STACK_FIXTURES").is_none() {
@@ -219,7 +235,6 @@ fn eight_argument_module(callee_name: &str, caller_name: &str) -> BackendModule 
                 span: actus::lexer::SourceSpan::new(0, 1),
             }],
         }],
-        cleanup: Vec::new(),
     };
     let caller = BackendFunction {
         symbol: caller_symbol,
@@ -247,7 +262,6 @@ fn eight_argument_module(callee_name: &str, caller_name: &str) -> BackendModule 
                 },
             ],
         }],
-        cleanup: Vec::new(),
     };
     BackendModule { externals: Vec::new(), functions: vec![callee, caller], ..Default::default() }
 }

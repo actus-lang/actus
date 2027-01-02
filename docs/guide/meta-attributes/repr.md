@@ -137,6 +137,12 @@ natural size, so an integer or floating-point field may begin at an unaligned
 byte offset. Native backends lower such accesses with an explicit one-byte
 alignment contract rather than assuming natural alignment.
 
+A verb takes a part of a packed struct as `abs` or `ins` for its call. A view of
+a part that holds numbers of several bytes cannot be kept after that, in an `abs`
+binding or field, as a `-> abs` result or by a `case`
+([`E1174`](../../language/diagnostics/E1174.md)). Keep a view of the whole struct
+instead.
+
 `repr(packed)` does not change ownership, cleanup, serialization, effects,
 capabilities, determinism, realtime rules, or source limits. It also does not
 make a type a bit-field container: fields remain byte-sized typed values, not

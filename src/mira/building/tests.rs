@@ -1,7 +1,7 @@
 //! The bodies that programs of straight-line code mean, by their text.
 
 use crate::mira::declarations::Declarations;
-use crate::semantic::{Analysis, analyze_program};
+use crate::semantic::{Analysis, JudgedBodies, analyze_program};
 
 use super::{assert_bodies_hold, bodies_of};
 
@@ -23,9 +23,25 @@ fn texts(source: &str) -> Vec<(String, String)> {
     let (tokens, errors) = crate::lexer::scan(source);
     assert!(errors.is_empty(), "{errors:?}");
     let program = crate::parser::parse(tokens).expect("the program parses");
-    let analysis = analyze_program(&program).expect("the program is accepted");
-    let declarations = Declarations::of(&analysis);
-    let bodies = bodies_of(&analysis).into_iter().map(|(name, body)| {
+    texts_of(&analyze_program(&program).expect("the program is accepted"))
+}
+
+/// The text of the body `name` of `source`, a module of the standard library, which declares the
+/// verbs that the language performs.
+pub(super) fn library_body(name: &str, source: &str) -> String {
+    let (tokens, errors) = crate::lexer::scan(source);
+    assert!(errors.is_empty(), "{errors:?}");
+    let mut program = crate::parser::parse(tokens).expect("the program parses");
+    crate::modules::DeclarationRegistry::resolve_only_module("std", &mut program);
+    let analysis = crate::semantic::analyze_accepted(&program, &JudgedBodies::default());
+    let named = texts_of(&analysis.expect("the program is accepted")).into_iter();
+    named.filter(|(named, _)| named == name).map(|(_, text)| text).collect()
+}
+
+/// The name and the text of each body that `analysis` judged.
+fn texts_of(analysis: &Analysis) -> Vec<(String, String)> {
+    let declarations = Declarations::of(analysis);
+    let bodies = bodies_of(analysis).into_iter().map(|(name, body)| {
         let body = body.unwrap_or_else(|missing| panic!("{name}: {missing}"));
         assert_eq!(body.faults(&declarations), [], "{body}");
         (body.name.clone(), body.to_string())

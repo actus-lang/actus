@@ -68,7 +68,6 @@ pub fn runtime_check(instruction: &BackendInstruction) -> Option<(&str, SourceSp
         BackendInstruction::TrapIfBufferIndexOutOfBounds { span, .. } => {
             Some(("index out of bounds", *span))
         }
-        BackendInstruction::ArenaPlace { span, .. } => Some(("arena capacity exceeded", *span)),
         BackendInstruction::Trap { reason, span } => Some((reason, *span)),
         _ => None,
     }

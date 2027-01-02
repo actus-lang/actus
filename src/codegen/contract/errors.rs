@@ -14,15 +14,14 @@ pub enum BackendContractError {
     InvalidBlockArguments(&'static str),
     InvalidValueType,
     DirectAggregateTypeMismatch,
-    InvalidFailureType,
     InvalidMemoryCopy,
-    InvalidAggregateInstruction,
+    InvalidStorageZero,
+    FrameSlotOutsideEntry,
     InvalidAggregateFieldAccess,
     InvalidAggregateAbi(&'static str),
-    InvalidCleanupContract(String),
-    InvalidCleanupPlan,
-    InvalidCleanupOperand,
+    InvalidTarget(String),
     ReturnSlotTypeMismatch,
+    ReturnedBesideSlot,
     ViewReturnTypeMismatch,
     InvalidCallSymbol,
     InvalidDynamicInstruction,
@@ -83,9 +82,7 @@ impl std::fmt::Display for BackendContractError {
             Self::InvalidAggregateAbi(reason) => {
                 write!(formatter, "invalid direct aggregate ABI: {reason}")
             }
-            Self::InvalidCleanupContract(reason) => {
-                write!(formatter, "invalid semantic cleanup contract: {reason}")
-            }
+            Self::InvalidTarget(reason) => write!(formatter, "invalid target: {reason}"),
             Self::Unsupported(operation) => write!(
                 formatter,
                 "backend `{}` does not support `{}` for target `{}` at {:?}: {}",
@@ -118,29 +115,22 @@ fn simple_message(error: &BackendContractError) -> Option<&'static str> {
         BackendContractError::DirectAggregateTypeMismatch => {
             "direct aggregate ABI descriptor does not match the value type"
         }
-        BackendContractError::InvalidFailureType => {
-            "backend typed failure must reference an enum result type"
-        }
         BackendContractError::InvalidMemoryCopy => {
             "backend memory copy requires a non-zero aligned extent"
         }
-        BackendContractError::InvalidAggregateInstruction => {
-            "backend aggregate construction has invalid field layout"
-        }
+        BackendContractError::InvalidStorageZero => "zeroed storage without a valid extent",
+        BackendContractError::FrameSlotOutsideEntry => "a frame slot outside the entry block",
         BackendContractError::InvalidAggregateFieldAccess => {
             "backend aggregate field access has invalid layout or value type"
         }
         BackendContractError::ReturnSlotTypeMismatch => {
             "backend return slot must match an aggregate return type"
         }
+        BackendContractError::ReturnedBesideSlot => {
+            "a function writes its result to its return slot and returns no value beside it"
+        }
         BackendContractError::ViewReturnTypeMismatch => {
             "a view that a verb returns as an address must be one of an aggregate"
-        }
-        BackendContractError::InvalidCleanupOperand => {
-            "runtime cleanup requires an explicit lowered value operand"
-        }
-        BackendContractError::InvalidCleanupPlan => {
-            "backend cleanup plan actions and bridge descriptors must have equal length"
         }
         BackendContractError::InvalidCallSymbol => "backend call has an empty symbol",
         BackendContractError::InvalidDynamicInstruction => {
